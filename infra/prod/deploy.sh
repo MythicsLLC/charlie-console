@@ -99,8 +99,10 @@ cmd_restore() {
   say "stopping the app"
   "${COMPOSE[@]}" stop api maintenance web
   say "restoring the database"
-  "${COMPOSE[@]}" exec -T postgres pg_restore --clean --if-exists --no-owner \
-    -U charlie -d charlie < "$dir/charlie.dump"
+  # The backup container's pg_restore: the same version (17) that wrote the
+  # dump. The postgres container's own tools are 16 and can't read it.
+  "${COMPOSE[@]}" exec -T backup pg_restore --clean --if-exists --no-owner \
+    -d charlie < "$dir/charlie.dump"
   say "restoring files"
   "${COMPOSE[@]}" run --rm --no-deps -T --entrypoint sh \
     -v "$(cd "$dir" && pwd):/restore:ro" api -c \
