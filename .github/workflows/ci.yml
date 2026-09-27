@@ -45,8 +45,13 @@ jobs:
       - run: uv run mypy
       - name: Create the identity test database
         run: PGPASSWORD=charlie psql -h localhost -U charlie -d charlie_test -c 'CREATE DATABASE charlie_identity_test'
-      # Both migration trees apply and roll back cleanly on real PostgreSQL.
-      - run: uv run python -m charlie.migrate up && uv run python -m charlie.migrate down
+      # Both migration trees apply, match the models exactly, and roll back.
+      - name: Migrations up, drift check, down
+        run: |
+          uv run python -m charlie.migrate up
+          uv run alembic -n identity check
+          uv run alembic -n app check
+          uv run python -m charlie.migrate down
       - run: uv run pytest
       - name: Audit dependencies
         run: uv export --frozen --no-dev --no-hashes -o /tmp/req.txt && uvx pip-audit -r /tmp/req.txt

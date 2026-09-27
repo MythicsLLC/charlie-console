@@ -1,9 +1,12 @@
-"""Load the mockup's demo accounts into the identity database (local, test, dev).
+"""Load the mockup's demo data (local, test and dev only).
 
     uv run python -m charlie.seed [path/to/seed.json | -]
 
 `-` reads the JSON from stdin, which is how CI seeds a running container.
-Idempotent: existing usernames are updated, not duplicated.
+
+Accounts go to the identity database; pods, the HDL catalog, workspaces,
+access and rules go to the server's database. Idempotent: users are matched
+by username and updated; core data is only loaded into an empty catalog.
 """
 
 import json
@@ -11,12 +14,30 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from charlie.config import get_settings
-from charlie.db import get_identity_sessionmaker
-from charlie.models import Role, User
+from charlie.db import get_identity_sessionmaker, get_sessionmaker
+from charlie.models import (
+    CatalogBusinessObject,
+    CatalogComponent,
+    CatalogModule,
+    CustomerPod,
+    Pod,
+    PodEnv,
+    PodStatus,
+    Role,
+    Rule,
+    RuleScope,
+    RuleStatus,
+    User,
+    UserLoadPod,
+    Workspace,
+    WorkspaceComponent,
+    WorkspaceMember,
+    WorkspaceRule,
+)
 
 ROLES = {"Administrator": Role.admin, "Analyst": Role.analyst, "Customer": Role.customer}
 
@@ -35,15 +56,118 @@ def seed_users(identity_db: Session, accounts: list[dict[str, Any]]) -> int:
     return len(accounts)
 
 
+def seed_core(db: Session, identity_db: Session, data: dict[str, Any]) -> bool:
+    """Pods, catalog, workspaces, access, rules. Skipped if a catalog exists."""
+    if db.scalar(select(func.count()).select_from(CatalogModule)):
+        return False
+    identity_db.flush()
+    user_ids = {u.username: u.id for u in identity_db.scalars(select(User))}
+
+    pods: dict[int, Pod] = {}
+    for p in data["pods"]:
+        pod = Pod(
+            name=p["name"],
+            customer=p["customer"],
+            env=PodEnv(p["env"]),
+            base_url=p.get("url", ""),
+            service_account=p.get("oracleUser", ""),
+            secret_set=bool(p.get("secret_set")),
+            status=PodStatus.connected if p.get("status") == "Connected" else PodStatus.not_tested,
+        )
+        db.add(pod)
+        pods[p["id"]] = pod
+
+    components: dict[str, CatalogComponent] = {}
+    for m_pos, (module_name, objects) in enumerate(data["catalogLibrary"].items()):
+        module = CatalogModule(name=module_name, position=m_pos)
+        for b_pos, (bo_name, names) in enumerate(objects.items()):
+            bo = CatalogBusinessObject(name=bo_name, position=b_pos)
+            for c_pos, name in enumerate(names):
+                component = CatalogComponent(name=name, position=c_pos)
+                bo.components.append(component)
+                components[name] = component
+            module.business_objects.append(bo)
+        db.add(module)
+    db.flush()
+
+    workspaces: dict[int, Workspace] = {}
+    for w in data["workspaces"]:
+        workspace = Workspace(
+            name=w["name"], pod_id=pods[w["podId"]].id, created_by=user_ids.get(w["created_by"])
+        )
+        names = [
+            c for objects in w["structure"].values() for group in objects.values() for c in group
+        ]
+        workspace.components = [WorkspaceComponent(component_id=components[c].id) for c in names]
+        db.add(workspace)
+        workspaces[w["id"]] = workspace
+    db.flush()
+
+    for mock in data["users"]:
+        uid = user_ids.get(mock["username"])
+        if uid is None or mock["role"] == "Administrator":
+            continue
+        for wid in mock.get("workspaces", []):
+            db.add(WorkspaceMember(workspace_id=workspaces[wid].id, user_id=uid))
+        for pid in mock.get("loadPods", []):
+            db.add(UserLoadPod(user_id=uid, pod_id=pods[pid].id))
+        for pid in mock.get("customerPods", []):
+            db.add(CustomerPod(user_id=uid, pod_id=pods[pid].id))
+
+    rules: dict[int, Rule] = {}
+    for r in data["rules"]:
+        common = r.get("scope") == "common"
+        author = r.get("created_by", "")
+        rule = Rule(
+            name=r["name"],
+            description=r.get("description", ""),
+            scope=RuleScope.common if common else RuleScope.component,
+            component_id=None if common else components[r["component"]].id,
+            sql=r.get("sql", "") or "",
+            conditions=r.get("conditions") or [],
+            kind=r.get("kind", ""),
+            generated_by=r.get("generated_by", "manual"),
+            status=RuleStatus(r.get("status", "draft")),
+            author_id=user_ids.get(author),
+            author_name=author,
+            reviewed_by=r.get("reviewed_by", ""),
+            review_note=r.get("review_note", ""),
+        )
+        db.add(rule)
+        rules[r["id"]] = rule
+    db.flush()
+
+    for a in data.get("ruleAssignments", []):
+        if a["component"] not in components or a["ruleId"] not in rules:
+            continue
+        db.add(
+            WorkspaceRule(
+                workspace_id=workspaces[a["workspaceId"]].id,
+                rule_id=rules[a["ruleId"]].id,
+                component_id=components[a["component"]].id,
+                active=a.get("isActive", True),
+                added_by=a.get("added_by", ""),
+            )
+        )
+    db.flush()
+    return True
+
+
 def main(argv: list[str]) -> None:
     settings = get_settings()
     if not settings.is_local and settings.env != "dev":
-        raise SystemExit(f"Refusing to seed demo accounts in {settings.env}")
+        raise SystemExit(f"Refusing to seed demo data in {settings.env}")
     source = argv[1] if len(argv) > 1 else settings.seed_path
     raw = sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")
-    with get_identity_sessionmaker().begin() as identity_db:
-        count = seed_users(identity_db, json.loads(raw)["users"])
-    print(f"Seeded {count} users from {'stdin' if source == '-' else source}")
+    data = json.loads(raw)
+    with get_identity_sessionmaker().begin() as identity_db, get_sessionmaker().begin() as db:
+        count = seed_users(identity_db, data["users"])
+        loaded = seed_core(db, identity_db, data)
+    where = "stdin" if source == "-" else source
+    extra = (
+        " plus pods, catalog, workspaces and rules" if loaded else " (core data already present)"
+    )
+    print(f"Seeded {count} users{extra} from {where}")
 
 
 if __name__ == "__main__":

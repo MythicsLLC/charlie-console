@@ -16,10 +16,16 @@ HCM Data Loader (HDL).
 
 ## Status
 
-**Phase 0 (Foundations)** is in place: sign in, the empty shell with role-based
-navigation in light and dark, CI. Every page is a placeholder that names the
-roadmap phase that builds it. See the
-[roadmap](docs/PRODUCTION_PLAN.md#10-roadmap).
+- **Phase 0 (Foundations):** done. Sign in, the shell in light and dark, CI,
+  and the `dev` → `prod` promotion pipeline.
+- **Phase 1 (Core data):** done. Overview, Workspaces (wizard, clone,
+  structure editor), Pods, Users, HDL Library and Rule library, all in React
+  on the real API. Actions that need a later phase are shown disabled, with
+  the reason as a tooltip.
+- **Next, Phase 2 (Journey):** open a workspace, Customer Data upload,
+  attributes, keys, transform, and golden templates.
+
+See the [roadmap](docs/PRODUCTION_PLAN.md#10-roadmap).
 
 ## Develop
 

@@ -7,7 +7,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from charlie.auth.directory import UserDirectory
 from charlie.config import Settings, get_settings
-from charlie.routers import auth, health
+from charlie.routers import auth, catalog, health, overview, pods, rules, users, workspaces
 
 # The API only ever returns JSON or redirects, so it can refuse everything else.
 SECURITY_HEADERS = {
@@ -51,8 +51,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
         return response
 
-    app.include_router(health.router)
-    app.include_router(auth.router)
+    for module in (health, auth, overview, pods, catalog, workspaces, users, rules):
+        app.include_router(module.router)
     return app
 
 

@@ -43,6 +43,13 @@ export function useMe() {
   });
 }
 
+/** The signed-in account, for components that only render inside the shell. */
+export function useSignedIn(): Me {
+  const me = useMe();
+  if (!me.data) throw new Error('Rendered outside a signed-in session');
+  return me.data;
+}
+
 export function useAuthConfig() {
   return useQuery({ queryKey: ['auth-config'], queryFn: () => api<AuthConfig>('/api/auth/config') });
 }

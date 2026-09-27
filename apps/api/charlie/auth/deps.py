@@ -19,8 +19,11 @@ from charlie.models import AuthSession, Role
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
-Db = Annotated[Session, Depends(get_db)]
-IdentityDb = Annotated[Session, Depends(get_identity_db)]
+# scope="function": commit (and close) before the response is sent. With the
+# default scope the commit runs after the client already has its answer, and a
+# follow-up request can read the data from before the change.
+Db = Annotated[Session, Depends(get_db, scope="function")]
+IdentityDb = Annotated[Session, Depends(get_identity_db, scope="function")]
 
 
 def get_directory(request: Request) -> UserDirectory:
@@ -78,3 +81,8 @@ def require_roles(*roles: Role) -> Callable[[Account], Account]:
         return user
 
     return check
+
+
+# The two audiences most routes serve.
+AdminUser = Annotated[Account, Depends(require_roles(Role.admin))]
+StaffUser = Annotated[Account, Depends(require_roles(Role.admin, Role.analyst))]

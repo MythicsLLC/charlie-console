@@ -1,7 +1,7 @@
 /* Thin React wrappers over the mockup's class names (§B4). The CSS is the
  * source of truth; these only make the variants typed. */
 
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { useEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
 
 export function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(' ');
@@ -118,6 +118,97 @@ export function EmptyNote({ children, action }: { children: ReactNode; action?: 
     <div className="empty-note">
       <div>{children}</div>
       {action}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------ status */
+
+const TONES: Record<string, Tone> = {
+  Connected: 'success',
+  Passed: 'success',
+  Succeeded: 'success',
+  Approved: 'success',
+  'Completed with errors': 'warning',
+  'In progress': 'accent',
+  Queued: 'accent',
+  Configured: 'accent',
+  Unreachable: 'danger',
+  Failed: 'danger',
+};
+
+/** The one status control: a dot plus a word, coloured by what the word means. */
+export function StatePill({ label }: { label: string }) {
+  return (
+    <Pill tone={TONES[label] ?? 'neutral'} dot>
+      {label}
+    </Pill>
+  );
+}
+
+export function UserChip({ name, admin }: { name: string; admin?: boolean }) {
+  if (!name) return <span className="dim">—</span>;
+  return (
+    <span className={cx('user-chip', admin && 'admin')}>
+      <span className="dot" aria-hidden="true">
+        {name.charAt(0).toUpperCase()}
+      </span>
+      {name}
+    </span>
+  );
+}
+
+export function Tag({ children, mono }: { children: ReactNode; mono?: boolean }) {
+  return <span className={cx('tag', mono && 'mono')}>{children}</span>;
+}
+
+/* ------------------------------------------------------------ inputs */
+
+export interface CheckboxProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
+  indeterminate?: boolean;
+}
+
+/** `.checkbox`, with the indeterminate state HTML can only set from script. */
+export function Checkbox({ indeterminate = false, className, ...rest }: CheckboxProps) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = indeterminate;
+  }, [indeterminate]);
+  return <input ref={ref} type="checkbox" className={cx('checkbox', className)} {...rest} />;
+}
+
+export function Switch({
+  checked,
+  onChange,
+  label,
+  disabled,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label: string;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      className={cx('switch', checked && 'on', disabled && 'is-locked')}
+      onClick={() => onChange(!checked)}
+    >
+      <i aria-hidden="true" />
+    </button>
+  );
+}
+
+/** A horizontally scrollable table. Focusable and labelled, so keyboard users
+ *  can scroll it even when it holds nothing else to focus (WCAG 2.1.1). */
+export function TableWrap({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="table-wrap" role="region" aria-label={label} tabIndex={0}>
+      {children}
     </div>
   );
 }

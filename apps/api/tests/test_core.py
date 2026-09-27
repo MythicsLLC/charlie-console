@@ -1,0 +1,481 @@
+"""Phase 1 API: pods, catalog, workspaces, users, rules, overview.
+
+Runs against the mockup's seed data (charlie.seed), so the scenarios are the
+ones the mockup demonstrates: admin, the analyst `user` (member of workspaces
+1 and 2, may load from ACME-UAT) and the customer `acme.customer`.
+"""
+
+import json
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from charlie.config import Settings
+from charlie.models import AuditEvent, AuthSession, Workspace
+from charlie.routers import pods as pods_router
+from charlie.seed import seed_core, seed_users
+from tests.conftest import sign_in
+
+SEED = json.loads(
+    (Path(__file__).resolve().parents[3] / "mockup/data/seed.json").read_text(encoding="utf-8")
+)
+
+
+@pytest.fixture
+def seeded(app_db: Session, identity_db: Session) -> None:
+    seed_users(identity_db, SEED["users"])
+    identity_db.commit()
+    assert seed_core(app_db, identity_db, SEED)
+    app_db.commit()
+
+
+class Api:
+    """A signed-in client that sends the CSRF token on every change."""
+
+    def __init__(self, client: TestClient, csrf: str) -> None:
+        self.client, self.csrf = client, csrf
+
+    def get(self, path: str) -> Any:
+        return self.client.get(path)
+
+    def send(self, method: str, path: str, body: Any = None) -> Any:
+        return self.client.request(method, path, json=body, headers={"X-CSRF-Token": self.csrf})
+
+
+@pytest.fixture
+def login(
+    make_client: Callable[[Settings], TestClient], settings: Settings, seeded: None
+) -> Iterator[Callable[[str], Api]]:
+    def as_user(username: str) -> Api:
+        client = make_client(settings)
+        return Api(client, sign_in(client, username))
+
+    yield as_user
+
+
+def names(rows: list[dict[str, Any]]) -> list[str]:
+    return [r["name"] for r in rows]
+
+
+# ---------------------------------------------------------------- seeding
+def test_seed_core_is_idempotent(seeded: None, app_db: Session, identity_db: Session) -> None:
+    assert not seed_core(app_db, identity_db, SEED)
+
+
+# ------------------------------------------------------------------- roles
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/api/overview"),
+        ("POST", "/api/pods"),
+        ("GET", "/api/users"),
+        ("POST", "/api/workspaces"),
+        ("POST", "/api/catalog/modules"),
+        ("POST", "/api/rules/1/approve"),
+    ],
+)
+def test_analyst_is_refused_admin_routes(
+    login: Callable[[str], Api], method: str, path: str
+) -> None:
+    assert login("user").send(method, path, {}).status_code == 403
+
+
+@pytest.mark.parametrize(
+    "path", ["/api/pods", "/api/workspaces", "/api/catalog", "/api/rules", "/api/overview"]
+)
+def test_customer_is_refused_staff_routes(login: Callable[[str], Api], path: str) -> None:
+    assert login("acme.customer").get(path).status_code == 403
+
+
+# -------------------------------------------------------------------- pods
+def test_admin_sees_every_pod_with_usage(login: Callable[[str], Api]) -> None:
+    pods = login("admin").get("/api/pods").json()
+    assert len(pods) == len(SEED["pods"])
+    acme_uat = next(p for p in pods if p["name"] == "ACME-UAT")
+    assert acme_uat["workspaceCount"] == 1
+    assert acme_uat["env"] == "UAT"
+
+
+def test_analyst_sees_only_pods_behind_their_workspaces_and_load_pods(
+    login: Callable[[str], Api],
+) -> None:
+    pods = login("user").get("/api/pods").json()
+    assert sorted(names(pods)) == ["ACME-PROD", "ACME-UAT"]
+    # Only the pod they were granted is loadable; the other sits behind a workspace.
+    assert {p["name"]: p["canLoad"] for p in pods} == {"ACME-PROD": False, "ACME-UAT": True}
+
+
+def test_pod_lifecycle(login: Callable[[str], Api], app_db: Session) -> None:
+    admin = login("admin")
+    created = admin.send(
+        "POST", "/api/pods", {"name": " wayne-uat ", "customer": "Wayne", "env": "UAT"}
+    )
+    assert created.status_code == 201
+    pod = created.json()
+    assert pod["name"] == "WAYNE-UAT"
+    assert pod["status"] == "Not tested"
+    assert (
+        admin.send("POST", "/api/pods", {"name": "WAYNE-UAT", "customer": "x"}).status_code == 409
+    )
+    assert (
+        admin.send("POST", "/api/pods", {"name": "bad name!", "customer": "x"}).status_code == 422
+    )
+
+    patched = admin.send("PATCH", f"/api/pods/{pod['id']}", {"serviceAccount": "SVC_HDL"})
+    assert patched.json()["serviceAccount"] == "SVC_HDL"
+    assert admin.send("DELETE", f"/api/pods/{pod['id']}").status_code == 204
+    actions = [
+        e.action for e in app_db.scalars(select(AuditEvent).where(AuditEvent.entity == "pod"))
+    ]
+    assert actions == ["create", "update", "delete"]
+
+
+def test_pod_in_use_cannot_be_deleted(login: Callable[[str], Api]) -> None:
+    admin = login("admin")
+    acme_uat = next(p for p in admin.get("/api/pods").json() if p["name"] == "ACME-UAT")
+    response = admin.send("DELETE", f"/api/pods/{acme_uat['id']}")
+    assert response.status_code == 409
+    assert "ACME UAT Migration" in response.json()["detail"]
+
+
+def test_pod_test_records_reachability(
+    login: Callable[[str], Api], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = login("admin")
+    pod = admin.get("/api/pods").json()[0]
+    monkeypatch.setattr(pods_router, "probe", lambda url: True)
+    assert admin.send("POST", f"/api/pods/{pod['id']}/test").json()["status"] == "Connected"
+    monkeypatch.setattr(pods_router, "probe", lambda url: False)
+    result = admin.send("POST", f"/api/pods/{pod['id']}/test").json()
+    assert result["status"] == "Unreachable"
+    assert result["checkedAt"]
+
+
+@pytest.mark.parametrize(
+    "url", ["http://acme.example", "https://localhost", "https://127.0.0.1", "ftp://x"]
+)
+def test_pod_probe_refuses_non_public_or_non_https(url: str) -> None:
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException):
+        pods_router._public_https_host(url)
+
+
+# ----------------------------------------------------------------- catalog
+def test_catalog_tree_with_usage(login: Callable[[str], Api]) -> None:
+    tree = login("user").get("/api/catalog").json()
+    assert names(tree) == list(SEED["catalogLibrary"])
+    worker = tree[0]["businessObjects"][0]
+    assert worker["name"] == "Worker"
+    person = worker["components"][0]
+    assert person["name"] == "PersonName"
+    assert person["workspaceCount"] == 2
+    assert person["ruleCount"] == 3
+
+
+def test_catalog_editing(login: Callable[[str], Api]) -> None:
+    admin = login("admin")
+    module = admin.send("POST", "/api/catalog/modules", {"name": "Benefits"}).json()
+    assert admin.send("POST", "/api/catalog/modules", {"name": "Benefits"}).status_code == 409
+    tree = admin.send(
+        "POST", f"/api/catalog/modules/{module['id']}/business-objects", {"name": "Enrollment"}
+    ).json()
+    bo = next(m for m in tree if m["id"] == module["id"])["businessObjects"][0]
+    tree = admin.send(
+        "POST", f"/api/catalog/business-objects/{bo['id']}/components", {"name": "Election"}
+    ).json()
+    tree = admin.send(
+        "POST",
+        f"/api/catalog/business-objects/{bo['id']}/components",
+        {"name": "Dependent", "mandatory": False},
+    ).json()
+    comps = next(m for m in tree if m["id"] == module["id"])["businessObjects"][0]["components"]
+    assert [(c["name"], c["mandatory"]) for c in comps] == [
+        ("Election", True),
+        ("Dependent", False),
+    ]
+
+    # Reorder, rename, and the delete guards.
+    ids = [comps[1]["id"], comps[0]["id"]]
+    tree = admin.send(
+        "PUT", f"/api/catalog/business-objects/{bo['id']}/components/order", {"ids": ids}
+    ).json()
+    comps = next(m for m in tree if m["id"] == module["id"])["businessObjects"][0]["components"]
+    assert [c["name"] for c in comps] == ["Dependent", "Election"]
+    bad = admin.send(
+        "PUT", f"/api/catalog/business-objects/{bo['id']}/components/order", {"ids": ids[:1]}
+    )
+    assert bad.status_code == 400
+    admin.send("PATCH", f"/api/catalog/components/{ids[0]}", {"name": "Dependant"})
+    assert admin.send("DELETE", f"/api/catalog/modules/{module['id']}").status_code == 409
+    assert admin.send("DELETE", f"/api/catalog/business-objects/{bo['id']}").status_code == 409
+    for cid in ids:
+        assert admin.send("DELETE", f"/api/catalog/components/{cid}").status_code == 204
+    assert admin.send("DELETE", f"/api/catalog/business-objects/{bo['id']}").status_code == 204
+    assert admin.send("DELETE", f"/api/catalog/modules/{module['id']}").status_code == 204
+
+
+def test_component_in_use_cannot_be_deleted(login: Callable[[str], Api]) -> None:
+    admin = login("admin")
+    person = admin.get("/api/catalog").json()[0]["businessObjects"][0]["components"][0]
+    response = admin.send("DELETE", f"/api/catalog/components/{person['id']}")
+    assert response.status_code == 409
+    assert "2 workspaces" in response.json()["detail"]
+    assert "3 rules" in response.json()["detail"]
+
+
+def test_component_nesting(login: Callable[[str], Api]) -> None:
+    admin = login("admin")
+    worker = admin.get("/api/catalog").json()[0]["businessObjects"][0]
+    relationship, terms = worker["components"][1], worker["components"][2]
+    org_component = admin.get("/api/catalog").json()[0]["businessObjects"][1]["components"][0]
+
+    nested = admin.send(
+        "PATCH", f"/api/catalog/components/{terms['id']}", {"parentId": relationship["id"]}
+    )
+    assert nested.status_code == 200
+    comps = {c["id"]: c for c in nested.json()[0]["businessObjects"][0]["components"]}
+    assert comps[terms["id"]]["parentId"] == relationship["id"]
+
+    # No loops, no cross-business-object nesting, parents can't be deleted.
+    loop = admin.send(
+        "PATCH", f"/api/catalog/components/{relationship['id']}", {"parentId": terms["id"]}
+    )
+    assert loop.status_code == 400
+    cross = admin.send(
+        "PATCH", f"/api/catalog/components/{terms['id']}", {"parentId": org_component["id"]}
+    )
+    assert cross.status_code == 400
+    # A name-only change keeps the parent; an explicit null un-nests.
+    renamed = admin.send("PATCH", f"/api/catalog/components/{terms['id']}", {"name": "Work Terms"})
+    kept = {c["id"]: c for c in renamed.json()[0]["businessObjects"][0]["components"]}
+    assert kept[terms["id"]]["parentId"] == relationship["id"]
+    freed = admin.send("PATCH", f"/api/catalog/components/{terms['id']}", {"parentId": None})
+    free = {c["id"]: c for c in freed.json()[0]["businessObjects"][0]["components"]}
+    assert free[terms["id"]]["parentId"] is None
+
+
+def test_modules_reorder(login: Callable[[str], Api]) -> None:
+    admin = login("admin")
+    ids = [m["id"] for m in admin.get("/api/catalog").json()]
+    reordered = admin.send("PUT", "/api/catalog/modules/order", {"ids": list(reversed(ids))}).json()
+    assert [m["id"] for m in reordered] == list(reversed(ids))
+
+
+# -------------------------------------------------------------- workspaces
+def test_analyst_lists_only_their_workspaces(login: Callable[[str], Api]) -> None:
+    analyst = login("user")
+    assert names(analyst.get("/api/workspaces").json()) == [
+        "ACME UAT Migration",
+        "ACME Prod Cutover",
+    ]
+    stark = next(
+        w for w in login("admin").get("/api/workspaces").json() if w["name"] == "Stark Sandbox"
+    )
+    assert analyst.get(f"/api/workspaces/{stark['id']}").status_code == 404
+
+
+def test_create_clone_restructure_and_delete_workspace(
+    login: Callable[[str], Api], identity_db: Session
+) -> None:
+    admin = login("admin")
+    source = admin.get("/api/workspaces").json()[0]  # ACME UAT Migration, 5 rules
+    assert source["ruleCount"] == 5
+    assert sum(source["rulesByComponent"].values()) == 5
+    user_id = next(u["id"] for u in admin.get("/api/users").json() if u["username"] == "Priya")
+
+    clone = admin.send(
+        "POST",
+        "/api/workspaces",
+        {
+            "name": "ACME UAT Rehearsal",
+            "podId": source["podId"],
+            "componentIds": source["componentIds"],
+            "memberIds": [user_id],
+            "cloneFrom": source["id"],
+        },
+    )
+    assert clone.status_code == 201, clone.text
+    clone = clone.json()
+    assert clone["copiedRules"] == 5
+    assert clone["memberIds"] == [user_id]
+    assert "ACME UAT Rehearsal" in names(login("Priya").get("/api/workspaces").json())
+
+    # Keeping only one component detaches the rules on the rest.
+    keep = source["componentIds"][:1]
+    patched = admin.send("PATCH", f"/api/workspaces/{clone['id']}", {"componentIds": keep}).json()
+    assert patched["componentIds"] == keep
+    assert patched["droppedRules"] + patched["ruleCount"] == 5
+
+    assert admin.send("DELETE", f"/api/workspaces/{clone['id']}").status_code == 204
+    assert admin.get(f"/api/workspaces/{clone['id']}").status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("body", "status"),
+    [
+        ({"name": "ACME UAT Migration"}, 409),
+        ({"componentIds": []}, 422),
+        ({"componentIds": [99999]}, 400),
+        ({"podId": 99999}, 400),
+        ({"memberIds": [1]}, 400),  # admin, not an analyst
+    ],
+)
+def test_workspace_validation(
+    login: Callable[[str], Api], body: dict[str, Any], status: int
+) -> None:
+    admin = login("admin")
+    base = admin.get("/api/workspaces").json()[0]
+    request = {
+        "name": "Fresh",
+        "podId": base["podId"],
+        "componentIds": base["componentIds"],
+        **body,
+    }
+    assert admin.send("POST", "/api/workspaces", request).status_code == status
+
+
+# -------------------------------------------------------------------- users
+def test_users_list_joins_identity_and_access(login: Callable[[str], Api]) -> None:
+    users = {u["username"]: u for u in login("admin").get("/api/users").json()}
+    assert users["user"]["role"] == "analyst"
+    assert len(users["user"]["workspaceIds"]) == 2
+    assert len(users["user"]["loadPodIds"]) == 1
+    assert len(users["acme.customer"]["customerPodIds"]) == 3
+    assert users["admin"]["workspaceIds"] == []
+
+
+def test_user_lifecycle(login: Callable[[str], Api], app_db: Session) -> None:
+    admin = login("admin")
+    workspace_id = admin.get("/api/workspaces").json()[0]["id"]
+    created = admin.send(
+        "POST",
+        "/api/users",
+        {"username": "maria", "email": "Maria@Customer.example", "workspaceIds": [workspace_id]},
+    )
+    assert created.status_code == 201, created.text
+    maria = created.json()
+    assert maria["email"] == "maria@customer.example"
+    assert maria["workspaceIds"] == [workspace_id]
+
+    dup = admin.send("POST", "/api/users", {"username": "maria", "email": "other@x.example"})
+    assert dup.status_code == 409
+    no_pods = admin.send(
+        "POST", "/api/users", {"username": "cust", "email": "c@x.example", "role": "customer"}
+    )
+    assert no_pods.status_code == 400
+
+    # Promoting to admin drops per-workspace membership (admins reach all).
+    promoted = admin.send("PATCH", f"/api/users/{maria['id']}", {"role": "admin"}).json()
+    assert promoted["role"] == "admin" and promoted["workspaceIds"] == []
+
+    assert admin.send("DELETE", f"/api/users/{maria['id']}").status_code == 204
+    assert "maria" not in [u["username"] for u in admin.get("/api/users").json()]
+
+
+def test_deactivating_signs_the_person_out(login: Callable[[str], Api], app_db: Session) -> None:
+    analyst = login("user")
+    admin = login("admin")
+    uid = next(u["id"] for u in admin.get("/api/users").json() if u["username"] == "user")
+    assert admin.send("PATCH", f"/api/users/{uid}", {"active": False}).json()["active"] is False
+    assert app_db.scalars(select(AuthSession).where(AuthSession.user_id == uid)).all() == []
+    assert analyst.get("/api/workspaces").status_code == 401
+
+
+def test_admin_cannot_lock_themselves_out(login: Callable[[str], Api]) -> None:
+    admin = login("admin")
+    me = next(u for u in admin.get("/api/users").json() if u["username"] == "admin")
+    assert admin.send("PATCH", f"/api/users/{me['id']}", {"role": "analyst"}).status_code == 409
+    assert admin.send("PATCH", f"/api/users/{me['id']}", {"active": False}).status_code == 409
+    assert admin.send("DELETE", f"/api/users/{me['id']}").status_code == 409
+
+
+# -------------------------------------------------------------------- rules
+def rule_named(api: Api, name: str) -> dict[str, Any]:
+    return next(r for r in api.get("/api/rules").json() if r["name"] == name)
+
+
+def test_rule_workflow_draft_configured_approved(login: Callable[[str], Api]) -> None:
+    analyst, admin = login("user"), login("admin")
+    component = admin.get("/api/catalog").json()[0]["businessObjects"][0]["components"][0]
+    created = analyst.send(
+        "POST",
+        "/api/rules",
+        {
+            "name": "First name present",
+            "componentId": component["id"],
+            "sql": "SELECT line_number FROM stg_person_name WHERE first_name IS NULL",
+        },
+    )
+    assert created.status_code == 201, created.text
+    rule = created.json()
+    assert rule["status"] == "draft" and rule["authorName"] == "user"
+
+    # Approving an untested rule is refused; testing moves it on.
+    assert admin.send("POST", f"/api/rules/{rule['id']}/approve", {}).status_code == 409
+    check = analyst.send("POST", f"/api/rules/{rule['id']}/test").json()
+    assert check["ok"] and check["status"] == "configured"
+    assert check["tables"] == ["stg_person_name"]
+
+    # Sent back with a note, then fixed, tested and approved.
+    assert admin.send("POST", f"/api/rules/{rule['id']}/reject", {"note": ""}).status_code == 400
+    back = admin.send("POST", f"/api/rules/{rule['id']}/reject", {"note": "Trim first"}).json()
+    assert back["status"] == "draft" and back["reviewNote"] == "Trim first"
+    analyst.send("PATCH", f"/api/rules/{rule['id']}", {"sql": "SELECT 1 FROM stg_person_name"})
+    analyst.send("POST", f"/api/rules/{rule['id']}/test")
+    approved = admin.send("POST", f"/api/rules/{rule['id']}/approve", {}).json()
+    assert approved["status"] == "approved" and approved["reviewedBy"] == "admin"
+
+    # Once approved, only an admin may change it; an SQL change resets approval.
+    assert analyst.send("PATCH", f"/api/rules/{rule['id']}", {"name": "x"}).status_code == 403
+    reset = admin.send("PATCH", f"/api/rules/{rule['id']}", {"sql": "SELECT 2 FROM t"}).json()
+    assert reset["status"] == "draft"
+    wording = admin.send("PATCH", f"/api/rules/{rule['id']}", {"description": "Clearer"}).json()
+    assert wording["status"] == "draft" and wording["description"] == "Clearer"
+
+
+@pytest.mark.parametrize(
+    "sql", ["DELETE FROM stg_person_name", "SELECT 1; DROP TABLE users", "", "not sql at all"]
+)
+def test_unsafe_or_invalid_sql_is_rejected(login: Callable[[str], Api], sql: str) -> None:
+    admin = login("admin")
+    component = admin.get("/api/catalog").json()[0]["businessObjects"][0]["components"][0]
+    body = {"name": "Bad", "componentId": component["id"], "sql": sql}
+    assert admin.send("POST", "/api/rules", body).status_code == 400
+
+
+def test_only_the_author_edits_a_draft(login: Callable[[str], Api]) -> None:
+    rule = rule_named(login("admin"), "Assignment number format")  # configured, by user
+    assert (
+        login("Priya").send("PATCH", f"/api/rules/{rule['id']}", {"name": "x"}).status_code == 403
+    )
+    assert login("user").send("PATCH", f"/api/rules/{rule['id']}", {"name": "y"}).status_code == 200
+
+
+def test_built_in_rules_cannot_be_deleted(login: Callable[[str], Api]) -> None:
+    admin = login("admin")
+    common = next(r for r in admin.get("/api/rules").json() if r["scope"] == "common")
+    assert admin.send("DELETE", f"/api/rules/{common['id']}").status_code == 409
+    assert admin.send("PATCH", f"/api/rules/{common['id']}", {"sql": "SELECT 1"}).status_code == 409
+
+
+def test_rule_usage_counts(login: Callable[[str], Api]) -> None:
+    assert rule_named(login("admin"), "Person Number Required")["usage"] == 2
+
+
+# ----------------------------------------------------------------- overview
+def test_overview_counts(login: Callable[[str], Api], app_db: Session) -> None:
+    overview = login("admin").get("/api/overview").json()
+    assert overview["workspaces"] == len(SEED["workspaces"])
+    assert overview["pods"] == len(SEED["pods"])
+    assert overview["rules"] == len(SEED["rules"])
+    assert overview["rulesAwaitingApproval"] == sum(
+        r["status"] == "configured" for r in SEED["rules"]
+    )
+    assert overview["podsWithoutCredentials"] == sum(not p.get("oracleUser") for p in SEED["pods"])
+    assert len(app_db.scalars(select(Workspace)).all()) == overview["workspaces"]

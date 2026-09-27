@@ -69,9 +69,10 @@ def settings() -> Settings:
     return Settings(env="test", auth_mode="dev", cookie_secure=False, user_cache_seconds=0)
 
 
-def _scope(maker: sessionmaker[Session]) -> Callable[[], Iterator[Session]]:
+def _scope(maker: sessionmaker[Session], opened: list[Session]) -> Callable[[], Iterator[Session]]:
     def dependency() -> Iterator[Session]:
         session = maker()
+        opened.append(session)
         try:
             yield session
             session.commit()
@@ -87,18 +88,25 @@ def _scope(maker: sessionmaker[Session]) -> Callable[[], Iterator[Session]]:
 @pytest.fixture
 def make_client(
     engines: dict[migrate.Tree, Engine], app_db: Session, identity_db: Session
-) -> Callable[[Settings], TestClient]:
+) -> Iterator[Callable[[Settings], TestClient]]:
+    opened: list[Session] = []
+
     def build(settings: Settings) -> TestClient:
         app: FastAPI = create_app(settings)
         app.dependency_overrides[get_db] = _scope(
-            sessionmaker(bind=engines["app"], expire_on_commit=False)
+            sessionmaker(bind=engines["app"], expire_on_commit=False), opened
         )
         app.dependency_overrides[get_identity_db] = _scope(
-            sessionmaker(bind=engines["identity"], expire_on_commit=False)
+            sessionmaker(bind=engines["identity"], expire_on_commit=False), opened
         )
         return TestClient(app)
 
-    return build
+    yield build
+    # A request that crashed may not have finalised its session yet; release
+    # every one now so SQLite's lock can't leak into the next test's teardown.
+    for session in opened:
+        session.rollback()
+        session.close()
 
 
 @pytest.fixture

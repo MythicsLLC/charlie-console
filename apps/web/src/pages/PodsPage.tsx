@@ -1,0 +1,303 @@
+/* Pods: one per customer environment. Administrators register, test, edit
+ * and delete them; analysts see the pods they may load reference data from.
+ * Loading lookups, mandatory fields and misc setup needs the Oracle
+ * integration (Phase 4); the tiles are shown, with that reason, until then. */
+
+import { Badge, Button, ConfirmModal, EmptyNote, Modal, PageHeader, StatePill } from '@charlie/ui';
+import { useState, type FormEvent } from 'react';
+
+import { useSignedIn } from '../api/auth';
+import {
+  useCreatePod,
+  useDeletePod,
+  usePods,
+  useTestPod,
+  useUpdatePod,
+  type Pod,
+  type PodEnv,
+  type PodInput,
+} from '../api/core';
+import { plural, relTime } from '../lib/format';
+import { PageState } from '../lib/Loading';
+import { quietly, useRun } from '../lib/useRun';
+
+const ENVIRONMENTS: PodEnv[] = ['Production', 'UAT', 'Development', 'Test'];
+const PHASE_4 = 'Loading from a pod arrives with the Oracle integration (Phase 4)';
+const PHASE_2 = 'Transformation files arrive with Customer Data uploads (Phase 2)';
+
+function PodForm({ pod, onClose }: { pod?: Pod; onClose: () => void }) {
+  const create = useCreatePod();
+  const update = useUpdatePod();
+  const run = useRun();
+  const [form, setForm] = useState<PodInput & { name: string }>({
+    name: pod?.name ?? '',
+    customer: pod?.customer ?? '',
+    env: pod?.env ?? 'UAT',
+    baseUrl: pod?.baseUrl ?? '',
+    serviceAccount: pod?.serviceAccount ?? '',
+  });
+  const set = (field: keyof typeof form) => (e: { target: { value: string } }) =>
+    setForm({ ...form, [field]: e.target.value });
+  const busy = create.isPending || update.isPending;
+
+  function submit(event?: FormEvent) {
+    event?.preventDefault();
+    const { name, ...rest } = form;
+    quietly(
+      run(
+        () => (pod ? update.mutateAsync({ id: pod.id, ...rest }) : create.mutateAsync({ name, ...rest })),
+        pod ? `Saved ${pod.name}` : `Added ${name.trim().toUpperCase()}`,
+      ).then(onClose),
+    );
+  }
+
+  return (
+    <Modal
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={pod ? `Edit ${pod.name}` : 'Add pod'}
+      foot={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={() => submit()} disabled={busy}>
+            {pod ? 'Save pod' : 'Add pod'}
+          </Button>
+        </>
+      }
+    >
+      <form className="form-grid" onSubmit={submit}>
+        <div className="form-field">
+          <label htmlFor="pod_name">Pod code</label>
+          <input
+            id="pod_name"
+            value={form.name}
+            onChange={set('name')}
+            placeholder="ACME-UAT"
+            disabled={!!pod}
+            autoFocus
+          />
+        </div>
+        <div className="form-field">
+          <label htmlFor="pod_env">Environment</label>
+          <select id="pod_env" value={form.env} onChange={set('env')}>
+            {ENVIRONMENTS.map((env) => (
+              <option key={env}>{env}</option>
+            ))}
+          </select>
+        </div>
+        <div className="form-field full">
+          <label htmlFor="pod_customer">Customer</label>
+          <input id="pod_customer" value={form.customer} onChange={set('customer')} placeholder="ACME Corporation" />
+        </div>
+        <div className="form-field full">
+          <label htmlFor="pod_url">HCM endpoint</label>
+          <input
+            id="pod_url"
+            value={form.baseUrl}
+            onChange={set('baseUrl')}
+            placeholder="https://acme-uat.fa.oraclecloud.com"
+          />
+        </div>
+        <div className="form-field full">
+          <label htmlFor="pod_user">Service account</label>
+          <input id="pod_user" value={form.serviceAccount} onChange={set('serviceAccount')} placeholder="SVC_HDL_UAT" />
+        </div>
+        <div className="form-field full">
+          <label htmlFor="pod_pass">Password</label>
+          <input id="pod_pass" type="password" disabled placeholder="stored in the vault — arrives in Phase 4" />
+          <span className="field-hint">
+            Service-account passwords are kept only in the vault, never in the database. Until the vault is connected,
+            no password is taken here.
+          </span>
+        </div>
+        <button type="submit" hidden />
+      </form>
+    </Modal>
+  );
+}
+
+function RefTile({ label, pod, reason }: { label: string; pod: Pod; reason: string }) {
+  return (
+    <div className="ref-tile">
+      <div className="ref-head">
+        <span className="ref-label">{label}</span>
+      </div>
+      <div className="ref-meta">{pod.serviceAccount ? 'Not loaded yet' : 'Needs a service account'}</div>
+      <Button size="sm" variant="primary" blockedReason={reason}>
+        Load {label.toLowerCase()}
+      </Button>
+    </div>
+  );
+}
+
+function PodCard({
+  pod,
+  admin,
+  onEdit,
+  onDelete,
+}: {
+  pod: Pod;
+  admin: boolean;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  const test = useTestPod();
+  const run = useRun();
+  return (
+    <article className="pod-card">
+      <header className="pod-head">
+        <div className="pod-id">
+          <h2 className="pod-name">{pod.name}</h2>
+          <Badge>{pod.env}</Badge>
+          <span className="dim">{pod.customer}</span>
+        </div>
+        {admin && (
+          <div className="pod-tools">
+            <StatePill label={pod.status} />
+            <Button
+              size="sm"
+              disabled={test.isPending}
+              blockedReason={pod.baseUrl ? undefined : 'Add the HCM endpoint first'}
+              onClick={() =>
+                quietly(
+                  run(
+                    () => test.mutateAsync(pod.id),
+                    (p) => (p.status === 'Connected' ? `${p.name} answered` : `${p.name} did not answer`),
+                  ),
+                )
+              }
+            >
+              {test.isPending ? 'Testing…' : 'Test'}
+            </Button>
+            <Button size="sm" onClick={onEdit}>
+              Edit
+            </Button>
+            <Button size="sm" variant="danger" onClick={onDelete}>
+              Delete
+            </Button>
+          </div>
+        )}
+      </header>
+      {admin && (
+        <div className="pod-meta">
+          <span className="mono">{pod.baseUrl || 'no endpoint yet'}</span>
+          {pod.serviceAccount && (
+            <span>
+              {pod.serviceAccount}
+              {pod.secretSet ? '' : ' (no password)'}
+            </span>
+          )}
+          <span>{plural(pod.workspaceCount, 'workspace')}</span>
+          <span>{pod.checkedAt ? `Checked ${relTime(pod.checkedAt)}` : 'Never tested'}</span>
+        </div>
+      )}
+      {!pod.serviceAccount && (
+        <div className="pod-note">
+          {admin
+            ? 'No service account yet. Add one with Edit before anything can load from this pod.'
+            : "This pod isn't ready to load from yet. An administrator needs to add a service account."}
+        </div>
+      )}
+      <div className="ref-grid">
+        <RefTile label="Lookups" pod={pod} reason={PHASE_4} />
+        <RefTile label="Mandatory fields" pod={pod} reason={PHASE_4} />
+        {admin && (
+          <>
+            <div className="ref-tile">
+              <div className="ref-head">
+                <span className="ref-label">Miscellaneous setup</span>
+              </div>
+              <div className="ref-meta">Action codes and status mapping are not set up yet</div>
+              <Button size="sm" variant="primary" blockedReason={PHASE_4}>
+                Miscellaneous setup
+              </Button>
+            </div>
+            <div className="ref-tile">
+              <div className="ref-head">
+                <span className="ref-label">Transformation file</span>
+              </div>
+              <div className="ref-meta">No transformation file uploaded yet</div>
+              <Button size="sm" variant="primary" blockedReason={PHASE_2}>
+                Upload transformation file
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+    </article>
+  );
+}
+
+export function PodsPage() {
+  const me = useSignedIn();
+  const admin = me.role === 'admin';
+  const pods = usePods();
+  const remove = useDeletePod();
+  const run = useRun();
+  const [editing, setEditing] = useState<Pod | 'new' | null>(null);
+  const [deleting, setDeleting] = useState<Pod | null>(null);
+
+  if (!pods.data) return <PageState error={pods.error} />;
+  const shown = admin ? pods.data : pods.data.filter((p) => p.canLoad);
+
+  return (
+    <div className="page">
+      <PageHeader
+        title="Pods"
+        intro={
+          admin
+            ? 'Customer environments, and the reference data pulled from each.'
+            : 'Load lookups and mandatory fields for your pods.'
+        }
+        actions={
+          admin && (
+            <Button variant="primary" onClick={() => setEditing('new')}>
+              + Add pod
+            </Button>
+          )
+        }
+      />
+      {shown.length ? (
+        <div className="pod-list">
+          {shown.map((pod) => (
+            <PodCard
+              key={pod.id}
+              pod={pod}
+              admin={admin}
+              onEdit={() => setEditing(pod)}
+              onDelete={() => setDeleting(pod)}
+            />
+          ))}
+        </div>
+      ) : (
+        <EmptyNote
+          action={
+            admin && (
+              <Button variant="primary" onClick={() => setEditing('new')}>
+                + Add pod
+              </Button>
+            )
+          }
+        >
+          {admin
+            ? 'No pods yet. Add one to start loading lookups and mandatory fields.'
+            : 'No pods are assigned to you yet. Ask an administrator to give you access to a pod.'}
+        </EmptyNote>
+      )}
+
+      {editing && <PodForm pod={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
+      {deleting && (
+        <ConfirmModal
+          open
+          onOpenChange={(open) => !open && setDeleting(null)}
+          title="Delete pod"
+          confirmLabel="Delete pod"
+          danger
+          onConfirm={() => run(() => remove.mutateAsync(deleting.id), `Deleted ${deleting.name}`)}
+        >
+          Delete <b>{deleting.name}</b> ({deleting.customer})? Workspaces that use it must be moved or deleted first.
+        </ConfirmModal>
+      )}
+    </div>
+  );
+}

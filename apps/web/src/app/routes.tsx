@@ -2,13 +2,30 @@
  * by the page's roles: a role that may not open a page is sent home. */
 
 import { EmptyNote, Panel } from '@charlie/ui';
+import type { ComponentType } from 'react';
 import { Navigate, Outlet, useParams, type RouteObject } from 'react-router';
 
-import { useMe, type Me } from '../api/auth';
+import { useMe, useSignedIn } from '../api/auth';
+import { HdlLibraryPage } from '../pages/HdlLibraryPage';
 import { LoginPage } from '../pages/LoginPage';
+import { OverviewPage } from '../pages/OverviewPage';
 import { PlaceholderPage } from '../pages/PlaceholderPage';
+import { PodsPage } from '../pages/PodsPage';
+import { RulesPage } from '../pages/RulesPage';
+import { UsersPage } from '../pages/UsersPage';
+import { WorkspacesPage } from '../pages/WorkspacesPage';
 import { homeFor, PAGES, type PageDef } from './pages';
 import { Shell, type RouteHandle } from './Shell';
+
+/** Pages built so far; the rest show their roadmap phase. */
+const BUILT: Record<string, ComponentType> = {
+  overview: OverviewPage,
+  workspaces: WorkspacesPage,
+  pods: PodsPage,
+  users: UsersPage,
+  'hdl-library': HdlLibraryPage,
+  rules: RulesPage,
+};
 
 /** Extra path segments a page accepts, per §B3. */
 const DETAIL_ROUTES: Record<string, string> = {
@@ -32,16 +49,13 @@ function RequireSession() {
   return <Shell me={me.data} />;
 }
 
-function useSignedIn(): Me {
-  const me = useMe();
-  if (!me.data) throw new Error('Rendered outside RequireSession');
-  return me.data;
-}
-
-function Guarded({ page }: { page: PageDef }) {
+function Guarded({ page, detail }: { page: PageDef; detail?: boolean }) {
   const me = useSignedIn();
   if (!page.roles.includes(me.role)) return <Navigate to={homeFor(me.role)} replace />;
-  return <PlaceholderPage page={page} me={me} />;
+  const Built = detail ? undefined : BUILT[page.id];
+  // A detail route (an opened workspace, one upload's logs) is its own phase.
+  const shown = detail && page.id === 'workspaces' ? { ...page, phase: 2 } : page;
+  return Built ? <Built /> : <PlaceholderPage page={shown} me={me} />;
 }
 
 function Home() {
@@ -75,7 +89,7 @@ export const routes: RouteObject[] = [
           element: <Outlet />,
           children: [
             { index: true, element: <Guarded page={page} />, handle },
-            ...(detail ? [{ path: detail, element: <Guarded page={page} />, handle }] : []),
+            ...(detail ? [{ path: detail, element: <Guarded page={page} detail />, handle }] : []),
           ],
         };
       }),

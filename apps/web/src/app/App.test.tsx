@@ -23,6 +23,61 @@ const USERS: Record<string, Me> = {
   },
 };
 
+const FIXTURES: Record<string, unknown> = {
+  '/api/workspaces': [
+    {
+      id: 1,
+      name: 'ACME UAT Migration',
+      podId: 2,
+      componentIds: [1, 2],
+      memberIds: [2],
+      ruleCount: 1,
+      rulesByComponent: { '1': 1 },
+      createdAt: '2026-09-01T00:00:00Z',
+    },
+  ],
+  '/api/pods': [
+    {
+      id: 2,
+      name: 'ACME-UAT',
+      customer: 'ACME Corporation',
+      env: 'UAT',
+      baseUrl: 'https://acme-uat.fa.oraclecloud.com',
+      serviceAccount: 'SVC_HDL_UAT',
+      secretSet: false,
+      status: 'Connected',
+      checkedAt: null,
+      workspaceCount: 1,
+      canLoad: true,
+    },
+  ],
+  '/api/users': [
+    {
+      id: 1,
+      username: 'admin',
+      displayName: 'admin',
+      email: 'admin@charlie.local',
+      role: 'admin',
+      active: true,
+      ssoLinked: false,
+      workspaceIds: [],
+      loadPodIds: [],
+      customerPodIds: [],
+    },
+  ],
+  '/api/catalog': [],
+  '/api/rules': [],
+  '/api/overview': {
+    workspaces: 1,
+    pods: 1,
+    podsWithoutCredentials: 0,
+    rules: 0,
+    rulesUnused: 0,
+    rulesAwaitingApproval: 0,
+    runs: 0,
+  },
+};
+
 let session: Me | null;
 let calls: Array<{ method: string; path: string; headers: Record<string, string>; body: unknown }>;
 
@@ -54,6 +109,7 @@ function fakeApi(input: RequestInfo | URL, init?: RequestInit): Promise<Response
     if (session) session = { ...session, theme: (body as { theme: Me['theme'] }).theme };
     return Promise.resolve(json(body));
   }
+  if (method === 'GET' && path in FIXTURES) return Promise.resolve(json(FIXTURES[path]));
   return Promise.resolve(json({ detail: 'Not found' }, 404));
 }
 

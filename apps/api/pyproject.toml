@@ -12,6 +12,7 @@ dependencies = [
     "psycopg[binary]>=3.3.6",
     "pydantic-settings>=2.15.0",
     "sqlalchemy>=2",
+    "sqlglot>=30.20.0",
     "uvicorn[standard]>=0.54.0",
 ]
 
