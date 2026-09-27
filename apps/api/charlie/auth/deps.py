@@ -6,47 +6,73 @@ what these refuse; it never decides access on its own.
 
 import secrets
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Annotated
 
 from fastapi import Cookie, Depends, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
+from charlie.auth.directory import Account, UserDirectory
 from charlie.auth.sessions import COOKIE_NAME, load_session
-from charlie.db import get_db
-from charlie.models import AuthSession, Role, User
+from charlie.db import get_db, get_identity_db
+from charlie.models import AuthSession, Role
 
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 Db = Annotated[Session, Depends(get_db)]
+IdentityDb = Annotated[Session, Depends(get_identity_db)]
 
 
-def current_session(
+def get_directory(request: Request) -> UserDirectory:
+    directory: UserDirectory = request.app.state.directory
+    return directory
+
+
+Directory = Annotated[UserDirectory, Depends(get_directory)]
+
+
+@dataclass(frozen=True)
+class Principal:
+    session: AuthSession
+    account: Account
+
+
+def current_principal(
     request: Request,
     db: Db,
+    identity_db: IdentityDb,
+    directory: Directory,
     token: Annotated[str | None, Cookie(alias=COOKIE_NAME)] = None,
     csrf: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
-) -> AuthSession:
+) -> Principal:
     session = load_session(db, token)
     if session is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to continue")
+    account = directory.get(identity_db, session.user_id)
+    if account is None or not account.active:
+        db.delete(session)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to continue")
     if request.method in UNSAFE_METHODS and not (
         csrf and secrets.compare_digest(csrf, session.csrf_token)
     ):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Missing or invalid CSRF token")
-    return session
+    return Principal(session, account)
 
 
-def current_user(session: Annotated[AuthSession, Depends(current_session)]) -> User:
-    return session.user
+CurrentPrincipal = Annotated[Principal, Depends(current_principal)]
 
 
-CurrentUser = Annotated[User, Depends(current_user)]
+def current_user(principal: CurrentPrincipal) -> Account:
+    return principal.account
 
 
-def require_roles(*roles: Role) -> Callable[[User], User]:
+CurrentUser = Annotated[Account, Depends(current_user)]
+
+
+def require_roles(*roles: Role) -> Callable[[Account], Account]:
     allowed = set(roles)
 
-    def check(user: CurrentUser) -> User:
+    def check(user: CurrentUser) -> Account:
         if user.role not in allowed:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Your role cannot do this")
         return user

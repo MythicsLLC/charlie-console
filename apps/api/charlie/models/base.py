@@ -17,7 +17,15 @@ def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
-class Base(DeclarativeBase):
+class AppBase(DeclarativeBase):
+    """Tables in the server's own PostgreSQL (migrations/app)."""
+
+    metadata = MetaData(naming_convention=NAMING)
+
+
+class IdentityBase(DeclarativeBase):
+    """Tables in Neon (migrations/identity)."""
+
     metadata = MetaData(naming_convention=NAMING)
 
 

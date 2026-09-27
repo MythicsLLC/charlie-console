@@ -9,4 +9,6 @@ decision is changed by a new ADR that supersedes the old one, never by editing i
 | [0002](0002-authentication-and-sessions.md) | Authentication, sessions and CSRF | Accepted |
 | [0003](0003-ui-clone-approach.md) | Rebuilding the mockup's UI | Accepted |
 | [0004](0004-branches-and-promotion.md) | Branches and promotion to prod | Accepted |
+| [0005](0005-identity-in-neon-data-on-the-server.md) | Identity in Neon, customer data on the server | Accepted |
+| [0006](0006-self-hosted-deployment.md) | Self-hosted deployment on one Linux server | Accepted |
 | — | Job runner (Arq or Celery) | Open: decide in Phase 4 |

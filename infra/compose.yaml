@@ -1,12 +1,16 @@
-# Local stack: docker compose -f infra/compose.yaml up --build
-# Web on http://localhost:8080 (API behind it at /api). For hot reload, run
-# only the data services (`up postgres redis minio`) and use `pnpm dev` and
-# `uv run uvicorn` instead; see README.md.
-name: charlie
+# Local development stack: docker compose -f infra/compose.yaml up --build
+# Web on http://localhost:8080 (API behind it at /api).
+#
+# For hot reload, run only the database (`up -d postgres`) and use `pnpm dev`
+# and `uv run uvicorn` instead; see README.md. The production stack, with
+# HTTPS, Neon and backups, is infra/prod/compose.yaml.
+name: charlie-local
 
 x-api-env: &api-env
   ENV: local
   DATABASE_URL: postgresql+psycopg://charlie:charlie@postgres:5432/charlie
+  # Stands in for Neon locally: a second database on the same server.
+  IDENTITY_DATABASE_URL: postgresql+psycopg://charlie:charlie@postgres:5432/charlie_identity
   AUTH_MODE: dev
   COOKIE_SECURE: 'false'
   WEB_ORIGIN: http://localhost:8080
@@ -20,53 +24,33 @@ services:
       POSTGRES_PASSWORD: charlie
       POSTGRES_DB: charlie
     ports: ['5432:5432']
-    volumes: [pgdata:/var/lib/postgresql/data]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U charlie']
       interval: 2s
       retries: 30
 
-  # Used from Phase 3/4 (job queue for HDL polling and report runs).
-  redis:
-    image: redis:7-alpine
-    ports: ['6379:6379']
-
-  # S3-compatible stand-in for OCI Object Storage (workbooks, .dat files).
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address :9001
-    environment:
-      MINIO_ROOT_USER: charlie
-      MINIO_ROOT_PASSWORD: charlie-local
-    ports: ['9000:9000', '9001:9001']
-    volumes: [miniodata:/data]
-
-  # Migrations run as their own step before the API starts (§9).
+  # Migrations run as their own step before the API starts (plan §9).
   migrate:
+    image: charlie-api:local
     build: { context: .., dockerfile: infra/docker/api.Dockerfile }
     environment: *api-env
-    command: ['sh', '-c', 'alembic upgrade head && python -m charlie.seed']
+    command: ['sh', '-c', 'python -m charlie.migrate && python -m charlie.seed']
     volumes: ['../mockup/data:/seed:ro']
     depends_on:
       postgres: { condition: service_healthy }
 
   api:
-    build: { context: .., dockerfile: infra/docker/api.Dockerfile }
+    image: charlie-api:local
     environment: *api-env
+    volumes: [files:/data/files]
     depends_on:
       migrate: { condition: service_completed_successfully }
-    healthcheck:
-      test:
-        [
-          'CMD',
-          'python',
-          '-c',
-          "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health/ready')",
-        ]
-      interval: 5s
-      retries: 20
 
   web:
+    image: charlie-web:local
     build: { context: .., dockerfile: infra/docker/web.Dockerfile }
     ports: ['8080:8080']
     depends_on:
@@ -74,4 +58,4 @@ services:
 
 volumes:
   pgdata:
-  miniodata:
+  files:

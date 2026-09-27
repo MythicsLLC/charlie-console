@@ -1,0 +1,99 @@
+# Running Charlie on the server
+
+Everything here runs from this folder (`infra/prod`) through `./deploy.sh`.
+The design is in [ADR 0005](../../docs/adr/0005-identity-in-neon-data-on-the-server.md)
+(databases) and [ADR 0006](../../docs/adr/0006-self-hosted-deployment.md)
+(deployment).
+
+## What you need
+
+- **A Linux server** with Docker Engine 24+ and the Compose plugin; 2 vCPU,
+  4 GB RAM and 40 GB of disk to start.
+  - Put `/var/lib/docker` and the backup folder on encrypted disks, because
+    workbooks contain personal data.
+- **A DNS name** (for example `charlie.mythics.com`) whose A/AAAA record
+  points at the server.
+- **Firewall:**
+  - inbound: **80 and 443** only, plus SSH for you;
+  - outbound: HTTPS to `ghcr.io`, Neon, your IdP and Let's Encrypt, and
+    later to the customers' Oracle pods.
+- **A Neon project** with a database for identity (for example
+  `charlie_identity`). Copy its *direct* connection string.
+- **An OIDC app** in your IdP (Entra ID or Okta), with the redirect URI
+  `https://<your domain>/api/auth/callback`.
+- **A GitHub token** with `read:packages`, so the server can pull the private
+  images.
+
+## First install
+
+```bash
+git clone https://github.com/MythicsLLC/charlie-console.git /opt/charlie
+cd /opt/charlie/infra/prod
+./deploy.sh init            # creates .env (mode 600) with generated secrets
+nano .env                   # CHARLIE_DOMAIN, ACME_EMAIL, IDENTITY_DATABASE_URL, OIDC_*
+docker login ghcr.io        # user: your GitHub name; password: the read:packages token
+./deploy.sh up              # pulls the prod images, migrates both databases, starts
+./deploy.sh users add venkat venkataraman.tb@mythics.com admin "Venkataraman TB"
+```
+
+Open `https://<your domain>` and sign in with SSO. The first sign-in links
+your IdP account to the user you added, matched by email.
+
+## Everyday operations
+
+| Task | Command |
+| --- | --- |
+| Deploy the latest promoted build | `git pull && ./deploy.sh up` |
+| What's running, and is it healthy | `./deploy.sh status` |
+| Follow logs | `./deploy.sh logs api` (or `web`, `caddy`, `postgres`, `backup`, `migrate`) |
+| People | `./deploy.sh users list` / `add` / `role <u> analyst` / `deactivate <u>` |
+| Backup now | `./deploy.sh backup` |
+| List backups | `./deploy.sh backups` |
+| Roll back to an earlier build | `./deploy.sh rollback sha-<commit>` (the commit ids are in GitHub → Actions → Promote) |
+| Stop everything (data is kept) | `./deploy.sh down` |
+
+`git pull` only updates this folder's scripts and Compose file. The
+application itself comes from the images. A deploy runs the migrations
+first; if they fail, the old containers keep serving.
+
+## Backups
+
+- **What:** every night after `BACKUP_HOUR` (UTC), `backups/<stamp>/` receives:
+  - `charlie.dump`: the local database (sessions and all customer data);
+  - `files.tar.gz`: uploaded workbooks and generated `.dat` files;
+  - `identity.dump`: a copy of the Neon identity data;
+  - `SHA256SUMS`: checksums for the files above.
+- **Retention:** `BACKUP_KEEP_DAYS` (14) days.
+- **Off-site copies:** backups on the same disk don't survive losing the
+  server. Copy the folder off the server every night, for example with a
+  host cron job:
+  `rclone sync /opt/charlie/infra/prod/backups remote:charlie-backups`
+- **Restore:** `./deploy.sh restore <stamp>`.
+  - It checks the checksums, stops the app, restores the database and files,
+    then starts the app again.
+  - It asks you to type the stamp to confirm.
+  - Identity data lives in Neon: use Neon's point-in-time restore, or load
+    `identity.dump` into a Neon branch.
+- **Drills:** every promotion to `prod` runs a backup, damage and restore
+  drill in CI. Repeat one on the server each quarter.
+
+## When things go wrong
+
+| Symptom | Check |
+| --- | --- |
+| Site down, certificate errors | `./deploy.sh logs caddy`. DNS must point here and ports 80 and 443 must be open. Certificates live in the `caddy_data` volume; never delete it. |
+| "Could not reach the API" | `./deploy.sh status`, then `./deploy.sh logs api` |
+| Deploy stuck at "waiting" | `./deploy.sh logs migrate`: a failed migration stops the API from starting |
+| Nobody can sign in, but signed-in users are fine | Neon is unreachable: `curl https://<domain>/api/health/identity`. Signed-in users keep working from the cache. Check the Neon status page and `IDENTITY_DATABASE_URL`. |
+| "Your account has not been given access" | Add them: `./deploy.sh users add …` with the email their IdP reports |
+| Disk filling up | `docker system df`; logs are capped at 100 MB per service; check `backups/` retention |
+
+## Changing secrets
+
+- **`SESSION_SECRET`:** edit `.env`, then `./deploy.sh up`. Only people
+  midway through signing in are affected.
+- **`POSTGRES_PASSWORD`:** change it inside PostgreSQL first, then edit
+  `.env` and run `./deploy.sh up`:
+  `docker compose exec postgres psql -U charlie -c "ALTER USER charlie PASSWORD '<new hex>'"`
+- **Neon password:** rotate it in the Neon console, update
+  `IDENTITY_DATABASE_URL`, then run `./deploy.sh up`.

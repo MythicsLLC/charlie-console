@@ -8,7 +8,7 @@ HCM Data Loader (HDL).
 | [`apps/api`](apps/api) | FastAPI app: auth, RBAC, database models and migrations |
 | [`apps/web`](apps/web) | React + TypeScript app (Vite) |
 | [`packages/ui`](packages/ui) | Design tokens and components cloned from the mockup's light theme |
-| [`infra`](infra) | Dockerfiles, nginx and the local Compose stack |
+| [`infra`](infra) | Dockerfiles, nginx, the local Compose stack, and [`infra/prod`](infra/prod): the server deployment |
 | [`e2e`](e2e) | Playwright end-to-end suite (the gate for promoting to `prod`) |
 | [`docs/PRODUCTION_PLAN.md`](docs/PRODUCTION_PLAN.md) | The plan for the production app. Part B is the exact UI spec. |
 | [`docs/adr`](docs/adr) | Architecture decision records |
@@ -30,13 +30,14 @@ PostgreSQL).
 pnpm install
 (cd apps/api && uv sync)
 
-# PostgreSQL (plus Redis and MinIO for later phases)
-docker compose -f infra/compose.yaml up -d postgres redis minio
+# PostgreSQL, with both databases: charlie (this server's data) and
+# charlie_identity (standing in for Neon)
+docker compose -f infra/compose.yaml up -d postgres
 
-# API on :8000: migrate, load the demo accounts, run with reload
+# API on :8000: migrate both databases, load the demo accounts, run with reload
 cd apps/api
 cp ../../.env.example .env
-uv run alembic upgrade head
+uv run python -m charlie.migrate
 uv run python -m charlie.seed
 uv run uvicorn charlie.main:app --reload --port 8000
 
@@ -64,6 +65,22 @@ cd apps/api && uv run ruff check . && uv run ruff format --check . && uv run myp
 The API tests use SQLite by default. Set `TEST_DATABASE_URL` to run them
 against PostgreSQL, as CI does.
 
+## Where data lives
+
+- **Neon** holds identity only: users, roles, SSO links and preferences
+  (`IDENTITY_DATABASE_URL`).
+- **The server's own PostgreSQL** holds sessions and all customer data
+  (`DATABASE_URL`).
+- **Uploaded files** stay on the server's disk.
+
+See [ADR 0005](docs/adr/0005-identity-in-neon-data-on-the-server.md).
+
+## Deploying to the server
+
+See **[infra/prod/README.md](infra/prod/README.md)**. In short:
+`./deploy.sh init`, fill in `.env`, then `./deploy.sh up`. HTTPS, migrations,
+nightly backups and restores are handled for you.
+
 ## Branches and releases
 
 | Branch | What it holds |
@@ -74,9 +91,15 @@ against PostgreSQL, as CI does.
 Every push to `dev` runs [**Promote dev to prod**](.github/workflows/promote.yml):
 
 1. All the CI checks.
-2. A Playwright end-to-end suite against the real Compose stack.
+2. The production images are built once and pushed to GHCR as `sha-<commit>`.
+3. Those images run in the **production** Compose stack, started by
+   `deploy.sh` exactly as on the server (HTTPS included). On that stack:
+   - the Playwright suite runs;
+   - a backup, damage and restore drill runs.
 
-If both pass, `prod` is fast-forwarded to that exact commit. See
+If everything passes, the same images are tagged `prod` and the `prod`
+branch is fast-forwarded to that commit. The server then runs
+`./deploy.sh up`. See
 [ADR 0004](docs/adr/0004-branches-and-promotion.md).
 
 Run the end-to-end suite locally against a running stack:

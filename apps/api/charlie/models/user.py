@@ -1,10 +1,11 @@
+"""Identity (Neon): who people are, what role they have, their preferences."""
+
 import enum
-from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, String
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import Boolean, Enum, String
+from sqlalchemy.orm import Mapped, mapped_column
 
-from charlie.models.base import Base, Timestamped
+from charlie.models.base import IdentityBase, Timestamped
 
 
 class Role(enum.StrEnum):
@@ -18,7 +19,7 @@ class Theme(enum.StrEnum):
     dark = "dark"
 
 
-class User(Timestamped, Base):
+class User(Timestamped, IdentityBase):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -31,21 +32,3 @@ class User(Timestamped, Base):
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     # None follows the operating system's preference.
     theme: Mapped[Theme | None] = mapped_column(Enum(Theme, name="theme"))
-
-    sessions: Mapped[list["AuthSession"]] = relationship(
-        back_populates="user", cascade="all, delete-orphan"
-    )
-
-
-class AuthSession(Timestamped, Base):
-    """A signed-in browser. The cookie holds a random token; only its hash is stored."""
-
-    __tablename__ = "auth_sessions"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
-    csrf_token: Mapped[str] = mapped_column(String(64))
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-
-    user: Mapped[User] = relationship(back_populates="sessions")

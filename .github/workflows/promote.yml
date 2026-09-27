@@ -1,14 +1,17 @@
 # The dev -> prod gate.
 #
-# Every push to `dev` runs the full test suite against the exact commit that
-# was pushed:
-#   1. checks: lint, types, unit and API tests (on PostgreSQL), build,
-#      dependency audits, image scan (ci.yml);
-#   2. e2e: the real Compose stack (nginx + API + PostgreSQL) driven by
-#      Playwright: sign-in, role access, CSRF, every page in light and dark,
-#      axe accessibility, three viewports.
-# Only if both pass is `prod` fast-forwarded to that commit. `prod` is never
-# rewritten: if it has commits dev doesn't, promotion stops and says so.
+# Every push to `dev` tests the exact commit that was pushed:
+#   1. checks: everything in ci.yml (lint, types, unit and API tests on
+#      PostgreSQL, both migration trees up and down, build, audits, image scan);
+#   2. release candidate: the production images are built once and pushed to
+#      GHCR as sha-<commit>;
+#   3. production stack: those images run with infra/prod/compose.yaml,
+#      started by deploy.sh exactly as on the server (Caddy HTTPS on
+#      localhost, local PostgreSQL, a stand-in for Neon). Then:
+#      - the Playwright suite, over HTTPS;
+#      - a backup, a restore of that backup, and a check that data survived.
+# Only if all of that passes are the same images tagged `prod` and the `prod`
+# branch fast-forwarded to the commit. Nothing is rebuilt after testing.
 name: Promote dev to prod
 
 on:
@@ -24,60 +27,140 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}/charlie
+  CANDIDATE: sha-${{ github.sha }}
+
 jobs:
   checks:
     name: Checks
     uses: ./.github/workflows/ci.yml
 
-  e2e:
-    name: End-to-end (Compose stack)
+  candidate:
+    name: Build release candidate (${{ matrix.image }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        image: [api, web]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Lower-case the image name (GHCR requires it)
+        run: echo "IMAGE=$(echo "$IMAGE_PREFIX-${{ matrix.image }}" | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_ENV"
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: infra/docker/${{ matrix.image }}.Dockerfile
+          push: true
+          tags: ${{ env.IMAGE }}:${{ env.CANDIDATE }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
 
-      - name: Start the stack
-        run: docker compose -f infra/compose.yaml up --build -d
+  production-stack:
+    name: Production stack (E2E, backup and restore)
+    runs-on: ubuntu-latest
+    needs: [candidate]
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    defaults:
+      run:
+        working-directory: infra/prod
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Wait until it serves traffic
+      - name: Configure like a fresh server
         run: |
-          for i in $(seq 1 90); do
-            if curl -fsS http://localhost:8080/api/health/ready >/dev/null; then
-              echo "Ready after ${i}x2s"; exit 0
-            fi
-            sleep 2
-          done
-          echo "Stack did not become ready"; exit 1
+          ./deploy.sh init
+          prefix="$(echo "$IMAGE_PREFIX" | tr '[:upper:]' '[:lower:]')"
+          sed -i \
+            -e "s#^CHARLIE_DOMAIN=.*#CHARLIE_DOMAIN=localhost#" \
+            -e "s#^ACME_EMAIL=.*#ACME_EMAIL=ci@mythics.com#" \
+            -e "s#^CHARLIE_TAG=.*#CHARLIE_TAG=$CANDIDATE#" \
+            -e "s#^CHARLIE_IMAGE_PREFIX=.*#CHARLIE_IMAGE_PREFIX=$prefix#" \
+            -e "s#^ENV=.*#ENV=test#" \
+            -e "s#^AUTH_MODE=.*#AUTH_MODE=dev#" \
+            -e "s#^IDENTITY_DATABASE_URL=.*#IDENTITY_DATABASE_URL=postgresql+psycopg://identity:identity-ci@identity-db:5432/charlie_identity#" \
+            .env
+          cp compose.ci.yaml compose.override.yaml
 
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - name: Deploy
+        run: CURL_INSECURE=1 ./deploy.sh up
+
+      - name: Seed the demo accounts
+        run: docker compose -f compose.yaml -f compose.override.yaml exec -T api python -m charlie.seed - < ../../mockup/data/seed.json
+
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+        working-directory: .
       - run: pnpm --filter @charlie/e2e exec playwright install --with-deps chromium
+        working-directory: .
 
-      - name: Run Playwright
+      - name: Playwright over HTTPS
+        working-directory: .
         run: pnpm --filter @charlie/e2e e2e
         env:
           CI: 'true'
-          E2E_BASE_URL: http://localhost:8080
+          E2E_BASE_URL: https://localhost
+          E2E_IGNORE_HTTPS_ERRORS: '1'
 
-      - name: Stack logs
+      - name: Backup and restore drill
+        run: |
+          set -euo pipefail
+          compose() { docker compose -f compose.yaml -f compose.override.yaml "$@"; }
+          # A marker row that must survive the round trip.
+          compose exec -T postgres psql -U charlie -d charlie -c \
+            "CREATE TABLE drill(v text); INSERT INTO drill VALUES ('before-backup');"
+          ./deploy.sh backup
+          stamp="$(./deploy.sh backups | tail -1)"
+          test -s "backups/$stamp/charlie.dump"
+          test -s "backups/$stamp/files.tar.gz"
+          test -s "backups/$stamp/identity.dump"
+          # Damage the data, then restore.
+          compose exec -T postgres psql -U charlie -d charlie -c "UPDATE drill SET v='damaged';"
+          FORCE=1 CURL_INSECURE=1 ./deploy.sh restore "$stamp"
+          value="$(compose exec -T postgres psql -U charlie -d charlie -tAc 'SELECT v FROM drill')"
+          test "$value" = "before-backup" || { echo "restore did not bring the data back: $value"; exit 1; }
+          curl -fsSk https://localhost/api/health/ready
+
+      - name: Stack status and logs
         if: failure()
-        run: docker compose -f infra/compose.yaml logs --no-color
+        run: |
+          docker compose -f compose.yaml -f compose.override.yaml ps
+          docker compose -f compose.yaml -f compose.override.yaml logs --no-color --tail=300
 
-      - name: Keep the report
+      - name: Keep the Playwright report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report-${{ github.sha }}
           path: e2e/playwright-report
           retention-days: 14
 
   promote:
-    name: Fast-forward prod
-    needs: [checks, e2e]
+    name: Promote to prod
+    needs: [checks, production-stack]
     if: github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     # Add required reviewers to this environment (Settings > Environments) to
@@ -85,12 +168,13 @@ jobs:
     environment: production
     permissions:
       contents: write
+      packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - name: Promote the tested commit
+      - name: Check prod can fast-forward
         env:
           SHA: ${{ github.sha }}
         run: |
@@ -99,9 +183,33 @@ jobs:
             echo "::error::prod has commits that dev does not. Merge prod into dev first; nothing was promoted."
             exit 1
           fi
-          if [ "$(git rev-parse origin/prod)" = "$SHA" ]; then
-            echo "prod is already at $SHA"; exit 0
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Tag the tested images as prod
+        run: |
+          prefix="$(echo "$IMAGE_PREFIX" | tr '[:upper:]' '[:lower:]')"
+          for image in api web; do
+            docker buildx imagetools create \
+              --tag "$prefix-$image:prod" "$prefix-$image:$CANDIDATE"
+          done
+
+      - name: Fast-forward the prod branch
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          if [ "$(git rev-parse origin/prod)" != "$SHA" ]; then
+            git push origin "$SHA:refs/heads/prod"
           fi
-          git push origin "$SHA:refs/heads/prod"
-          echo "### Promoted to prod" >> "$GITHUB_STEP_SUMMARY"
-          echo "\`$(git log -1 --format='%h %s' "$SHA")\`" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "### Promoted to prod"
+            echo "\`$(git log -1 --format='%h %s' "$SHA")\`"
+            echo
+            echo "Images: \`charlie-api:prod\` and \`charlie-web:prod\` (= \`$CANDIDATE\`)."
+            echo "On the server: \`cd infra/prod && ./deploy.sh up\`"
+          } >> "$GITHUB_STEP_SUMMARY"

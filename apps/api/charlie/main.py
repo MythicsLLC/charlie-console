@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable
 from fastapi import FastAPI, Request, Response
 from starlette.middleware.sessions import SessionMiddleware
 
+from charlie.auth.directory import UserDirectory
 from charlie.config import Settings, get_settings
 from charlie.routers import auth, health
 
@@ -23,9 +24,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title="Charlie Console API",
         version="0.1.0",
         docs_url="/api/docs" if settings.is_local else None,
-        openapi_url="/api/openapi.json",
+        # The schema is published for local tooling only; production hides it.
+        openapi_url="/api/openapi.json" if settings.is_local else None,
     )
     app.dependency_overrides[get_settings] = lambda: settings
+    app.state.directory = UserDirectory(settings.user_cache_seconds)
 
     # Only holds the OIDC state/nonce/PKCE verifier during the login round trip.
     app.add_middleware(

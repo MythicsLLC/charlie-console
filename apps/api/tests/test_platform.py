@@ -19,6 +19,26 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 def test_health(client: TestClient) -> None:
     assert client.get("/api/health").json() == {"status": "ok"}
     assert client.get("/api/health/ready").json() == {"status": "ok"}
+    assert client.get("/api/health/identity").json() == {"status": "ok"}
+
+
+def test_openapi_is_hidden_outside_local() -> None:
+    from charlie.main import create_app
+
+    prod = Settings(
+        env="prod",
+        auth_mode="oidc",
+        oidc_issuer="https://idp",
+        oidc_client_id="c",
+        oidc_client_secret="s",
+        session_secret="x" * 40,
+        database_url="postgresql+psycopg://charlie:strong@db/charlie",
+        identity_database_url="postgresql+psycopg://id:strong@neon/identity",
+    )
+    client = TestClient(create_app(prod))
+    assert client.get("/api/openapi.json").status_code == 404
+    assert client.get("/api/docs").status_code == 404
+    assert "max-age" in client.get("/api/health").headers["strict-transport-security"]
 
 
 def test_security_headers(client: TestClient) -> None:
@@ -36,6 +56,7 @@ def test_security_headers(client: TestClient) -> None:
         {"env": "staging", "auth_mode": "oidc", "session_secret": "change-me-local-only"},
         {"env": "dev", "auth_mode": "oidc", "session_secret": "x" * 40, "cookie_secure": False},
         {"env": "local", "auth_mode": "oidc"},
+        {"env": "prod", "auth_mode": "oidc", "session_secret": "x" * 40},
     ],
 )
 def test_unsafe_configuration_is_refused(overrides: dict[str, object]) -> None:
@@ -54,16 +75,18 @@ def test_production_configuration_is_accepted() -> None:
         oidc_client_id="c",
         oidc_client_secret="s",
         session_secret="x" * 40,
+        database_url="postgresql+psycopg://charlie:strong@db/charlie",
+        identity_database_url="postgresql+psycopg://id:strong@neon/identity",
     )
     assert not settings.is_local
 
 
-def test_seed_users_is_idempotent(db: Session) -> None:
+def test_seed_users_is_idempotent(identity_db: Session) -> None:
     accounts = json.loads((REPO_ROOT / "mockup/data/seed.json").read_text(encoding="utf-8"))
-    seed_users(db, accounts["users"])
-    seed_users(db, accounts["users"])
-    db.commit()
-    people = {u.username: u for u in db.scalars(select(User))}
+    seed_users(identity_db, accounts["users"])
+    seed_users(identity_db, accounts["users"])
+    identity_db.commit()
+    people = {u.username: u for u in identity_db.scalars(select(User))}
     assert len(people) == len(accounts["users"])
     assert people["admin"].role is Role.admin
     assert people["user"].role is Role.analyst

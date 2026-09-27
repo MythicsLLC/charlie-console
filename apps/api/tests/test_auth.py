@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from charlie.auth.deps import require_roles
+from charlie.auth.directory import Account
 from charlie.config import Settings
 from charlie.models import AuthSession, Role, User
 from tests.conftest import sign_in
@@ -41,11 +42,11 @@ def test_session_cookie_is_http_only_and_lax(client: TestClient, users: dict[str
 
 
 def test_session_token_is_stored_hashed(
-    client: TestClient, users: dict[str, User], db: Session
+    client: TestClient, users: dict[str, User], app_db: Session
 ) -> None:
     sign_in(client, "admin")
     token = client.cookies.get("charlie_session")
-    stored = db.scalars(select(AuthSession.token_hash)).all()
+    stored = app_db.scalars(select(AuthSession.token_hash)).all()
     assert stored and token not in stored
 
 
@@ -76,14 +77,14 @@ def test_preferences_need_csrf_token(client: TestClient, users: dict[str, User])
 
 
 def test_preferences_can_return_to_system_theme(
-    client: TestClient, users: dict[str, User], db: Session
+    client: TestClient, users: dict[str, User], identity_db: Session
 ) -> None:
     csrf = sign_in(client, "admin")
     headers = {"X-CSRF-Token": csrf}
     client.put("/api/me/preferences", json={"theme": "light"}, headers=headers)
     client.put("/api/me/preferences", json={"theme": None}, headers=headers)
-    db.expire_all()
-    admin = db.get(User, users["admin"].id)
+    identity_db.expire_all()
+    admin = identity_db.get(User, users["admin"].id)
     assert admin is not None
     assert admin.theme is None
 
@@ -96,23 +97,23 @@ def test_logout_ends_the_session(client: TestClient, users: dict[str, User]) -> 
 
 
 def test_expired_session_is_refused(
-    client: TestClient, users: dict[str, User], db: Session
+    client: TestClient, users: dict[str, User], app_db: Session
 ) -> None:
     sign_in(client, "admin")
-    for session in db.scalars(select(AuthSession)):
+    for session in app_db.scalars(select(AuthSession)):
         session.expires_at = datetime.now(UTC) - timedelta(minutes=1)
-    db.commit()
+    app_db.commit()
     assert client.get("/api/me").status_code == 401
 
 
 def test_deactivated_user_loses_their_session(
-    client: TestClient, users: dict[str, User], db: Session
+    client: TestClient, users: dict[str, User], identity_db: Session
 ) -> None:
     sign_in(client, "user")
-    user = db.get(User, users["user"].id)
+    user = identity_db.get(User, users["user"].id)
     assert user
     user.active = False
-    db.commit()
+    identity_db.commit()
     assert client.get("/api/me").status_code == 401
 
 
@@ -124,7 +125,7 @@ def test_require_roles(
     client: TestClient, users: dict[str, User], username: str, expected: int
 ) -> None:
     @client.app.get("/api/_admin_only")  # type: ignore[attr-defined, untyped-decorator]
-    def admin_only(user: User = Depends(require_roles(Role.admin))) -> dict[str, str]:
+    def admin_only(user: Account = Depends(require_roles(Role.admin))) -> dict[str, str]:
         return {"ok": user.username}
 
     sign_in(client, username)

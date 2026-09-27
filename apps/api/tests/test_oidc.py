@@ -18,6 +18,7 @@ SETTINGS = Settings(
     oidc_client_id="charlie",
     oidc_client_secret="secret",
     cookie_secure=False,
+    user_cache_seconds=0,
     web_origin="http://web.test",
 )
 
@@ -52,12 +53,12 @@ def oidc_client(make_client: Callable[[Settings], TestClient]) -> TestClient:
 
 
 @pytest.fixture
-def provisioned(db: Session) -> User:
+def provisioned(identity_db: Session) -> User:
     user = User(
         username="priya", display_name="Priya", email="priya@customer.example", role=Role.analyst
     )
-    db.add(user)
-    db.commit()
+    identity_db.add(user)
+    identity_db.commit()
     return user
 
 
@@ -66,22 +67,22 @@ def callback(client: TestClient) -> Any:
 
 
 def test_first_sign_in_links_by_email(
-    oidc_client: TestClient, idp: Callable[..., None], provisioned: User, db: Session
+    oidc_client: TestClient, idp: Callable[..., None], provisioned: User, identity_db: Session
 ) -> None:
     idp({"sub": "abc-123", "email": "Priya@Customer.example", "email_verified": True})
     response = callback(oidc_client)
     assert response.status_code == 303
     assert response.headers["location"] == "http://web.test/"
     assert oidc_client.get("/api/me").json()["username"] == "priya"
-    db.refresh(provisioned)
+    identity_db.refresh(provisioned)
     assert provisioned.idp_subject == "abc-123"
 
 
 def test_later_sign_in_matches_subject(
-    oidc_client: TestClient, idp: Callable[..., None], provisioned: User, db: Session
+    oidc_client: TestClient, idp: Callable[..., None], provisioned: User, identity_db: Session
 ) -> None:
     provisioned.idp_subject = "abc-123"
-    db.commit()
+    identity_db.commit()
     idp({"sub": "abc-123", "email": "changed@elsewhere.example"})
     assert callback(oidc_client).headers["location"] == "http://web.test/"
 

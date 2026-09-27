@@ -13,7 +13,22 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     env: Environment = "local"
+
+    # Two databases (ADR 0005):
+    # - DATABASE_URL: PostgreSQL on the Charlie server itself. Sessions and all
+    #   customer data (pods, workspaces, workbooks, rules, runs, uploads, audit).
+    # - IDENTITY_DATABASE_URL: Neon. Users, roles, SSO links and preferences only.
     database_url: str = "postgresql+psycopg://charlie:charlie@localhost:5432/charlie"
+    identity_database_url: str = (
+        "postgresql+psycopg://charlie:charlie@localhost:5432/charlie_identity"
+    )
+    # How long a user record read from Neon is trusted before re-reading. It
+    # also bounds how long a deactivation takes to reach live sessions, and is
+    # what keeps signed-in users working through a Neon outage.
+    user_cache_seconds: int = 60
+
+    # Customer workbooks and generated .dat files (Phase 2 onward).
+    files_dir: str = "./data/files"
 
     # "dev" signs in by picking a seeded user; "oidc" uses the IdP. Dev login is
     # refused outside local and test (see the validator below).
@@ -47,6 +62,9 @@ class Settings(BaseSettings):
                 raise ValueError("SESSION_SECRET must be set outside local and test")
             if not self.cookie_secure:
                 raise ValueError("COOKIE_SECURE must be true outside local and test")
+            for name in ("database_url", "identity_database_url"):
+                if "charlie:charlie@" in getattr(self, name):
+                    raise ValueError(f"{name.upper()} still uses the local default password")
         if self.auth_mode == "oidc" and not (
             self.oidc_issuer and self.oidc_client_id and self.oidc_client_secret
         ):
