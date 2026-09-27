@@ -12,7 +12,11 @@ COPY apps/web apps/web
 COPY packages/ui packages/ui
 RUN pnpm --filter @charlie/web build
 
-FROM nginxinc/nginx-unprivileged:1.27-alpine
+FROM nginxinc/nginx-unprivileged:1.30-alpine
+# Pick up OS security fixes published since the base image was built.
+USER root
+RUN apk upgrade --no-cache
+USER nginx
 COPY infra/docker/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /repo/apps/web/dist /usr/share/nginx/html
 EXPOSE 8080

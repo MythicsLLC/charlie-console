@@ -77,7 +77,7 @@ services:
   # The server's own database. On an internal network: no published port and
   # no route to the internet.
   postgres:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     environment:
       POSTGRES_USER: charlie
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -95,7 +95,7 @@ services:
   # Nightly backup of the local database and uploaded files, plus a copy of
   # the Neon identity data. `./deploy.sh backup` runs one now.
   backup:
-    image: postgres:17-alpine # pg_dump 17 reads both PG 16 (local) and 17 (Neon)
+    image: postgres:17-alpine # same major version as the local database and Neon
     entrypoint: ['sh', '/backup.sh']
     env_file: .env
     environment:

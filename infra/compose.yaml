@@ -18,7 +18,7 @@ x-api-env: &api-env
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     environment:
       POSTGRES_USER: charlie
       POSTGRES_PASSWORD: charlie

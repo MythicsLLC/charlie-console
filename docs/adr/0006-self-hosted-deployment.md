@@ -53,6 +53,14 @@ failures, keep customer data on the server, and be recoverable.
   Encryption at rest is the host's job: use a LUKS or cloud-encrypted volume
   for `/var/lib/docker` and the backup folder.
 
+- **PostgreSQL 17** everywhere: the local database, CI, and the backup
+  tools. This supersedes 0001's "PostgreSQL 16". Backups and restores must
+  use the same major version, and Neon runs 17. The first backup/restore
+  drill failed on a 16/17 mismatch.
+- **Images apply OS security updates at build time** (`apk upgrade` /
+  `apt-get upgrade`), and every promotion scans them. A HIGH or CRITICAL
+  finding with a fix available blocks the release.
+
 ## Consequences
 
 - A single server is a single point of failure. Recovery means provisioning
