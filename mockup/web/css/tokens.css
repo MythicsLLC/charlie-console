@@ -1,0 +1,108 @@
+/* Design tokens. Light is the base; dark overrides follow. */
+:root{
+  --bg:#F3F5F8;
+  --surface:#FFFFFF;
+  --surface-2:#EBEEF3;
+  --surface-sunken:#E6E9F0;
+  --border:#DDE2EA;
+  --border-strong:#C6CCD8;
+  --text:#14171F;
+  --text-secondary:#5B6472;
+  --text-tertiary:#8991A1;
+  --accent:#2952E3;
+  --accent-hover:#1F42BD;
+  --accent-soft:#E7ECFC;
+  --accent-contrast:#FFFFFF;
+  --success:#1B8F52;
+  --success-soft:#E3F5EA;
+  --warning:#AD6A00;
+  --warning-soft:#FBF0DC;
+  --danger:#D1403F;
+  --danger-soft:#FBE7E6;
+  --code-bg:#12151C;
+  --code-text:#E7E9EE;
+  --code-border:#262B36;
+  --shadow-sm:0 1px 2px rgba(20,23,31,.06);
+  --shadow-md:0 6px 20px rgba(20,23,31,.08);
+  --shadow-lg:0 20px 48px rgba(20,23,31,.16);
+  --radius-sm:8px;
+  --radius-md:12px;
+  --radius-lg:18px;
+  --font-body:'IBM Plex Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  --font-mono:'IBM Plex Mono',Consolas,'SFMono-Regular',monospace;
+  color-scheme:light;
+}
+
+/* Dark palette: applied by system preference unless light was chosen explicitly,
+   and by the data-theme attribute when the user picks it. Apple's dark system
+   colors on a true-black canvas; the layout side of the dark theme is in
+   dark.css. */
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#000000;
+    --surface:#1C1C1E;
+    --surface-2:#2C2C2E;
+    --surface-sunken:#000000;
+    --border:rgba(255,255,255,.09);
+    --border-strong:rgba(255,255,255,.18);
+    --text:#F5F5F7;
+    --text-secondary:#A1A1A6;
+    --text-tertiary:#8E8E93;
+    --accent:#2997FF;
+    --accent-hover:#47A6FF;
+    --accent-soft:rgba(41,151,255,.16);
+    --accent-contrast:#FFFFFF;
+    --success:#30D158;
+    --success-soft:rgba(48,209,88,.15);
+    --warning:#FF9F0A;
+    --warning-soft:rgba(255,159,10,.15);
+    --danger:#FF453A;
+    --danger-soft:rgba(255,69,58,.15);
+    --code-bg:#000000;
+    --code-text:#F5F5F7;
+    --code-border:rgba(255,255,255,.09);
+    --shadow-sm:none;
+    --shadow-md:0 8px 28px rgba(0,0,0,.5);
+    --shadow-lg:0 24px 60px rgba(0,0,0,.6);
+    --radius-sm:10px;
+    --radius-md:16px;
+    --radius-lg:22px;
+    --font-body:-apple-system,BlinkMacSystemFont,'SF Pro Text','Inter','Segoe UI',sans-serif;
+    --font-mono:'SF Mono',ui-monospace,'IBM Plex Mono',Consolas,monospace;
+    color-scheme:dark;
+  }
+}
+
+:root[data-theme="dark"]{
+  --bg:#000000;
+  --surface:#1C1C1E;
+  --surface-2:#2C2C2E;
+  --surface-sunken:#000000;
+  --border:rgba(255,255,255,.09);
+  --border-strong:rgba(255,255,255,.18);
+  --text:#F5F5F7;
+  --text-secondary:#A1A1A6;
+  --text-tertiary:#8E8E93;
+  --accent:#2997FF;
+  --accent-hover:#47A6FF;
+  --accent-soft:rgba(41,151,255,.16);
+  --accent-contrast:#FFFFFF;
+  --success:#30D158;
+  --success-soft:rgba(48,209,88,.15);
+  --warning:#FF9F0A;
+  --warning-soft:rgba(255,159,10,.15);
+  --danger:#FF453A;
+  --danger-soft:rgba(255,69,58,.15);
+  --code-bg:#000000;
+  --code-text:#F5F5F7;
+  --code-border:rgba(255,255,255,.09);
+  --shadow-sm:none;
+  --shadow-md:0 8px 28px rgba(0,0,0,.5);
+  --shadow-lg:0 24px 60px rgba(0,0,0,.6);
+  --radius-sm:10px;
+  --radius-md:16px;
+  --radius-lg:22px;
+  --font-body:-apple-system,BlinkMacSystemFont,'SF Pro Text','Inter','Segoe UI',sans-serif;
+  --font-mono:'SF Mono',ui-monospace,'IBM Plex Mono',Consolas,monospace;
+  color-scheme:dark;
+}

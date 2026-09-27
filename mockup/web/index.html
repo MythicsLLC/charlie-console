@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Charlie Console</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Inter:opsz,wght@14..32,400..700&display=swap">
+<link rel="stylesheet" href="/css/tokens.css">
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/layout.css">
+<link rel="stylesheet" href="/css/components.css">
+<link rel="stylesheet" href="/css/dark.css">
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brandmark">C</div>
+      <div>
+        <div class="brand-word">Charlie</div>
+        <small class="brand-sub">HDL Validation Console</small>
+      </div>
+    </div>
+    <nav class="nav" id="nav"></nav>
+    <button class="dk-only palette-btn" id="paletteBtn" aria-label="Search pages, workspaces and components">
+      <span aria-hidden="true">⌕</span> Search <kbd>Ctrl K</kbd></button>
+    <div class="sidebar-foot">
+      <div class="account">
+        <div class="avatar" id="avatar">A</div>
+        <div class="account-meta">
+          <span class="account-name" id="accountName">admin</span>
+          <span class="account-role" id="accountRole">Administrator</span>
+        </div>
+      </div>
+      <label class="switch-account">
+        <span>Signed in as</span>
+        <select id="accountPicker"></select>
+      </label>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="breadcrumb" id="crumb"></div>
+      </div>
+      <div class="topbar-actions">
+        <span class="role-chip" id="roleChip">admin</span>
+        <button class="icon-btn" id="themeToggle" aria-label="Toggle color theme">🌙</button>
+        <button class="icon-btn" id="resetBtn" title="Reseed demo data" aria-label="Reseed demo data">⟲</button>
+        <button class="icon-btn" id="navToggle" aria-label="Hide navigation" title="Hide navigation">☰</button>
+      </div>
+    </header>
+    <div class="content" id="content"></div>
+  </main>
+</div>
+
+<div class="modal-overlay" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h2 id="modalTitle">Modal</h2>
+      <button class="icon-btn" data-modal-close aria-label="Close">✕</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-foot" id="modalFoot"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+<div class="ctx-menu" id="ctxMenu"></div>
+
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>

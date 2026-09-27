@@ -1,0 +1,1191 @@
+{
+  "pods": [
+    {
+      "id": 1,
+      "name": "ACME-PROD",
+      "customer": "ACME Corporation",
+      "env": "Production",
+      "url": "https://acme.fa.oraclecloud.com",
+      "oracleUser": "SVC_HDL_PROD",
+      "secret_set": true,
+      "status": "Connected",
+      "reachable": true,
+      "created_by": "admin",
+      "checked_minutes_ago": 95
+    },
+    {
+      "id": 2,
+      "name": "ACME-UAT",
+      "customer": "ACME Corporation",
+      "env": "UAT",
+      "url": "https://acme-uat.fa.oraclecloud.com",
+      "oracleUser": "SVC_HDL_UAT",
+      "secret_set": true,
+      "status": "Connected",
+      "reachable": true,
+      "created_by": "admin",
+      "checked_minutes_ago": 40
+    },
+    {
+      "id": 3,
+      "name": "ACME-DEV1",
+      "customer": "ACME Corporation",
+      "env": "Development",
+      "url": "https://acme-dev1.fa.oraclecloud.com",
+      "oracleUser": "",
+      "secret_set": false,
+      "status": "Not tested",
+      "reachable": false,
+      "created_by": "admin"
+    },
+    {
+      "id": 4,
+      "name": "GLOBAL-PROD",
+      "customer": "Global Corp",
+      "env": "Production",
+      "url": "https://global.fa.oraclecloud.com",
+      "oracleUser": "SVC_PAY_INT",
+      "secret_set": true,
+      "status": "Connected",
+      "reachable": true,
+      "created_by": "Priya",
+      "checked_minutes_ago": 610
+    },
+    {
+      "id": 5,
+      "name": "MERC-UAT",
+      "customer": "Mercedes",
+      "env": "UAT",
+      "url": "https://merc-test.fa.oraclecloud.com",
+      "oracleUser": "",
+      "secret_set": false,
+      "status": "Not tested",
+      "reachable": true,
+      "created_by": "admin"
+    },
+    {
+      "id": 6,
+      "name": "STARK-DEV1",
+      "customer": "Stark Industries",
+      "env": "Development",
+      "url": "https://stark-dev1.fa.oraclecloud.com",
+      "oracleUser": "SVC_SANDBOX",
+      "secret_set": true,
+      "status": "Connected",
+      "reachable": true,
+      "created_by": "admin",
+      "checked_minutes_ago": 15
+    }
+  ],
+  "catalogLibrary": {
+    "Core HR": {
+      "Worker": [
+        "PersonName",
+        "Work Relationship",
+        "Work Terms",
+        "Assignment",
+        "Contact Info",
+        "National Identifier"
+      ],
+      "Organization": [
+        "Department",
+        "Location",
+        "Business Unit"
+      ]
+    },
+    "Absence": {
+      "Absence Records": [
+        "AbsenceEntry",
+        "AbsencePlan"
+      ]
+    },
+    "Payroll": {
+      "Payroll Setup": [
+        "ElementEntry",
+        "BankDetails"
+      ]
+    },
+    "Talent": {
+      "Goal Management": [
+        "Goal",
+        "GoalPlan"
+      ]
+    }
+  },
+  "attributes": {
+    "_default": [
+      {
+        "name": "SourceSystemOwner",
+        "required": true,
+        "key": true,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": null
+      },
+      {
+        "name": "SourceSystemId",
+        "required": true,
+        "key": true,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": null
+      },
+      {
+        "name": "EffectiveStartDate",
+        "required": true,
+        "key": false,
+        "type": "DATE",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": "Format to ISO 8601 (YYYY-MM-DD)"
+      },
+      {
+        "name": "EffectiveEndDate",
+        "required": false,
+        "key": false,
+        "type": "DATE",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": "Format to ISO 8601 (YYYY-MM-DD)"
+      }
+    ],
+    "PersonName": [
+      {
+        "name": "LegislationCode",
+        "required": true,
+        "key": false,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": "legislation_code",
+        "dataTransformation": null
+      },
+      {
+        "name": "NameType",
+        "required": true,
+        "key": false,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": "name_type",
+        "dataTransformation": null
+      },
+      {
+        "name": "PersonNumber",
+        "required": false,
+        "key": true,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": null
+      },
+      {
+        "name": "EffectiveStartDate",
+        "required": true,
+        "key": true,
+        "type": "DATE",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": "Format to ISO 8601 (YYYY-MM-DD)"
+      },
+      {
+        "name": "LastName",
+        "required": true,
+        "key": false,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": "Trim leading/trailing spaces"
+      },
+      {
+        "name": "FirstName",
+        "required": false,
+        "key": false,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": "Trim leading/trailing spaces"
+      },
+      {
+        "name": "Suffix",
+        "required": false,
+        "key": false,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": "serp_suffix",
+        "dataTransformation": "Map suffix codes to display text"
+      },
+      {
+        "name": "MiddleNames",
+        "required": false,
+        "key": false,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": null
+      },
+      {
+        "name": "KnownAs",
+        "required": false,
+        "key": false,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": null
+      },
+      {
+        "name": "PreviousLastName",
+        "required": false,
+        "key": false,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": null
+      }
+    ],
+    "Assignment": [
+      {
+        "name": "AssignmentNumber",
+        "required": true,
+        "key": true,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": null
+      },
+      {
+        "name": "PersonNumber",
+        "required": true,
+        "key": false,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": null
+      },
+      {
+        "name": "AssignmentType",
+        "required": true,
+        "key": false,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": "assignment_type",
+        "dataTransformation": null
+      },
+      {
+        "name": "EffectiveStartDate",
+        "required": true,
+        "key": true,
+        "type": "DATE",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": "Format to ISO 8601 (YYYY-MM-DD)"
+      },
+      {
+        "name": "JobCode",
+        "required": false,
+        "key": false,
+        "type": "VARCHAR",
+        "included": false,
+        "lookupValue": null,
+        "dataTransformation": null
+      }
+    ],
+    "Department": [
+      {
+        "name": "Name",
+        "required": true,
+        "key": true,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": "Trim leading/trailing spaces"
+      },
+      {
+        "name": "ClassificationCode",
+        "required": true,
+        "key": false,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": "classification_code",
+        "dataTransformation": null
+      },
+      {
+        "name": "EffectiveStartDate",
+        "required": true,
+        "key": true,
+        "type": "DATE",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": "Format to ISO 8601 (YYYY-MM-DD)"
+      },
+      {
+        "name": "Status",
+        "required": false,
+        "key": false,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": "department_status",
+        "dataTransformation": null
+      }
+    ],
+    "ElementEntry": [
+      {
+        "name": "ElementName",
+        "required": true,
+        "key": true,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": null
+      },
+      {
+        "name": "AssignmentNumber",
+        "required": true,
+        "key": true,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": null
+      },
+      {
+        "name": "EntryType",
+        "required": true,
+        "key": false,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": "entry_type",
+        "dataTransformation": null
+      },
+      {
+        "name": "Amount",
+        "required": false,
+        "key": false,
+        "type": "NUMBER",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": "Round to 2 decimal places"
+      }
+    ],
+    "National Identifier": [
+      {
+        "name": "PersonNumber",
+        "required": true,
+        "key": true,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": null
+      },
+      {
+        "name": "NationalIdentifier",
+        "required": true,
+        "key": true,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": null
+      },
+      {
+        "name": "NationalIdentifierType",
+        "required": true,
+        "key": false,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": "national_identifier_type",
+        "dataTransformation": null
+      },
+      {
+        "name": "LegislationCode",
+        "required": true,
+        "key": false,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": "legislation_code",
+        "dataTransformation": null
+      },
+      {
+        "name": "EffectiveStartDate",
+        "required": true,
+        "key": false,
+        "type": "DATE",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": "Format to ISO 8601 (YYYY-MM-DD)"
+      }
+    ],
+    "Work Relationship": [
+      {
+        "name": "PersonNumber",
+        "required": true,
+        "key": true,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": null
+      },
+      {
+        "name": "LegalEmployerName",
+        "required": true,
+        "key": true,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": "Trim leading/trailing spaces"
+      },
+      {
+        "name": "WorkerType",
+        "required": true,
+        "key": false,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": "worker_type",
+        "dataTransformation": null
+      },
+      {
+        "name": "StartDate",
+        "required": true,
+        "key": false,
+        "type": "DATE",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": "Format to ISO 8601 (YYYY-MM-DD)"
+      },
+      {
+        "name": "PrimaryFlag",
+        "required": false,
+        "key": false,
+        "type": "VARCHAR",
+        "included": true,
+        "lookupValue": null,
+        "dataTransformation": null
+      }
+    ]
+  },
+  "workspaces": [
+    {
+      "id": 1,
+      "name": "ACME UAT Migration",
+      "podId": 2,
+      "created_by": "admin",
+      "created_on": "2026-08-02",
+      "members": [
+        "admin",
+        "user"
+      ],
+      "structure": {
+        "Core HR": {
+          "Worker": [
+            "PersonName",
+            "Work Relationship",
+            "Assignment",
+            "National Identifier"
+          ],
+          "Organization": [
+            "Department",
+            "Location"
+          ]
+        },
+        "Absence": {
+          "Absence Records": [
+            "AbsenceEntry"
+          ]
+        }
+      },
+      "attributeOverrides": {
+        "PersonName": {
+          "FirstName": {
+            "included": false
+          }
+        }
+      }
+    },
+    {
+      "id": 2,
+      "name": "ACME Prod Cutover",
+      "podId": 1,
+      "created_by": "admin",
+      "created_on": "2026-08-19",
+      "members": [
+        "admin",
+        "user"
+      ],
+      "structure": {
+        "Core HR": {
+          "Worker": [
+            "PersonName",
+            "Assignment",
+            "National Identifier"
+          ],
+          "Organization": [
+            "Department"
+          ]
+        }
+      },
+      "attributeOverrides": {}
+    },
+    {
+      "id": 3,
+      "name": "Global Payroll Load",
+      "podId": 4,
+      "created_by": "admin",
+      "created_on": "2026-09-01",
+      "members": [
+        "admin",
+        "Priya"
+      ],
+      "structure": {
+        "Payroll": {
+          "Payroll Setup": [
+            "ElementEntry",
+            "BankDetails"
+          ]
+        }
+      },
+      "attributeOverrides": {}
+    },
+    {
+      "id": 4,
+      "name": "Stark Sandbox",
+      "podId": 6,
+      "created_by": "admin",
+      "created_on": "2026-09-10",
+      "members": [
+        "admin",
+        "john.doe"
+      ],
+      "structure": {
+        "Core HR": {
+          "Organization": [
+            "Department",
+            "Location",
+            "Business Unit"
+          ]
+        },
+        "Talent": {
+          "Goal Management": [
+            "Goal"
+          ]
+        }
+      },
+      "attributeOverrides": {}
+    }
+  ],
+  "users": [
+    {
+      "id": 1,
+      "username": "admin",
+      "role": "Administrator",
+      "allWorkspaces": true,
+      "workspaces": [],
+      "created_by": "system"
+    },
+    {
+      "id": 2,
+      "username": "user",
+      "role": "Analyst",
+      "allWorkspaces": false,
+      "workspaces": [
+        1,
+        2
+      ],
+      "created_by": "admin",
+      "loadPods": [
+        2
+      ]
+    },
+    {
+      "id": 3,
+      "username": "Priya",
+      "role": "Analyst",
+      "allWorkspaces": false,
+      "workspaces": [
+        3
+      ],
+      "created_by": "admin"
+    },
+    {
+      "id": 4,
+      "username": "john.doe",
+      "role": "Analyst",
+      "allWorkspaces": false,
+      "workspaces": [
+        4
+      ],
+      "created_by": "admin"
+    },
+    {
+      "id": 5,
+      "username": "acme.customer",
+      "role": "Customer",
+      "allWorkspaces": false,
+      "workspaces": [],
+      "loadPods": [],
+      "customerPods": [
+        1,
+        2,
+        3
+      ],
+      "created_by": "system"
+    }
+  ],
+  "rules": [
+    {
+      "id": 1,
+      "name": "Person Number Required",
+      "module": "Core HR",
+      "bo": "Worker",
+      "component": "PersonName",
+      "created_by": "admin",
+      "sql": "SELECT line_number, person_number\nFROM stg_person_name\nWHERE person_number IS NULL\n   OR btrim(person_number) = ''",
+      "description": "Person number must always be present",
+      "generated_by": "heuristic",
+      "scope": "component",
+      "status": "approved",
+      "reviewed_by": "admin",
+      "review_note": ""
+    },
+    {
+      "id": 2,
+      "name": "Effective Date Check",
+      "module": "Core HR",
+      "bo": "Worker",
+      "component": "PersonName",
+      "created_by": "admin",
+      "sql": "SELECT line_number, effective_start_date\nFROM stg_person_name\nWHERE effective_start_date > CURRENT_DATE",
+      "description": "Effective start date cannot be in the future",
+      "generated_by": "heuristic",
+      "scope": "component",
+      "status": "approved",
+      "reviewed_by": "admin",
+      "review_note": ""
+    },
+    {
+      "id": 3,
+      "name": "Assignment Format",
+      "module": "Core HR",
+      "bo": "Worker",
+      "component": "Assignment",
+      "created_by": "user",
+      "sql": "SELECT line_number, assignment_number\nFROM stg_assignment\nWHERE assignment_number !~ '^E[0-9]{6}$'",
+      "description": "Assignment number must look like E followed by six digits",
+      "generated_by": "heuristic",
+      "scope": "component",
+      "status": "approved",
+      "reviewed_by": "admin",
+      "review_note": ""
+    },
+    {
+      "id": 4,
+      "name": "Valid Element Name",
+      "module": "Payroll",
+      "bo": "Payroll Setup",
+      "component": "ElementEntry",
+      "created_by": "Priya",
+      "sql": "SELECT s.line_number, s.element_name\nFROM stg_element_entry s\nLEFT JOIN ref_element r\n  ON r.element_name = s.element_name AND r.active\nWHERE r.element_name IS NULL",
+      "description": "Every element name must already exist as an active payroll element",
+      "generated_by": "heuristic",
+      "scope": "component",
+      "status": "approved",
+      "reviewed_by": "admin",
+      "review_note": ""
+    },
+    {
+      "id": 5,
+      "name": "SSN Validation Regex",
+      "module": "Core HR",
+      "bo": "Worker",
+      "component": "National Identifier",
+      "created_by": "admin",
+      "sql": "SELECT line_number, national_identifier\nFROM stg_national_identifier\nWHERE national_identifier !~ '^[0-9]{3}-[0-9]{2}-[0-9]{4}$'",
+      "description": "National identifier must be a valid US SSN format",
+      "generated_by": "heuristic",
+      "scope": "component",
+      "status": "approved",
+      "reviewed_by": "admin",
+      "review_note": ""
+    },
+    {
+      "id": 6,
+      "name": "Legislation Code Must Exist",
+      "module": "Core HR",
+      "bo": "Worker",
+      "component": "PersonName",
+      "created_by": "admin",
+      "sql": "SELECT s.line_number, s.legislation_code\nFROM stg_person_name s\nLEFT JOIN ref_legislation r\n  ON r.legislation_code = s.legislation_code AND r.active\nWHERE r.legislation_code IS NULL",
+      "description": "Legislation code must exist as an active legislation",
+      "generated_by": "heuristic",
+      "scope": "component",
+      "status": "approved",
+      "reviewed_by": "admin",
+      "review_note": ""
+    },
+    {
+      "id": 7,
+      "name": "Department Name Required",
+      "module": "Core HR",
+      "bo": "Organization",
+      "component": "Department",
+      "created_by": "Priya",
+      "sql": "SELECT line_number, name\nFROM stg_department\nWHERE name IS NULL OR btrim(name) = ''",
+      "description": "Department name must not be blank",
+      "generated_by": "heuristic",
+      "scope": "component",
+      "status": "approved",
+      "reviewed_by": "admin",
+      "review_note": ""
+    },
+    {
+      "id": 8,
+      "name": "Required attributes must be filled in",
+      "scope": "common",
+      "kind": "required_populated",
+      "description": "Every attribute marked required must have a value",
+      "created_by": "system",
+      "status": "approved",
+      "reviewed_by": "admin",
+      "review_note": ""
+    },
+    {
+      "id": 9,
+      "name": "Key attributes must be unique",
+      "scope": "common",
+      "kind": "keys_unique",
+      "description": "No two records may repeat the same key",
+      "created_by": "system",
+      "status": "approved",
+      "reviewed_by": "admin",
+      "review_note": ""
+    },
+    {
+      "id": 10,
+      "name": "No leading or trailing spaces",
+      "scope": "common",
+      "kind": "no_surrounding_whitespace",
+      "description": "Text values must not be padded with whitespace",
+      "created_by": "system",
+      "status": "approved",
+      "reviewed_by": "admin",
+      "review_note": ""
+    },
+    {
+      "id": 11,
+      "name": "Dates must not be in the future",
+      "scope": "common",
+      "kind": "dates_not_future",
+      "description": "No date may be later than today",
+      "created_by": "system",
+      "status": "approved",
+      "reviewed_by": "admin",
+      "review_note": ""
+    },
+    {
+      "id": 12,
+      "name": "Assignment number format",
+      "scope": "component",
+      "module": "Core HR",
+      "bo": "Worker",
+      "component": "Assignment",
+      "description": "Assignment number must be E followed by six digits",
+      "sql": "SELECT line_number, assignment_number\nFROM stg_assignment\nWHERE assignment_number !~ '^E[0-9]{6}$'",
+      "status": "configured",
+      "created_by": "user",
+      "generated_by": "build",
+      "reviewed_by": "",
+      "review_note": "",
+      "conditions": [],
+      "join": "and"
+    },
+    {
+      "id": 13,
+      "name": "Contact email looks valid",
+      "scope": "component",
+      "module": "Core HR",
+      "bo": "Worker",
+      "component": "Contact Info",
+      "description": "Email address must contain an @ and a dot",
+      "sql": "SELECT line_number\nFROM stg_contact_info\nWHERE source_system_id !~ '^.+@.+\\\\..+$'",
+      "status": "draft",
+      "created_by": "Priya",
+      "generated_by": "manual",
+      "reviewed_by": "",
+      "review_note": "",
+      "conditions": [],
+      "join": "and"
+    }
+  ],
+  "runs": [
+    {
+      "id": 2485,
+      "workspaceId": 4,
+      "component": "Department",
+      "status": "Passed",
+      "records": 42,
+      "executed_by": "john.doe",
+      "minutes_ago": 5,
+      "results": []
+    },
+    {
+      "id": 2484,
+      "workspaceId": 2,
+      "component": "Assignment",
+      "status": "Failed",
+      "records": 25,
+      "executed_by": "user",
+      "minutes_ago": 12,
+      "results": [
+        {
+          "rule": "Assignment Format",
+          "status": "Failed",
+          "message": "Rule is still in draft - publish it before it can gate a load."
+        }
+      ]
+    },
+    {
+      "id": 2483,
+      "workspaceId": 3,
+      "component": "ElementEntry",
+      "status": "Passed",
+      "records": 118,
+      "executed_by": "Priya",
+      "minutes_ago": 62,
+      "results": [
+        {
+          "rule": "Valid Element Name",
+          "status": "Passed",
+          "message": "118/118 records satisfied the constraint."
+        }
+      ]
+    },
+    {
+      "id": 2482,
+      "workspaceId": 2,
+      "component": "PersonName",
+      "status": "Passed",
+      "records": 25,
+      "executed_by": "admin",
+      "minutes_ago": 133,
+      "results": [
+        {
+          "rule": "Person Number Required",
+          "status": "Passed",
+          "message": "25/25 records satisfied the constraint."
+        }
+      ]
+    },
+    {
+      "id": 2481,
+      "workspaceId": 1,
+      "component": "Work Relationship",
+      "status": "Failed",
+      "records": 25,
+      "executed_by": "user",
+      "minutes_ago": 1465,
+      "results": [
+        {
+          "rule": "Date Validation",
+          "status": "Failed",
+          "message": "3 records carry an effective start date before the hire date."
+        }
+      ]
+    }
+  ],
+  "hdlLibrary": [],
+  "componentParents": {},
+  "catalogStatus": {},
+  "aiModels": [
+    {
+      "id": "aim-1",
+      "name": "SQL Author",
+      "provider": "Anthropic",
+      "modelId": "claude-opus-5",
+      "effort": "medium",
+      "maxTokens": 4000,
+      "role": "English to PostgreSQL",
+      "isDefault": true,
+      "configured_by": "admin"
+    },
+    {
+      "id": "aim-2",
+      "name": "Fast Drafter",
+      "provider": "Anthropic",
+      "modelId": "claude-haiku-4-5",
+      "effort": "low",
+      "maxTokens": 2000,
+      "role": "Quick first drafts",
+      "isDefault": false,
+      "configured_by": "admin"
+    },
+    {
+      "id": "aim-3",
+      "name": "Deep Reviewer",
+      "provider": "Anthropic",
+      "modelId": "claude-sonnet-5",
+      "effort": "high",
+      "maxTokens": 8000,
+      "role": "Complex multi-table constraints",
+      "isDefault": false,
+      "configured_by": "admin"
+    }
+  ],
+  "referenceTables": [
+    {
+      "name": "ref_lookup",
+      "modules": [
+        "*"
+      ],
+      "description": "Shared HCM lookup values (lookup_type + lookup_code).",
+      "columns": [
+        {
+          "name": "lookup_type",
+          "type": "varchar(60)"
+        },
+        {
+          "name": "lookup_code",
+          "type": "varchar(60)"
+        },
+        {
+          "name": "meaning",
+          "type": "varchar(240)"
+        },
+        {
+          "name": "enabled_flag",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "name": "ref_legislation",
+      "modules": [
+        "Core HR",
+        "Absence",
+        "Payroll"
+      ],
+      "description": "Valid legislation (country) codes.",
+      "columns": [
+        {
+          "name": "legislation_code",
+          "type": "varchar(10)"
+        },
+        {
+          "name": "name",
+          "type": "varchar(120)"
+        },
+        {
+          "name": "active",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "name": "hcm_worker",
+      "modules": [
+        "Core HR",
+        "Absence",
+        "Payroll"
+      ],
+      "description": "Workers already live in the target pod.",
+      "columns": [
+        {
+          "name": "person_number",
+          "type": "varchar(30)"
+        },
+        {
+          "name": "full_name",
+          "type": "varchar(240)"
+        },
+        {
+          "name": "hire_date",
+          "type": "date"
+        },
+        {
+          "name": "termination_date",
+          "type": "date"
+        },
+        {
+          "name": "status",
+          "type": "varchar(30)"
+        }
+      ]
+    },
+    {
+      "name": "hcm_assignment",
+      "modules": [
+        "Core HR",
+        "Payroll"
+      ],
+      "description": "Assignments already live in the target pod.",
+      "columns": [
+        {
+          "name": "assignment_number",
+          "type": "varchar(30)"
+        },
+        {
+          "name": "person_number",
+          "type": "varchar(30)"
+        },
+        {
+          "name": "job_code",
+          "type": "varchar(30)"
+        },
+        {
+          "name": "department_name",
+          "type": "varchar(240)"
+        },
+        {
+          "name": "effective_start_date",
+          "type": "date"
+        }
+      ]
+    },
+    {
+      "name": "hcm_department",
+      "modules": [
+        "Core HR"
+      ],
+      "description": "Departments already live in the target pod.",
+      "columns": [
+        {
+          "name": "name",
+          "type": "varchar(240)"
+        },
+        {
+          "name": "classification_code",
+          "type": "varchar(30)"
+        },
+        {
+          "name": "effective_start_date",
+          "type": "date"
+        },
+        {
+          "name": "status",
+          "type": "varchar(30)"
+        }
+      ]
+    },
+    {
+      "name": "ref_element",
+      "modules": [
+        "Payroll"
+      ],
+      "description": "Payroll elements defined in the target pod.",
+      "columns": [
+        {
+          "name": "element_name",
+          "type": "varchar(120)"
+        },
+        {
+          "name": "element_type",
+          "type": "varchar(60)"
+        },
+        {
+          "name": "effective_start_date",
+          "type": "date"
+        },
+        {
+          "name": "active",
+          "type": "boolean"
+        }
+      ]
+    },
+    {
+      "name": "ref_absence_plan",
+      "modules": [
+        "Absence"
+      ],
+      "description": "Absence plans defined in the target pod.",
+      "columns": [
+        {
+          "name": "plan_name",
+          "type": "varchar(120)"
+        },
+        {
+          "name": "plan_type",
+          "type": "varchar(60)"
+        },
+        {
+          "name": "active",
+          "type": "boolean"
+        }
+      ]
+    }
+  ],
+  "ruleAssignments": [
+    {
+      "workspaceId": 1,
+      "ruleId": 1,
+      "isActive": true,
+      "added_by": "admin",
+      "component": "PersonName"
+    },
+    {
+      "workspaceId": 1,
+      "ruleId": 2,
+      "isActive": true,
+      "added_by": "admin",
+      "component": "PersonName"
+    },
+    {
+      "workspaceId": 1,
+      "ruleId": 6,
+      "isActive": true,
+      "added_by": "admin",
+      "component": "PersonName"
+    },
+    {
+      "workspaceId": 2,
+      "ruleId": 1,
+      "isActive": true,
+      "added_by": "admin",
+      "component": "PersonName"
+    },
+    {
+      "workspaceId": 2,
+      "ruleId": 3,
+      "isActive": true,
+      "added_by": "admin",
+      "component": "Assignment"
+    },
+    {
+      "workspaceId": 2,
+      "ruleId": 5,
+      "isActive": false,
+      "added_by": "admin",
+      "component": "National Identifier"
+    },
+    {
+      "workspaceId": 3,
+      "ruleId": 4,
+      "isActive": true,
+      "added_by": "Priya",
+      "component": "ElementEntry"
+    },
+    {
+      "workspaceId": 4,
+      "ruleId": 7,
+      "isActive": true,
+      "added_by": "admin",
+      "component": "Department"
+    },
+    {
+      "workspaceId": 1,
+      "ruleId": 8,
+      "component": "PersonName",
+      "isActive": true,
+      "added_by": "admin"
+    },
+    {
+      "workspaceId": 1,
+      "ruleId": 10,
+      "component": "Department",
+      "isActive": true,
+      "added_by": "admin"
+    },
+    {
+      "workspaceId": 4,
+      "ruleId": 9,
+      "component": "Department",
+      "isActive": true,
+      "added_by": "admin"
+    }
+  ]
+}

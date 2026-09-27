@@ -1,0 +1,10 @@
+# The console itself runs on the Python 3 standard library - nothing here is
+# needed to start it.
+#
+# Install this to let the SQL assistant call Claude instead of falling back to
+# the local template generator:
+#
+#     pip3 install -r requirements.txt
+#     export ANTHROPIC_API_KEY=sk-ant-...      # or: ant auth login
+#
+anthropic>=1.0

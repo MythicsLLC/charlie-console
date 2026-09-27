@@ -1,0 +1,246 @@
+.shell{display:flex;height:100%;padding:14px;gap:14px;transition:gap .18s ease;}
+.shell.nav-collapsed{gap:0;}
+
+/* The sidebar comes first in the DOM (so it still reads first and stacks on
+   top on narrow screens) but sits on the right of the page on wide ones. */
+.sidebar{
+  order:2;width:236px;flex-shrink:0;
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--radius-lg);box-shadow:var(--shadow-sm);
+  display:flex;flex-direction:column;padding:16px 10px;
+  overflow:hidden;
+  transition:width .18s ease,opacity .18s ease,padding .18s ease,border-width .18s ease;
+}
+.shell.nav-collapsed .sidebar{
+  width:0;min-width:0;opacity:0;padding:0;border-width:0;pointer-events:none;
+}
+.brand{display:flex;align-items:center;gap:11px;padding:6px 10px 20px;}
+.brandmark{
+  width:34px;height:34px;border-radius:10px;flex-shrink:0;
+  background:linear-gradient(135deg,var(--accent),#16277A);
+  display:grid;place-items:center;color:#fff;font-weight:700;font-size:16px;
+  box-shadow:0 4px 14px rgba(41,82,227,.35);
+}
+.brand-word{font-size:16px;font-weight:700;letter-spacing:-.2px;line-height:1.2;}
+.brand-sub{display:block;font-size:10.5px;font-weight:500;color:var(--text-tertiary);text-transform:uppercase;letter-spacing:.5px;margin-top:1px;}
+
+.nav{flex:1;overflow-y:auto;padding-right:2px;}
+.nav-group,.nav-group-items{display:contents;}
+/* Controls that only exist in the dark theme's layout. */
+.dk-only{display:none;}
+.nav-group-label{font-size:10.5px;font-weight:600;color:var(--text-tertiary);text-transform:uppercase;letter-spacing:.6px;margin:6px 10px 8px;}
+.nav-item{
+  display:flex;align-items:center;gap:10px;width:100%;
+  padding:8px 10px;border-radius:9px;margin:2px 0;
+  font-size:13px;font-weight:500;color:var(--text-secondary);
+  text-align:left;position:relative;text-decoration:none;
+}
+.nav-item:hover{background:var(--surface-2);color:var(--text);}
+.nav-item.active{background:var(--accent-soft);color:var(--accent);font-weight:600;}
+.nav-item.active::before{
+  content:"";position:absolute;right:0;top:50%;translate:0 -50%;
+  width:3px;height:16px;border-radius:3px 0 0 3px;background:var(--accent);
+}
+.nav-icon{width:18px;text-align:center;font-size:14px;flex-shrink:0;}
+
+.sidebar-foot{padding-top:12px;margin-top:8px;border-top:1px solid var(--border);}
+.account{display:flex;align-items:center;gap:10px;padding:8px;border-radius:11px;background:var(--surface-2);}
+.avatar{
+  width:30px;height:30px;border-radius:50%;flex-shrink:0;
+  background:linear-gradient(135deg,var(--accent),#6C3FD1);
+  color:#fff;display:grid;place-items:center;font-weight:600;font-size:13px;
+}
+.account-meta{display:flex;flex-direction:column;min-width:0;}
+.account-name{font-size:12.5px;font-weight:600;}
+.account-role{font-size:11px;color:var(--text-tertiary);}
+.switch-account{display:flex;flex-direction:column;gap:5px;margin-top:10px;}
+.switch-account span{font-size:10.5px;font-weight:600;color:var(--text-tertiary);text-transform:uppercase;letter-spacing:.5px;}
+.switch-account select{
+  width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:9px;
+  background:var(--surface-2);color:var(--text);font-size:12.5px;
+}
+
+.main{flex:1;display:flex;flex-direction:column;gap:14px;min-width:0;}
+
+.topbar{
+  height:56px;flex-shrink:0;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--radius-lg);
+  box-shadow:var(--shadow-sm);
+  display:flex;align-items:center;justify-content:space-between;padding:0 18px;
+}
+.topbar-left{display:flex;align-items:center;gap:10px;min-width:0;}
+.breadcrumb{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12.5px;color:var(--text-tertiary);}
+.breadcrumb-home{opacity:.7;}
+.breadcrumb b{color:var(--text);font-weight:600;}
+.breadcrumb-sep{color:var(--text-tertiary);opacity:.6;}
+.topbar-actions{display:flex;align-items:center;gap:10px;}
+
+.content{flex:1;overflow-y:auto;overflow-x:hidden;padding-bottom:24px;}
+/* Ordinary pages flow: they grow past the viewport and .content scrolls.
+   Pinning height here would make every panel a shrinkable flex item, which
+   squashes long lists instead of scrolling them. */
+.page{display:block;min-height:100%;animation:pagein .25s cubic-bezier(.2,.8,.2,1);}
+/* The opened workspace is the exception: it fills the viewport and its own
+   panes scroll internally, so it needs a definite height to size against. */
+.page.fill{display:flex;flex-direction:column;height:100%;}
+@keyframes pagein{from{opacity:0;translate:0 6px;}to{opacity:1;translate:0 0;}}
+
+.page-header{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:16px;}
+.page-header h1{margin:0 0 3px;font-size:22px;font-weight:700;letter-spacing:-.4px;}
+.page-header p{margin:0;font-size:12.5px;color:var(--text-secondary);}
+.page-actions{display:flex;gap:8px;flex-wrap:wrap;}
+
+.stat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px;}
+
+/* 3-pane workspace */
+.workspace-grid{display:flex;gap:14px;align-items:stretch;height:100%;}
+.tree-panel{
+  position:relative;width:250px;flex-shrink:0;background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--radius-lg);box-shadow:var(--shadow-sm);padding:16px;
+  display:flex;flex-direction:column;overflow-y:auto;
+}
+.detail-pane{flex:1;display:flex;flex-direction:column;min-width:0;}
+/* Collapsed HDL structure: a slim rail that only offers to reopen it. */
+.tree-panel.is-collapsed{width:44px;padding:8px 6px;align-items:center;gap:10px;overflow:hidden;cursor:pointer;}
+.tree-panel.is-collapsed:hover{background:var(--surface-2);}
+.tree-rail-label{writing-mode:vertical-rl;rotate:180deg;font-size:11px;font-weight:600;color:var(--text-tertiary);
+  text-transform:uppercase;letter-spacing:.6px;white-space:nowrap;}
+.tree-toggle{position:absolute;top:10px;right:10px;}
+.tree-panel.is-collapsed .tree-toggle{position:static;}
+
+@media (max-width:1100px){
+  .workspace-grid{flex-direction:column;}
+  .tree-panel{width:100%;max-height:260px;}
+  .tree-panel.is-collapsed{width:100%;flex-direction:row;padding:6px 10px;}
+  .tree-rail-label{writing-mode:horizontal-tb;rotate:none;}
+  .stat-grid{grid-template-columns:1fr 1fr;}
+}
+@media (max-width:760px){
+  .shell{flex-direction:column;height:auto;min-height:100%;padding:10px;gap:10px;}
+  body{overflow:auto;}
+  .sidebar{order:0;width:100%;flex-direction:row;flex-wrap:wrap;padding:12px;}
+  .brand{padding:2px 6px;flex:1 0 100%;}
+  .nav{flex:1 0 100%;overflow:visible;display:flex;flex-wrap:wrap;gap:2px;}
+  .nav-item{width:auto;flex:1 0 auto;}
+  .nav-group-label{display:none;}
+  .sidebar-foot{flex:1 0 100%;}
+  .stat-grid{grid-template-columns:1fr 1fr;}
+  .form-grid{grid-template-columns:1fr;}
+  .panel-header,.page-header{flex-direction:column;}
+}
+
+/* ------------------------------------------- Dark theme: global top bar */
+/* In dark mode the sidebar becomes a slim, full-width bar across the top —
+   brand on the left, every page in one row, the account on the right — and
+   hovering the avatar drops a full-width panel with who's signed in and the
+   account switcher, in the manner of apple.com's navigation. Same markup as
+   the sidebar; only the layout changes. */
+:root[data-scheme="dark"] .shell{flex-direction:column;}
+:root[data-scheme="dark"] .sidebar,
+:root[data-scheme="dark"] .shell.nav-collapsed .sidebar{
+  order:0;position:relative;z-index:40;flex-direction:row;align-items:center;gap:6px;
+  width:auto;height:44px;margin:0 -22px;padding:0 max(22px,calc((100% - 1180px) / 2));
+  opacity:1;pointer-events:auto;overflow:visible;
+  background:rgba(22,22,23,.82);backdrop-filter:saturate(180%) blur(20px);
+  border:none;border-bottom:1px solid rgba(255,255,255,.08);border-radius:0;box-shadow:none;
+}
+:root[data-scheme="dark"] #navToggle{display:none;}
+:root[data-scheme="dark"] .brand{padding:0 14px 0 0;}
+:root[data-scheme="dark"] .brandmark{width:22px;height:22px;border-radius:6px;font-size:12px;box-shadow:none;}
+:root[data-scheme="dark"] .brand > div:last-child{display:none;}
+
+:root[data-scheme="dark"] .nav{
+  flex:1;display:flex;align-items:center;justify-content:center;gap:18px;
+  padding:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;
+}
+:root[data-scheme="dark"] .nav::-webkit-scrollbar{display:none;}
+:root[data-scheme="dark"] .nav-icon{display:none;}
+:root[data-scheme="dark"] .nav-item{
+  width:auto;flex-shrink:0;margin:0;padding:0 8px;height:44px;border-radius:0;
+  font-size:12px;font-weight:400;letter-spacing:-.1px;white-space:nowrap;
+  color:rgba(232,232,237,.8);background:none;transition:color .2s ease;
+}
+:root[data-scheme="dark"] .nav-item:hover{color:#fff;background:none;}
+:root[data-scheme="dark"] .nav-item.active{color:#fff;font-weight:600;background:none;}
+:root[data-scheme="dark"] .nav-item.active::before{
+  left:8px;right:8px;top:auto;bottom:0;translate:none;width:auto;height:2px;border-radius:2px 2px 0 0;
+}
+
+/* A group is one entry in the bar; its pages drop into a full-width panel
+   in large type. The panel is a child of the group, so moving the pointer
+   down into it keeps the group hovered. */
+:root[data-scheme="dark"] .nav-group{display:block;flex-shrink:0;}
+:root[data-scheme="dark"] .nav-group-label{
+  position:relative;display:flex;align-items:center;height:44px;margin:0;padding:0 8px;
+  font-size:12px;font-weight:400;letter-spacing:-.1px;text-transform:none;white-space:nowrap;
+  color:rgba(232,232,237,.8);cursor:default;outline:none;transition:color .2s ease;
+}
+:root[data-scheme="dark"] .nav-group:is(:hover,:focus-within) .nav-group-label{color:#fff;}
+:root[data-scheme="dark"] .nav-group.has-active .nav-group-label{color:#fff;font-weight:600;}
+:root[data-scheme="dark"] .nav-group.has-active .nav-group-label::after{
+  content:"";position:absolute;left:8px;right:8px;bottom:0;height:2px;border-radius:2px 2px 0 0;background:var(--accent);
+}
+:root[data-scheme="dark"] .nav-group-items{
+  position:fixed;left:0;right:0;top:44px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;
+  padding:36px max(36px,calc((100% - 1180px) / 2 + 14px)) 48px;
+  background:#161617;border-bottom:1px solid rgba(255,255,255,.08);
+  opacity:0;visibility:hidden;translate:0 -6px;
+  transition:opacity .22s ease,translate .22s ease,visibility .22s;
+}
+:root[data-scheme="dark"] .nav-group-items::before{
+  content:attr(data-label);font-size:12px;color:#86868b;margin-bottom:12px;
+}
+:root[data-scheme="dark"] .nav-group:is(:hover,:focus-within) .nav-group-items{opacity:1;visibility:visible;translate:none;}
+:root[data-scheme="dark"] .nav-group-items .nav-item{
+  height:auto;padding:4px 0;font-size:24px;font-weight:600;letter-spacing:-.4px;color:#e8e8ed;
+}
+:root[data-scheme="dark"] .nav-group-items .nav-item:hover{color:#fff;}
+:root[data-scheme="dark"] .nav-group-items .nav-item.active{color:var(--accent);}
+:root[data-scheme="dark"] .nav-group-items .nav-item.active::before{display:none;}
+
+/* The account: just the avatar in the bar... */
+:root[data-scheme="dark"] .sidebar-foot{margin:0 0 0 14px;padding:0;border:none;height:44px;display:flex;align-items:center;}
+:root[data-scheme="dark"] .account{padding:0;background:none;cursor:default;}
+:root[data-scheme="dark"] .avatar{width:24px;height:24px;font-size:11px;}
+/* ...and the rest in a full-width flyout. The panel is the foot's own
+   ::before, and its contents are the foot's children, so the pointer never
+   leaves the hover target on its way down from the avatar. */
+:root[data-scheme="dark"] .sidebar-foot::before{
+  content:"";position:fixed;left:0;right:0;top:44px;height:190px;
+  background:#161617;border-bottom:1px solid rgba(255,255,255,.08);
+  opacity:0;visibility:hidden;transition:opacity .22s ease,visibility .22s;
+}
+:root[data-scheme="dark"] .account-meta,
+:root[data-scheme="dark"] .switch-account{
+  position:fixed;top:84px;z-index:1;margin:0;
+  opacity:0;visibility:hidden;translate:0 -6px;
+  transition:opacity .22s ease,translate .22s ease,visibility .22s;
+}
+:root[data-scheme="dark"] .account-meta{left:max(36px,calc((100% - 1180px) / 2 + 14px));gap:6px;}
+:root[data-scheme="dark"] .account-meta::before{content:"Signed in";font-size:12px;color:#86868b;margin-bottom:8px;}
+:root[data-scheme="dark"] .account-name{font-size:28px;font-weight:600;letter-spacing:-.4px;color:#e8e8ed;}
+:root[data-scheme="dark"] .account-role{font-size:14px;color:#86868b;}
+:root[data-scheme="dark"] .switch-account{left:max(360px,calc((100% - 1180px) / 2 + 340px));width:260px;gap:12px;}
+:root[data-scheme="dark"] .switch-account span{font-size:0;}
+/* "Signed in as" would repeat the first column's heading here. */
+:root[data-scheme="dark"] .switch-account span::before{content:"Switch account";font-size:12px;color:#86868b;}
+:root[data-scheme="dark"] .switch-account select{background:#1d1d1f;border-color:rgba(255,255,255,.14);font-weight:600;color:#e8e8ed;}
+:root[data-scheme="dark"] .sidebar-foot:is(:hover,:focus-within)::before,
+:root[data-scheme="dark"] .sidebar-foot:is(:hover,:focus-within) .account-meta,
+:root[data-scheme="dark"] .sidebar-foot:is(:hover,:focus-within) .switch-account{opacity:1;visibility:visible;translate:none;}
+/* The page softens behind the open panel, as apple.com's does. */
+:root[data-scheme="dark"] .main{transition:filter .22s ease,opacity .22s ease;}
+:root[data-scheme="dark"] .shell:has(.sidebar-foot:is(:hover,:focus-within), .nav-group:is(:hover,:focus-within)) .main{filter:blur(6px);opacity:.55;}
+
+@media (max-width:760px){
+  :root[data-scheme="dark"] .sidebar{flex-wrap:nowrap;margin:0 -10px;padding:0 12px;}
+  :root[data-scheme="dark"] .shell{padding:0 10px 10px;}
+  :root[data-scheme="dark"] .brand,
+  :root[data-scheme="dark"] .nav-item,
+  :root[data-scheme="dark"] .nav-group,
+  :root[data-scheme="dark"] .sidebar-foot{flex:0 0 auto;}
+  :root[data-scheme="dark"] .nav{flex:1 1 auto;flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;}
+  :root[data-scheme="dark"] .account-meta{left:24px;}
+  :root[data-scheme="dark"] .switch-account{top:170px;left:24px;}
+  :root[data-scheme="dark"] .sidebar-foot::before{height:260px;}
+}

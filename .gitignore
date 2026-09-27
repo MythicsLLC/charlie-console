@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node
+node_modules/
+dist/
+coverage/
+
+# Live data and secrets — never commit
+mockup/data/state.json
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Customer files
+*.xlsx
+*.dat
+uploads/
+
+# Tooling output
+.playwright-mcp/
+playwright-report/
+test-results/
+*.png
+!docs/**/*.png
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
