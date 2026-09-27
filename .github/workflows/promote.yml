@@ -1,0 +1,107 @@
+# The dev -> prod gate.
+#
+# Every push to `dev` runs the full test suite against the exact commit that
+# was pushed:
+#   1. checks: lint, types, unit and API tests (on PostgreSQL), build,
+#      dependency audits, image scan (ci.yml);
+#   2. e2e: the real Compose stack (nginx + API + PostgreSQL) driven by
+#      Playwright: sign-in, role access, CSRF, every page in light and dark,
+#      axe accessibility, three viewports.
+# Only if both pass is `prod` fast-forwarded to that commit. `prod` is never
+# rewritten: if it has commits dev doesn't, promotion stops and says so.
+name: Promote dev to prod
+
+on:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+# A newer push to dev supersedes a run still testing an older commit.
+concurrency:
+  group: promote
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Checks
+    uses: ./.github/workflows/ci.yml
+
+  e2e:
+    name: End-to-end (Compose stack)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start the stack
+        run: docker compose -f infra/compose.yaml up --build -d
+
+      - name: Wait until it serves traffic
+        run: |
+          for i in $(seq 1 90); do
+            if curl -fsS http://localhost:8080/api/health/ready >/dev/null; then
+              echo "Ready after ${i}x2s"; exit 0
+            fi
+            sleep 2
+          done
+          echo "Stack did not become ready"; exit 1
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @charlie/e2e exec playwright install --with-deps chromium
+
+      - name: Run Playwright
+        run: pnpm --filter @charlie/e2e e2e
+        env:
+          CI: 'true'
+          E2E_BASE_URL: http://localhost:8080
+
+      - name: Stack logs
+        if: failure()
+        run: docker compose -f infra/compose.yaml logs --no-color
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ github.sha }}
+          path: e2e/playwright-report
+          retention-days: 14
+
+  promote:
+    name: Fast-forward prod
+    needs: [checks, e2e]
+    if: github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    # Add required reviewers to this environment (Settings > Environments) to
+    # make a person approve each release after the tests pass.
+    environment: production
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Promote the tested commit
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          git fetch origin prod
+          if ! git merge-base --is-ancestor origin/prod "$SHA"; then
+            echo "::error::prod has commits that dev does not. Merge prod into dev first; nothing was promoted."
+            exit 1
+          fi
+          if [ "$(git rev-parse origin/prod)" = "$SHA" ]; then
+            echo "prod is already at $SHA"; exit 0
+          fi
+          git push origin "$SHA:refs/heads/prod"
+          echo "### Promoted to prod" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`$(git log -1 --format='%h %s' "$SHA")\`" >> "$GITHUB_STEP_SUMMARY"

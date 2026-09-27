@@ -6,6 +6,7 @@ WORKDIR /repo
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/web/package.json apps/web/
 COPY packages/ui/package.json packages/ui/
+COPY e2e/package.json e2e/
 RUN pnpm install --frozen-lockfile
 COPY apps/web apps/web
 COPY packages/ui packages/ui

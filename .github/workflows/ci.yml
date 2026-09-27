@@ -1,13 +1,11 @@
+# Static checks, unit and API tests, build and image scan.
+# Runs on every pull request, and is called by promote.yml as the first half
+# of the dev -> prod gate.
 name: CI
 
 on:
   pull_request:
-  push:
-    branches: [main]
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  workflow_call:
 
 permissions:
   contents: read

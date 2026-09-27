@@ -9,6 +9,7 @@ HCM Data Loader (HDL).
 | [`apps/web`](apps/web) | React + TypeScript app (Vite) |
 | [`packages/ui`](packages/ui) | Design tokens and components cloned from the mockup's light theme |
 | [`infra`](infra) | Dockerfiles, nginx and the local Compose stack |
+| [`e2e`](e2e) | Playwright end-to-end suite (the gate for promoting to `prod`) |
 | [`docs/PRODUCTION_PLAN.md`](docs/PRODUCTION_PLAN.md) | The plan for the production app. Part B is the exact UI spec. |
 | [`docs/adr`](docs/adr) | Architecture decision records |
 | [`mockup/`](mockup/) | The clickable mockup: the frozen reference for behaviour and styling |
@@ -62,6 +63,28 @@ cd apps/api && uv run ruff check . && uv run ruff format --check . && uv run myp
 
 The API tests use SQLite by default. Set `TEST_DATABASE_URL` to run them
 against PostgreSQL, as CI does.
+
+## Branches and releases
+
+| Branch | What it holds |
+| --- | --- |
+| `dev` | Integration. Feature branches merge here by pull request. |
+| `prod` | Only commits that passed the full test suite. **Never push to it by hand.** |
+
+Every push to `dev` runs [**Promote dev to prod**](.github/workflows/promote.yml):
+
+1. All the CI checks.
+2. A Playwright end-to-end suite against the real Compose stack.
+
+If both pass, `prod` is fast-forwarded to that exact commit. See
+[ADR 0004](docs/adr/0004-branches-and-promotion.md).
+
+Run the end-to-end suite locally against a running stack:
+
+```bash
+pnpm --filter @charlie/e2e exec playwright install chromium   # once
+E2E_BASE_URL=http://localhost:5173 pnpm --filter @charlie/e2e e2e
+```
 
 ## Run the mockup
 
