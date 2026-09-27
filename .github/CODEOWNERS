@@ -1,0 +1,6 @@
+# Every change needs a review from the owners of the area it touches.
+*                 @MythicsLLC/charlie-maintainers
+/apps/api/        @MythicsLLC/charlie-maintainers
+/apps/web/        @MythicsLLC/charlie-maintainers
+/packages/ui/     @MythicsLLC/charlie-maintainers
+/infra/           @MythicsLLC/charlie-maintainers

@@ -1,0 +1,379 @@
+/* App shell: the light section of mockup/web/css/layout.css (§B3).
+ * The mockup's dark-only top bar is deliberately not ported (§B1). */
+
+.shell {
+  display: flex;
+  height: 100%;
+  padding: 14px;
+  gap: 14px;
+  transition: gap 0.18s ease;
+}
+.shell.nav-collapsed {
+  gap: 0;
+}
+
+/* The sidebar comes first in the DOM (so it reads first and stacks on top on
+   narrow screens) but sits on the right of the page on wide ones. */
+.sidebar {
+  order: 2;
+  width: 236px;
+  flex-shrink: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  padding: 16px 10px;
+  overflow: hidden;
+  transition:
+    width 0.18s ease,
+    opacity 0.18s ease,
+    padding 0.18s ease,
+    border-width 0.18s ease;
+}
+.shell.nav-collapsed .sidebar {
+  width: 0;
+  min-width: 0;
+  opacity: 0;
+  padding: 0;
+  border-width: 0;
+  pointer-events: none;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 6px 10px 20px;
+}
+.brandmark {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, var(--accent), #16277a);
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-weight: 700;
+  font-size: 16px;
+  box-shadow: 0 4px 14px rgba(41, 82, 227, 0.35);
+}
+.brand-word {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+  line-height: 1.2;
+}
+.brand-sub {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-top: 1px;
+}
+
+.nav {
+  flex: 1;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+/* Groups exist for assistive tech; visually the items flow as one list. */
+.nav-group {
+  display: contents;
+}
+.nav-group-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  margin: 6px 10px 8px;
+}
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 9px;
+  margin: 2px 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-align: left;
+  position: relative;
+  text-decoration: none;
+}
+.nav-item:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.nav-item.active {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.nav-item.active::before {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: 50%;
+  translate: 0 -50%;
+  width: 3px;
+  height: 16px;
+  border-radius: 3px 0 0 3px;
+  background: var(--accent);
+}
+.nav-icon {
+  width: 18px;
+  text-align: center;
+  font-size: 14px;
+  flex-shrink: 0;
+}
+
+.sidebar-foot {
+  padding-top: 12px;
+  margin-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.account {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 11px;
+  background: var(--surface-2);
+}
+.avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, var(--accent), #6c3fd1);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-weight: 600;
+  font-size: 13px;
+}
+.account-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.account-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-role {
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+.sign-out {
+  margin-top: 10px;
+}
+
+.main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.topbar {
+  height: 56px;
+  flex-shrink: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 18px;
+}
+.topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-tertiary);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.breadcrumb-item {
+  display: contents;
+}
+.breadcrumb-home {
+  opacity: 0.7;
+}
+.breadcrumb b {
+  color: var(--text);
+  font-weight: 600;
+}
+.breadcrumb-sep {
+  color: var(--text-tertiary);
+  opacity: 0.6;
+}
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.content {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-bottom: 24px;
+}
+/* Ordinary pages flow: they grow past the viewport and .content scrolls. */
+.page {
+  display: block;
+  min-height: 100%;
+  animation: pagein 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+/* The opened workspace is the exception: it fills the viewport and its own
+   panes scroll internally. */
+.page.fill {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+@keyframes pagein {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+.page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.page-header h1 {
+  margin: 0 0 3px;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.4px;
+}
+.page-header p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.page-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+/* Sign-in: not in the mockup (it had no auth); built from the same parts. */
+.signin {
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  overflow-y: auto;
+}
+.signin-card {
+  width: min(400px, 100%);
+}
+.signin-card .brand {
+  padding: 0 0 18px;
+}
+.signin-card .form-field + .btn {
+  margin-top: 16px;
+}
+.signin-error {
+  margin: 0 0 14px;
+  font-size: 12.5px;
+  color: var(--danger);
+}
+
+@media (max-width: 1100px) {
+  .stat-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 760px) {
+  .shell {
+    flex-direction: column;
+    height: auto;
+    min-height: 100%;
+    padding: 10px;
+    gap: 10px;
+  }
+  body {
+    overflow: auto;
+  }
+  .sidebar {
+    order: 0;
+    width: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    padding: 12px;
+  }
+  .brand {
+    padding: 2px 6px;
+    flex: 1 0 100%;
+  }
+  .nav {
+    flex: 1 0 100%;
+    overflow: visible;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px;
+  }
+  .nav-item {
+    width: auto;
+    flex: 1 0 auto;
+  }
+  .nav-group-label {
+    display: none;
+  }
+  .sidebar-foot {
+    flex: 1 0 100%;
+  }
+  .stat-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+  .panel-header,
+  .page-header {
+    flex-direction: column;
+  }
+}

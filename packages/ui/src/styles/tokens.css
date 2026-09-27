@@ -1,0 +1,112 @@
+/* Design tokens: docs/PRODUCTION_PLAN.md §B2, verbatim.
+ *
+ * Light is the mockup's palette exactly. Dark swaps colours and shadows only;
+ * fonts, radii and spacing never change between themes. No component may use a
+ * raw hex value: only these tokens, plus the few fixed values the spec lists
+ * (gradient end colours, syntax colours).
+ *
+ * `--accent` is for fills (white text on it); `--accent-text` is for blue text
+ * on a surface. They are the same colour in light.
+ *
+ * The theme follows the OS unless the user picked one, which sets
+ * data-theme="light|dark" on <html>.
+ */
+
+:root {
+  --bg: #f3f5f8;
+  --surface: #ffffff;
+  --surface-2: #ebeef3;
+  --surface-sunken: #e6e9f0;
+  --border: #dde2ea;
+  --border-strong: #c6ccd8;
+  --text: #14171f;
+  --text-secondary: #5b6472;
+  --text-tertiary: #8991a1;
+  --accent: #2952e3;
+  --accent-text: #2952e3;
+  --accent-hover: #1f42bd;
+  --accent-soft: #e7ecfc;
+  --accent-contrast: #ffffff;
+  --success: #1b8f52;
+  --success-soft: #e3f5ea;
+  --warning: #ad6a00;
+  --warning-soft: #fbf0dc;
+  --danger: #d1403f;
+  --danger-soft: #fbe7e6;
+  --code-bg: #12151c;
+  --code-text: #e7e9ee;
+  --code-border: #262b36;
+  --shadow-sm: 0 1px 2px rgba(20, 23, 31, 0.06);
+  --shadow-md: 0 6px 20px rgba(20, 23, 31, 0.08);
+  --shadow-lg: 0 20px 48px rgba(20, 23, 31, 0.16);
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --font-body: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', Consolas, 'SFMono-Regular', monospace;
+  color-scheme: light;
+}
+
+/* The two dark blocks are identical: one for the OS preference, one for an
+ * explicit choice. Keep them in step. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #0e1116;
+    --surface: #161a21;
+    --surface-2: #1e232c;
+    --surface-sunken: #0a0c10;
+    --border: #2a303b;
+    --border-strong: #3a4250;
+    --text: #e8ebf1;
+    --text-secondary: #a3abb9;
+    --text-tertiary: #8a93a3;
+    --accent: #4a67f0;
+    --accent-text: #6e8bff;
+    --accent-hover: #3d5ce8;
+    --accent-soft: rgba(110, 139, 255, 0.16);
+    --accent-contrast: #ffffff;
+    --success: #3cc37d;
+    --success-soft: rgba(60, 195, 125, 0.14);
+    --warning: #e0a23a;
+    --warning-soft: rgba(224, 162, 58, 0.14);
+    --danger: #ff6b66;
+    --danger-soft: rgba(255, 107, 102, 0.14);
+    --code-bg: #0a0c10;
+    --code-text: #e7e9ee;
+    --code-border: #2a303b;
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+    --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.45);
+    --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.6);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --bg: #0e1116;
+  --surface: #161a21;
+  --surface-2: #1e232c;
+  --surface-sunken: #0a0c10;
+  --border: #2a303b;
+  --border-strong: #3a4250;
+  --text: #e8ebf1;
+  --text-secondary: #a3abb9;
+  --text-tertiary: #8a93a3;
+  --accent: #4a67f0;
+  --accent-text: #6e8bff;
+  --accent-hover: #3d5ce8;
+  --accent-soft: rgba(110, 139, 255, 0.16);
+  --accent-contrast: #ffffff;
+  --success: #3cc37d;
+  --success-soft: rgba(60, 195, 125, 0.14);
+  --warning: #e0a23a;
+  --warning-soft: rgba(224, 162, 58, 0.14);
+  --danger: #ff6b66;
+  --danger-soft: rgba(255, 107, 102, 0.14);
+  --code-bg: #0a0c10;
+  --code-text: #e7e9ee;
+  --code-border: #2a303b;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.6);
+  color-scheme: dark;
+}

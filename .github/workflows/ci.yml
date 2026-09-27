@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: API (lint, types, tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/api
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: charlie
+          POSTGRES_PASSWORD: charlie
+          POSTGRES_DB: charlie_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U charlie" --health-interval 2s --health-retries 30
+    env:
+      ENV: test
+      TEST_DATABASE_URL: postgresql+psycopg://charlie:charlie@localhost:5432/charlie_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      # Migrations apply and roll back cleanly on real PostgreSQL (the tests
+      # also run them, but this catches a broken downgrade).
+      - run: uv run alembic upgrade head && uv run alembic downgrade base
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+      - run: uv run pytest
+      - name: Audit dependencies
+        run: uv export --frozen --no-dev --no-hashes -o /tmp/req.txt && uvx pip-audit -r /tmp/req.txt
+
+  web:
+    name: Web (lint, types, tests, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - run: pnpm audit --prod --audit-level high
+
+  images:
+    name: Docker images
+    runs-on: ubuntu-latest
+    needs: [api, web]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f infra/docker/api.Dockerfile -t charlie-api:ci .
+      - run: docker build -f infra/docker/web.Dockerfile -t charlie-web:ci .
+      - name: Scan images
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: charlie-api:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'

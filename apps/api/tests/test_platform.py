@@ -1,0 +1,71 @@
+"""Health, headers, configuration guards and seeding."""
+
+import json
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from charlie.config import Settings
+from charlie.models import Role, User
+from charlie.seed import seed_users
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+def test_health(client: TestClient) -> None:
+    assert client.get("/api/health").json() == {"status": "ok"}
+    assert client.get("/api/health/ready").json() == {"status": "ok"}
+
+
+def test_security_headers(client: TestClient) -> None:
+    headers = client.get("/api/health").headers
+    assert headers["content-security-policy"] == "default-src 'none'; frame-ancestors 'none'"
+    assert headers["x-content-type-options"] == "nosniff"
+    assert headers["cache-control"] == "no-store"
+    assert "strict-transport-security" not in headers  # local only
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"env": "prod", "auth_mode": "dev"},
+        {"env": "staging", "auth_mode": "oidc", "session_secret": "change-me-local-only"},
+        {"env": "dev", "auth_mode": "oidc", "session_secret": "x" * 40, "cookie_secure": False},
+        {"env": "local", "auth_mode": "oidc"},
+    ],
+)
+def test_unsafe_configuration_is_refused(overrides: dict[str, object]) -> None:
+    oidc = {"oidc_issuer": "https://idp", "oidc_client_id": "c", "oidc_client_secret": "s"}
+    if overrides.get("env") == "local":
+        oidc = {}
+    with pytest.raises(ValidationError):
+        Settings(**{**oidc, **overrides})  # type: ignore[arg-type]
+
+
+def test_production_configuration_is_accepted() -> None:
+    settings = Settings(
+        env="prod",
+        auth_mode="oidc",
+        oidc_issuer="https://idp",
+        oidc_client_id="c",
+        oidc_client_secret="s",
+        session_secret="x" * 40,
+    )
+    assert not settings.is_local
+
+
+def test_seed_users_is_idempotent(db: Session) -> None:
+    accounts = json.loads((REPO_ROOT / "mockup/data/seed.json").read_text(encoding="utf-8"))
+    seed_users(db, accounts["users"])
+    seed_users(db, accounts["users"])
+    db.commit()
+    people = {u.username: u for u in db.scalars(select(User))}
+    assert len(people) == len(accounts["users"])
+    assert people["admin"].role is Role.admin
+    assert people["user"].role is Role.analyst
+    assert people["acme.customer"].role is Role.customer
+    assert people["admin"].email == "admin@charlie.local"

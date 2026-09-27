@@ -1,0 +1,7 @@
+mockup/
+apps/api/
+docs/
+pnpm-lock.yaml
+**/dist
+**/coverage
+*.md
