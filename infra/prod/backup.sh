@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs inside the `backup` container (postgres:17-alpine).
+# Runs inside the `backup` container (postgres:18-alpine).
 #
 #   sh /backup.sh          loop: one backup a day, after BACKUP_HOUR (UTC)
 #   sh /backup.sh now      one backup now, then exit

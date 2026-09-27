@@ -4,7 +4,7 @@
 #   for which Caddy issues a certificate from its own local CA.
 services:
   identity-db:
-    image: postgres:17-alpine
+    image: postgres:18-alpine
     environment:
       POSTGRES_USER: identity
       POSTGRES_PASSWORD: identity-ci

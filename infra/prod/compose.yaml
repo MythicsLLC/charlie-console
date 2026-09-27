@@ -77,12 +77,13 @@ services:
   # The server's own database. On an internal network: no published port and
   # no route to the internet.
   postgres:
-    image: postgres:17-alpine
+    image: postgres:18-alpine
     environment:
       POSTGRES_USER: charlie
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: charlie
-    volumes: [pgdata:/var/lib/postgresql/data]
+    # PostgreSQL 18 images keep data under /var/lib/postgresql/<major>/.
+    volumes: [pgdata:/var/lib/postgresql]
     shm_size: 256mb
     networks: [data]
     healthcheck:
@@ -95,7 +96,7 @@ services:
   # Nightly backup of the local database and uploaded files, plus a copy of
   # the Neon identity data. `./deploy.sh backup` runs one now.
   backup:
-    image: postgres:17-alpine # same major version as the local database and Neon
+    image: postgres:18-alpine # same major version as the local database and Neon
     entrypoint: ['sh', '/backup.sh']
     env_file: .env
     environment:
