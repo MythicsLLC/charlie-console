@@ -102,3 +102,53 @@ def test_cli_entry_points(
 def test_migrate_refuses_unknown_action() -> None:
     with pytest.raises(SystemExit):
         migrate.main(["migrate", "sideways"])
+
+
+# ------------------------------------------------------------- pod secrets
+def test_rotate_moves_every_password_to_the_first_key(app_db: Session) -> None:
+    import base64
+    import os
+
+    from charlie import pod_secrets as cli
+    from charlie.models import Pod, PodEnv, PodSecret
+    from charlie.services.secrets import Keyring, reveal, store
+
+    old = Keyring.parse("v1:" + base64.b64encode(os.urandom(32)).decode())
+    pods = [Pod(name=f"P{i}", customer="c", env=PodEnv.uat) for i in range(2)]
+    app_db.add_all(pods)
+    app_db.flush()
+    for pod in pods:
+        store(app_db, old, pod, f"pw-{pod.name}", "admin")
+    app_db.commit()
+
+    new = Keyring.parse("v2:" + base64.b64encode(os.urandom(32)).decode() + "," + old.spec)
+    assert cli.rotate(app_db, new) == 2
+    app_db.commit()
+    assert {r.key_version for r in app_db.scalars(select(PodSecret))} == {"v2"}
+    assert [reveal(new, p) for p in pods] == ["pw-P0", "pw-P1"]
+    assert cli.rotate(app_db, new) == 0  # nothing left on an old key
+
+
+def test_check_names_pods_it_cannot_open_and_nothing_secret(app_db: Session) -> None:
+    import base64
+    import os
+
+    from charlie import pod_secrets as cli
+    from charlie.models import Pod, PodEnv
+    from charlie.services.secrets import Keyring, store
+
+    ring = Keyring.parse("v1:" + base64.b64encode(os.urandom(32)).decode())
+    good, bad = (
+        Pod(name="GOOD", customer="c", env=PodEnv.uat),
+        Pod(name="BAD", customer="c", env=PodEnv.uat),
+    )
+    app_db.add_all([good, bad])
+    app_db.flush()
+    store(app_db, ring, good, "fine", "admin")
+    store(app_db, ring, bad, "hidden-value", "admin")
+    assert bad.secret is not None
+    bad.secret.key_version = "v7"
+    app_db.commit()
+    problems = cli.check(app_db, ring)
+    assert problems == ["BAD: key v7 is not in POD_SECRET_KEYS"]
+    assert "hidden-value" not in " ".join(problems)

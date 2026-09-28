@@ -47,6 +47,7 @@ your IdP account to the user you added, matched by email.
 | What's running, and is it healthy | `./deploy.sh status` |
 | Follow logs | `./deploy.sh logs api` (or `web`, `caddy`, `postgres`, `backup`, `migrate`) |
 | People | `./deploy.sh users list` / `add` / `role <u> analyst` / `deactivate <u>` |
+| Pod passwords: re-encrypt / verify | `./deploy.sh pod-secrets rotate` / `check` ([runbook](../../docs/runbooks/pod-credential-rotation.md)) |
 | Backup now | `./deploy.sh backup` |
 | List backups | `./deploy.sh backups` |
 | Roll back to an earlier build | `./deploy.sh rollback sha-<commit>` (the commit ids are in GitHub → Actions → Promote) |
@@ -125,6 +126,9 @@ systemctl daemon-reload && systemctl enable --now charlie-autodeploy.timer
   - `files.tar.gz`: uploaded workbooks and generated `.dat` files;
   - `identity.dump`: a copy of the Neon identity data;
   - `SHA256SUMS`: checksums for the files above.
+- **Not included:** `.env`, and so `POD_SECRET_KEYS`. Pod passwords are in
+  the dump only encrypted: keep the keyring in the password manager, or
+  restored pods need their passwords entered again.
 - **Retention:** `BACKUP_KEEP_DAYS` (14) days.
 - **Off-site copies:** backups on the same disk don't survive losing the
   server. Copy the folder off the server every night, for example with a
@@ -157,5 +161,8 @@ systemctl daemon-reload && systemctl enable --now charlie-autodeploy.timer
 - **`POSTGRES_PASSWORD`:** change it inside PostgreSQL first, then edit
   `.env` and run `./deploy.sh up`:
   `docker compose exec postgres psql -U charlie -c "ALTER USER charlie PASSWORD '<new hex>'"`
+- **`POD_SECRET_KEYS`:** never just replace it — the stored pod passwords
+  would no longer open. Follow
+  [the rotation runbook](../../docs/runbooks/pod-credential-rotation.md).
 - **Neon password:** rotate it in the Neon console, update
   `IDENTITY_DATABASE_URL`, then run `./deploy.sh up`.

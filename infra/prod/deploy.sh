@@ -6,6 +6,7 @@
 #   ./deploy.sh status               containers, health, current images
 #   ./deploy.sh logs [SERVICE]       follow logs (api, web, caddy, postgres, backup…)
 #   ./deploy.sh users ARGS…          manage accounts: list | add | role | deactivate | activate
+#   ./deploy.sh pod-secrets CMD      stored pod passwords: rotate | check (see docs/runbooks)
 #   ./deploy.sh backup               take a backup now
 #   ./deploy.sh backups              list backups
 #   ./deploy.sh restore STAMP        restore the local database and files from a backup
@@ -31,20 +32,30 @@ fi
 say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 
+# The keyring that encrypts pod passwords (ADR 0007): v1:<base64 of 32 bytes>.
+new_pod_key() { printf 'v1:%s' "$(openssl rand -base64 32)"; }
+hex_secret() { openssl rand -hex 24; }
+
 # Secrets added by later releases, generated on the first `up` that needs them.
+# The second argument names the generator (default: a hex password).
 add_generated() {
-  local key="$1" value
+  local key="$1" generator="${2:-hex_secret}" value
   value="$(env_get "$key")"
   if [[ -z "$value" || "$value" == "__generated__" ]]; then
     sed -i "/^$key=/d" .env
-    printf '%s=%s\n' "$key" "$(openssl rand -hex 24)" >> .env
+    printf '%s=%s\n' "$key" "$("$generator")" >> .env
     say "generated $key in .env"
+    if [[ "$key" == POD_SECRET_KEYS ]]; then
+      say "copy POD_SECRET_KEYS to the password manager: backups hold only ciphertext"
+    fi
   fi
+  return 0
 }
 
 need_env() {
   [[ -f .env ]] || die "no .env here. Run ./deploy.sh init first."
   add_generated SANDBOX_PASSWORD
+  add_generated POD_SECRET_KEYS new_pod_key
   local mode
   mode="$(stat -c %a .env 2>/dev/null || echo 600)"
   [[ "$mode" == "600" ]] || { chmod 600 .env; say "tightened .env to mode 600"; }
@@ -91,9 +102,12 @@ cmd_init() {
   sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" .env
   sed -i "s/^SESSION_SECRET=.*/SESSION_SECRET=$(openssl rand -hex 32)/" .env
   sed -i "s/^SANDBOX_PASSWORD=.*/SANDBOX_PASSWORD=$(openssl rand -hex 24)/" .env
+  sed -i "/^POD_SECRET_KEYS=/d" .env && printf 'POD_SECRET_KEYS=%s\n' "$(new_pod_key)" >> .env
   mkdir -p backups
   say "created .env (mode 600) with generated secrets"
   echo "Now edit .env: CHARLIE_DOMAIN, ACME_EMAIL, IDENTITY_DATABASE_URL (Neon) and OIDC_*."
+  echo "Copy POD_SECRET_KEYS from .env to the password manager: without it, restored"
+  echo "pod passwords cannot be decrypted (backups hold only ciphertext)."
   echo "Then: docker login ghcr.io   (a token with read:packages)"
   echo "      ./deploy.sh up"
   echo "      ./deploy.sh users add <username> <email> admin"
@@ -166,9 +180,13 @@ case "${1:-}" in
   status) "${COMPOSE[@]}" ps; "${COMPOSE[@]}" images api web ;;
   logs) shift; "${COMPOSE[@]}" logs -f --tail=200 "$@" ;;
   users) shift; "${COMPOSE[@]}" exec -T api python -m charlie.users "$@" ;;
-  backup) "${COMPOSE[@]}" exec -T backup sh /backup.sh now ;;
+  pod-secrets) shift; "${COMPOSE[@]}" exec -T api python -m charlie.pod_secrets "$@" ;;
+  backup)
+    "${COMPOSE[@]}" exec -T backup sh /backup.sh now
+    say "the backup holds pod passwords only encrypted; POD_SECRET_KEYS (in .env) is not in it"
+    ;;
   backups) ls -1 "$(env_get BACKUP_DIR || echo ./backups)" | grep -E '^20' || echo "no backups yet" ;;
   restore) shift; need_env; cmd_restore "${1:-}" ;;
   down) "${COMPOSE[@]}" down ;;
-  *) sed -n '2,16p' "$0"; exit 1 ;;
+  *) sed -n '2,17p' "$0"; exit 1 ;;
 esac
