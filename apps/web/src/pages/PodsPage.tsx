@@ -1,16 +1,19 @@
-/* Pods: one per customer environment. Administrators register, test, edit
- * and delete them; analysts see the pods they may load reference data from.
- * Loading lookups, mandatory fields and misc setup needs the Oracle
- * integration (Phase 4); the tiles are shown, with that reason, until then. */
+/* Pods: one per customer environment. Administrators register, edit and
+ * delete them, store the service account's password (write-only, encrypted on
+ * the server) and Test them against Oracle; analysts see the pods they may
+ * load reference data from. Loading lookups, mandatory fields and misc setup
+ * arrives with BI Publisher (Phase 4.4); the tiles say so until then. */
 
 import { Badge, Button, ConfirmModal, EmptyNote, Modal, PageHeader, StatePill } from '@charlie/ui';
 import { useState, type FormEvent } from 'react';
 
 import { useSignedIn } from '../api/auth';
 import {
+  useClearPodSecret,
   useCreatePod,
   useDeletePod,
   usePods,
+  useSetPodSecret,
   useTestPod,
   useUpdatePod,
   type Pod,
@@ -28,7 +31,12 @@ const PHASE_2 = 'Transformation files arrive with Customer Data uploads (Phase 2
 function PodForm({ pod, onClose }: { pod?: Pod; onClose: () => void }) {
   const create = useCreatePod();
   const update = useUpdatePod();
+  const setSecret = useSetPodSecret();
+  const clearSecret = useClearPodSecret();
   const run = useRun();
+  // Write-only: empty means "keep what is stored". Never pre-filled.
+  const [password, setPassword] = useState('');
+  const [stored, setStored] = useState(pod?.secretSet ? { by: pod.secretSetBy, at: pod.secretSetAt } : null);
   const [form, setForm] = useState<PodInput & { name: string }>({
     name: pod?.name ?? '',
     customer: pod?.customer ?? '',
@@ -38,16 +46,28 @@ function PodForm({ pod, onClose }: { pod?: Pod; onClose: () => void }) {
   });
   const set = (field: keyof typeof form) => (e: { target: { value: string } }) =>
     setForm({ ...form, [field]: e.target.value });
-  const busy = create.isPending || update.isPending;
+  const busy = create.isPending || update.isPending || setSecret.isPending || clearSecret.isPending;
 
   function submit(event?: FormEvent) {
     event?.preventDefault();
     const { name, ...rest } = form;
     quietly(
       run(
-        () => (pod ? update.mutateAsync({ id: pod.id, ...rest }) : create.mutateAsync({ name, ...rest })),
+        async () => {
+          const saved = pod
+            ? await update.mutateAsync({ id: pod.id, ...rest })
+            : await create.mutateAsync({ name, ...rest });
+          return password ? setSecret.mutateAsync({ id: saved.id, password }) : saved;
+        },
         pod ? `Saved ${pod.name}` : `Added ${name.trim().toUpperCase()}`,
       ).then(onClose),
+    );
+  }
+
+  function clearStored() {
+    if (!pod) return;
+    quietly(
+      run(() => clearSecret.mutateAsync(pod.id), `Cleared the password for ${pod.name}`).then(() => setStored(null)),
     );
   }
 
@@ -104,16 +124,39 @@ function PodForm({ pod, onClose }: { pod?: Pod; onClose: () => void }) {
         </div>
         <div className="form-field full">
           <label htmlFor="pod_pass">Password</label>
-          <input id="pod_pass" type="password" disabled placeholder="stored in the vault — arrives in Phase 4" />
-          <span className="field-hint">
-            Service-account passwords are kept only in the vault, never in the database. Until the vault is connected,
-            no password is taken here.
+          <input
+            id="pod_pass"
+            type="password"
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder={stored ? 'Leave empty to keep the stored password' : "The service account's password"}
+            maxLength={200}
+          />
+          <span className="field-hint secret-state">
+            {stored ? (
+              <>
+                Stored · set by {stored.by} {relTime(stored.at)}
+                <Button size="sm" variant="ghost" onClick={clearStored} disabled={busy}>
+                  Clear stored password
+                </Button>
+              </>
+            ) : (
+              'No password stored'
+            )}
           </span>
+          <span className="field-hint">Stored encrypted on this server. Never shown again.</span>
         </div>
         <button type="submit" hidden />
       </form>
     </Modal>
   );
+}
+
+function testBlocked(pod: Pod): string | undefined {
+  if (!pod.baseUrl) return 'Add the HCM endpoint first';
+  if (!pod.serviceAccount || !pod.secretSet) return 'Set the service account and its password first';
+  return undefined;
 }
 
 function RefTile({ label, pod, reason }: { label: string; pod: Pod; reason: string }) {
@@ -157,12 +200,12 @@ function PodCard({
             <Button
               size="sm"
               disabled={test.isPending}
-              blockedReason={pod.baseUrl ? undefined : 'Add the HCM endpoint first'}
+              blockedReason={testBlocked(pod)}
               onClick={() =>
                 quietly(
                   run(
                     () => test.mutateAsync(pod.id),
-                    (p) => (p.status === 'Connected' ? `${p.name} answered` : `${p.name} did not answer`),
+                    (p) => `${p.name}: ${p.checkDetail}`,
                   ),
                 )
               }
@@ -188,7 +231,16 @@ function PodCard({
             </span>
           )}
           <span>{plural(pod.workspaceCount, 'workspace')}</span>
-          <span>{pod.checkedAt ? `Checked ${relTime(pod.checkedAt)}` : 'Never tested'}</span>
+          <span>
+            {pod.checkedAt
+              ? `Checked ${relTime(pod.checkedAt)}${pod.checkedBy ? ` by ${pod.checkedBy}` : ''}`
+              : 'Never tested'}
+          </span>
+        </div>
+      )}
+      {admin && pod.checkDetail && (
+        <div className="pod-check" role="status">
+          {pod.checkDetail}
         </div>
       )}
       {!pod.serviceAccount && (

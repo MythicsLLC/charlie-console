@@ -8,7 +8,7 @@ import { api } from './client';
 
 // ------------------------------------------------------------------- types
 export type PodEnv = 'Production' | 'UAT' | 'Test' | 'Development';
-export type PodStatus = 'Not tested' | 'Connected' | 'Unreachable';
+export type PodStatus = 'Not tested' | 'Connected' | 'Unreachable' | 'Rejected';
 
 export interface Pod {
   id: number;
@@ -17,9 +17,15 @@ export interface Pod {
   env: PodEnv;
   baseUrl: string;
   serviceAccount: string;
+  /** Whether a password is stored; the password itself is never sent. */
   secretSet: boolean;
+  secretSetAt: string | null;
+  secretSetBy: string;
   status: PodStatus;
   checkedAt: string | null;
+  /** What the last Test found, in a sentence. */
+  checkDetail: string;
+  checkedBy: string;
   workspaceCount: number;
   canLoad: boolean;
 }
@@ -194,6 +200,14 @@ export const useDeletePod = () =>
   useChange((id: number) => api<void>(`/api/pods/${id}`, { method: 'DELETE' }), podsChanged);
 export const useTestPod = () =>
   useChange((id: number) => api<Pod>(`/api/pods/${id}/test`, { method: 'POST' }), [keys.pods]);
+export const useSetPodSecret = () =>
+  useChange(
+    ({ id, password }: { id: number; password: string }) =>
+      api<Pod>(`/api/pods/${id}/secret`, { method: 'PUT', body: { password } }),
+    podsChanged,
+  );
+export const useClearPodSecret = () =>
+  useChange((id: number) => api<Pod>(`/api/pods/${id}/secret`, { method: 'DELETE' }), podsChanged);
 
 // ---------------------------------------------------------------- catalog
 const catalogChanged = [keys.catalog];

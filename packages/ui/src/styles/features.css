@@ -609,6 +609,21 @@ textarea.code-block {
   color: var(--text-secondary);
 }
 
+/* What the last Test found. Plain text colour: the status pill beside Test
+ * carries the tone (--success and --warning are under 4.5:1 on white). */
+.pod-check {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* "Stored · set by …" with its Clear button, under the password field. */
+.secret-state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .pod-note {
   margin-top: 12px;
   padding: 9px 12px;

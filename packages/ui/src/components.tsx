@@ -134,6 +134,8 @@ const TONES: Record<string, Tone> = {
   Queued: 'accent',
   Configured: 'accent',
   Unreachable: 'danger',
+  // Answered, but refused the service account: fixable by an administrator.
+  Rejected: 'warning',
   Failed: 'danger',
   Error: 'danger',
 };
