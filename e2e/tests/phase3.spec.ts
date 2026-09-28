@@ -63,7 +63,10 @@ test('an analyst validates a component, reads the results and finds the run agai
     const results = page.getByRole('dialog', { name: /^Validation results #\d+ · PersonName$/ });
     await expect(results).toBeVisible();
     await expect(results.getByRole('status')).toContainText('6 records checked by user');
-    await expect(results).toContainText('User keys are unique');
+    // Every fitting rule is attached, so the attached common rule checks the
+    // user keys and the built-in check of the same kind stands aside.
+    await expect(results).toContainText('Key attributes must be unique');
+    await expect(results).not.toContainText('User keys are unique');
     await expect(results).toContainText('Dates and numbers are readable');
     // The legislation rule reads reference data the pod hasn't supplied yet.
     await expect(results).toContainText("reference data from the pod isn't loaded yet");
@@ -129,7 +132,7 @@ test('a passing validation marks the component, and transforming again clears it
       await expect(page.locator('.jr-step', { hasText: 'Validate' })).toHaveClass(/is-done/);
       // New rows mean the validated ones are gone.
       await page.goto(`/workspaces/${ws.id}?c=${ws.personName}&step=4`);
-      await page.getByRole('button', { name: 'Transform customer Excel' }).click();
+      await page.getByRole('button', { name: 'Transform again' }).click();
       await expect(page.locator('.toast')).toContainText('Transformed');
       await page.goto(`/workspaces/${ws.id}?c=${ws.personName}&step=8`);
       await expect(page.getByRole('button', { name: 'Validate', exact: true })).toBeVisible();

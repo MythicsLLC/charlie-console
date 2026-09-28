@@ -29,7 +29,7 @@ from charlie.models.journey import (
     PodTransformationFile,
 )
 from charlie.models.runs import AiModel, CheckStatus, Run, RunKind, RunResult, RunStatus
-from charlie.models.session import AuthSession
+from charlie.models.session import AuthSession, UserRevision
 from charlie.models.user import Role, Theme, User
 
 __all__ = [
@@ -63,6 +63,7 @@ __all__ = [
     "Theme",
     "User",
     "UserLoadPod",
+    "UserRevision",
     "Workspace",
     "WorkspaceComponent",
     "WorkspaceMember",

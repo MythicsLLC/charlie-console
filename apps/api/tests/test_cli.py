@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from charlie import maintenance, migrate
 from charlie import users as users_cli
 from charlie.auth.sessions import purge_expired
-from charlie.models import AuthSession, Role, User
+from charlie.models import AuthSession, Role, User, UserRevision
 from tests.conftest import sign_in
 
 
@@ -88,6 +88,12 @@ def test_cli_entry_points(
     assert "ops@mythics.example" in out
     assert "Purged 0 expired session(s)" in out
     assert "Dropped 0 stale rule-run schema(s)" in out
+    # role, deactivate and activate each tell the running API to re-read ops.
+    with identity_maker.begin() as db:
+        ops = db.scalar(select(User.id).where(User.username == "ops"))
+    with app_maker.begin() as db:
+        assert db.get(UserRevision, ops).revision == 3  # type: ignore[union-attr]
+        db.execute(UserRevision.__table__.delete())
 
     with identity_maker.begin() as db:
         db.execute(User.__table__.delete())

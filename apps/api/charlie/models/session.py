@@ -21,3 +21,18 @@ class AuthSession(Timestamped, AppBase):
     # (charlie.users does), and load_session re-checks the user regardless.
     user_id: Mapped[int] = mapped_column(Integer, index=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class UserRevision(AppBase):
+    """How many times a user's identity record has changed through the app.
+
+    Each API worker caches identity records (charlie.auth.directory); a
+    worker's cache is only as current as the revision it read. Kept here,
+    beside the sessions every request already reads, so a change made on one
+    worker reaches the others on their next request without asking Neon.
+    """
+
+    __tablename__ = "user_revisions"
+
+    user_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    revision: Mapped[int] = mapped_column(Integer, default=0)

@@ -17,6 +17,7 @@ import sys
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from charlie.auth.directory import bump_revision
 from charlie.auth.sessions import end_all_sessions
 from charlie.db import get_identity_sessionmaker, get_sessionmaker
 from charlie.models import Role, User
@@ -76,6 +77,7 @@ def main(argv: list[str]) -> None:
         sub.add_parser(name).add_argument("username")
     args = parser.parse_args(argv[1:])
 
+    changed: int | None = None  # a user whose record the running API must re-read
     with get_identity_sessionmaker().begin() as identity_db, get_sessionmaker().begin() as app_db:
         if args.command == "list":
             print("\n".join(list_users(identity_db)) or "No users yet.")
@@ -87,14 +89,18 @@ def main(argv: list[str]) -> None:
                 f"Added {user.username} ({user.role.value}). They sign in with SSO as {user.email}."
             )
         elif args.command == "role":
-            _find(identity_db, args.username).role = Role(args.role)
-            print(
-                f"{args.username} is now {args.role} (live sessions pick this up within a minute)."
-            )
+            user = _find(identity_db, args.username)
+            user.role, changed = Role(args.role), user.id
+            print(f"{args.username} is now {args.role}.")
         else:
             ended = set_active(identity_db, app_db, args.username, args.command == "activate")
+            changed = _find(identity_db, args.username).id
             suffix = f"; ended {ended} session(s)" if args.command == "deactivate" else ""
             print(f"{args.username}: {args.command}d{suffix}.")
+    if changed is not None:
+        # Only now that Neon has committed: see charlie.auth.directory.
+        with get_sessionmaker().begin() as app_db:
+            bump_revision(app_db, changed)
 
 
 if __name__ == "__main__":

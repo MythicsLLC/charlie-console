@@ -59,7 +59,7 @@ def dev_login(
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Unknown or inactive account")
     account = Account.of(user)
-    directory.put(account)
+    directory.invalidate(user.id)  # the next request reads it fresh
     return _me(account, start_session(db, user.id, response, settings))
 
 
@@ -106,13 +106,13 @@ def _finish_sso(
     if user is None or not user.active:
         return RedirectResponse(f"{settings.web_origin}/login?error=not_provisioned", 303)
 
-    directory.put(Account.of(user))
+    directory.invalidate(user.id)  # the next request reads it fresh
     response = RedirectResponse(f"{settings.web_origin}/", 303)
     start_session(db, user.id, response, settings)
     return response
 
 
-PENDING = "Your account is waiting for an administrator to give you access to Charlie."
+PENDING = "Your account is waiting for an administrator to give you access to Mythics."
 
 
 @router.post("/auth/clerk")
@@ -149,7 +149,7 @@ def clerk_login(
         identity_db.commit()
         raise HTTPException(status.HTTP_403_FORBIDDEN, PENDING)
     account = Account.of(user)
-    directory.put(account)
+    directory.invalidate(user.id)  # the next request reads it fresh
     return _me(account, start_session(db, user.id, response, settings))
 
 
@@ -202,12 +202,15 @@ def me(principal: CurrentPrincipal) -> Me:
 
 @router.put("/me/preferences")
 def set_preferences(
-    body: Preferences, principal: CurrentPrincipal, identity_db: IdentityDb, directory: Directory
+    body: Preferences,
+    principal: CurrentPrincipal,
+    db: Db,
+    identity_db: IdentityDb,
+    directory: Directory,
 ) -> Preferences:
     user = identity_db.get(User, principal.account.id)
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to continue")
     user.theme = body.theme
-    identity_db.flush()
-    directory.put(Account.of(user))
+    directory.changed(db, identity_db, user.id)
     return Preferences(theme=user.theme)
