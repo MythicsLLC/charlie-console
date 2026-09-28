@@ -9,29 +9,45 @@
 #   ./deploy.sh backup               take a backup now
 #   ./deploy.sh backups              list backups
 #   ./deploy.sh restore STAMP        restore the local database and files from a backup
-#   ./deploy.sh rollback TAG         run an earlier build (e.g. sha-1a2b3c4)
+#   ./deploy.sh rollback TAG         run an earlier build (e.g. sha-1a2b3c4, or local-1a2b3c4
+#                                    when CHARLIE_BASE_PATH is set and images are built here)
 #   ./deploy.sh down                 stop everything (data volumes are kept)
 set -euo pipefail
 cd "$(dirname "$0")"
 
+env_get() { [[ -f .env ]] && grep -E "^$1=" .env | tail -1 | cut -d= -f2- || true; }
+
+# Behind an existing reverse proxy (CHARLIE_BASE_PATH set, e.g. /charlie):
+# no Caddy, images built here. See compose.behind-proxy.yaml.
+BASE_PATH="$(env_get CHARLIE_BASE_PATH)"
 COMPOSE=(docker compose -f compose.yaml)
+if [[ -n "$BASE_PATH" ]]; then
+  COMPOSE+=(-f compose.behind-proxy.yaml)
+  # The build that is running, so status/restore/down address the same images.
+  [[ -f .deployed-tag ]] && export CHARLIE_TAG="$(cat .deployed-tag)"
+fi
 [[ -f compose.override.yaml ]] && COMPOSE+=(-f compose.override.yaml)
 
 say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
-
-env_get() { grep -E "^$1=" .env | tail -1 | cut -d= -f2-; }
 
 need_env() {
   [[ -f .env ]] || die "no .env here. Run ./deploy.sh init first."
   local mode
   mode="$(stat -c %a .env 2>/dev/null || echo 600)"
   [[ "$mode" == "600" ]] || { chmod 600 .env; say "tightened .env to mode 600"; }
-  for key in CHARLIE_DOMAIN ACME_EMAIL POSTGRES_PASSWORD SESSION_SECRET IDENTITY_DATABASE_URL; do
+  local keys=(CHARLIE_DOMAIN POSTGRES_PASSWORD SESSION_SECRET IDENTITY_DATABASE_URL)
+  [[ -n "$BASE_PATH" ]] || keys+=(ACME_EMAIL) # Caddy's certificate
+  for key in "${keys[@]}"; do
     local value
     value="$(env_get "$key")"
     [[ -n "$value" && "$value" != "__generated__" ]] || die "$key is empty in .env"
   done
+  if [[ "$(env_get AUTH_MODE)" == "clerk" ]]; then
+    for key in CLERK_PUBLISHABLE_KEY CLERK_SECRET_KEY; do
+      [[ -n "$(env_get "$key")" ]] || die "$key is empty in .env (needed for AUTH_MODE=clerk)"
+    done
+  fi
   if [[ "$(env_get AUTH_MODE)" == "oidc" ]]; then
     for key in OIDC_ISSUER OIDC_CLIENT_ID OIDC_CLIENT_SECRET; do
       [[ -n "$(env_get "$key")" ]] || die "$key is empty in .env (needed for AUTH_MODE=oidc)"
@@ -42,11 +58,11 @@ need_env() {
 wait_healthy() {
   local domain url
   domain="$(env_get CHARLIE_DOMAIN)"
-  url="https://$domain/api/health/ready"
+  url="https://$domain$BASE_PATH/api/health/ready"
   say "waiting for $url"
   for _ in $(seq 1 60); do
     if curl -fsS --max-time 5 ${CURL_INSECURE:+-k} "$url" >/dev/null 2>&1; then
-      say "Charlie is up at https://$domain"
+      say "Charlie is up at https://$domain$BASE_PATH/"
       return 0
     fi
     sleep 3
@@ -73,15 +89,32 @@ cmd_init() {
 cmd_up() {
   need_env
   local tag="${1:-$(env_get CHARLIE_TAG)}"
-  export CHARLIE_TAG="${tag:-prod}"
   mkdir -p "$(env_get BACKUP_DIR || echo ./backups)"
-  say "pulling images ($CHARLIE_TAG)"
-  "${COMPOSE[@]}" pull --quiet
+  if [[ -n "$BASE_PATH" ]]; then
+    # Build the API and the web app together from this checkout, tagged with
+    # its commit, so the two always match.
+    # A TAG argument (rollback) reuses images built earlier.
+    if [[ -n "${1:-}" ]]; then
+      export CHARLIE_TAG="$1"
+      docker image inspect "charlie-local-api:$1" "charlie-local-web:$1" >/dev/null 2>&1 \
+        || die "no local images tagged $1 (see: docker images 'charlie-local-*')"
+    else
+      export CHARLIE_TAG="local-$(git rev-parse --short HEAD)$(git diff --quiet HEAD -- ../.. || echo -dirty)"
+      say "building api and web ($CHARLIE_TAG, served at $BASE_PATH/)"
+      "${COMPOSE[@]}" build api web
+    fi
+    "${COMPOSE[@]}" pull --quiet postgres backup
+  else
+    export CHARLIE_TAG="${tag:-prod}"
+    say "pulling images ($CHARLIE_TAG)"
+    "${COMPOSE[@]}" pull --quiet
+  fi
   say "starting (migrations run first)"
   "${COMPOSE[@]}" up -d --remove-orphans
   wait_healthy
+  [[ -z "$BASE_PATH" ]] || echo "$CHARLIE_TAG" > .deployed-tag
   "${COMPOSE[@]}" images api web
-  docker image prune -f >/dev/null
+  docker image prune -f >/dev/null # dangling layers only; tagged builds stay for rollback
 }
 
 cmd_restore() {
@@ -124,5 +157,5 @@ case "${1:-}" in
   backups) ls -1 "$(env_get BACKUP_DIR || echo ./backups)" | grep -E '^20' || echo "no backups yet" ;;
   restore) shift; need_env; cmd_restore "${1:-}" ;;
   down) "${COMPOSE[@]}" down ;;
-  *) sed -n '2,15p' "$0"; exit 1 ;;
+  *) sed -n '2,16p' "$0"; exit 1 ;;
 esac

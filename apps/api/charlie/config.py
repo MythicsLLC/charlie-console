@@ -30,9 +30,19 @@ class Settings(BaseSettings):
     # Customer workbooks and generated .dat files (Phase 2 onward).
     files_dir: str = "./data/files"
 
-    # "dev" signs in by picking a seeded user; "oidc" uses the IdP. Dev login is
-    # refused outside local and test (see the validator below).
-    auth_mode: Literal["dev", "oidc"] = "dev"
+    # "dev" signs in by picking a seeded user; "oidc" uses the IdP; "clerk" signs
+    # in through Clerk. Dev login is refused outside local and test (see the
+    # validator below).
+    auth_mode: Literal["dev", "oidc", "clerk"] = "dev"
+    # Clerk (AUTH_MODE=clerk). The publishable key names the Clerk instance
+    # (pk_test_ = its development instance, pk_live_ = production) and must be
+    # the one the web app was built with. The secret key reads verified emails
+    # from Clerk's Backend API.
+    clerk_publishable_key: str | None = None
+    clerk_secret_key: str | None = None
+    # Set when the browser reaches Clerk through this site (e.g.
+    # https://ai.smarterp.com/__clerk) instead of Clerk's own DNS name.
+    clerk_proxy_url: str | None = None
     oidc_issuer: str | None = None
     oidc_client_id: str | None = None
     oidc_client_secret: str | None = None
@@ -65,6 +75,15 @@ class Settings(BaseSettings):
             for name in ("database_url", "identity_database_url"):
                 if "charlie:charlie@" in getattr(self, name):
                     raise ValueError(f"{name.upper()} still uses the local default password")
+        if self.auth_mode == "clerk":
+            if not (self.clerk_publishable_key and self.clerk_secret_key):
+                raise ValueError("AUTH_MODE=clerk needs CLERK_PUBLISHABLE_KEY and CLERK_SECRET_KEY")
+            key_kind = self.clerk_publishable_key.split("_")[1:2]
+            secret_kind = self.clerk_secret_key.split("_")[1:2]
+            if key_kind != secret_kind:
+                raise ValueError(
+                    "CLERK_PUBLISHABLE_KEY and CLERK_SECRET_KEY are from different Clerk instances"
+                )
         if self.auth_mode == "oidc" and not (
             self.oidc_issuer and self.oidc_client_id and self.oidc_client_secret
         ):
