@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { useClerkSignOut } from '../app/clerkSession';
 import { api, ApiError, setCsrfToken } from './client';
 
 export type Role = 'admin' | 'analyst' | 'customer';
@@ -15,8 +16,10 @@ export interface Me {
 }
 
 export interface AuthConfig {
-  mode: 'dev' | 'oidc';
+  mode: 'dev' | 'oidc' | 'clerk';
   devUsers: Array<{ username: string; displayName: string; role: Role }>;
+  /** Clerk mode: the instance the API trusts (must match the web build's). */
+  clerkPublishableKey: string | null;
 }
 
 const ME = ['me'] as const;
@@ -65,10 +68,30 @@ export function useDevLogin() {
   });
 }
 
-export function useSignOut() {
+/** Trades a Clerk session token for a Charlie session (and a synced Neon user). */
+export function useClerkLogin() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: () => api<void>('/api/auth/logout', { method: 'POST' }),
+    mutationFn: (token: string) =>
+      api<Me>('/api/auth/clerk', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }),
+    onSuccess: (me) => {
+      setCsrfToken(me.csrfToken);
+      client.setQueryData(ME, me);
+    },
+  });
+}
+
+export function useSignOut() {
+  const client = useQueryClient();
+  const clerkSignOut = useClerkSignOut();
+  return useMutation({
+    mutationFn: async () => {
+      try {
+        await api<void>('/api/auth/logout', { method: 'POST' });
+      } finally {
+        await clerkSignOut();
+      }
+    },
     onSettled: () => {
       setCsrfToken(null);
       client.clear();

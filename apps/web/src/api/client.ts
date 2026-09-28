@@ -14,6 +14,13 @@ export class ApiError extends Error {
   }
 }
 
+/* Where the app is mounted: "" at a domain root, "/charlie" when served under
+ * a path (build with CHARLIE_BASE_PATH=/charlie/). Vite supplies BASE_URL. */
+export const BASE_PATH = import.meta.env.BASE_URL.replace(/\/$/, '');
+
+/** An app-relative URL ("/api/...") as the browser must request it. */
+export const withBase = (path: string): string => `${BASE_PATH}${path}`;
+
 let csrfToken: string | null = null;
 
 export function setCsrfToken(token: string | null): void {
@@ -22,15 +29,18 @@ export function setCsrfToken(token: string | null): void {
 
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
-export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+export async function api<T>(
+  path: string,
+  init: { method?: string; body?: unknown; headers?: Record<string, string> } = {},
+): Promise<T> {
   const method = init.method ?? 'GET';
-  const headers: Record<string, string> = { Accept: 'application/json' };
+  const headers: Record<string, string> = { Accept: 'application/json', ...init.headers };
   // Files go as multipart (the browser sets the boundary); everything else as JSON.
   const isForm = init.body instanceof FormData;
   if (init.body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
   if (UNSAFE.has(method) && csrfToken) headers['X-CSRF-Token'] = csrfToken;
 
-  const response = await fetch(path, {
+  const response = await fetch(withBase(path), {
     method,
     headers,
     credentials: 'same-origin',

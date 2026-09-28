@@ -56,6 +56,68 @@ your IdP account to the user you added, matched by email.
 application itself comes from the images. A deploy runs the migrations
 first; if they fail, the old containers keep serving.
 
+## Behind an existing web server (ai.smarterp.com)
+
+When the server already runs nginx on 80/443 and serves several tools,
+Charlie runs under a path instead, with no Caddy. On ai.smarterp.com it is
+`https://ai.smarterp.com/charlie/`.
+
+- In `.env`: `CHARLIE_BASE_PATH=/charlie` and `CHARLIE_WEB_PORT=8090`.
+  `deploy.sh` then adds [`compose.behind-proxy.yaml`](compose.behind-proxy.yaml).
+  It builds the API and web images here, together from this checkout, instead
+  of pulling them. Builds are tagged `local-<commit>`, so
+  `./deploy.sh rollback local-<commit>` works.
+- Host nginx: copy [`nginx-charlie.conf`](nginx-charlie.conf) to
+  `/etc/nginx/snippets/charlie.conf` and `include` it in the site's
+  `server { listen 443 ... }` block. Its `/__clerk/` route also needs
+  `/etc/nginx/snippets/clerk-secret.conf` (mode 600):
+  `proxy_set_header Clerk-Secret-Key "<CLERK_SECRET_KEY>";`
+
+### Clerk sign-in
+
+`AUTH_MODE=clerk` with `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`.
+The same publishable key feeds the web build and the API.
+
+- **Environments:** production uses Clerk's production instance
+  (`pk_live_`) and Neon's production branch. Development uses `pk_test_`
+  and a Neon dev branch.
+- **New people:** a first sign-in creates an *inactive* user in Neon. To let
+  them in, activate them and set their role:
+  `./deploy.sh users activate <u>` and `./deploy.sh users role <u> analyst`.
+  People added beforehand by email (`./deploy.sh users add ...`) are linked
+  on their first sign-in and go straight in.
+- **No `clerk.<domain>` DNS?** Clerk can be reached through this site
+  instead: set `CLERK_PROXY_URL=https://<domain>/__clerk` in `.env` and run
+  `./clerk-proxy.sh on`. Undo with `./clerk-proxy.sh off` once Clerk's DNS
+  records exist.
+
+### Automatic deploys from `prod`
+
+The server keeps its own clone at `/opt/charlie` on the `prod` branch.
+A systemd timer runs [`auto-deploy.sh`](auto-deploy.sh) every minute.
+When `prod` has moved, the script checks out that commit and runs
+`./deploy.sh up`.
+
+If the build or the health check fails:
+- the previous build is put back;
+- that commit is not retried until `prod` moves again.
+
+Install once:
+
+```bash
+git clone https://github.com/MythicsLLC/charlie-console.git /opt/charlie
+# copy .env (and backups/) into /opt/charlie/infra/prod, then:
+cp /opt/charlie/infra/prod/systemd/charlie-autodeploy.* /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now charlie-autodeploy.timer
+```
+
+| Task | Command |
+| --- | --- |
+| What is deployed vs `prod` | `/opt/charlie/infra/prod/auto-deploy.sh status` |
+| Follow deploys | `journalctl -u charlie-autodeploy -f` |
+| Try a failed commit again | `/opt/charlie/infra/prod/auto-deploy.sh retry` |
+| Pause automatic deploys | `systemctl stop charlie-autodeploy.timer` |
+
 ## Backups
 
 - **What:** every night after `BACKUP_HOUR` (UTC), `backups/<stamp>/` receives:

@@ -7,6 +7,8 @@ const API = process.env.CHARLIE_API_URL ?? 'http://localhost:8000';
 
 export default defineConfig({
   plugins: [react()],
+  // "/" by default; "/charlie/" when served under a path (e.g. ai.smarterp.com/charlie/).
+  base: process.env.CHARLIE_BASE_PATH ?? '/',
   // strictPort: the OIDC redirect URL names this port, so never drift.
   server: { port: 5173, strictPort: true, proxy: { '/api': { target: API, changeOrigin: false } } },
   preview: { port: 4173, proxy: { '/api': { target: API, changeOrigin: false } } },

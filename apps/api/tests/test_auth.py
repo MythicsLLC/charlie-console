@@ -145,7 +145,11 @@ def test_oidc_mode_hides_dev_login(
             cookie_secure=False,
         )
     )
-    assert client.get("/api/auth/config").json() == {"mode": "oidc", "devUsers": []}
+    assert client.get("/api/auth/config").json() == {
+        "mode": "oidc",
+        "devUsers": [],
+        "clerkPublishableKey": None,
+    }
     assert client.post("/api/auth/dev-login", json={"username": "admin"}).status_code == 404
 
 
