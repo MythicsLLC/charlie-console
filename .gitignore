@@ -6,6 +6,8 @@ venv/
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.coverage
+*.db
 
 # Node
 node_modules/
@@ -37,3 +39,6 @@ test-results/
 Thumbs.db
 .idea/
 .vscode/
+
+# Synthetic test workbooks (no real customer data) are allowed.
+!e2e/fixtures/*.xlsx

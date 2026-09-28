@@ -1,0 +1,25 @@
+/* Wording helpers shared by pages (from the mockup's util.js). */
+
+export function plural(count: number, one: string, many?: string): string {
+  return `${count} ${count === 1 ? one : (many ?? `${one}s`)}`;
+}
+
+/** "just now", "5 min ago", "2 hrs ago", "3 days ago", then the date. */
+export function relTime(iso: string | null | undefined, now: number = Date.now()): string {
+  if (!iso) return '—';
+  const then = new Date(iso).getTime();
+  if (Number.isNaN(then)) return '—';
+  const mins = Math.round((now - then) / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs} ${hrs === 1 ? 'hr' : 'hrs'} ago`;
+  const days = Math.round(hrs / 24);
+  if (days < 30) return `${days} ${days === 1 ? 'day' : 'days'} ago`;
+  return new Date(iso).toISOString().slice(0, 10);
+}
+
+/** The message to show for a failed request. */
+export function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
+}

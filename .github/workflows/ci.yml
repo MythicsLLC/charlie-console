@@ -1,0 +1,101 @@
+# Static checks, unit and API tests, build and image scan.
+# Runs on every pull request, and is called by promote.yml as the first half
+# of the dev -> prod gate.
+name: CI
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: API (lint, types, tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/api
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: charlie
+          POSTGRES_PASSWORD: charlie
+          POSTGRES_DB: charlie_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U charlie" --health-interval 2s --health-retries 30
+    env:
+      ENV: test
+      # Two databases, as in production: the server's own, and identity (Neon).
+      DATABASE_URL: postgresql+psycopg://charlie:charlie@localhost:5432/charlie_test
+      IDENTITY_DATABASE_URL: postgresql+psycopg://charlie:charlie@localhost:5432/charlie_identity_test
+      TEST_DATABASE_URL: postgresql+psycopg://charlie:charlie@localhost:5432/charlie_test
+      TEST_IDENTITY_DATABASE_URL: postgresql+psycopg://charlie:charlie@localhost:5432/charlie_identity_test
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - name: Create the identity test database
+        run: PGPASSWORD=charlie psql -h localhost -U charlie -d charlie_test -c 'CREATE DATABASE charlie_identity_test'
+      # Both migration trees apply, match the models exactly, and roll back.
+      - name: Migrations up, drift check, down
+        run: |
+          uv run python -m charlie.migrate up
+          uv run alembic -n identity check
+          uv run alembic -n app check
+          uv run python -m charlie.migrate down
+      - run: uv run pytest
+      - name: Audit dependencies
+        run: uv export --frozen --no-dev --no-hashes -o /tmp/req.txt && uvx pip-audit -r /tmp/req.txt
+
+  web:
+    name: Web (lint, types, tests, build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - run: pnpm audit --prod --audit-level high
+
+  images:
+    name: Docker images (build and scan)
+    runs-on: ubuntu-latest
+    needs: [api, web]
+    strategy:
+      matrix:
+        image: [api, web]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: infra/docker/${{ matrix.image }}.Dockerfile
+          tags: charlie-${{ matrix.image }}:scan
+          load: true
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+      - name: Scan for HIGH and CRITICAL vulnerabilities
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: charlie-${{ matrix.image }}:scan
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'

@@ -1,0 +1,274 @@
+"""Core data (server PostgreSQL): pods, the HDL catalog, workspaces, access,
+rules and the audit trail. User ids refer to the identity database by value
+(ADR 0005): there is no foreign key across databases.
+"""
+
+import enum
+from datetime import datetime
+from typing import TYPE_CHECKING, Any
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from charlie.models.base import AppBase, Timestamped, utcnow
+
+if TYPE_CHECKING:
+    from charlie.models.journey import PodTransformationFile
+
+# JSONB on PostgreSQL, plain JSON elsewhere (SQLite in unit tests).
+Json = JSON().with_variant(JSONB(), "postgresql")
+
+
+class PodEnv(enum.StrEnum):
+    production = "Production"
+    uat = "UAT"
+    test = "Test"
+    development = "Development"
+
+
+class PodStatus(enum.StrEnum):
+    not_tested = "Not tested"
+    connected = "Connected"
+    unreachable = "Unreachable"
+
+
+class Pod(Timestamped, AppBase):
+    """A customer's Oracle HCM instance."""
+
+    __tablename__ = "pods"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(40), unique=True)  # e.g. ACME-UAT
+    customer: Mapped[str] = mapped_column(String(200))
+    env: Mapped[PodEnv] = mapped_column(
+        Enum(PodEnv, name="pod_env", values_callable=lambda e: [m.value for m in e])
+    )
+    base_url: Mapped[str] = mapped_column(String(500), default="")
+    service_account: Mapped[str] = mapped_column(String(120), default="")
+    # The password itself goes to the vault in Phase 4; this only records that
+    # one has been stored.
+    secret_set: Mapped[bool] = mapped_column(Boolean, default=False)
+    status: Mapped[PodStatus] = mapped_column(
+        Enum(PodStatus, name="pod_status", values_callable=lambda e: [m.value for m in e]),
+        default=PodStatus.not_tested,
+    )
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[int | None] = mapped_column(Integer)
+
+    workspaces: Mapped[list["Workspace"]] = relationship(back_populates="pod")
+    transformation_file: Mapped["PodTransformationFile | None"] = relationship(
+        cascade="all, delete-orphan", uselist=False
+    )
+
+
+class CatalogModule(Timestamped, AppBase):
+    __tablename__ = "catalog_modules"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120), unique=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+
+    business_objects: Mapped[list["CatalogBusinessObject"]] = relationship(
+        back_populates="module",
+        cascade="all, delete-orphan",
+        order_by="CatalogBusinessObject.position",
+    )
+
+
+class CatalogBusinessObject(Timestamped, AppBase):
+    __tablename__ = "catalog_business_objects"
+    __table_args__ = (UniqueConstraint("module_id", "name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    module_id: Mapped[int] = mapped_column(
+        ForeignKey("catalog_modules.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(120))
+    position: Mapped[int] = mapped_column(Integer, default=0)
+
+    module: Mapped[CatalogModule] = relationship(back_populates="business_objects")
+    components: Mapped[list["CatalogComponent"]] = relationship(
+        back_populates="business_object",
+        cascade="all, delete-orphan",
+        order_by="CatalogComponent.position",
+    )
+
+
+class CatalogComponent(Timestamped, AppBase):
+    __tablename__ = "catalog_components"
+    __table_args__ = (UniqueConstraint("business_object_id", "name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    business_object_id: Mapped[int] = mapped_column(
+        ForeignKey("catalog_business_objects.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(120))
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    # Mandatory unless marked optional (counts toward its business object's
+    # validated indicator; never blocks an upload).
+    mandatory: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Nesting inside the same business object (Work Terms under Work
+    # Relationship). Deleting a parent is refused while it has children.
+    parent_id: Mapped[int | None] = mapped_column(
+        ForeignKey("catalog_components.id", ondelete="RESTRICT"), index=True
+    )
+
+    business_object: Mapped[CatalogBusinessObject] = relationship(back_populates="components")
+
+
+class Workspace(Timestamped, AppBase):
+    """A pod paired with part of the HDL catalog."""
+
+    __tablename__ = "workspaces"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), unique=True)
+    pod_id: Mapped[int] = mapped_column(ForeignKey("pods.id", ondelete="RESTRICT"), index=True)
+    created_by: Mapped[int | None] = mapped_column(Integer)
+
+    pod: Mapped[Pod] = relationship(back_populates="workspaces")
+    components: Mapped[list["WorkspaceComponent"]] = relationship(
+        cascade="all, delete-orphan", back_populates="workspace"
+    )
+    members: Mapped[list["WorkspaceMember"]] = relationship(cascade="all, delete-orphan")
+    rules: Mapped[list["WorkspaceRule"]] = relationship(cascade="all, delete-orphan")
+
+
+class WorkspaceComponent(AppBase):
+    __tablename__ = "workspace_components"
+
+    workspace_id: Mapped[int] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), primary_key=True
+    )
+    component_id: Mapped[int] = mapped_column(
+        ForeignKey("catalog_components.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+
+    workspace: Mapped[Workspace] = relationship(back_populates="components")
+    component: Mapped[CatalogComponent] = relationship()
+
+
+class WorkspaceMember(AppBase):
+    """An analyst who may open a workspace. Administrators reach all of them."""
+
+    __tablename__ = "workspace_members"
+
+    workspace_id: Mapped[int] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+
+
+class UserLoadPod(AppBase):
+    """A pod an analyst may load reference data from."""
+
+    __tablename__ = "user_load_pods"
+
+    user_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    pod_id: Mapped[int] = mapped_column(
+        ForeignKey("pods.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+
+
+class CustomerPod(AppBase):
+    """A pod whose upload history a customer account may see."""
+
+    __tablename__ = "customer_pods"
+
+    user_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    pod_id: Mapped[int] = mapped_column(
+        ForeignKey("pods.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+
+
+class RuleScope(enum.StrEnum):
+    component = "component"
+    common = "common"
+
+
+class RuleStatus(enum.StrEnum):
+    draft = "draft"
+    configured = "configured"  # tested, awaiting approval
+    approved = "approved"
+
+
+class Rule(Timestamped, AppBase):
+    """A validation rule in the library.
+
+    A component rule is SQL over one component's staging table. A common rule
+    is built in: conditions over attribute classes, fitting many components.
+    Draft -> configured (tested) -> approved; changing the logic resets it.
+    """
+
+    __tablename__ = "rules"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text, default="")
+    scope: Mapped[RuleScope] = mapped_column(Enum(RuleScope, name="rule_scope"))
+    component_id: Mapped[int | None] = mapped_column(
+        ForeignKey("catalog_components.id", ondelete="RESTRICT"), index=True
+    )
+    sql: Mapped[str] = mapped_column(Text, default="")
+    conditions: Mapped[list[Any]] = mapped_column(Json, default=list)
+    # For a built-in common rule: which generator builds its SQL per component.
+    kind: Mapped[str] = mapped_column(String(60), default="")
+    generated_by: Mapped[str] = mapped_column(String(40), default="manual")
+    status: Mapped[RuleStatus] = mapped_column(
+        Enum(RuleStatus, name="rule_status"), default=RuleStatus.draft
+    )
+    author_id: Mapped[int | None] = mapped_column(Integer)
+    author_name: Mapped[str] = mapped_column(String(120), default="")
+    reviewed_by: Mapped[str] = mapped_column(String(120), default="")
+    review_note: Mapped[str] = mapped_column(Text, default="")
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
+
+    component: Mapped[CatalogComponent | None] = relationship()
+
+
+class WorkspaceRule(AppBase):
+    """A library rule attached to one component of one workspace."""
+
+    __tablename__ = "workspace_rules"
+
+    workspace_id: Mapped[int] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), primary_key=True
+    )
+    rule_id: Mapped[int] = mapped_column(
+        ForeignKey("rules.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    component_id: Mapped[int] = mapped_column(
+        ForeignKey("catalog_components.id", ondelete="CASCADE"), primary_key=True
+    )
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    added_by: Mapped[str] = mapped_column(String(120), default="")
+
+
+class AuditEvent(AppBase):
+    """Append-only record of who changed what (plan §6). Never updated."""
+
+    __tablename__ = "audit_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+    actor_id: Mapped[int | None] = mapped_column(Integer)
+    actor_name: Mapped[str] = mapped_column(String(120), default="")
+    action: Mapped[str] = mapped_column(String(60))
+    entity: Mapped[str] = mapped_column(String(60), index=True)
+    entity_id: Mapped[str] = mapped_column(String(60), default="")
+    before: Mapped[dict[str, Any] | None] = mapped_column(Json)
+    after: Mapped[dict[str, Any] | None] = mapped_column(Json)
+    ip: Mapped[str] = mapped_column(String(64), default="")

@@ -1,0 +1,217 @@
+/* The business-object screen (§B4): clicking a business object in the tree
+ * opens this in place of a component's steps. Three cards — Upload Customer
+ * Data, Create DAT file, Push to cloud — then the components with progress. */
+
+import { Button, cx, EmptyNote, Panel, PanelHeader, Pill } from '@charlie/ui';
+import type { ReactNode } from 'react';
+
+import type { BusinessObject, Component, Module, Pod } from '../../api/core';
+import type { Journey } from '../../api/journey';
+import { cssVar, widthPct } from '../../lib/css';
+import { plural, relTime } from '../../lib/format';
+import { factsFor, stateOf, treeOrder, workbookOf } from './model';
+import { progress } from './status';
+
+const PHASE_4_DAT = 'Building the business-object .dat arrives with the Oracle push (Phase 4)';
+const PHASE_4_PUSH = 'Pushing to the pod arrives with the Oracle integration (Phase 4)';
+
+function Card({
+  icon,
+  tone,
+  title,
+  body,
+  status,
+  actions,
+  featured,
+  corner,
+}: {
+  icon: string;
+  tone?: string;
+  title: string;
+  body: ReactNode;
+  status: ReactNode;
+  actions: ReactNode;
+  featured?: boolean;
+  corner?: ReactNode;
+}) {
+  return (
+    <article className={cx('bo-card', featured && 'is-featured')}>
+      <div className="bo-card-top">
+        <div className={cx('bo-card-icon', tone)} aria-hidden="true">
+          {icon}
+        </div>
+        {corner}
+      </div>
+      <h3 className="bo-card-title">{title}</h3>
+      <p className="bo-card-body">{body}</p>
+      <div className="bo-card-status">{status}</div>
+      <div className="bo-card-actions">{actions}</div>
+    </article>
+  );
+}
+
+export function BoScreen({
+  module,
+  bo,
+  components,
+  journey,
+  pod,
+  onUpload,
+  onPickComponent,
+}: {
+  module: Module;
+  bo: BusinessObject;
+  components: Component[];
+  journey: Journey | undefined;
+  pod: Pod | undefined;
+  onUpload: () => void;
+  onPickComponent: (id: number) => void;
+}) {
+  const book = workbookOf(journey, bo.id);
+  const matched = components.filter((c) => stateOf(journey, c.id)?.sheet).length;
+  const validated = components.filter((c) => stateOf(journey, c.id)?.validatedAt).length;
+  const mandatory = components.filter((c) => c.mandatory);
+  const mandatoryDone = mandatory.filter((c) => stateOf(journey, c.id)?.validatedAt).length;
+  const file = `${bo.name.replace(/\s+/g, '')}.dat`;
+
+  return (
+    <div className="bo-screen">
+      <header className="bo-hero">
+        <div className="bo-hero-text">
+          <div className="bo-kicker">{module.name} · Business object</div>
+          <h1>{bo.name}</h1>
+          <div className="bo-facts">
+            <span>
+              <b>{components.length}</b> {components.length === 1 ? 'component' : 'components'}
+            </span>
+            <span>
+              <b>
+                {mandatoryDone}/{mandatory.length}
+              </b>{' '}
+              mandatory validated
+            </span>
+            <span>
+              <b>{validated}</b> ready for the cloud
+            </span>
+          </div>
+        </div>
+      </header>
+
+      <section className="bo-cards" aria-label={`${bo.name} actions`}>
+        <Card
+          icon="▦"
+          tone="is-green"
+          title="Upload Customer Data"
+          body={`One workbook for all of ${bo.name}, with a sheet per component.`}
+          status={
+            book ? (
+              <>
+                <Pill tone="success" dot>
+                  Uploaded
+                </Pill>{' '}
+                <span className="mono">{book.fileName}</span> · {matched} of {plural(components.length, 'sheet')} ·{' '}
+                {relTime(book.uploadedAt)}
+              </>
+            ) : (
+              <Pill>No workbook yet</Pill>
+            )
+          }
+          actions={
+            <Button onClick={onUpload} variant={book ? 'default' : 'primary'}>
+              {book ? 'Upload again' : 'Upload Customer Data'}
+            </Button>
+          }
+        />
+        <Card
+          icon="⇪"
+          tone="is-accent"
+          featured
+          corner={
+            <Button size="sm" blockedReason={validated ? PHASE_4_DAT : `Validate a component of ${bo.name} first`}>
+              Download HDL file
+            </Button>
+          }
+          title="Create DAT file"
+          body={
+            <>
+              Bundle validated components into one <span className="mono">{file}</span>.
+            </>
+          }
+          status={
+            <>
+              <span className="bo-meter">
+                <i style={widthPct(validated, components.length)} />
+              </span>
+              {validated} of {plural(components.length, 'component')} validated
+            </>
+          }
+          actions={
+            <Button variant="primary" blockedReason={PHASE_4_DAT}>
+              Generate HDL
+            </Button>
+          }
+        />
+        <Card
+          icon="☁"
+          title="Push to cloud"
+          body={`Nothing pushed to ${pod?.name ?? 'the pod'} yet. Create a DAT file first.`}
+          status={<Pill>Not pushed</Pill>}
+          actions={<Button blockedReason={PHASE_4_PUSH}>Open Upload to Cloud</Button>}
+        />
+      </section>
+
+      <Panel className="bo-comps">
+        <PanelHeader title="Components" intro="Open one to see its steps." />
+        <div className="bo-comp-list">
+          {components.length ? (
+            treeOrder(components).map(({ component, depth }) => {
+              const { done, total } = progress(factsFor(component, bo.id, journey));
+              const ok = !!stateOf(journey, component.id)?.validatedAt;
+              return (
+                <button
+                  type="button"
+                  key={component.id}
+                  className="bo-comp"
+                  style={cssVar('--depth', depth)}
+                  onClick={() => onPickComponent(component.id)}
+                >
+                  <span className="bo-comp-name">
+                    {component.name}
+                    {component.mandatory && (
+                      <>
+                        {' '}
+                        <span className="bo-req" title="Mandatory">
+                          *
+                        </span>
+                      </>
+                    )}
+                  </span>
+                  <span className="bo-comp-progress">
+                    <span className="bo-meter">
+                      <i style={widthPct(done, total)} />
+                    </span>
+                    <span>
+                      {done} of {total} steps
+                    </span>
+                  </span>
+                  {ok ? (
+                    <Pill tone="success" dot>
+                      Validated
+                    </Pill>
+                  ) : (
+                    <Pill>In progress</Pill>
+                  )}
+                  <span className="bo-comp-chev" aria-hidden="true">
+                    ›
+                  </span>
+                </button>
+              );
+            })
+          ) : (
+            <EmptyNote>No components in {bo.name} yet.</EmptyNote>
+          )}
+        </div>
+      </Panel>
+    </div>
+  );
+}

@@ -1,0 +1,62 @@
+# Local development stack: docker compose -f infra/compose.yaml up --build
+# Web on http://localhost:8080 (API behind it at /api).
+#
+# For hot reload, run only the database (`up -d postgres`) and use `pnpm dev`
+# and `uv run uvicorn` instead; see README.md. The production stack, with
+# HTTPS, Neon and backups, is infra/prod/compose.yaml.
+name: charlie-local
+
+x-api-env: &api-env
+  ENV: local
+  DATABASE_URL: postgresql+psycopg://charlie:charlie@postgres:5432/charlie
+  # Stands in for Neon locally: a second database on the same server.
+  IDENTITY_DATABASE_URL: postgresql+psycopg://charlie:charlie@postgres:5432/charlie_identity
+  AUTH_MODE: dev
+  COOKIE_SECURE: 'false'
+  WEB_ORIGIN: http://localhost:8080
+  SEED_PATH: /seed/seed.json
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: charlie
+      POSTGRES_PASSWORD: charlie
+      POSTGRES_DB: charlie
+    ports: ['5432:5432']
+    volumes:
+      # PostgreSQL 18 images keep data under /var/lib/postgresql/<major>/.
+      - pgdata:/var/lib/postgresql
+      - ./docker/postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U charlie']
+      interval: 2s
+      retries: 30
+
+  # Migrations run as their own step before the API starts (plan §9).
+  migrate:
+    image: charlie-api:local
+    build: { context: .., dockerfile: infra/docker/api.Dockerfile }
+    environment: *api-env
+    command: ['sh', '-c', 'python -m charlie.migrate && python -m charlie.seed']
+    volumes: ['../mockup/data:/seed:ro']
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    image: charlie-api:local
+    environment: *api-env
+    volumes: [files:/data/files]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  web:
+    image: charlie-web:local
+    build: { context: .., dockerfile: infra/docker/web.Dockerfile }
+    ports: ['8080:8080']
+    depends_on:
+      api: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  files:

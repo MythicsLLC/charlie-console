@@ -1,0 +1,793 @@
+/* One panel per journey step. Each renders the step's content only; the title,
+ * status and footer come from Journey.tsx. Content that isn't a table sits
+ * in .panel-pad so it lines up with the panel edge. */
+
+import { Button, Checkbox, EmptyNote, Modal, PanelHeader, StatePill, Switch, TableWrap, Tag } from '@charlie/ui';
+import { useState } from 'react';
+
+import type { Me } from '../../api/auth';
+import { useRules, type BusinessObject, type Component, type Rule } from '../../api/core';
+import {
+  downloadUrl,
+  useAttachedRules,
+  useAttributes,
+  useAvailableRules,
+  useDatPreview,
+  useJourneyActions,
+  type Attribute,
+  type ComponentState,
+  type TransformResult,
+} from '../../api/journey';
+import { plural, relTime } from '../../lib/format';
+import { quietly, useRun } from '../../lib/useRun';
+import { SourceKeysEditor } from './SourceKeysEditor';
+import { oracleApplies, type Blocker } from './status';
+
+export interface StepProps {
+  workspaceId: number;
+  bo: BusinessObject;
+  component: Component;
+  state: ComponentState | undefined;
+  workbookFile: string | null;
+  me: Me;
+  onUpload: () => void;
+  goStep: (step: number) => void;
+  blockers: Blocker[];
+}
+
+const PHASE_3 = 'Validation runs arrive with rule execution (Phase 3)';
+const PHASE_4_ORACLE = 'Fetching from Oracle arrives with the Oracle integration (Phase 4)';
+
+// ------------------------------------------------------------ Customer Data
+export function CustomerDataStep({ state, workbookFile, onUpload, workspaceId, bo, component }: StepProps) {
+  const sheet = state?.sheet;
+  return (
+    <div className="panel-pad">
+      <div className="excel-strip">
+        <span className="excel-icon" aria-hidden="true">
+          🗂
+        </span>
+        <div>
+          <b>Customer Data workbook</b>
+          <div className="dim">
+            {workbookFile ? <span className="mono">{workbookFile}</span> : 'No file uploaded yet'}
+          </div>
+        </div>
+        <Button size="sm" variant="primary" className="push-right" onClick={onUpload}>
+          {workbookFile ? 'Upload again' : 'Choose file'}
+        </Button>
+      </div>
+      {workbookFile && !sheet && (
+        <div className="jr-blocked">
+          <b>No sheet for {component.name}.</b> The workbook needs a sheet named{' '}
+          <span className="mono">{component.name}</span> (case and spaces don&apos;t matter). Add it and upload again.
+        </div>
+      )}
+      {sheet && (
+        <div className="hdl-action-row">
+          <span className="step-done-tag">
+            ✓ Sheet <span className="mono">{sheet.name}</span> · {plural(sheet.rows, 'row')} ·{' '}
+            {plural(sheet.columns.length, 'column')}
+          </span>
+          <a className="btn btn-sm" href={downloadUrl(workspaceId, `/business-objects/${bo.id}/workbook`)}>
+            Download workbook
+          </a>
+        </div>
+      )}
+      {sheet && sheet.columns.length > 0 && <p className="field-hint">Columns: {sheet.columns.join(', ')}</p>}
+    </div>
+  );
+}
+
+// -------------------------------------------------------------- Attributes
+function AttributesTable({
+  workspaceId,
+  component,
+  workspaceName,
+  admin,
+}: {
+  workspaceId: number;
+  component: Component;
+  workspaceName?: string;
+  admin: boolean;
+}) {
+  const attrs = useAttributes(workspaceId, component.id);
+  const actions = useJourneyActions(workspaceId);
+  const run = useRun();
+  const [pageSize, setPageSize] = useState(10);
+  const [page, setPage] = useState(1);
+  const [inspect, setInspect] = useState<{ attr: Attribute; kind: 'lookup' | 'transform' } | null>(null);
+
+  if (!attrs.data) return <div className="loading">Loading attributes…</div>;
+  const all = attrs.data;
+  const pages = Math.max(1, Math.ceil(all.length / pageSize));
+  const current = Math.min(page, pages);
+  const start = (current - 1) * pageSize;
+  const rows = all.slice(start, start + pageSize);
+
+  const toggle = (attr: Attribute, field: 'required' | 'key' | 'included') => (value: boolean) =>
+    quietly(
+      run(() => actions.setAttribute.mutateAsync({ componentId: component.id, attributeId: attr.id, field, value })),
+    );
+  const cell = (attr: Attribute, field: 'required' | 'key' | 'included', label: string) =>
+    admin ? (
+      <Switch checked={attr[field]} onChange={toggle(attr, field)} label={`${label} ${attr.name}`} />
+    ) : (
+      <span title="Set by an administrator">
+        <Switch checked={attr[field]} onChange={() => {}} label={`${label} ${attr.name}`} disabled />
+      </span>
+    );
+
+  return (
+    <>
+      <PanelHeader title={`${component.name} attributes`} intro={plural(all.length, 'attribute')} />
+      {all.length === 0 ? (
+        <EmptyNote>
+          {component.name} has no attributes yet. An administrator adds them by uploading its golden template in the HDL
+          Library.
+        </EmptyNote>
+      ) : (
+        <>
+          <TableWrap label={`${component.name} attributes`}>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Attribute</th>
+                  <th>Type</th>
+                  <th>Required</th>
+                  <th>Key</th>
+                  <th>Lookup</th>
+                  <th>Transform</th>
+                  <th>Include</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((attr) => (
+                  <tr key={attr.id}>
+                    <td className="mono">
+                      <b>{attr.name}</b>
+                    </td>
+                    <td className="dim">{attr.dataType.toLowerCase()}</td>
+                    <td>{cell(attr, 'required', 'Required:')}</td>
+                    <td>{cell(attr, 'key', 'Key:')}</td>
+                    <td>
+                      {attr.lookup ? (
+                        <button
+                          type="button"
+                          className="tag tag-btn"
+                          onClick={() => setInspect({ attr, kind: 'lookup' })}
+                        >
+                          {attr.lookup}
+                        </button>
+                      ) : (
+                        <span className="dim">–</span>
+                      )}
+                    </td>
+                    <td>
+                      {attr.transformation ? (
+                        <button
+                          type="button"
+                          className="tag tag-btn"
+                          onClick={() => setInspect({ attr, kind: 'transform' })}
+                        >
+                          {attr.transformation}
+                        </button>
+                      ) : (
+                        <span className="dim">–</span>
+                      )}
+                    </td>
+                    <td>{cell(attr, 'included', 'Include:')}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableWrap>
+          <div className="table-foot">
+            <div className="page-size">
+              Rows per page
+              {[10, 25, 50].map((n) => (
+                <button
+                  type="button"
+                  key={n}
+                  className={`page-size-opt${pageSize === n ? ' active' : ''}`}
+                  aria-pressed={pageSize === n}
+                  onClick={() => {
+                    setPageSize(n);
+                    setPage(1);
+                  }}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
+            <div className="dim">
+              {start + 1}–{Math.min(start + pageSize, all.length)} of {all.length}
+              {pages > 1 && (
+                <>
+                  {' '}
+                  <button
+                    type="button"
+                    className="page-size-opt"
+                    disabled={current === 1}
+                    onClick={() => setPage(current - 1)}
+                  >
+                    ‹
+                  </button>
+                  <button
+                    type="button"
+                    className="page-size-opt"
+                    disabled={current === pages}
+                    onClick={() => setPage(current + 1)}
+                  >
+                    ›
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        </>
+      )}
+      <div className="tab-note">
+        How {workspaceName ? <b>{workspaceName}</b> : 'this workspace'} loads this component, saved per workspace.
+        {admin ? '' : ' Only an administrator can change these.'}
+      </div>
+      {inspect && (
+        <Modal
+          open
+          onOpenChange={(open) => !open && setInspect(null)}
+          title={
+            inspect.kind === 'lookup'
+              ? `Lookup values for ${inspect.attr.name}`
+              : `Transformation for ${inspect.attr.name}`
+          }
+          foot={
+            <Button variant="primary" onClick={() => setInspect(null)}>
+              Close
+            </Button>
+          }
+        >
+          {inspect.kind === 'lookup' ? (
+            <p className="pick-intro">
+              <b>{inspect.attr.name}</b> must hold a value from the <span className="mono">{inspect.attr.lookup}</span>{' '}
+              lookup. Its values load from the pod with the Oracle integration (Phase 4), and Validate checks against
+              them.
+            </p>
+          ) : (
+            <>
+              <p className="pick-intro">{inspect.attr.transformation}</p>
+              <p className="pick-intro dim">
+                Applied while transforming <b>{component.name}</b>, before the record is written to the .dat.
+              </p>
+            </>
+          )}
+        </Modal>
+      )}
+    </>
+  );
+}
+
+export function AttributesStep({ workspaceId, component, state, me }: StepProps) {
+  const actions = useJourneyActions(workspaceId);
+  const run = useRun();
+  const reviewed = !!state?.attributesReviewedAt;
+  const confirm = (value: boolean) =>
+    quietly(
+      run(
+        () => actions.progress.mutateAsync({ componentId: component.id, attributesReviewed: value }),
+        value ? 'Attributes confirmed.' : undefined,
+      ),
+    );
+  return (
+    <>
+      <AttributesTable workspaceId={workspaceId} component={component} admin={me.role === 'admin'} />
+      <div className="panel-pad">
+        <div className="hdl-action-row">
+          {reviewed ? (
+            <>
+              <span className="step-done-tag">
+                ✓ Reviewed by {state?.attributesReviewedBy} {relTime(state?.attributesReviewedAt)}
+              </span>
+              <Button size="sm" onClick={() => confirm(false)}>
+                Review again
+              </Button>
+            </>
+          ) : (
+            <Button variant="primary" onClick={() => confirm(true)}>
+              Looks right
+            </Button>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- Keys
+export function KeysStep({ workspaceId, component, state }: StepProps) {
+  const attrs = useAttributes(workspaceId, component.id);
+  const actions = useJourneyActions(workspaceId);
+  const run = useRun();
+  const [open, setOpen] = useState(false);
+  const mapped = state?.sourceKeys ?? [];
+  return (
+    <div className="panel-pad">
+      <div className="hdl-action-row">
+        <Button variant="primary" onClick={() => setOpen(true)} disabled={!attrs.data}>
+          {mapped.length ? 'Edit source keys' : 'Open source keys editor'}
+        </Button>
+        {mapped.length > 0 && <span className="step-done-tag">✓ {plural(mapped.length, 'attribute')} mapped</span>}
+      </div>
+      {mapped.length > 0 && (
+        <div className="src-key-chips stack-gap">
+          {mapped.map((kv) => (
+            <span className="chip chip-accent" key={kv.key}>
+              {`{${kv.key}}`} = {kv.value}
+            </span>
+          ))}
+        </div>
+      )}
+      {mapped.length > 0 && (
+        <p className="field-hint hint-gap">Changing source keys clears the transformed file; transform again after.</p>
+      )}
+      {open && attrs.data && (
+        <SourceKeysEditor
+          component={component.name}
+          attributes={attrs.data}
+          initial={mapped}
+          saving={actions.progress.isPending}
+          onClose={() => setOpen(false)}
+          onSave={(sourceKeys) =>
+            quietly(
+              run(
+                () => actions.progress.mutateAsync({ componentId: component.id, sourceKeys }),
+                `Saved ${plural(sourceKeys.length, 'source key')}`,
+              ).then(() => setOpen(false)),
+            )
+          }
+        />
+      )}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------- Transform
+export function TransformStep({ workspaceId, component, state, workbookFile, onUpload }: StepProps) {
+  const actions = useJourneyActions(workspaceId);
+  const run = useRun();
+  const [result, setResult] = useState<TransformResult | null>(null);
+  const done = !!state?.transformedAt;
+  const notes = result?.notes ?? state?.transformNotes ?? [];
+  const canRun = !!state?.sheet;
+  return (
+    <div className="panel-pad">
+      <div className="excel-strip">
+        <span className="excel-icon" aria-hidden="true">
+          🗂
+        </span>
+        <div>
+          <b>Excel files</b>
+          <div className="dim">
+            Selected Excel:{' '}
+            <span className="mono">
+              {done ? `transformed_${component.name}.xlsx` : (workbookFile ?? `${component.name}.xlsx`)}
+            </span>{' '}
+            {done ? <Tag>Transformed</Tag> : workbookFile && <Tag>Customer Data uploaded</Tag>}
+          </div>
+        </div>
+        {done ? (
+          <a
+            className="btn btn-sm push-right"
+            href={downloadUrl(workspaceId, `/components/${component.id}/transformed`)}
+          >
+            Download transformed Excel
+          </a>
+        ) : (
+          <Button size="sm" className="push-right" onClick={onUpload}>
+            {workbookFile ? 'Upload again' : 'Choose file'}
+          </Button>
+        )}
+      </div>
+      <div className="hdl-action-row">
+        <Button
+          variant="primary"
+          disabled={actions.transform.isPending}
+          blockedReason={canRun ? undefined : `Upload a workbook with a ${component.name} sheet first`}
+          onClick={() =>
+            quietly(
+              run(
+                () => actions.transform.mutateAsync(component.id),
+                (r) => `Transformed ${plural(r.rows, 'row')}`,
+              ).then(setResult),
+            )
+          }
+        >
+          {actions.transform.isPending ? 'Transforming…' : done ? 'Transform again' : 'Transform customer Excel'}
+        </Button>
+        {done && (
+          <span className="step-done-tag">
+            ✓ transformed_{component.name}.xlsx · {plural(state?.transformedRows ?? 0, 'row')} by {state?.transformedBy}{' '}
+            {relTime(state?.transformedAt)}
+          </span>
+        )}
+      </div>
+      {done && notes.length > 0 && (
+        <div className="verdict warn">
+          <b>Check before validating</b>
+          <ul>
+            {notes.map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {result && result.preview.length > 0 && (
+        <TableWrap label="Transformed rows preview">
+          <table className="table">
+            <thead>
+              <tr>
+                {result.headers.map((h) => (
+                  <th key={h}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {result.preview.map((row, i) => (
+                <tr key={i}>
+                  {row.map((v, j) => (
+                    <td key={j} className="mono">
+                      {v || <span className="dim">–</span>}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Oracle
+export function OracleStep({ component }: StepProps) {
+  const applies = oracleApplies(component.name);
+  return (
+    <div className="panel-pad">
+      <div className="hdl-action-row">
+        <Button variant="primary" blockedReason={applies ? PHASE_4_ORACLE : `Not needed for ${component.name}`}>
+          Fetch delta report
+        </Button>
+        {!applies && (
+          <span className="dim">Delta report is only available for the Assignment component. Nothing to do here.</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ Report map
+export function ReportMapStep({ component }: StepProps) {
+  return (
+    <div className="panel-pad">
+      <div className="rm-summary">
+        <div className="rm-summary-main">
+          <div className="rm-summary-title">No report mapped yet</div>
+          <div className="dim">
+            Map {component.name}&apos;s key attributes to a BI Publisher report&apos;s columns. Optional.
+          </div>
+        </div>
+        <Button blockedReason="Report mapping arrives with BI Publisher (Phase 4)">Map report columns</Button>
+      </div>
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------- Rules
+function AddRules({
+  workspaceId,
+  component,
+  rules,
+  onClose,
+}: {
+  workspaceId: number;
+  component: Component;
+  rules: Rule[];
+  onClose: () => void;
+}) {
+  const available = useAvailableRules(workspaceId, component.id, true);
+  const actions = useJourneyActions(workspaceId);
+  const run = useRun();
+  const [chosen, setChosen] = useState<number[]>([]);
+  const list = (available.data ?? []).map((id) => rules.find((r) => r.id === id)).filter(Boolean) as Rule[];
+  return (
+    <Modal
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={`Add rules to ${component.name}`}
+      foot={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="primary"
+            disabled={!chosen.length || actions.attachRules.isPending}
+            onClick={() =>
+              quietly(
+                run(
+                  () => actions.attachRules.mutateAsync({ componentId: component.id, ruleIds: chosen }),
+                  `Added ${plural(chosen.length, 'rule')} to ${component.name}`,
+                ).then(onClose),
+              )
+            }
+          >
+            Add {chosen.length ? plural(chosen.length, 'rule') : 'rules'}
+          </Button>
+        </>
+      }
+    >
+      <p className="pick-intro">Approved library rules that fit {component.name} and aren&apos;t attached yet.</p>
+      {available.isPending ? (
+        <div className="loading">Loading…</div>
+      ) : list.length ? (
+        <div className="row-list picker-list">
+          {list.map((rule) => (
+            <label className="row-item" key={rule.id}>
+              <div className="row-main">
+                <Checkbox
+                  checked={chosen.includes(rule.id)}
+                  onChange={() =>
+                    setChosen(chosen.includes(rule.id) ? chosen.filter((id) => id !== rule.id) : [...chosen, rule.id])
+                  }
+                />
+                <div>
+                  <div className="row-title">
+                    {rule.name} {rule.scope === 'common' && <Tag>common</Tag>}
+                  </div>
+                  <div className="row-meta">{rule.description || 'No description'}</div>
+                </div>
+              </div>
+            </label>
+          ))}
+        </div>
+      ) : (
+        <EmptyNote>Every approved rule that fits {component.name} is already attached.</EmptyNote>
+      )}
+    </Modal>
+  );
+}
+
+export function RulesStep({ workspaceId, component, me }: StepProps) {
+  const attached = useAttachedRules(workspaceId, component.id);
+  const rules = useRules();
+  const actions = useJourneyActions(workspaceId);
+  const run = useRun();
+  const [adding, setAdding] = useState(false);
+  const [sql, setSql] = useState<Rule | null>(null);
+  const admin = me.role === 'admin';
+  const byId = new Map((rules.data ?? []).map((r) => [r.id, r]));
+  const rows = (attached.data ?? []).flatMap((a) => {
+    const rule = byId.get(a.ruleId);
+    return rule ? [{ ...a, rule }] : [];
+  });
+
+  return (
+    <>
+      <PanelHeader
+        title="Rules"
+        intro={`Checks applied to ${component.name} here.`}
+        actions={
+          admin && (
+            <Button size="sm" variant="primary" onClick={() => setAdding(true)}>
+              + Add rules
+            </Button>
+          )
+        }
+      />
+      <div className="row-list">
+        {rows.length ? (
+          rows.map(({ rule, active }) => (
+            <div className={`row-item${active ? '' : ' is-disabled'}`} key={rule.id}>
+              <div className="row-main">
+                <Checkbox
+                  checked={active}
+                  disabled={!admin}
+                  aria-label={`${active ? 'Turn off' : 'Turn on'} ${rule.name}`}
+                  title={admin ? undefined : 'An administrator turns rules on and off'}
+                  onChange={() =>
+                    quietly(
+                      run(() =>
+                        actions.toggleRule.mutateAsync({ componentId: component.id, ruleId: rule.id, active: !active }),
+                      ),
+                    )
+                  }
+                />
+                <div>
+                  <div className="row-title">
+                    {rule.name} {rule.scope === 'common' && <Tag>common</Tag>}
+                    {rule.status !== 'approved' && <StatePill label="Pending re-approval" />}
+                  </div>
+                  <div className="row-meta">
+                    {rule.description || 'No description'}
+                    {rule.status !== 'approved' &&
+                      ' — edited since it was last approved; it will not run here until an administrator approves it again.'}
+                  </div>
+                </div>
+              </div>
+              <div className="row-actions">
+                <Button size="sm" onClick={() => setSql(rule)}>
+                  SQL
+                </Button>
+                {admin && (
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    onClick={() =>
+                      quietly(
+                        run(
+                          () => actions.detachRule.mutateAsync({ componentId: component.id, ruleId: rule.id }),
+                          `Removed ${rule.name} from ${component.name}`,
+                        ),
+                      )
+                    }
+                  >
+                    Remove
+                  </Button>
+                )}
+              </div>
+            </div>
+          ))
+        ) : (
+          <EmptyNote
+            action={
+              admin && (
+                <Button variant="primary" onClick={() => setAdding(true)}>
+                  + Add rules
+                </Button>
+              )
+            }
+          >
+            Nothing checks {component.name} here yet.
+            {!admin && (
+              <>
+                <br />
+                An administrator attaches rules. You can still validate without them.
+              </>
+            )}
+          </EmptyNote>
+        )}
+      </div>
+      {adding && rules.data && (
+        <AddRules workspaceId={workspaceId} component={component} rules={rules.data} onClose={() => setAdding(false)} />
+      )}
+      {sql && (
+        <Modal
+          open
+          onOpenChange={(open) => !open && setSql(null)}
+          title={sql.name}
+          foot={
+            <Button variant="primary" onClick={() => setSql(null)}>
+              Close
+            </Button>
+          }
+        >
+          <p className="pick-intro">{sql.description}</p>
+          <div className="code-block">
+            {sql.scope === 'common' ? `-- generated for ${component.name} from its attributes` : sql.sql}
+          </div>
+        </Modal>
+      )}
+    </>
+  );
+}
+
+// -------------------------------------------------------------- Validate
+export function ValidateStep({ blockers, goStep, state }: StepProps) {
+  if (blockers.length) {
+    return (
+      <div className="panel-pad">
+        <div className="jr-blocked">
+          <b>Validate is waiting on:</b>
+          <ul>
+            {blockers.map((b) => (
+              <li key={b.id}>
+                <span>
+                  <b>{b.label}</b> — {b.reason}
+                </span>
+                <Button size="sm" onClick={() => goStep(b.step)}>
+                  Go to step
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+        <div className="hdl-action-row">
+          <Button variant="primary" blockedReason={`Finish first: ${blockers.map((b) => b.label).join(', ')}`}>
+            Validate
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="panel-pad">
+      <div className="hdl-action-row">
+        <Button variant="primary" blockedReason={state?.validatedAt ? undefined : PHASE_3}>
+          {state?.validatedAt ? '✓ Validated · view results' : 'Validate'}
+        </Button>
+        <Button blockedReason={PHASE_3}>Run rules</Button>
+        <Button blockedReason={PHASE_3}>Past runs</Button>
+      </div>
+      <p className="field-hint hint-gap">
+        Everything Validate needs is in place. Validate checks your data against HDL requirements; Run rules runs this
+        component&apos;s rules. Both run in Phase 3.
+      </p>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- Review
+export function ReviewStep({ workspaceId, component, state, goStep }: StepProps) {
+  const transformed = !!state?.transformedAt;
+  const preview = useDatPreview(workspaceId, component.id, transformed);
+  const actions = useJourneyActions(workspaceId);
+  const run = useRun();
+  const reviewed = !!state?.datReviewedAt;
+  const confirm = (value: boolean) =>
+    quietly(
+      run(
+        () => actions.progress.mutateAsync({ componentId: component.id, datReviewed: value }),
+        value ? '.dat confirmed.' : undefined,
+      ),
+    );
+
+  if (!transformed) {
+    return (
+      <div className="panel-pad">
+        <div className="jr-blocked">
+          <b>Nothing to review yet.</b> The .dat is built from the transformed Customer Data.
+          <div className="hint-gap">
+            <Button size="sm" onClick={() => goStep(4)}>
+              Go to Transform
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  const lines = preview.data?.lines ?? [];
+  const more = (preview.data?.totalRecords ?? 0) - (lines.length - 1);
+  return (
+    <div className="panel-pad">
+      <div className="code-block" aria-label={`${component.name}.dat preview`}>
+        {lines.map((line, i) => {
+          const [head, ...rest] = line.split('|');
+          return (
+            <div key={i}>
+              <span className="kw">{head}</span>|{rest.join('|')}
+            </div>
+          );
+        })}
+        {more > 0 && <span className="dim2">-- {plural(more, 'more record')}</span>}
+        {preview.isPending && <span className="dim2">-- loading…</span>}
+      </div>
+      <div className="hdl-action-row">
+        <a className="btn" href={downloadUrl(workspaceId, `/components/${component.id}/dat/download`)}>
+          Download .dat
+        </a>
+        {reviewed ? (
+          <>
+            <span className="step-done-tag">
+              ✓ Confirmed by {state?.datReviewedBy} {relTime(state?.datReviewedAt)}
+            </span>
+            <Button size="sm" onClick={() => confirm(false)}>
+              Review again
+            </Button>
+          </>
+        ) : (
+          <Button variant="primary" onClick={() => confirm(true)}>
+            Looks good
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,23 @@
+"""Sign-in sessions (server PostgreSQL): checked on every request, so kept local."""
+
+from datetime import datetime
+
+from sqlalchemy import DateTime, Integer, String
+from sqlalchemy.orm import Mapped, mapped_column
+
+from charlie.models.base import AppBase, Timestamped
+
+
+class AuthSession(Timestamped, AppBase):
+    """A signed-in browser. The cookie holds a random token; only its hash is stored."""
+
+    __tablename__ = "auth_sessions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    csrf_token: Mapped[str] = mapped_column(String(64))
+    # users.id in the identity database. Different database, so no foreign
+    # key: deactivating or deleting a user must end their sessions explicitly
+    # (charlie.users does), and load_session re-checks the user regardless.
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

@@ -1,0 +1,274 @@
+/* Phase 1 data: pods, catalog, workspaces, users, rules, overview.
+ * Types mirror apps/api/charlie/schemas/core.py (camelCase on the wire). */
+
+import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
+
+import type { Role } from './auth';
+import { api } from './client';
+
+// ------------------------------------------------------------------- types
+export type PodEnv = 'Production' | 'UAT' | 'Test' | 'Development';
+export type PodStatus = 'Not tested' | 'Connected' | 'Unreachable';
+
+export interface Pod {
+  id: number;
+  name: string;
+  customer: string;
+  env: PodEnv;
+  baseUrl: string;
+  serviceAccount: string;
+  secretSet: boolean;
+  status: PodStatus;
+  checkedAt: string | null;
+  workspaceCount: number;
+  canLoad: boolean;
+}
+
+export interface PodInput {
+  name?: string;
+  customer: string;
+  env: PodEnv;
+  baseUrl: string;
+  serviceAccount: string;
+}
+
+export interface Component {
+  id: number;
+  name: string;
+  mandatory: boolean;
+  parentId: number | null;
+  workspaceCount: number;
+  ruleCount: number;
+}
+
+export interface BusinessObject {
+  id: number;
+  name: string;
+  components: Component[];
+}
+
+export interface Module {
+  id: number;
+  name: string;
+  businessObjects: BusinessObject[];
+}
+
+export interface Workspace {
+  id: number;
+  name: string;
+  podId: number;
+  componentIds: number[];
+  memberIds: number[];
+  ruleCount: number;
+  /** Component id -> how many rules are attached to it here. */
+  rulesByComponent: Record<string, number>;
+  createdAt: string;
+}
+
+export interface WorkspaceSaved extends Workspace {
+  copiedRules: number;
+  droppedRules: number;
+}
+
+export interface WorkspaceInput {
+  name: string;
+  podId: number;
+  componentIds: number[];
+  memberIds: number[];
+  cloneFrom?: number;
+}
+
+export interface UserRow {
+  id: number;
+  username: string;
+  displayName: string;
+  email: string | null;
+  role: Role;
+  active: boolean;
+  ssoLinked: boolean;
+  workspaceIds: number[];
+  loadPodIds: number[];
+  customerPodIds: number[];
+}
+
+export interface UserInput {
+  username: string;
+  email: string;
+  displayName?: string;
+  role: Role;
+  workspaceIds: number[];
+  loadPodIds: number[];
+  customerPodIds: number[];
+}
+
+export type UserPatch = Partial<Omit<UserInput, 'username' | 'email'>> & { active?: boolean };
+
+export type RuleStatus = 'draft' | 'configured' | 'approved';
+
+export interface Rule {
+  id: number;
+  name: string;
+  description: string;
+  scope: 'component' | 'common';
+  kind: string;
+  componentId: number | null;
+  sql: string;
+  generatedBy: string;
+  status: RuleStatus;
+  authorId: number | null;
+  authorName: string;
+  reviewedBy: string;
+  reviewNote: string;
+  usage: number;
+  updatedAt: string;
+}
+
+export interface RuleInput {
+  name: string;
+  description: string;
+  componentId: number;
+  sql: string;
+}
+
+export interface RuleCheck {
+  ok: boolean;
+  errors: string[];
+  tables: string[];
+  status: RuleStatus;
+}
+
+export interface Overview {
+  workspaces: number;
+  pods: number;
+  podsWithoutCredentials: number;
+  rules: number;
+  rulesUnused: number;
+  rulesAwaitingApproval: number;
+  runs: number;
+}
+
+// -------------------------------------------------------------------- keys
+export const keys = {
+  pods: ['pods'] as const,
+  catalog: ['catalog'] as const,
+  workspaces: ['workspaces'] as const,
+  users: ['users'] as const,
+  rules: ['rules'] as const,
+  overview: ['overview'] as const,
+};
+
+/** A mutation that refreshes the given queries once it succeeds. */
+function useChange<TVars, TResult>(fn: (vars: TVars) => Promise<TResult>, invalidates: QueryKey[]) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: fn,
+    onSuccess: async () => {
+      await Promise.all(invalidates.map((queryKey) => client.invalidateQueries({ queryKey })));
+    },
+  });
+}
+
+// ------------------------------------------------------------------ reads
+export const usePods = () => useQuery({ queryKey: keys.pods, queryFn: () => api<Pod[]>('/api/pods') });
+export const useCatalog = () => useQuery({ queryKey: keys.catalog, queryFn: () => api<Module[]>('/api/catalog') });
+export const useWorkspaces = () =>
+  useQuery({ queryKey: keys.workspaces, queryFn: () => api<Workspace[]>('/api/workspaces') });
+export const useUsers = (enabled = true) =>
+  useQuery({ queryKey: keys.users, queryFn: () => api<UserRow[]>('/api/users'), enabled });
+export const useRules = () => useQuery({ queryKey: keys.rules, queryFn: () => api<Rule[]>('/api/rules') });
+export const useOverview = () => useQuery({ queryKey: keys.overview, queryFn: () => api<Overview>('/api/overview') });
+
+// ------------------------------------------------------------------- pods
+const podsChanged = [keys.pods, keys.overview];
+export const useCreatePod = () =>
+  useChange((body: PodInput) => api<Pod>('/api/pods', { method: 'POST', body }), podsChanged);
+export const useUpdatePod = () =>
+  useChange(
+    ({ id, ...body }: Partial<PodInput> & { id: number }) => api<Pod>(`/api/pods/${id}`, { method: 'PATCH', body }),
+    podsChanged,
+  );
+export const useDeletePod = () =>
+  useChange((id: number) => api<void>(`/api/pods/${id}`, { method: 'DELETE' }), podsChanged);
+export const useTestPod = () =>
+  useChange((id: number) => api<Pod>(`/api/pods/${id}/test`, { method: 'POST' }), [keys.pods]);
+
+// ---------------------------------------------------------------- catalog
+const catalogChanged = [keys.catalog];
+const tree = (path: string, method: string, body?: unknown) => api<Module[]>(path, { method, body });
+
+export const useCatalogChange = () =>
+  useChange(
+    ({ path, method, body }: { path: string; method: 'POST' | 'PATCH' | 'PUT' | 'DELETE'; body?: unknown }) =>
+      tree(path, method, body),
+    catalogChanged,
+  );
+
+// ------------------------------------------------------------- workspaces
+const workspacesChanged = [keys.workspaces, keys.catalog, keys.pods, keys.overview, keys.users, keys.rules];
+export const useCreateWorkspace = () =>
+  useChange(
+    (body: WorkspaceInput) => api<WorkspaceSaved>('/api/workspaces', { method: 'POST', body }),
+    workspacesChanged,
+  );
+export const useUpdateWorkspace = () =>
+  useChange(
+    ({ id, ...body }: Partial<WorkspaceInput> & { id: number }) =>
+      api<WorkspaceSaved>(`/api/workspaces/${id}`, { method: 'PATCH', body }),
+    workspacesChanged,
+  );
+export const useDeleteWorkspace = () =>
+  useChange((id: number) => api<void>(`/api/workspaces/${id}`, { method: 'DELETE' }), workspacesChanged);
+
+// ------------------------------------------------------------------ users
+const usersChanged = [keys.users, keys.workspaces, keys.pods];
+export const useCreateUser = () =>
+  useChange((body: UserInput) => api<UserRow>('/api/users', { method: 'POST', body }), usersChanged);
+export const useUpdateUser = () =>
+  useChange(
+    ({ id, ...body }: UserPatch & { id: number }) => api<UserRow>(`/api/users/${id}`, { method: 'PATCH', body }),
+    usersChanged,
+  );
+export const useDeleteUser = () =>
+  useChange((id: number) => api<void>(`/api/users/${id}`, { method: 'DELETE' }), usersChanged);
+
+// ------------------------------------------------------------------ rules
+const rulesChanged = [keys.rules, keys.catalog, keys.overview];
+export const useCreateRule = () =>
+  useChange((body: RuleInput) => api<Rule>('/api/rules', { method: 'POST', body }), rulesChanged);
+export const useUpdateRule = () =>
+  useChange(
+    ({ id, ...body }: Partial<RuleInput> & { id: number }) => api<Rule>(`/api/rules/${id}`, { method: 'PATCH', body }),
+    rulesChanged,
+  );
+export const useDeleteRule = () =>
+  useChange((id: number) => api<void>(`/api/rules/${id}`, { method: 'DELETE' }), rulesChanged);
+export const useTestRule = () =>
+  useChange((id: number) => api<RuleCheck>(`/api/rules/${id}/test`, { method: 'POST' }), rulesChanged);
+export const useApproveRule = () =>
+  useChange(
+    ({ id, note = '' }: { id: number; note?: string }) =>
+      api<Rule>(`/api/rules/${id}/approve`, { method: 'POST', body: { note } }),
+    rulesChanged,
+  );
+export const useRejectRule = () =>
+  useChange(
+    ({ id, note }: { id: number; note: string }) =>
+      api<Rule>(`/api/rules/${id}/reject`, { method: 'POST', body: { note } }),
+    rulesChanged,
+  );
+
+// ---------------------------------------------------------------- helpers
+export interface ComponentPath {
+  module: Module;
+  businessObject: BusinessObject;
+  component: Component;
+}
+
+/** Every component with its module and business object, in catalog order. */
+export function flattenCatalog(modules: Module[]): ComponentPath[] {
+  return modules.flatMap((module) =>
+    module.businessObjects.flatMap((businessObject) =>
+      businessObject.components.map((component) => ({ module, businessObject, component })),
+    ),
+  );
+}

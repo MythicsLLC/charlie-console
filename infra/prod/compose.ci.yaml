@@ -1,0 +1,20 @@
+# CI only (promote.yml): runs the production stack on a GitHub runner.
+# - identity-db stands in for Neon (same PostgreSQL protocol, TLS aside);
+# - deploy.sh is used exactly as on the server, with CHARLIE_DOMAIN=localhost,
+#   for which Caddy issues a certificate from its own local CA.
+services:
+  identity-db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: identity
+      POSTGRES_PASSWORD: identity-ci
+      POSTGRES_DB: charlie_identity
+    networks: [app]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U identity -d charlie_identity']
+      interval: 2s
+      retries: 30
+
+  migrate:
+    depends_on:
+      identity-db: { condition: service_healthy }

@@ -1,0 +1,167 @@
+"""Transform a component's Customer Data sheet into its HDL shape, and write
+the .dat text for it.
+
+The transform:
+1. takes the attributes this workspace loads for the component, in order;
+2. fills each from the sheet column with the same name (loosely matched);
+3. fills source-key attributes from their templates, e.g.
+   SourceSystemId = "{PersonNumber}_{EffectiveStartDate}" per row, where
+   {Attribute} is that row's value, {Iterator} the row number and
+   {<Component>} the component's name;
+4. formats DATE attributes as YYYY-MM-DD (the catalog's transformation) and
+   whole numbers without a trailing ".0";
+5. reports what it couldn't do — missing required columns, blank required
+   values, values that aren't dates — as notes, rather than failing.
+"""
+
+import io
+import re
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from typing import Any
+
+from openpyxl import Workbook
+
+from charlie.services.workbook import SheetData, normalize
+
+TOKEN = re.compile(r"\{([^{}]+)\}")
+DATE_FORMATS = ("%Y-%m-%d", "%Y/%m/%d", "%d-%b-%Y", "%d/%m/%Y", "%Y%m%d")
+
+
+@dataclass(frozen=True)
+class Attr:
+    name: str
+    data_type: str
+    required: bool
+
+
+@dataclass
+class Result:
+    headers: list[str]
+    rows: list[list[str]]
+    notes: list[str] = field(default_factory=list)
+
+
+def _plural(count: int, word: str) -> str:
+    return f"{count} {word}{'' if count == 1 else 's'}"
+
+
+def format_value(value: Any, data_type: str) -> tuple[str, bool]:
+    """The value as HDL text, and whether it was readable for its type."""
+    if value is None:
+        return "", True
+    if data_type == "DATE":
+        if isinstance(value, datetime):
+            return value.date().isoformat(), True
+        if isinstance(value, date):
+            return value.isoformat(), True
+        text = str(value).strip()
+        if not text:
+            return "", True
+        for fmt in DATE_FORMATS:
+            try:
+                return datetime.strptime(text, fmt).date().isoformat(), True
+            except ValueError:
+                continue
+        return text, False
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value)), True
+    if isinstance(value, datetime):
+        return value.isoformat(sep=" "), True
+    return str(value).strip(), True
+
+
+def fill_template(template: str, row: dict[str, str], index: int, component: str) -> str:
+    def swap(match: re.Match[str]) -> str:
+        name = match.group(1)
+        if name == "Iterator":
+            return str(index)
+        if normalize(name) == normalize(component):
+            return component
+        if name == "MERGE":
+            return "MERGE"
+        return row.get(normalize(name), "")
+
+    return TOKEN.sub(swap, template)
+
+
+def transform(
+    component: str,
+    attributes: list[Attr],
+    sheet: SheetData,
+    source_keys: list[dict[str, str]],
+) -> Result:
+    column = {normalize(h): i for i, h in enumerate(sheet.headers) if h}
+    templates = {normalize(k["key"]): k["value"] for k in source_keys if k.get("key") != "METADATA"}
+    notes: list[str] = []
+
+    for attr in attributes:
+        key = normalize(attr.name)
+        if attr.required and key not in column and key not in templates:
+            notes.append(f"Required attribute {attr.name} has no column in the sheet.")
+
+    unreadable: dict[str, int] = {}
+    blank_required: dict[str, int] = {}
+    rows: list[list[str]] = []
+    for index, raw in enumerate(sheet.rows, start=1):
+        # Every value in the row by normalised header, formatted for its type.
+        by_name: dict[str, str] = {}
+        types = {normalize(a.name): a.data_type for a in attributes}
+        for header, position in column.items():
+            value = raw[position] if position < len(raw) else None
+            text, ok = format_value(value, types.get(header, "VARCHAR"))
+            if not ok:
+                unreadable[header] = unreadable.get(header, 0) + 1
+            by_name[header] = text
+        out: list[str] = []
+        for attr in attributes:
+            key = normalize(attr.name)
+            if key in templates:
+                value = fill_template(templates[key], by_name, index, component)
+            else:
+                value = by_name.get(key, "")
+            if attr.required and not value:
+                blank_required[attr.name] = blank_required.get(attr.name, 0) + 1
+            out.append(value)
+        rows.append(out)
+
+    names = {normalize(a.name): a.name for a in attributes}
+    for header, count in unreadable.items():
+        label = names.get(header, header)
+        notes.append(f"{_plural(count, 'value')} in {label} could not be read as a date.")
+    for name, count in blank_required.items():
+        verb = "has" if count == 1 else "have"
+        notes.append(f"{_plural(count, 'row')} {verb} no {name}, which is required.")
+    return Result(headers=[a.name for a in attributes], rows=rows, notes=notes)
+
+
+def to_xlsx(component: str, result: Result) -> bytes:
+    book = Workbook(write_only=True)
+    sheet = book.create_sheet(title=re.sub(r"[\[\]:*?/\\]", "_", component)[:31] or "Sheet1")
+    sheet.append(result.headers)
+    for row in result.rows:
+        sheet.append(row)
+    buffer = io.BytesIO()
+    book.save(buffer)
+    return buffer.getvalue()
+
+
+def escape(value: str) -> str:
+    """HDL's escape character is a backslash; delimiters and it must be escaped."""
+    value = value.replace("\r", " ").replace("\n", " ")
+    return value.replace("\\", "\\\\").replace("|", "\\|")
+
+
+def dat_lines(component: str, headers: list[str], rows: list[list[str]]) -> list[str]:
+    lines = [f"METADATA|{component}|{'|'.join(headers)}"]
+    lines.extend("MERGE|" + "|".join(escape(v) for v in row) for row in rows)
+    return lines
+
+
+def rows_from_xlsx(data: bytes) -> tuple[list[str], list[list[str]]]:
+    """Read back a transformed workbook this module wrote."""
+    from charlie.services.workbook import read_shapes, read_sheet
+
+    sheet = read_shapes(data)[0]
+    content = read_sheet(data, sheet.name)
+    return content.headers, [["" if v is None else str(v) for v in row] for row in content.rows]

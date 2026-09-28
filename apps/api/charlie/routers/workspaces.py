@@ -1,0 +1,208 @@
+"""Workspaces: a pod paired with part of the HDL catalog.
+
+Only administrators create, change or delete them. Analysts list and open the
+ones they are members of. Changing the structure detaches rules from any
+component that leaves it; cloning copies rule attachments for the components
+the clone keeps.
+"""
+
+from fastapi import APIRouter, HTTPException, Request, status
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from charlie.auth.deps import AdminUser, Db, IdentityDb, StaffUser
+from charlie.models import (
+    CatalogComponent,
+    Pod,
+    Role,
+    User,
+    Workspace,
+    WorkspaceComponent,
+    WorkspaceMember,
+    WorkspaceRule,
+)
+from charlie.schemas.core import WorkspaceIn, WorkspaceOut, WorkspacePatch, WorkspaceSaved
+from charlie.services import audit
+from charlie.services.access import require_workspace, workspaces_query
+from charlie.services.queries import count_by
+
+router = APIRouter(prefix="/api/workspaces", tags=["workspaces"])
+
+
+def _out(db: Session, workspace: Workspace) -> WorkspaceOut:
+    by_component = count_by(
+        db,
+        select(WorkspaceRule.component_id, func.count())
+        .where(WorkspaceRule.workspace_id == workspace.id)
+        .group_by(WorkspaceRule.component_id),
+    )
+    return WorkspaceOut(
+        id=workspace.id,
+        name=workspace.name,
+        pod_id=workspace.pod_id,
+        component_ids=sorted(c.component_id for c in workspace.components),
+        member_ids=sorted(m.user_id for m in workspace.members),
+        rule_count=sum(by_component.values()),
+        rules_by_component=dict(by_component),
+        created_at=workspace.created_at,
+    )
+
+
+def _snapshot(workspace: Workspace) -> dict[str, object]:
+    return {
+        "name": workspace.name,
+        "podId": workspace.pod_id,
+        "components": sorted(c.component_id for c in workspace.components),
+        "members": sorted(m.user_id for m in workspace.members),
+    }
+
+
+def _check_pod(db: Session, pod_id: int) -> None:
+    if db.get(Pod, pod_id) is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "That pod does not exist")
+
+
+def _check_components(db: Session, ids: list[int]) -> list[int]:
+    wanted = sorted(set(ids))
+    if not wanted:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Select at least one HDL component")
+    found = set(db.scalars(select(CatalogComponent.id).where(CatalogComponent.id.in_(wanted))))
+    if found != set(wanted):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Some components are not in the catalog")
+    return wanted
+
+
+def _check_members(identity_db: Session, ids: list[int]) -> list[int]:
+    """Members must be active analysts. Administrators already reach everything."""
+    wanted = sorted(set(ids))
+    if not wanted:
+        return []
+    analysts = set(
+        identity_db.scalars(
+            select(User.id).where(User.id.in_(wanted), User.role == Role.analyst, User.active)
+        )
+    )
+    if analysts != set(wanted):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Members must be active analyst accounts")
+    return wanted
+
+
+def _check_name(db: Session, name: str, exclude: int | None = None) -> None:
+    clash = db.scalar(select(Workspace).where(Workspace.name == name))
+    if clash and clash.id != exclude:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"A workspace called {name} already exists")
+
+
+@router.get("")
+def list_workspaces(db: Db, user: StaffUser) -> list[WorkspaceOut]:
+    return [_out(db, w) for w in db.scalars(workspaces_query(user))]
+
+
+@router.get("/{workspace_id}")
+def get_workspace(workspace_id: int, db: Db, user: StaffUser) -> WorkspaceOut:
+    return _out(db, require_workspace(db, user, workspace_id))
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+def create_workspace(
+    body: WorkspaceIn, db: Db, identity_db: IdentityDb, user: AdminUser, request: Request
+) -> WorkspaceSaved:
+    _check_name(db, body.name)
+    _check_pod(db, body.pod_id)
+    components = _check_components(db, body.component_ids)
+    members = _check_members(identity_db, body.member_ids)
+    source = require_workspace(db, user, body.clone_from) if body.clone_from else None
+
+    workspace = Workspace(name=body.name, pod_id=body.pod_id, created_by=user.id)
+    workspace.components = [WorkspaceComponent(component_id=c) for c in components]
+    workspace.members = [WorkspaceMember(user_id=m) for m in members]
+    db.add(workspace)
+    db.flush()
+
+    copied = 0
+    if source is not None:
+        kept = set(components)
+        for attachment in source.rules:
+            if attachment.component_id in kept:
+                db.add(
+                    WorkspaceRule(
+                        workspace_id=workspace.id,
+                        rule_id=attachment.rule_id,
+                        component_id=attachment.component_id,
+                        active=attachment.active,
+                        added_by=user.username,
+                    )
+                )
+                copied += 1
+        db.flush()
+
+    audit.record(
+        db,
+        user,
+        "clone" if source else "create",
+        "workspace",
+        workspace.id,
+        after={**_snapshot(workspace), **({"clonedFrom": source.id} if source else {})},
+        request=request,
+    )
+    db.refresh(workspace)
+    return WorkspaceSaved(**_out(db, workspace).model_dump(), copied_rules=copied)
+
+
+@router.patch("/{workspace_id}")
+def update_workspace(
+    workspace_id: int,
+    body: WorkspacePatch,
+    db: Db,
+    identity_db: IdentityDb,
+    user: AdminUser,
+    request: Request,
+) -> WorkspaceSaved:
+    workspace = require_workspace(db, user, workspace_id)
+    before = _snapshot(workspace)
+    dropped = 0
+    if body.name is not None:
+        _check_name(db, body.name, exclude=workspace.id)
+        workspace.name = body.name
+    if body.pod_id is not None:
+        _check_pod(db, body.pod_id)
+        workspace.pod_id = body.pod_id
+    if body.component_ids is not None:
+        components = _check_components(db, body.component_ids)
+        keep = set(components)
+        current = {c.component_id: c for c in workspace.components}
+        workspace.components = [
+            current.get(c) or WorkspaceComponent(component_id=c) for c in components
+        ]
+        # Rules on a component that left go with it, not left dangling.
+        for attachment in list(workspace.rules):
+            if attachment.component_id not in keep:
+                workspace.rules.remove(attachment)
+                dropped += 1
+    if body.member_ids is not None:
+        members = _check_members(identity_db, body.member_ids)
+        current_members = {m.user_id: m for m in workspace.members}
+        workspace.members = [current_members.get(m) or WorkspaceMember(user_id=m) for m in members]
+    db.flush()
+    audit.record(
+        db,
+        user,
+        "update",
+        "workspace",
+        workspace.id,
+        before=before,
+        after=_snapshot(workspace),
+        request=request,
+    )
+    db.refresh(workspace)
+    return WorkspaceSaved(**_out(db, workspace).model_dump(), dropped_rules=dropped)
+
+
+@router.delete("/{workspace_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_workspace(workspace_id: int, db: Db, user: AdminUser, request: Request) -> None:
+    workspace = require_workspace(db, user, workspace_id)
+    audit.record(
+        db, user, "delete", "workspace", workspace.id, before=_snapshot(workspace), request=request
+    )
+    # Library rules outlive the workspace; only its attachments go.
+    db.delete(workspace)

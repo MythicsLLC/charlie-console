@@ -1,0 +1,180 @@
+/* App shell (§B3): sidebar on the right, top bar with the breadcrumb, content
+ * scrolling underneath. Rendered only for a signed-in account. */
+
+import { cx, IconButton, useToast } from '@charlie/ui';
+import { useEffect, useState } from 'react';
+import { NavLink, Outlet, useMatches, useNavigate } from 'react-router';
+
+import { useSetTheme, useSignOut, type Me } from '../api/auth';
+import { CrumbProvider, useCrumbOverride } from './crumbs';
+import { navSections, ROLE_NAMES, type PageDef } from './pages';
+import { applyTheme, effectiveTheme, toggled, useSystemDark } from './theme';
+
+const NAV_KEY = 'charlie-nav-collapsed';
+
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem(NAV_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export interface RouteHandle {
+  page: PageDef;
+}
+
+function Breadcrumb({ me }: { me: Me }) {
+  const matches = useMatches();
+  const match = [...matches].reverse().find((m) => (m.handle as RouteHandle | undefined)?.page);
+  const handle = match?.handle as RouteHandle | undefined;
+  const override = useCrumbOverride();
+  const parts = override ?? (handle ? handle.page.crumb(me.role, match?.params ?? {}) : []);
+  return (
+    <nav aria-label="Breadcrumb">
+      <ol className="breadcrumb">
+        <li className="breadcrumb-home" aria-hidden="true">
+          ⌂
+        </li>
+        {parts.map((part, i) => (
+          <li key={i} className="breadcrumb-item">
+            {i > 0 && (
+              <span className="breadcrumb-sep" aria-hidden="true">
+                ›
+              </span>
+            )}
+            {i === parts.length - 1 ? <b aria-current="page">{part}</b> : <span>{part}</span>}
+          </li>
+        ))}
+      </ol>
+    </nav>
+  );
+}
+
+export function Shell({ me }: { me: Me }) {
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const systemDark = useSystemDark();
+  const setTheme = useSetTheme();
+  const signOut = useSignOut();
+  const navigate = useNavigate();
+  const toast = useToast();
+  const { sections, showLabels } = navSections(me.role);
+  const dark = effectiveTheme(me.theme, systemDark) === 'dark';
+
+  useEffect(() => applyTheme(me.theme), [me.theme]);
+
+  function toggleNav() {
+    const next = !collapsed;
+    setCollapsed(next);
+    try {
+      localStorage.setItem(NAV_KEY, next ? '1' : '0');
+    } catch {
+      /* storage unavailable: the choice lasts for this page only */
+    }
+  }
+
+  function toggleTheme() {
+    setTheme.mutate(toggled(me.theme, systemDark), {
+      onError: (err) => toast(err.message, 'error'),
+    });
+  }
+
+  function handleSignOut() {
+    signOut.mutate(undefined, { onSettled: () => navigate('/login', { replace: true }) });
+  }
+
+  return (
+    <CrumbProvider>
+      <div className={cx('shell', collapsed && 'nav-collapsed')}>
+        <aside className="sidebar" aria-hidden={collapsed || undefined}>
+          <div className="brand">
+            <div className="brandmark" aria-hidden="true">
+              C
+            </div>
+            <div>
+              <div className="brand-word">Charlie</div>
+              <small className="brand-sub">HDL Validation Console</small>
+            </div>
+          </div>
+          <nav className="nav" aria-label="Main">
+            {sections.map((section, i) => {
+              const labelled = showLabels && section.group;
+              const labelId = `nav-group-${i}`;
+              return (
+                <div
+                  key={section.group ?? `top-${i}`}
+                  className="nav-group"
+                  role={labelled ? 'group' : undefined}
+                  aria-labelledby={labelled ? labelId : undefined}
+                >
+                  {labelled && (
+                    <div className="nav-group-label" id={labelId}>
+                      {section.group}
+                    </div>
+                  )}
+                  {section.pages.map((page) => (
+                    <NavLink
+                      key={page.id}
+                      to={page.path}
+                      className={({ isActive }) => cx('nav-item', isActive && 'active')}
+                      tabIndex={collapsed ? -1 : undefined}
+                    >
+                      <span className="nav-icon" aria-hidden="true">
+                        {page.icon}
+                      </span>
+                      {page.label(me.role)}
+                    </NavLink>
+                  ))}
+                </div>
+              );
+            })}
+          </nav>
+          <div className="sidebar-foot">
+            <div className="account">
+              <div className="avatar" aria-hidden="true">
+                {(me.displayName || me.username || '?').charAt(0).toUpperCase()}
+              </div>
+              <div className="account-meta">
+                <span className="account-name">{me.displayName}</span>
+                <span className="account-role">{ROLE_NAMES[me.role]}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm btn-block sign-out"
+              onClick={handleSignOut}
+              disabled={signOut.isPending}
+              tabIndex={collapsed ? -1 : undefined}
+            >
+              Sign out
+            </button>
+          </div>
+        </aside>
+
+        <div className="main">
+          <header className="topbar">
+            <div className="topbar-left">
+              <Breadcrumb me={me} />
+            </div>
+            <div className="topbar-actions">
+              <span className={cx('role-chip', me.role)}>{ROLE_NAMES[me.role]}</span>
+              <IconButton label={dark ? 'Switch to light theme' : 'Switch to dark theme'} onClick={toggleTheme}>
+                {dark ? '☀' : '🌙'}
+              </IconButton>
+              <IconButton
+                label={collapsed ? 'Show navigation' : 'Hide navigation'}
+                aria-expanded={!collapsed}
+                onClick={toggleNav}
+              >
+                ☰
+              </IconButton>
+            </div>
+          </header>
+          <main className="content" id="content">
+            <Outlet />
+          </main>
+        </div>
+      </div>
+    </CrumbProvider>
+  );
+}

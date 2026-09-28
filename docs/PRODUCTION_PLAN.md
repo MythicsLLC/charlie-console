@@ -498,7 +498,7 @@ from light. Only colours and shadows differ.
   --text-secondary: #A3ABB9;
   --text-tertiary: #8A93A3;
   --accent: #4A67F0;           /* fills: white text on it = 4.68:1  */
-  --accent-text: #6E8BFF;      /* links / labels on surface = 5.65:1 */
+  --accent-text: #7894FF;      /* links / labels: 6.2:1 on surface, 4.9:1 on accent-soft */
   --accent-hover: #3D5CE8;    /* white on it = 5.4:1 */
   --accent-soft: rgba(110,139,255,.16);
   --accent-contrast: #FFFFFF;
@@ -521,10 +521,15 @@ Measured on `#161A21`:
 | `--text` | 14.6 |
 | `--text-secondary` | 7.6 |
 | `--text-tertiary` | 5.6 |
-| `--accent-text` | 5.7 |
+| `--accent-text` | 6.2 (4.9 on `--accent-soft`) |
 | `--success` | 7.7 |
 | `--warning` | 7.8 |
 | `--danger` | 6.3 |
+
+> **Why `#7894FF`, not `#6E8BFF`.** The first draft's `#6E8BFF` passed on
+> `--surface` but measured 4.47:1 on the `--accent-soft` tint behind the
+> active nav item and accent pills, just under AA. The E2E accessibility scan
+> caught it; `#7894FF` clears both.
 
 > **Why `--accent-text` is new.** The mockup uses one `--accent` for both
 > filled buttons and blue text. On a dark surface, no single blue is dark

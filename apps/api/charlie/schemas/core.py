@@ -1,0 +1,246 @@
+"""Request and response models for Phase 1: pods, catalog, workspaces, users, rules."""
+
+from datetime import datetime
+from typing import Annotated
+
+from pydantic import BeforeValidator, Field, StringConstraints
+
+from charlie.models import PodEnv, PodStatus, Role, RuleScope, RuleStatus
+from charlie.schemas import ApiModel
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+def _clean(upper: bool = False) -> BeforeValidator:
+    """Normalise before the pattern is checked (Pydantic checks it first)."""
+
+    def clean(value: object) -> object:
+        if isinstance(value, str):
+            value = value.strip()
+            return value.upper() if upper else value
+        return value
+
+    return BeforeValidator(clean)
+
+
+# A pod's short code, e.g. ACME-UAT.
+PodCode = Annotated[str, _clean(upper=True), StringConstraints(pattern=r"^[A-Z0-9-]{2,40}$")]
+
+
+# ----------------------------------------------------------------------- pods
+class FileSummary(ApiModel):
+    file_name: str
+    size: int
+    uploaded_by: str
+    uploaded_at: datetime
+
+
+class PodOut(ApiModel):
+    id: int
+    name: str
+    customer: str
+    env: PodEnv
+    base_url: str
+    service_account: str
+    secret_set: bool
+    status: PodStatus
+    checked_at: datetime | None
+    workspace_count: int = 0
+    transformation_file: FileSummary | None = None
+    # Whether the caller may load lookups and mandatory fields from it.
+    can_load: bool = False
+
+
+class PodIn(ApiModel):
+    name: PodCode
+    customer: Name
+    env: PodEnv = PodEnv.uat
+    base_url: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
+    service_account: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = ""
+
+
+class PodPatch(ApiModel):
+    customer: Name | None = None
+    env: PodEnv | None = None
+    base_url: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] | None = None
+    service_account: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None
+    ) = None
+
+
+# -------------------------------------------------------------------- catalog
+class TemplateSummary(ApiModel):
+    file_name: str
+    attribute_count: int
+    uploaded_at: datetime
+
+
+class ComponentOut(ApiModel):
+    id: int
+    name: str
+    mandatory: bool
+    parent_id: int | None = None
+    workspace_count: int = 0
+    rule_count: int = 0
+    attribute_count: int = 0
+    template: TemplateSummary | None = None
+
+
+class BusinessObjectOut(ApiModel):
+    id: int
+    name: str
+    components: list[ComponentOut]
+
+
+class ModuleOut(ApiModel):
+    id: int
+    name: str
+    business_objects: list[BusinessObjectOut]
+
+
+class CatalogNameIn(ApiModel):
+    name: Name
+
+
+class ComponentIn(ApiModel):
+    name: Name
+    mandatory: bool = True
+    parent_id: int | None = None
+
+
+class ComponentPatch(ApiModel):
+    name: Name | None = None
+    mandatory: bool | None = None
+    # Send null to un-nest; leave out to keep the current parent.
+    parent_id: int | None = None
+
+
+class ReorderIn(ApiModel):
+    ids: list[int] = Field(min_length=1)
+
+
+# ----------------------------------------------------------------- workspaces
+class WorkspaceOut(ApiModel):
+    id: int
+    name: str
+    pod_id: int
+    component_ids: list[int]
+    member_ids: list[int]
+    rule_count: int
+    # How many rules hang off each component here (component id -> count).
+    rules_by_component: dict[int, int] = Field(default_factory=dict)
+    created_at: datetime
+
+
+class WorkspaceIn(ApiModel):
+    name: Name
+    pod_id: int
+    component_ids: list[int] = Field(min_length=1)
+    member_ids: list[int] = Field(default_factory=list)
+    clone_from: int | None = None
+
+
+class WorkspacePatch(ApiModel):
+    name: Name | None = None
+    pod_id: int | None = None
+    component_ids: list[int] | None = None
+    member_ids: list[int] | None = None
+
+
+class WorkspaceSaved(WorkspaceOut):
+    copied_rules: int = 0
+    dropped_rules: int = 0
+
+
+# ---------------------------------------------------------------------- users
+class UserOut(ApiModel):
+    id: int
+    username: str
+    display_name: str
+    email: str | None
+    role: Role
+    active: bool
+    sso_linked: bool
+    workspace_ids: list[int]
+    load_pod_ids: list[int]
+    customer_pod_ids: list[int]
+
+
+Username = Annotated[str, _clean(), StringConstraints(pattern=r"^[A-Za-z0-9._-]{2,32}$")]
+
+
+class UserIn(ApiModel):
+    username: Username
+    email: Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, max_length=320)]
+    display_name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] = ""
+    role: Role = Role.analyst
+    workspace_ids: list[int] = Field(default_factory=list)
+    load_pod_ids: list[int] = Field(default_factory=list)
+    customer_pod_ids: list[int] = Field(default_factory=list)
+
+
+class UserPatch(ApiModel):
+    display_name: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] | None
+    ) = None
+    role: Role | None = None
+    active: bool | None = None
+    workspace_ids: list[int] | None = None
+    load_pod_ids: list[int] | None = None
+    customer_pod_ids: list[int] | None = None
+
+
+# ---------------------------------------------------------------------- rules
+class RuleOut(ApiModel):
+    id: int
+    name: str
+    description: str
+    scope: RuleScope
+    kind: str
+    component_id: int | None
+    sql: str
+    generated_by: str
+    status: RuleStatus
+    author_id: int | None
+    author_name: str
+    reviewed_by: str
+    review_note: str
+    usage: int = 0
+    updated_at: datetime
+
+
+class RuleIn(ApiModel):
+    name: Name
+    description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ""
+    component_id: int
+    sql: Annotated[str, StringConstraints(max_length=20_000)]
+
+
+class RulePatch(ApiModel):
+    name: Name | None = None
+    description: (
+        Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] | None
+    ) = None
+    sql: Annotated[str, StringConstraints(max_length=20_000)] | None = None
+
+
+class RuleCheck(ApiModel):
+    ok: bool
+    errors: list[str]
+    tables: list[str]
+    status: RuleStatus
+
+
+class ReviewIn(ApiModel):
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ""
+
+
+# ------------------------------------------------------------------- overview
+class OverviewOut(ApiModel):
+    workspaces: int
+    pods: int
+    pods_without_credentials: int
+    rules: int
+    rules_unused: int
+    rules_awaiting_approval: int
+    runs: int

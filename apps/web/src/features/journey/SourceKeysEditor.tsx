@@ -1,0 +1,152 @@
+/* The Source Keys editor: fill attributes from templates such as
+ * "{PersonNumber}_{Iterator}". {Attribute} takes that row's value,
+ * {Iterator} the row number, {<Component>} the component's name. */
+
+import { Button, EmptyNote, IconButton, Modal, useToast } from '@charlie/ui';
+import { useRef, useState } from 'react';
+
+import type { Attribute, SourceKey } from '../../api/journey';
+import { plural } from '../../lib/format';
+
+export function SourceKeysEditor({
+  component,
+  attributes,
+  initial,
+  saving,
+  onSave,
+  onClose,
+}: {
+  component: string;
+  attributes: Attribute[];
+  initial: SourceKey[];
+  saving: boolean;
+  onSave: (keys: SourceKey[]) => void;
+  onClose: () => void;
+}) {
+  const toast = useToast();
+  const [keys, setKeys] = useState<SourceKey[]>(initial);
+  const [selected, setSelected] = useState('METADATA');
+  const [value, setValue] = useState('');
+  const [filter, setFilter] = useState('');
+  const input = useRef<HTMLInputElement>(null);
+
+  const insert = (token: string) => {
+    setValue((v) => `${v}{${token}}`);
+    input.current?.focus();
+  };
+  const add = () => {
+    const v = value.trim();
+    if (!v) return toast('Enter a value first');
+    setKeys([...keys.filter((k) => k.key !== selected), { key: selected, value: v }]);
+    setValue('');
+  };
+  const shown = attributes.filter((a) => a.name.toLowerCase().includes(filter.trim().toLowerCase()));
+  const changed = JSON.stringify(keys) !== JSON.stringify(initial);
+
+  return (
+    <Modal
+      open
+      size="large"
+      onOpenChange={(open) => !open && onClose()}
+      title="Source Keys Editor"
+      footLeft={<span className="dim">{plural(keys.length, 'attribute')} mapped</span>}
+      foot={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={saving} onClick={() => (changed ? onSave(keys) : onClose())}>
+            {saving ? 'Saving…' : 'Done'}
+          </Button>
+        </>
+      }
+    >
+      <p className="pick-intro dim">{component}</p>
+      <div className="src-keys-grid">
+        <div>
+          <div className="src-keys-head">Filled attribute values</div>
+          {keys.length ? (
+            <div className="row-list picker-list">
+              {keys.map((kv) => (
+                <div className="row-item" key={kv.key}>
+                  <div className="mono">
+                    <b>{`{${kv.key}}`}</b>
+                    <div className="dim">{kv.value}</div>
+                  </div>
+                  <IconButton
+                    className="icon-btn-sm"
+                    label={`Remove ${kv.key}`}
+                    onClick={() => setKeys(keys.filter((k) => k.key !== kv.key))}
+                  >
+                    ✕
+                  </IconButton>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <EmptyNote>No values filled yet.</EmptyNote>
+          )}
+        </div>
+        <div>
+          <label className="src-keys-head" htmlFor="srcKeyAttr">
+            Select source key attribute
+          </label>
+          <select
+            id="srcKeyAttr"
+            className="src-key-select"
+            value={selected}
+            onChange={(e) => setSelected(e.target.value)}
+          >
+            <option value="METADATA">METADATA</option>
+            {attributes.map((a) => (
+              <option key={a.id} value={a.name}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+          <div className="src-key-row">
+            <input
+              ref={input}
+              id="srcKeyValue"
+              aria-label={`Value for ${selected}`}
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), add())}
+              placeholder={`Enter value for {${selected}}…`}
+            />
+            <Button size="sm" variant="primary" onClick={add}>
+              Save
+            </Button>
+          </div>
+          <div className="field-hint">Click chips below to insert into the input field:</div>
+          <div className="src-key-chips">
+            <button
+              type="button"
+              className="chip chip-accent"
+              onClick={() => insert(component)}
+            >{`{${component}}`}</button>
+            <button type="button" className="chip chip-warning" onClick={() => insert('MERGE')}>
+              MERGE
+            </button>
+            <button type="button" className="chip chip-success" onClick={() => insert('Iterator')}>
+              Iterator
+            </button>
+          </div>
+          <div className="field-hint hint-gap">Attributes ({attributes.length})</div>
+          <input
+            className="src-key-filter"
+            aria-label="Filter attributes"
+            placeholder="Filter attributes…"
+            value={filter}
+            onChange={(e) => setFilter(e.target.value)}
+          />
+          <div className="src-key-chips">
+            {shown.map((a) => (
+              <button type="button" key={a.id} className="chip src-attr-chip" onClick={() => insert(a.name)}>
+                {`{${a.name}}`}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}
