@@ -18,9 +18,14 @@ from typing import TYPE_CHECKING
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from sqlalchemy.orm import Session
+
+from charlie.models import PodSecret
+from charlie.models.base import utcnow
 
 if TYPE_CHECKING:
     from charlie.config import Settings
+    from charlie.models import Pod
 
 # Public, fixed, for ENV=local and test only; every other ENV refuses it.
 DEV_KEYRING = "dev:" + base64.b64encode(b"mythics-hdl-console-local-dev-k!").decode()
@@ -86,3 +91,37 @@ class Keyring:
 
 def get_keyring(settings: "Settings") -> Keyring:
     return Keyring.parse(settings.pod_secret_keys)
+
+
+# ------------------------------------------------------ stored on the pod
+def _aad(pod: "Pod") -> str:
+    return f"pod:{pod.id}"
+
+
+def store(db: Session, keyring: Keyring, pod: "Pod", password: str, by: str) -> None:
+    """Seals `password` for `pod`, replacing any stored one."""
+    sealed = keyring.encrypt(password, _aad(pod))
+    row = pod.secret
+    if row is None:
+        row = PodSecret(pod_id=pod.id)
+        db.add(row)
+        pod.secret = row
+    row.key_version, row.nonce, row.ciphertext = sealed.key_version, sealed.nonce, sealed.ciphertext
+    row.set_by, row.set_at = by, utcnow()
+
+
+def reveal(keyring: Keyring, pod: "Pod") -> str | None:
+    """The pod's password, or None if none is stored. Raises SecretError if
+    it cannot be opened (a key missing from the ring, or a damaged row)."""
+    row = pod.secret
+    if row is None:
+        return None
+    return keyring.decrypt(Sealed(row.key_version, row.nonce, row.ciphertext), _aad(pod))
+
+
+def clear(pod: "Pod") -> bool:
+    """Removes the stored password. False if there was none."""
+    if pod.secret is None:
+        return False
+    pod.secret = None  # delete-orphan removes the row, flushed or not
+    return True

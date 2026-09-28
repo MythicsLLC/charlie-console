@@ -40,6 +40,8 @@ from charlie.models import (
     WorkspaceMember,
     WorkspaceRule,
 )
+from charlie.services import secrets
+from charlie.services.secrets import DEV_KEYRING, Keyring
 
 ROLES = {"Administrator": Role.admin, "Analyst": Role.analyst, "Customer": Role.customer}
 
@@ -58,8 +60,16 @@ def seed_users(identity_db: Session, accounts: list[dict[str, Any]]) -> int:
     return len(accounts)
 
 
-def seed_core(db: Session, identity_db: Session, data: dict[str, Any]) -> bool:
+# Stands in for a password on demo pods the seed marks as having one; they
+# point at hosts that are not real pods, so it is never sent anywhere useful.
+DEMO_PASSWORD = "demo-only-not-a-real-password"  # noqa: S105
+
+
+def seed_core(
+    db: Session, identity_db: Session, data: dict[str, Any], keyring: Keyring | None = None
+) -> bool:
     """Pods, catalog, workspaces, access, rules. Skipped if a catalog exists."""
+    keyring = keyring or Keyring.parse(DEV_KEYRING)
     if db.scalar(select(func.count()).select_from(CatalogModule)):
         return False
     identity_db.flush()
@@ -73,10 +83,12 @@ def seed_core(db: Session, identity_db: Session, data: dict[str, Any]) -> bool:
             env=PodEnv(p["env"]),
             base_url=p.get("url", ""),
             service_account=p.get("oracleUser", ""),
-            secret_set=bool(p.get("secret_set")),
             status=PodStatus.connected if p.get("status") == "Connected" else PodStatus.not_tested,
         )
         db.add(pod)
+        if p.get("secret_set"):
+            db.flush()  # the secret is bound to the pod's id
+            secrets.store(db, keyring, pod, DEMO_PASSWORD, "seed")
         pods[p["id"]] = pod
 
     components: dict[str, CatalogComponent] = {}
@@ -197,7 +209,7 @@ def main(argv: list[str]) -> None:
     data = json.loads(raw)
     with get_identity_sessionmaker().begin() as identity_db, get_sessionmaker().begin() as db:
         count = seed_users(identity_db, data["users"])
-        loaded = seed_core(db, identity_db, data)
+        loaded = seed_core(db, identity_db, data, secrets.get_keyring(settings))
     where = "stdin" if source == "-" else source
     extra = (
         " plus pods, catalog, workspaces and rules" if loaded else " (core data already present)"

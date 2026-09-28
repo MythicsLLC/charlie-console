@@ -5,9 +5,20 @@ import os
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from charlie.config import Settings
-from charlie.services.secrets import DEV_KEYRING, Keyring, Sealed, SecretError
+from charlie.models import Pod, PodEnv, PodSecret
+from charlie.services.secrets import (
+    DEV_KEYRING,
+    Keyring,
+    Sealed,
+    SecretError,
+    clear,
+    reveal,
+    store,
+)
 
 
 def key() -> str:
@@ -93,3 +104,59 @@ def test_production_needs_its_own_valid_keyring(keys: str) -> None:
             sandbox_password="a1b2c3d4e5f6a1b2c3d4e5f6",
             pod_secret_keys=keys,
         )
+
+
+# ------------------------------------------------------ stored on the pod
+def make_pod(db: Session, name: str) -> Pod:
+    pod = Pod(name=name, customer="Acme", env=PodEnv.uat)
+    db.add(pod)
+    db.flush()
+    return pod
+
+
+def test_a_stored_password_opens_again(app_db: Session) -> None:
+    ring = Keyring.parse(f"v1:{key()}")
+    pod = make_pod(app_db, "ACME-UAT")
+    store(app_db, ring, pod, "pässwörd€", "admin")
+    app_db.commit()
+    app_db.expire_all()
+    assert reveal(ring, app_db.get(Pod, pod.id)) == "pässwörd€"  # type: ignore[arg-type]
+    row = app_db.get(PodSecret, pod.id)
+    assert row is not None and row.set_by == "admin" and row.key_version == "v1"
+    assert "pässwörd".encode() not in row.ciphertext
+
+
+def test_replacing_keeps_one_row(app_db: Session) -> None:
+    ring = Keyring.parse(f"v1:{key()}")
+    pod = make_pod(app_db, "ACME-UAT")
+    store(app_db, ring, pod, "first", "admin")
+    store(app_db, ring, pod, "second", "ops")
+    app_db.flush()
+    assert reveal(ring, pod) == "second"
+    assert pod.secret is not None and pod.secret.set_by == "ops"
+    assert app_db.scalar(select(func.count()).select_from(PodSecret)) == 1
+
+
+def test_clearing_removes_it(app_db: Session) -> None:
+    ring = Keyring.parse(f"v1:{key()}")
+    pod = make_pod(app_db, "ACME-UAT")
+    assert reveal(ring, pod) is None
+    assert clear(pod) is False
+    store(app_db, ring, pod, "secret", "admin")
+    assert clear(pod) is True
+    app_db.flush()
+    assert reveal(ring, pod) is None
+    assert app_db.scalar(select(func.count()).select_from(PodSecret)) == 0
+
+
+def test_a_row_moved_to_another_pod_does_not_open(app_db: Session) -> None:
+    ring = Keyring.parse(f"v1:{key()}")
+    first, second = make_pod(app_db, "ACME-UAT"), make_pod(app_db, "ACME-PROD")
+    store(app_db, ring, first, "secret", "admin")
+    app_db.flush()
+    assert first.secret is not None
+    store(app_db, ring, second, "other", "admin")
+    assert second.secret is not None
+    second.secret.nonce, second.secret.ciphertext = first.secret.nonce, first.secret.ciphertext
+    with pytest.raises(SecretError):
+        reveal(ring, second)

@@ -14,6 +14,7 @@ from sqlalchemy import (
     Enum,
     ForeignKey,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -41,6 +42,8 @@ class PodStatus(enum.StrEnum):
     not_tested = "Not tested"
     connected = "Connected"
     unreachable = "Unreachable"
+    # Answered, but refused the service account (401) or its role (403).
+    rejected = "Rejected"
 
 
 class Pod(Timestamped, AppBase):
@@ -56,20 +59,46 @@ class Pod(Timestamped, AppBase):
     )
     base_url: Mapped[str] = mapped_column(String(500), default="")
     service_account: Mapped[str] = mapped_column(String(120), default="")
-    # The password itself goes to the vault in Phase 4; this only records that
-    # one has been stored.
-    secret_set: Mapped[bool] = mapped_column(Boolean, default=False)
     status: Mapped[PodStatus] = mapped_column(
         Enum(PodStatus, name="pod_status", values_callable=lambda e: [m.value for m in e]),
         default=PodStatus.not_tested,
     )
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # What the last Test found, in a sentence, and who ran it.
+    check_detail: Mapped[str] = mapped_column(Text, default="")
+    checked_by: Mapped[str] = mapped_column(String(120), default="")
     created_by: Mapped[int | None] = mapped_column(Integer)
 
     workspaces: Mapped[list["Workspace"]] = relationship(back_populates="pod")
     transformation_file: Mapped["PodTransformationFile | None"] = relationship(
         cascade="all, delete-orphan", uselist=False
     )
+    # Loaded only when asked for: nothing that lists or audits pods reads it.
+    secret: Mapped["PodSecret | None"] = relationship(
+        cascade="all, delete-orphan", uselist=False, lazy="select"
+    )
+
+    @property
+    def secret_set(self) -> bool:
+        return self.secret is not None
+
+
+class PodSecret(AppBase):
+    """The service account's password, sealed (charlie.services.secrets, ADR 0007).
+
+    Its own table so that pod rows, API models and audit snapshots never carry it.
+    """
+
+    __tablename__ = "pod_secrets"
+
+    pod_id: Mapped[int] = mapped_column(
+        ForeignKey("pods.id", ondelete="CASCADE"), primary_key=True, autoincrement=False
+    )
+    key_version: Mapped[str] = mapped_column(String(20))
+    nonce: Mapped[bytes] = mapped_column(LargeBinary(12))
+    ciphertext: Mapped[bytes] = mapped_column(LargeBinary)
+    set_by: Mapped[str] = mapped_column(String(120))
+    set_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class CatalogModule(Timestamped, AppBase):
