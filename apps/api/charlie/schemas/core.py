@@ -1,7 +1,7 @@
 """Request and response models for Phase 1: pods, catalog, workspaces, users, rules."""
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BeforeValidator, Field, StringConstraints
 
@@ -214,6 +214,8 @@ class RuleIn(ApiModel):
     description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ""
     component_id: int
     sql: Annotated[str, StringConstraints(max_length=20_000)]
+    # "claude" when the SQL assistant wrote it (the library shows which).
+    generated_by: Literal["manual", "claude"] = "manual"
 
 
 class RulePatch(ApiModel):
@@ -227,6 +229,7 @@ class RulePatch(ApiModel):
 class RuleCheck(ApiModel):
     ok: bool
     errors: list[str]
+    warnings: list[str] = Field(default_factory=list)
     tables: list[str]
     status: RuleStatus
 

@@ -393,7 +393,11 @@ def test_rule_workflow_draft_configured_approved(login: Callable[[str], Api]) ->
 
     # Once approved, only an admin may change it; an SQL change resets approval.
     assert analyst.send("PATCH", f"/api/rules/{rule['id']}", {"name": "x"}).status_code == 403
-    reset = admin.send("PATCH", f"/api/rules/{rule['id']}", {"sql": "SELECT 2 FROM t"}).json()
+    unknown = admin.send("PATCH", f"/api/rules/{rule['id']}", {"sql": "SELECT 2 FROM t"})
+    assert unknown.status_code == 400 and "Table t does not exist" in unknown.text
+    reset = admin.send(
+        "PATCH", f"/api/rules/{rule['id']}", {"sql": "SELECT 2 FROM stg_person_name"}
+    ).json()
     assert reset["status"] == "draft"
     wording = admin.send("PATCH", f"/api/rules/{rule['id']}", {"description": "Clearer"}).json()
     assert wording["status"] == "draft" and wording["description"] == "Clearer"

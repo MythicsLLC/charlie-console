@@ -73,6 +73,7 @@ def test_cli_entry_points(
     monkeypatch.setattr(users_cli, "get_sessionmaker", lambda: app_maker)
     monkeypatch.setattr(users_cli, "get_identity_sessionmaker", lambda: identity_maker)
     monkeypatch.setattr(maintenance, "get_sessionmaker", lambda: app_maker)
+    monkeypatch.setattr(maintenance, "get_engine", lambda: engines["app"])
 
     users_cli.main(["users", "add", "ops", "ops@mythics.example", "admin"])
     users_cli.main(["users", "role", "ops", "analyst"])
@@ -86,6 +87,7 @@ def test_cli_entry_points(
     assert "ops: deactivated; ended 0 session(s)." in out
     assert "ops@mythics.example" in out
     assert "Purged 0 expired session(s)" in out
+    assert "Dropped 0 stale rule-run schema(s)" in out
 
     with identity_maker.begin() as db:
         db.execute(User.__table__.delete())

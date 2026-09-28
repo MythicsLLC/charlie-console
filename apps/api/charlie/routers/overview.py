@@ -4,7 +4,7 @@ from fastapi import APIRouter
 from sqlalchemy import func, select
 
 from charlie.auth.deps import AdminUser, Db
-from charlie.models import Pod, Rule, RuleStatus, Workspace, WorkspaceRule
+from charlie.models import Pod, Rule, RuleStatus, Run, Workspace, WorkspaceRule
 from charlie.schemas.core import OverviewOut
 
 router = APIRouter(prefix="/api/overview", tags=["overview"])
@@ -27,5 +27,5 @@ def overview(db: Db, admin: AdminUser) -> OverviewOut:
         rules_awaiting_approval=count(
             select(func.count()).select_from(Rule).where(Rule.status == RuleStatus.configured)
         ),
-        runs=0,  # validation runs arrive in Phase 3
+        runs=count(select(func.count()).select_from(Run)),
     )

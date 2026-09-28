@@ -6,12 +6,14 @@ import type { ComponentType } from 'react';
 import { Navigate, Outlet, useParams, type RouteObject } from 'react-router';
 
 import { useMe, useSignedIn } from '../api/auth';
+import { AiPage } from '../pages/AiPage';
 import { HdlLibraryPage } from '../pages/HdlLibraryPage';
 import { LoginPage } from '../pages/LoginPage';
 import { OverviewPage } from '../pages/OverviewPage';
 import { PlaceholderPage } from '../pages/PlaceholderPage';
 import { PodsPage } from '../pages/PodsPage';
 import { RulesPage } from '../pages/RulesPage';
+import { RunsPage } from '../pages/RunsPage';
 import { UsersPage } from '../pages/UsersPage';
 import { WorkspaceDetailPage } from '../pages/WorkspaceDetailPage';
 import { WorkspacesPage } from '../pages/WorkspacesPage';
@@ -26,6 +28,8 @@ const BUILT: Record<string, ComponentType> = {
   users: UsersPage,
   'hdl-library': HdlLibraryPage,
   rules: RulesPage,
+  runs: RunsPage,
+  ai: AiPage,
 };
 
 /** Detail routes built so far (an opened workspace); the rest are placeholders. */

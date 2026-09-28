@@ -34,6 +34,7 @@ def test_openapi_is_hidden_outside_local() -> None:
         session_secret="x" * 40,
         database_url="postgresql+psycopg://charlie:strong@db/charlie",
         identity_database_url="postgresql+psycopg://id:strong@neon/identity",
+        sandbox_password="a1b2c3d4e5f6a1b2c3d4e5f6",
     )
     client = TestClient(create_app(prod))
     assert client.get("/api/openapi.json").status_code == 404
@@ -57,11 +58,19 @@ def test_security_headers(client: TestClient) -> None:
         {"env": "dev", "auth_mode": "oidc", "session_secret": "x" * 40, "cookie_secure": False},
         {"env": "local", "auth_mode": "oidc"},
         {"env": "prod", "auth_mode": "oidc", "session_secret": "x" * 40},
+        {
+            "env": "prod",
+            "auth_mode": "oidc",
+            "session_secret": "x" * 40,
+            "database_url": "postgresql+psycopg://charlie:strong@db/charlie",
+            "identity_database_url": "postgresql+psycopg://id:strong@neon/identity",
+        },  # the local sandbox password
+        {"env": "local", "sandbox_password": "it's"},  # can't go into ALTER ROLE safely
     ],
 )
 def test_unsafe_configuration_is_refused(overrides: dict[str, object]) -> None:
     oidc = {"oidc_issuer": "https://idp", "oidc_client_id": "c", "oidc_client_secret": "s"}
-    if overrides.get("env") == "local":
+    if overrides.get("env") == "local" and overrides.get("auth_mode") == "oidc":
         oidc = {}
     with pytest.raises(ValidationError):
         Settings(**{**oidc, **overrides})  # type: ignore[arg-type]
@@ -77,6 +86,7 @@ def test_production_configuration_is_accepted() -> None:
         session_secret="x" * 40,
         database_url="postgresql+psycopg://charlie:strong@db/charlie",
         identity_database_url="postgresql+psycopg://id:strong@neon/identity",
+        sandbox_password="a1b2c3d4e5f6a1b2c3d4e5f6",
     )
     assert not settings.is_local
 

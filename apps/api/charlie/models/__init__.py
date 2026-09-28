@@ -28,10 +28,12 @@ from charlie.models.journey import (
     CustomerWorkbook,
     PodTransformationFile,
 )
+from charlie.models.runs import AiModel, CheckStatus, Run, RunKind, RunResult, RunStatus
 from charlie.models.session import AuthSession
 from charlie.models.user import Role, Theme, User
 
 __all__ = [
+    "AiModel",
     "AppBase",
     "AttributeOverride",
     "AuditEvent",
@@ -39,6 +41,7 @@ __all__ = [
     "CatalogBusinessObject",
     "CatalogComponent",
     "CatalogModule",
+    "CheckStatus",
     "ComponentAttribute",
     "ComponentProgress",
     "ComponentTemplate",
@@ -53,6 +56,10 @@ __all__ = [
     "Rule",
     "RuleScope",
     "RuleStatus",
+    "Run",
+    "RunKind",
+    "RunResult",
+    "RunStatus",
     "Theme",
     "User",
     "UserLoadPod",

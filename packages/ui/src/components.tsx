@@ -135,6 +135,7 @@ const TONES: Record<string, Tone> = {
   Configured: 'accent',
   Unreachable: 'danger',
   Failed: 'danger',
+  Error: 'danger',
 };
 
 /** The one status control: a dot plus a word, coloured by what the word means. */

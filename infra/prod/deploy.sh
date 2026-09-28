@@ -31,8 +31,20 @@ fi
 say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf '\033[31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 
+# Secrets added by later releases, generated on the first `up` that needs them.
+add_generated() {
+  local key="$1" value
+  value="$(env_get "$key")"
+  if [[ -z "$value" || "$value" == "__generated__" ]]; then
+    sed -i "/^$key=/d" .env
+    printf '%s=%s\n' "$key" "$(openssl rand -hex 24)" >> .env
+    say "generated $key in .env"
+  fi
+}
+
 need_env() {
   [[ -f .env ]] || die "no .env here. Run ./deploy.sh init first."
+  add_generated SANDBOX_PASSWORD
   local mode
   mode="$(stat -c %a .env 2>/dev/null || echo 600)"
   [[ "$mode" == "600" ]] || { chmod 600 .env; say "tightened .env to mode 600"; }
@@ -78,6 +90,7 @@ cmd_init() {
   # Hex keeps the password URL-safe inside DATABASE_URL.
   sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$(openssl rand -hex 24)/" .env
   sed -i "s/^SESSION_SECRET=.*/SESSION_SECRET=$(openssl rand -hex 32)/" .env
+  sed -i "s/^SANDBOX_PASSWORD=.*/SANDBOX_PASSWORD=$(openssl rand -hex 24)/" .env
   mkdir -p backups
   say "created .env (mode 600) with generated secrets"
   echo "Now edit .env: CHARLIE_DOMAIN, ACME_EMAIL, IDENTITY_DATABASE_URL (Neon) and OIDC_*."

@@ -2149,3 +2149,43 @@ button.wizard-step:focus-visible {
   background: rgba(0, 0, 0, 0.22);
   color: #fff;
 }
+
+/* ---------------------------------------------------------------- runs */
+/* A run's checks: each row can open onto its flagged records or its SQL,
+   full width under the row. */
+.run-checks {
+  margin-top: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.run-checks .row-item {
+  padding: 12px 16px;
+}
+
+.run-check .run-findings,
+.run-check .run-sql {
+  flex-basis: 100%;
+  min-width: 0;
+}
+
+.run-findings .table-wrap {
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  max-height: 320px;
+  overflow: auto;
+}
+
+/* AI assistant page */
+.effort-select {
+  padding: 5px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.verdict.panel-inset {
+  margin: 0 22px 18px;
+}

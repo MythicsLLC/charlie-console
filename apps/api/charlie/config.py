@@ -59,6 +59,22 @@ class Settings(BaseSettings):
 
     seed_path: str = "../../mockup/data/seed.json"
 
+    # Rule execution (plan §5.3). Rules run in a throwaway schema per run, over
+    # a separate connection that logs in as SANDBOX_ROLE: it can only SELECT
+    # from that schema, inside a read-only transaction, under a statement
+    # timeout, and at most SANDBOX_ROW_CAP findings come back per rule.
+    # `python -m charlie.migrate` creates the role and keeps its password in
+    # step with SANDBOX_PASSWORD.
+    sandbox_password: str = "charlie-sandbox-local"  # noqa: S105
+    sandbox_timeout_ms: int = 5_000
+    sandbox_row_cap: int = 50
+
+    # The Claude SQL assistant (plan §5.4). Off until ANTHROPIC_API_KEY is set;
+    # the model itself is chosen on the AI assistant page.
+    anthropic_api_key: str = ""
+    ai_requests_per_hour: int = 30
+    ai_timeout_seconds: float = 90.0
+
     @property
     def is_local(self) -> bool:
         return self.env in ("local", "test")
@@ -75,6 +91,11 @@ class Settings(BaseSettings):
             for name in ("database_url", "identity_database_url"):
                 if "charlie:charlie@" in getattr(self, name):
                     raise ValueError(f"{name.upper()} still uses the local default password")
+            if self.sandbox_password == "charlie-sandbox-local":  # noqa: S105
+                raise ValueError("SANDBOX_PASSWORD must be set outside local and test")
+        if not self.sandbox_password.replace("-", "").isalnum():
+            # It is written into ALTER ROLE ... PASSWORD, which takes no parameters.
+            raise ValueError("SANDBOX_PASSWORD may use only letters, digits and dashes")
         if self.auth_mode == "clerk":
             if not (self.clerk_publishable_key and self.clerk_secret_key):
                 raise ValueError("AUTH_MODE=clerk needs CLERK_PUBLISHABLE_KEY and CLERK_SECRET_KEY")

@@ -1,4 +1,6 @@
-import { expect, type Page } from '@playwright/test';
+import { fileURLToPath } from 'node:url';
+
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 export const ACCOUNTS = {
   admin: { username: 'admin', role: 'Administrator', home: '/overview' },
@@ -38,4 +40,52 @@ export async function setTheme(page: Page, csrf: string, theme: 'light' | 'dark'
     headers: { 'X-CSRF-Token': csrf },
   });
   expect(response.status()).toBe(200);
+}
+
+// ------------------------------------------------ throwaway workspaces
+export const WORKBOOK = fileURLToPath(new URL('../fixtures/Worker_customer_data.xlsx', import.meta.url));
+
+export interface Made {
+  id: number;
+  name: string;
+  personName: number;
+  /** The Worker business object. */
+  worker: number;
+}
+
+export async function csrf(request: APIRequestContext): Promise<string> {
+  return ((await (await request.get('/api/me')).json()) as { csrfToken: string }).csrfToken;
+}
+
+/** A fresh workspace carrying the Worker business object, with `user` as a member. */
+export async function makeWorkspace(admin: Page): Promise<Made> {
+  const token = await csrf(admin.request);
+  const catalog = (await (await admin.request.get('/api/catalog')).json()) as Array<{
+    businessObjects: Array<{ id: number; name: string; components: Array<{ id: number; name: string }> }>;
+  }>;
+  const worker = catalog.flatMap((m) => m.businessObjects).find((b) => b.name === 'Worker')!;
+  const pods = (await (await admin.request.get('/api/pods')).json()) as Array<{ id: number }>;
+  const users = (await (await admin.request.get('/api/users')).json()) as Array<{ id: number; username: string }>;
+  const name = `E2E journey ${test.info().project.name} ${Date.now().toString(36)}`;
+  const response = await admin.request.post('/api/workspaces', {
+    headers: { 'X-CSRF-Token': token },
+    data: {
+      name,
+      podId: pods[0]!.id,
+      componentIds: worker.components.map((c) => c.id),
+      memberIds: [users.find((u) => u.username === 'user')!.id],
+    },
+  });
+  expect(response.status(), await response.text()).toBe(201);
+  const created = (await response.json()) as { id: number };
+  return {
+    id: created.id,
+    name,
+    personName: worker.components.find((c) => c.name === 'PersonName')!.id,
+    worker: worker.id,
+  };
+}
+
+export async function dropWorkspace(admin: Page, id: number): Promise<void> {
+  await admin.request.delete(`/api/workspaces/${id}`, { headers: { 'X-CSRF-Token': await csrf(admin.request) } });
 }

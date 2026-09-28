@@ -1,0 +1,167 @@
+/* Phase 3 data: validation runs and their findings, rule SQL checks, and the
+ * Claude SQL assistant. Types mirror apps/api/charlie/schemas/runs.py. */
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
+import { api } from './client';
+import { keys as coreKeys } from './core';
+import { journeyKeys } from './journey';
+
+export type RunStatus = 'Passed' | 'Failed';
+export type CheckStatus = 'Passed' | 'Failed' | 'Error' | 'Skipped';
+
+export interface Check {
+  name: string;
+  status: CheckStatus;
+  ruleId: number | null;
+  findings: number;
+  message: string;
+  sql: string;
+  columns: string[];
+  sample: string[][];
+}
+
+export interface RunSummary {
+  id: number;
+  workspaceId: number;
+  workspaceName: string;
+  componentId: number;
+  componentName: string;
+  kind: 'validate' | 'rules';
+  status: RunStatus;
+  records: number;
+  findings: number;
+  executedBy: string;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export interface Run extends RunSummary {
+  results: Check[];
+}
+
+export interface SqlVerdict {
+  ok: boolean;
+  errors: string[];
+  warnings: string[];
+  tables: string[];
+}
+
+export interface RuleSchema {
+  componentId: number;
+  stagingTable: string;
+  ddl: string;
+}
+
+export interface AiModel {
+  id: number;
+  name: string;
+  modelId: string;
+  role: string;
+  effort: string;
+  maxTokens: number;
+  active: boolean;
+  supportsEffort: boolean;
+}
+
+export interface AiStatus {
+  configured: boolean;
+  apiKeySet: boolean;
+  note: string;
+  lastError: string;
+  activeModel: string;
+  requestsPerHour: number;
+}
+
+export interface AiDraft {
+  sql: string;
+  explanation: string;
+  model: string;
+  rounds: number;
+  verification: SqlVerdict;
+}
+
+export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+
+export const runKeys = {
+  all: ['runs'] as const,
+  component: (ws: number, c: number) => ['runs', 'component', ws, c] as const,
+  run: (id: number) => ['runs', 'one', id] as const,
+  schema: (c: number) => ['rule-schema', c] as const,
+  aiStatus: ['ai', 'status'] as const,
+  aiModels: ['ai', 'models'] as const,
+};
+
+const base = (ws: number) => `/api/workspaces/${ws}`;
+
+export const useRuns = () => useQuery({ queryKey: runKeys.all, queryFn: () => api<RunSummary[]>('/api/runs') });
+
+export const useComponentRuns = (ws: number, c: number, enabled = true) =>
+  useQuery({
+    queryKey: runKeys.component(ws, c),
+    queryFn: () => api<RunSummary[]>(`${base(ws)}/components/${c}/runs`),
+    enabled,
+  });
+
+export const useRunDetail = (id: number | null) =>
+  useQuery({
+    queryKey: runKeys.run(id ?? 0),
+    queryFn: () => api<Run>(`/api/runs/${id}`),
+    enabled: id !== null,
+  });
+
+export const useRuleSchema = (componentId: number | null) =>
+  useQuery({
+    queryKey: runKeys.schema(componentId ?? 0),
+    queryFn: () => api<RuleSchema>(`/api/rules/schema?componentId=${componentId}`),
+    enabled: componentId !== null,
+  });
+
+export const useAiStatus = () =>
+  useQuery({ queryKey: runKeys.aiStatus, queryFn: () => api<AiStatus>('/api/ai/status') });
+
+export const useAiModels = () =>
+  useQuery({ queryKey: runKeys.aiModels, queryFn: () => api<AiModel[]>('/api/ai/models') });
+
+/** Validate or Run rules: records a run, and refreshes the journey and history. */
+export function useRunActions(ws: number) {
+  const client = useQueryClient();
+  const after = (run: Run) => {
+    client.setQueryData(runKeys.run(run.id), run);
+    return Promise.all(
+      [journeyKeys.journey(ws), runKeys.all, coreKeys.overview].map((queryKey) =>
+        client.invalidateQueries({ queryKey: [...queryKey] }),
+      ),
+    );
+  };
+  return {
+    validate: useMutation({
+      mutationFn: (componentId: number) =>
+        api<Run>(`${base(ws)}/components/${componentId}/validate`, { method: 'POST' }),
+      onSuccess: after,
+    }),
+    runRules: useMutation({
+      mutationFn: (componentId: number) =>
+        api<Run>(`${base(ws)}/components/${componentId}/run-rules`, { method: 'POST' }),
+      onSuccess: after,
+    }),
+  };
+}
+
+export const verifySql = (componentId: number, sql: string) =>
+  api<SqlVerdict>('/api/rules/verify', { method: 'POST', body: { componentId, sql } });
+
+export const writeSql = (componentId: number, request: string) =>
+  api<AiDraft>('/api/ai/sql', { method: 'POST', body: { componentId, request } });
+
+export function useAiModelActions() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...body }: { id: number; effort?: string; active?: true }) =>
+      api<AiModel[]>(`/api/ai/models/${id}`, { method: 'PATCH', body }),
+    onSuccess: (models) => {
+      client.setQueryData(runKeys.aiModels, models);
+      return client.invalidateQueries({ queryKey: [...runKeys.aiStatus] });
+    },
+  });
+}

@@ -8,6 +8,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from charlie.auth.directory import UserDirectory
 from charlie.config import Settings, get_settings
 from charlie.routers import (
+    ai,
     auth,
     catalog,
     health,
@@ -15,6 +16,7 @@ from charlie.routers import (
     overview,
     pods,
     rules,
+    runs,
     templates,
     users,
     workspaces,
@@ -73,6 +75,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         journey,
         users,
         rules,
+        runs,
+        ai,
     ):
         app.include_router(module.router)
     return app

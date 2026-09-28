@@ -1,0 +1,196 @@
+/* Phase 3 in the browser: Validate and Run rules on real rows, the results
+ * and past runs, Run history, the library's Test in the sandbox, and the AI
+ * assistant page. Each journey test prepares its own workspace through the
+ * API (upload, keys, transform) and deletes it afterwards. */
+
+import { readFileSync } from 'node:fs';
+
+import { expect, test, type Page } from '@playwright/test';
+
+import { csrf, dropWorkspace, makeWorkspace, signIn, WORKBOOK, type Made } from './helpers';
+
+/** Customer Data uploaded, PersonName keyed and transformed, and (optionally)
+ *  every rule that fits PersonName attached. */
+async function readyToValidate(admin: Page, withRules: boolean): Promise<Made> {
+  const ws = await makeWorkspace(admin);
+  const token = await csrf(admin.request);
+  const base = `/api/workspaces/${ws.id}`;
+  const upload = await admin.request.post(`${base}/business-objects/${ws.worker}/workbook`, {
+    headers: { 'X-CSRF-Token': token },
+    multipart: {
+      file: {
+        name: 'Worker_customer_data.xlsx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        buffer: readFileSync(WORKBOOK),
+      },
+    },
+  });
+  expect(upload.status(), await upload.text()).toBe(201);
+  const keys = await admin.request.patch(`${base}/components/${ws.personName}/progress`, {
+    headers: { 'X-CSRF-Token': token },
+    data: { sourceKeys: [{ key: 'PersonNumber', value: 'P{PersonNumber}' }] },
+  });
+  expect(keys.status()).toBe(200);
+  const transform = await admin.request.post(`${base}/components/${ws.personName}/transform`, {
+    headers: { 'X-CSRF-Token': token },
+  });
+  expect(transform.status(), await transform.text()).toBe(200);
+  if (withRules) {
+    const available = (await (
+      await admin.request.get(`${base}/components/${ws.personName}/rules/available`)
+    ).json()) as number[];
+    const attach = await admin.request.post(`${base}/components/${ws.personName}/rules`, {
+      headers: { 'X-CSRF-Token': token },
+      data: { ruleIds: available },
+    });
+    expect(attach.status(), await attach.text()).toBe(201);
+  }
+  return ws;
+}
+
+test('an analyst validates a component, reads the results and finds the run again', async ({ page, browser }) => {
+  test.setTimeout(90_000);
+  const admin = await browser.newPage();
+  await signIn(admin, 'admin');
+  const ws = await readyToValidate(admin, true);
+  try {
+    await signIn(page, 'analyst');
+    await page.goto(`/workspaces/${ws.id}?c=${ws.personName}&step=8`);
+    await expect(page.locator('.jr-blocked')).toHaveCount(0);
+
+    // Validate: the run opens in a dialog with every check listed.
+    await page.getByRole('button', { name: 'Validate', exact: true }).click();
+    const results = page.getByRole('dialog', { name: /^Validation results #\d+ · PersonName$/ });
+    await expect(results).toBeVisible();
+    await expect(results.getByRole('status')).toContainText('6 records checked by user');
+    await expect(results).toContainText('User keys are unique');
+    await expect(results).toContainText('Dates and numbers are readable');
+    // The legislation rule reads reference data the pod hasn't supplied yet.
+    await expect(results).toContainText("reference data from the pod isn't loaded yet");
+    const title = (await results.getByRole('heading').textContent()) ?? '';
+    const runId = /#(\d+)/.exec(title)![1]!;
+
+    // Whatever failed opens onto its flagged records.
+    const failed = results.locator('.run-check', { has: page.locator('.pill', { hasText: 'Failed' }) });
+    if (await failed.count()) {
+      await failed
+        .first()
+        .getByRole('button', { name: /^Show \d+ records?$/ })
+        .click();
+      await expect(failed.first().getByRole('region', { name: /^Records flagged by / })).toBeVisible();
+    }
+    await results.getByRole('button', { name: 'Close' }).last().click();
+    await expect(results).toBeHidden();
+
+    // Run rules records a second run; Past runs lists both, newest first.
+    await page.getByRole('button', { name: 'Run rules' }).click();
+    const rulesRun = page.getByRole('dialog', { name: /^Rule run #\d+ · PersonName$/ });
+    await expect(rulesRun).toBeVisible();
+    await rulesRun.getByRole('button', { name: 'Close' }).last().click();
+    await page.getByRole('button', { name: 'Past runs' }).click();
+    const past = page.getByRole('dialog', { name: 'Past runs — PersonName' });
+    await expect(past.getByRole('row')).toHaveCount(3); // header + 2 runs
+    await expect(past.getByRole('row').nth(1)).toContainText('Run rules');
+    await past.getByRole('button', { name: `Detail of run #${runId}` }).click();
+    await expect(page.getByRole('dialog', { name: new RegExp(`Validation results #${runId}`) })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+
+    // Run history has it too, for the analyst and the administrator.
+    await page.goto('/runs');
+    await expect(page.getByRole('heading', { name: 'Run history', level: 1 })).toBeVisible();
+    const row = page.getByRole('row', { name: new RegExp(`#${runId}\\b`) });
+    await expect(row).toContainText(ws.name);
+    await row.getByRole('button', { name: `Detail of run #${runId}` }).click();
+    await expect(page.getByRole('dialog', { name: new RegExp(`#${runId} · PersonName`) })).toBeVisible();
+    await admin.goto('/runs');
+    await expect(admin.getByRole('row', { name: new RegExp(`#${runId}\\b`) })).toContainText('user');
+  } finally {
+    await dropWorkspace(admin, ws.id);
+    await admin.close();
+  }
+});
+
+test('a passing validation marks the component, and transforming again clears it', async ({ page, browser }) => {
+  test.setTimeout(90_000);
+  const admin = await browser.newPage();
+  await signIn(admin, 'admin');
+  const ws = await readyToValidate(admin, false); // no rules: the HDL checks only
+  try {
+    await signIn(page, 'analyst');
+    await page.goto(`/workspaces/${ws.id}?c=${ws.personName}&step=8`);
+    await page.getByRole('button', { name: 'Validate', exact: true }).click();
+    const results = page.getByRole('dialog', { name: /^Validation results/ });
+    await expect(results.getByRole('status')).toContainText(/Validation successful|Needs attention/);
+    const passed = (await results.getByRole('status').textContent())!.includes('Validation successful');
+    await page.keyboard.press('Escape');
+    if (passed) {
+      await expect(page.getByRole('button', { name: '✓ Validated · view results' })).toBeVisible();
+      await expect(page.locator('.jr-step', { hasText: 'Validate' })).toHaveClass(/is-done/);
+      // New rows mean the validated ones are gone.
+      await page.goto(`/workspaces/${ws.id}?c=${ws.personName}&step=4`);
+      await page.getByRole('button', { name: 'Transform customer Excel' }).click();
+      await expect(page.locator('.toast')).toContainText('Transformed');
+      await page.goto(`/workspaces/${ws.id}?c=${ws.personName}&step=8`);
+      await expect(page.getByRole('button', { name: 'Validate', exact: true })).toBeVisible();
+    } else {
+      await expect(page.getByRole('button', { name: 'Validate', exact: true })).toBeVisible();
+    }
+  } finally {
+    await dropWorkspace(admin, ws.id);
+    await admin.close();
+  }
+});
+
+test("the library's Test runs the SQL, so a wrong column is caught before approval", async ({ page }) => {
+  await signIn(page, 'analyst');
+  await page.goto('/rules');
+  const name = `E2E typo ${test.info().project.name} ${Date.now().toString(36)}`;
+  await page.getByRole('button', { name: '+ New rule' }).click();
+  const editor = page.getByRole('dialog', { name: 'New rule' });
+  // Without an API key the assistant is off, so there is only the SQL box.
+  await expect(editor.getByRole('button', { name: 'Describe it' })).toHaveCount(0);
+  await editor.getByLabel('Rule name').fill(name);
+  await editor.getByLabel('Component').selectOption({ label: 'Core HR › Worker › PersonName' });
+  await editor.getByLabel('SQL').fill('SELECT line_number FROM stg_person_name WHERE lastname IS NULL');
+  await editor.getByRole('button', { name: 'Check SQL' }).click();
+  await expect(editor.getByRole('status')).toContainText('lastname is not a column of stg_person_name');
+  await editor.getByRole('button', { name: 'Show tables' }).click();
+  await expect(editor.getByRole('region', { name: 'Tables a rule for this component can read' })).toContainText(
+    'CREATE TABLE stg_person_name',
+  );
+  await editor.getByRole('button', { name: 'Add rule' }).click();
+  await expect(page.locator('.toast')).toContainText(`Added "${name}" as a draft`);
+
+  const row = page.locator('.row-item', { hasText: name });
+  await row.getByRole('button', { name: 'Test' }).click();
+  const result = page.getByRole('dialog', { name: `${name} — test` });
+  await expect(result).toContainText('Did not pass');
+  await expect(result).toContainText("It doesn't run");
+  await result.getByRole('button', { name: 'Close' }).last().click();
+
+  // Tidy up.
+  await row.getByRole('button', { name: 'Delete' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
+  await expect(page.locator('.row-item', { hasText: name })).toHaveCount(0);
+});
+
+test('the AI assistant page says what it needs, and only administrators see it', async ({ page, browser }) => {
+  await signIn(page, 'admin');
+  await page.goto('/ai');
+  await expect(page.getByRole('heading', { name: 'AI assistant', level: 1 })).toBeVisible();
+  await expect(page.getByText('Off: set ANTHROPIC_API_KEY')).toBeVisible();
+  const models = page.getByRole('region', { name: 'Models' });
+  await expect(models).toContainText('claude-opus-5');
+  await expect(models.getByRole('row', { name: /SQL Author/ })).toContainText('Active');
+  // Haiku takes no effort setting.
+  await expect(models.getByLabel('Effort for Fast Drafter')).toHaveCount(0);
+  await models.getByLabel('Effort for Deep Reviewer').selectOption('high');
+  await expect(page.locator('.toast')).toContainText('Effort set to high');
+
+  const analyst = await browser.newPage();
+  await signIn(analyst, 'analyst');
+  await analyst.goto('/ai');
+  await expect(analyst).toHaveURL(/\/workspaces$/);
+  await analyst.close();
+});

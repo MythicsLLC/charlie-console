@@ -3,51 +3,9 @@
  * progress survive a reload and reach another user. Each test works in its
  * own workspace, created and deleted through the API. */
 
-import { fileURLToPath } from 'node:url';
+import { expect, test } from '@playwright/test';
 
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-
-import { signIn } from './helpers';
-
-const WORKBOOK = fileURLToPath(new URL('../fixtures/Worker_customer_data.xlsx', import.meta.url));
-
-interface Made {
-  id: number;
-  name: string;
-  personName: number;
-}
-
-async function csrf(request: APIRequestContext): Promise<string> {
-  return ((await (await request.get('/api/me')).json()) as { csrfToken: string }).csrfToken;
-}
-
-/** A fresh workspace carrying the Worker business object, with `user` as a member. */
-async function makeWorkspace(admin: Page): Promise<Made> {
-  const token = await csrf(admin.request);
-  const catalog = (await (await admin.request.get('/api/catalog')).json()) as Array<{
-    businessObjects: Array<{ name: string; components: Array<{ id: number; name: string }> }>;
-  }>;
-  const worker = catalog.flatMap((m) => m.businessObjects).find((b) => b.name === 'Worker')!;
-  const pods = (await (await admin.request.get('/api/pods')).json()) as Array<{ id: number }>;
-  const users = (await (await admin.request.get('/api/users')).json()) as Array<{ id: number; username: string }>;
-  const name = `E2E journey ${test.info().project.name} ${Date.now().toString(36)}`;
-  const response = await admin.request.post('/api/workspaces', {
-    headers: { 'X-CSRF-Token': token },
-    data: {
-      name,
-      podId: pods[0]!.id,
-      componentIds: worker.components.map((c) => c.id),
-      memberIds: [users.find((u) => u.username === 'user')!.id],
-    },
-  });
-  expect(response.status(), await response.text()).toBe(201);
-  const created = (await response.json()) as { id: number };
-  return { id: created.id, name, personName: worker.components.find((c) => c.name === 'PersonName')!.id };
-}
-
-async function dropWorkspace(admin: Page, id: number): Promise<void> {
-  await admin.request.delete(`/api/workspaces/${id}`, { headers: { 'X-CSRF-Token': await csrf(admin.request) } });
-}
+import { dropWorkspace, makeWorkspace, signIn, WORKBOOK } from './helpers';
 
 test('an analyst uploads Customer Data and works PersonName through to Review', async ({ page, browser }) => {
   test.setTimeout(90_000); // six steps, two users

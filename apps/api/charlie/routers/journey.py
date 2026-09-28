@@ -259,6 +259,7 @@ def _clear_transform(row: ComponentProgress) -> None:
     row.transformed_key, row.transformed_rows, row.transformed_by = "", 0, ""
     row.transformed_at, row.transform_notes = None, []
     # Later steps were confirmed against data that no longer exists.
+    row.validated_at = None
     row.dat_reviewed_at, row.dat_reviewed_by = None, ""
 
 
@@ -420,6 +421,7 @@ def run_transform(
     row.transformed_key, row.transformed_rows = stored.key, len(result.rows)
     row.transformed_by, row.transformed_at = user.username, datetime.now(UTC)
     row.transform_notes = result.notes
+    row.validated_at = None  # validated rows were the old ones
     row.dat_reviewed_at, row.dat_reviewed_by = None, ""
     audit.record(
         db,

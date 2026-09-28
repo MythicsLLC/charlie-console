@@ -128,11 +128,14 @@ export interface RuleInput {
   description: string;
   componentId: number;
   sql: string;
+  /** 'claude' when the SQL assistant wrote it. */
+  generatedBy?: 'manual' | 'claude';
 }
 
 export interface RuleCheck {
   ok: boolean;
   errors: string[];
+  warnings: string[];
   tables: string[];
   status: RuleStatus;
 }

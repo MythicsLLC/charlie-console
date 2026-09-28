@@ -18,8 +18,10 @@ import {
   type ComponentState,
   type TransformResult,
 } from '../../api/journey';
+import { useComponentRuns, useRunActions, type Run } from '../../api/runs';
 import { plural, relTime } from '../../lib/format';
 import { quietly, useRun } from '../../lib/useRun';
+import { RunModal, RunsTable } from '../runs/RunViews';
 import { SourceKeysEditor } from './SourceKeysEditor';
 import { oracleApplies, type Blocker } from './status';
 
@@ -35,7 +37,6 @@ export interface StepProps {
   blockers: Blocker[];
 }
 
-const PHASE_3 = 'Validation runs arrive with rule execution (Phase 3)';
 const PHASE_4_ORACLE = 'Fetching from Oracle arrives with the Oracle integration (Phase 4)';
 
 // ------------------------------------------------------------ Customer Data
@@ -680,7 +681,16 @@ export function RulesStep({ workspaceId, component, me }: StepProps) {
 }
 
 // -------------------------------------------------------------- Validate
-export function ValidateStep({ blockers, goStep, state }: StepProps) {
+export function ValidateStep({ blockers, goStep, state, workspaceId, component }: StepProps) {
+  const actions = useRunActions(workspaceId);
+  const run = useRun();
+  const validated = !!state?.validatedAt;
+  const [pastRuns, setPastRuns] = useState(false);
+  const [open, setOpen] = useState<{ run?: Run; runId?: number } | null>(null);
+  const runs = useComponentRuns(workspaceId, component.id, validated || pastRuns);
+  const lastValidation = runs.data?.find((r) => r.kind === 'validate');
+  const busy = actions.validate.isPending || actions.runRules.isPending;
+
   if (blockers.length) {
     return (
       <div className="panel-pad">
@@ -707,19 +717,75 @@ export function ValidateStep({ blockers, goStep, state }: StepProps) {
       </div>
     );
   }
+
+  const start = (kind: 'validate' | 'runRules') =>
+    quietly(
+      run(
+        () => actions[kind].mutateAsync(component.id),
+        (r) =>
+          r.status === 'Passed'
+            ? kind === 'validate'
+              ? `Validated ${component.name}: nothing flagged.`
+              : `Rules passed for ${component.name}.`
+            : `${plural(r.findings, 'finding')} in ${component.name}.`,
+      ).then((r) => setOpen({ run: r })),
+    );
+
   return (
     <div className="panel-pad">
       <div className="hdl-action-row">
-        <Button variant="primary" blockedReason={state?.validatedAt ? undefined : PHASE_3}>
-          {state?.validatedAt ? '✓ Validated · view results' : 'Validate'}
+        {validated ? (
+          <>
+            <Button
+              variant="primary"
+              disabled={!lastValidation}
+              onClick={() => lastValidation && setOpen({ runId: lastValidation.id })}
+            >
+              ✓ Validated · view results
+            </Button>
+            <Button disabled={busy} onClick={() => start('validate')}>
+              {actions.validate.isPending ? 'Validating…' : 'Validate again'}
+            </Button>
+          </>
+        ) : (
+          <Button variant="primary" disabled={busy} onClick={() => start('validate')}>
+            {actions.validate.isPending ? 'Validating…' : 'Validate'}
+          </Button>
+        )}
+        <Button disabled={busy} onClick={() => start('runRules')}>
+          {actions.runRules.isPending ? 'Running…' : 'Run rules'}
         </Button>
-        <Button blockedReason={PHASE_3}>Run rules</Button>
-        <Button blockedReason={PHASE_3}>Past runs</Button>
+        <Button onClick={() => setPastRuns(true)}>Past runs</Button>
       </div>
       <p className="field-hint hint-gap">
-        Everything Validate needs is in place. Validate checks your data against HDL requirements; Run rules runs this
-        component&apos;s rules. Both run in Phase 3.
+        {validated
+          ? `Validated ${relTime(state?.validatedAt)}. Transforming again clears it.`
+          : "Validate checks your data against HDL requirements and this component's rules. Run rules runs only the rules."}
       </p>
+
+      {pastRuns && (
+        <Modal
+          open
+          size="large"
+          onOpenChange={(o) => !o && setPastRuns(false)}
+          title={`Past runs — ${component.name}`}
+          foot={
+            <Button variant="primary" onClick={() => setPastRuns(false)}>
+              Close
+            </Button>
+          }
+        >
+          <RunsTable
+            runs={runs.data ?? []}
+            label={`Past runs of ${component.name}`}
+            showWorkspace={false}
+            showComponent={false}
+            empty={runs.isPending ? 'Loading…' : 'No runs yet.'}
+            onOpen={(r) => setOpen({ runId: r.id })}
+          />
+        </Modal>
+      )}
+      {open && <RunModal {...open} onClose={() => setOpen(null)} />}
     </div>
   );
 }
