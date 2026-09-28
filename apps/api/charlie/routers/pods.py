@@ -6,17 +6,27 @@ import ipaddress
 import socket
 from collections import Counter
 from datetime import UTC, datetime
-from urllib.parse import urlparse
+from typing import Annotated
+from urllib.parse import quote, urlparse
 
 import httpx2 as httpx
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFile, status
 from sqlalchemy import func, select
 
 from charlie.auth.deps import AdminUser, Db, StaffUser
 from charlie.auth.directory import Account
-from charlie.models import Pod, PodStatus, Role, UserLoadPod, Workspace, WorkspaceMember
-from charlie.schemas.core import PodIn, PodOut, PodPatch
-from charlie.services import audit
+from charlie.models import (
+    Pod,
+    PodStatus,
+    PodTransformationFile,
+    Role,
+    UserLoadPod,
+    Workspace,
+    WorkspaceMember,
+)
+from charlie.models.base import utcnow
+from charlie.schemas.core import FileSummary, PodIn, PodOut, PodPatch
+from charlie.services import audit, files
 from charlie.services.queries import count_by
 
 router = APIRouter(prefix="/api/pods", tags=["pods"])
@@ -26,6 +36,14 @@ def _out(pod: Pod, workspace_count: int, can_load: bool = True) -> PodOut:
     out = PodOut.model_validate(pod)
     out.workspace_count = workspace_count
     out.can_load = can_load
+    file = pod.transformation_file
+    if file is not None:
+        out.transformation_file = FileSummary(
+            file_name=file.file_name,
+            size=file.size,
+            uploaded_by=file.uploaded_by,
+            uploaded_at=file.uploaded_at,
+        )
     return out
 
 
@@ -168,4 +186,66 @@ def test_pod(pod_id: int, db: Db, user: AdminUser, request: Request) -> PodOut:
     audit.record(
         db, user, "test", "pod", pod.id, after={"status": pod.status.value}, request=request
     )
+    return _out(pod, _counts(db).get(pod.id, 0))
+
+
+# -------------------------------------------------- the transformation file
+MAX_TRANSFORMATION_BYTES = 20 * 1024 * 1024
+
+
+@router.put("/{pod_id}/transformation-file")
+def upload_transformation_file(
+    pod_id: int,
+    db: Db,
+    user: AdminUser,
+    request: Request,
+    file: Annotated[UploadFile, File()],
+) -> PodOut:
+    """The file this pod loads transformations from. Stored as uploaded;
+    nothing reads its contents, so any file type is accepted."""
+    pod = _get(db, pod_id)
+    name = files.safe_name(file.filename, f"{pod.name}-transformation")
+    data = files.read_upload(file, MAX_TRANSFORMATION_BYTES)
+    suffix = "." + name.rsplit(".", 1)[1][:10] if "." in name else ""
+    stored = files.save_bytes(data, f"pods/{pod.id}", suffix)
+    current = pod.transformation_file
+    if current is not None:
+        files.delete(current.file_key)
+    else:
+        current = PodTransformationFile(pod_id=pod.id)
+        db.add(current)
+        pod.transformation_file = current
+    current.file_name, current.file_key, current.size = name, stored.key, stored.size
+    current.uploaded_by, current.uploaded_at = user.username, utcnow()
+    audit.record(
+        db, user, "upload transformation file", "pod", pod.id, after={"file": name}, request=request
+    )
+    db.flush()
+    return _out(pod, _counts(db).get(pod.id, 0))
+
+
+@router.get("/{pod_id}/transformation-file")
+def download_transformation_file(pod_id: int, db: Db, user: AdminUser) -> Response:
+    pod = _get(db, pod_id)
+    current = pod.transformation_file
+    if current is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No transformation file uploaded")
+    return Response(
+        content=files.path_of(current.file_key).read_bytes(),
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(current.file_name)}"},
+    )
+
+
+@router.delete("/{pod_id}/transformation-file")
+def remove_transformation_file(pod_id: int, db: Db, user: AdminUser, request: Request) -> PodOut:
+    pod = _get(db, pod_id)
+    current = pod.transformation_file
+    if current is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No transformation file uploaded")
+    files.delete(current.file_key)
+    db.delete(current)
+    pod.transformation_file = None
+    audit.record(db, user, "remove transformation file", "pod", pod.id, request=request)
+    db.flush()
     return _out(pod, _counts(db).get(pod.id, 0))

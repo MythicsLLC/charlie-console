@@ -1,0 +1,214 @@
+/* Phase 2 data: the journey inside a workspace. Types mirror
+ * apps/api/charlie/schemas/journey.py. */
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
+import { api } from './client';
+import { keys as coreKeys } from './core';
+
+export interface Sheet {
+  name: string;
+  rows: number;
+  columns: string[];
+}
+
+export interface WorkbookInfo {
+  businessObjectId: number;
+  fileName: string;
+  size: number;
+  sheets: Sheet[];
+  uploadedBy: string;
+  uploadedAt: string;
+}
+
+export interface SourceKey {
+  key: string;
+  value: string;
+}
+
+export interface ComponentState {
+  componentId: number;
+  sheet: Sheet | null;
+  attributesReviewedBy: string;
+  attributesReviewedAt: string | null;
+  sourceKeys: SourceKey[];
+  transformedAt: string | null;
+  transformedBy: string;
+  transformedRows: number;
+  transformNotes: string[];
+  oracleFetchedAt: string | null;
+  validatedAt: string | null;
+  datReviewedBy: string;
+  datReviewedAt: string | null;
+  activeRules: number;
+}
+
+export interface Journey {
+  workspaceId: number;
+  workbooks: WorkbookInfo[];
+  components: ComponentState[];
+}
+
+export interface Attribute {
+  id: number;
+  name: string;
+  dataType: string;
+  required: boolean;
+  key: boolean;
+  included: boolean;
+  lookup: string;
+  transformation: string;
+  overridden: boolean;
+}
+
+export interface TransformResult {
+  rows: number;
+  headers: string[];
+  preview: string[][];
+  notes: string[];
+}
+
+export interface DatPreview {
+  lines: string[];
+  totalRecords: number;
+  fileName: string;
+}
+
+export interface AttachedRule {
+  ruleId: number;
+  active: boolean;
+  addedBy: string;
+}
+
+export const journeyKeys = {
+  journey: (ws: number) => ['journey', ws] as const,
+  attributes: (ws: number, c: number) => ['attributes', ws, c] as const,
+  rules: (ws: number, c: number) => ['component-rules', ws, c] as const,
+  available: (ws: number, c: number) => ['component-rules-available', ws, c] as const,
+  dat: (ws: number, c: number) => ['dat', ws, c] as const,
+};
+
+const base = (ws: number) => `/api/workspaces/${ws}`;
+
+export const useJourney = (ws: number) =>
+  useQuery({ queryKey: journeyKeys.journey(ws), queryFn: () => api<Journey>(`${base(ws)}/journey`) });
+
+export const useAttributes = (ws: number, c: number) =>
+  useQuery({
+    queryKey: journeyKeys.attributes(ws, c),
+    queryFn: () => api<Attribute[]>(`${base(ws)}/components/${c}/attributes`),
+  });
+
+export const useAttachedRules = (ws: number, c: number) =>
+  useQuery({
+    queryKey: journeyKeys.rules(ws, c),
+    queryFn: () => api<AttachedRule[]>(`${base(ws)}/components/${c}/rules`),
+  });
+
+export const useAvailableRules = (ws: number, c: number, enabled: boolean) =>
+  useQuery({
+    queryKey: journeyKeys.available(ws, c),
+    queryFn: () => api<number[]>(`${base(ws)}/components/${c}/rules/available`),
+    enabled,
+  });
+
+export const useDatPreview = (ws: number, c: number, enabled: boolean) =>
+  useQuery({
+    queryKey: journeyKeys.dat(ws, c),
+    queryFn: () => api<DatPreview>(`${base(ws)}/components/${c}/dat`),
+    enabled,
+    retry: false,
+  });
+
+/** Journey mutations: each refreshes the journey and whatever else it touched. */
+export function useJourneyActions(ws: number) {
+  const client = useQueryClient();
+  const refresh = (...extra: (readonly unknown[])[]) =>
+    Promise.all(
+      [journeyKeys.journey(ws), ...extra].map((queryKey) => client.invalidateQueries({ queryKey: [...queryKey] })),
+    );
+
+  return {
+    uploadWorkbook: useMutation({
+      mutationFn: ({ boId, file }: { boId: number; file: File }) => {
+        const body = new FormData();
+        body.append('file', file);
+        return api<Journey>(`${base(ws)}/business-objects/${boId}/workbook`, { method: 'POST', body });
+      },
+      onSuccess: () => refresh(['dat', ws]),
+    }),
+    progress: useMutation({
+      mutationFn: ({
+        componentId,
+        ...body
+      }: {
+        componentId: number;
+        attributesReviewed?: boolean;
+        datReviewed?: boolean;
+        sourceKeys?: SourceKey[];
+      }) => api<Journey>(`${base(ws)}/components/${componentId}/progress`, { method: 'PATCH', body }),
+      onSuccess: (_d, v) => refresh(journeyKeys.dat(ws, v.componentId)),
+    }),
+    transform: useMutation({
+      mutationFn: (componentId: number) =>
+        api<TransformResult>(`${base(ws)}/components/${componentId}/transform`, { method: 'POST' }),
+      onSuccess: (_d, componentId) => refresh(journeyKeys.dat(ws, componentId)),
+    }),
+    setAttribute: useMutation({
+      mutationFn: ({
+        componentId,
+        attributeId,
+        field,
+        value,
+      }: {
+        componentId: number;
+        attributeId: number;
+        field: 'required' | 'key' | 'included';
+        value: boolean;
+      }) =>
+        api<Attribute[]>(`${base(ws)}/components/${componentId}/attributes/${attributeId}`, {
+          method: 'PATCH',
+          body: { field, value },
+        }),
+      onSuccess: (data, v) => {
+        client.setQueryData(journeyKeys.attributes(ws, v.componentId), data);
+        return refresh(journeyKeys.available(ws, v.componentId));
+      },
+    }),
+    attachRules: useMutation({
+      mutationFn: ({ componentId, ruleIds }: { componentId: number; ruleIds: number[] }) =>
+        api<AttachedRule[]>(`${base(ws)}/components/${componentId}/rules`, { method: 'POST', body: { ruleIds } }),
+      onSuccess: (_d, v) =>
+        refresh(
+          journeyKeys.rules(ws, v.componentId),
+          journeyKeys.available(ws, v.componentId),
+          coreKeys.workspaces,
+          coreKeys.rules,
+        ),
+    }),
+    toggleRule: useMutation({
+      mutationFn: ({ componentId, ruleId, active }: { componentId: number; ruleId: number; active: boolean }) =>
+        api<AttachedRule[]>(`${base(ws)}/components/${componentId}/rules/${ruleId}`, {
+          method: 'PATCH',
+          body: { active },
+        }),
+      onSuccess: (_d, v) => refresh(journeyKeys.rules(ws, v.componentId)),
+    }),
+    detachRule: useMutation({
+      mutationFn: ({ componentId, ruleId }: { componentId: number; ruleId: number }) =>
+        api<void>(`${base(ws)}/components/${componentId}/rules/${ruleId}`, { method: 'DELETE' }),
+      onSuccess: (_d, v) =>
+        refresh(
+          journeyKeys.rules(ws, v.componentId),
+          journeyKeys.available(ws, v.componentId),
+          coreKeys.workspaces,
+          coreKeys.rules,
+        ),
+    }),
+  };
+}
+
+/** Download a file the API serves (the browser keeps the session cookie). */
+export function downloadUrl(ws: number, path: string): string {
+  return `${base(ws)}${path}`;
+}

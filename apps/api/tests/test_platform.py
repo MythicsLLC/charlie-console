@@ -92,3 +92,14 @@ def test_seed_users_is_idempotent(identity_db: Session) -> None:
     assert people["user"].role is Role.analyst
     assert people["acme.customer"].role is Role.customer
     assert people["admin"].email == "admin@charlie.local"
+
+
+def test_timestamps_leave_the_api_in_utc() -> None:
+    from datetime import datetime
+
+    from charlie.schemas.journey import FileOut
+
+    naive = FileOut(
+        file_name="x", size=1, uploaded_by="a", uploaded_at=datetime(2026, 9, 28, 6, 41)
+    )
+    assert naive.model_dump(mode="json", by_alias=True)["uploadedAt"] == "2026-09-28T06:41:00Z"

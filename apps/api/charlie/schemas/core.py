@@ -28,6 +28,13 @@ PodCode = Annotated[str, _clean(upper=True), StringConstraints(pattern=r"^[A-Z0-
 
 
 # ----------------------------------------------------------------------- pods
+class FileSummary(ApiModel):
+    file_name: str
+    size: int
+    uploaded_by: str
+    uploaded_at: datetime
+
+
 class PodOut(ApiModel):
     id: int
     name: str
@@ -39,6 +46,7 @@ class PodOut(ApiModel):
     status: PodStatus
     checked_at: datetime | None
     workspace_count: int = 0
+    transformation_file: FileSummary | None = None
     # Whether the caller may load lookups and mandatory fields from it.
     can_load: bool = False
 
@@ -61,6 +69,12 @@ class PodPatch(ApiModel):
 
 
 # -------------------------------------------------------------------- catalog
+class TemplateSummary(ApiModel):
+    file_name: str
+    attribute_count: int
+    uploaded_at: datetime
+
+
 class ComponentOut(ApiModel):
     id: int
     name: str
@@ -68,6 +82,8 @@ class ComponentOut(ApiModel):
     parent_id: int | None = None
     workspace_count: int = 0
     rule_count: int = 0
+    attribute_count: int = 0
+    template: TemplateSummary | None = None
 
 
 class BusinessObjectOut(ApiModel):

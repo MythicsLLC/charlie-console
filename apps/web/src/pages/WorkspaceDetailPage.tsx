@@ -1,0 +1,146 @@
+/* An opened workspace: the HDL structure tree on the left, and either a
+ * business object's screen or a component's journey on the right. What's
+ * open lives in the URL (?bo=, ?c=, &step=), so reloads and links keep it. */
+
+import { EmptyNote, Panel } from '@charlie/ui';
+import { useEffect, useState } from 'react';
+import { useParams, useSearchParams } from 'react-router';
+
+import { useSignedIn } from '../api/auth';
+import { useCatalog, usePods, useWorkspaces } from '../api/core';
+import { useJourney } from '../api/journey';
+import { useCrumbs } from '../app/crumbs';
+import { BoScreen } from '../features/journey/BoScreen';
+import { CustomerDataModal } from '../features/journey/CustomerDataModal';
+import { Journey } from '../features/journey/Journey';
+import { factsFor, stateOf, workbookOf, workspaceTree } from '../features/journey/model';
+import { openingStep } from '../features/journey/status';
+import { TreePane } from '../features/journey/TreePane';
+import { StructureEditor } from '../features/workspaces/StructureEditor';
+import { PageState } from '../lib/Loading';
+
+export function WorkspaceDetailPage() {
+  const me = useSignedIn();
+  const admin = me.role === 'admin';
+  const { id } = useParams();
+  const workspaceId = Number(id);
+  const workspaces = useWorkspaces();
+  const catalog = useCatalog();
+  const pods = usePods();
+  const journey = useJourney(workspaceId);
+  const [params, setParams] = useSearchParams();
+  const [uploadFor, setUploadFor] = useState<number | null>(null);
+  const [editing, setEditing] = useState(false);
+
+  const workspace = workspaces.data?.find((w) => w.id === workspaceId);
+  const tree = workspace && catalog.data ? workspaceTree(catalog.data, workspace.componentIds) : [];
+  const flat = tree.flatMap((m) => m.bos.flatMap((b) => b.components.map((c) => ({ ...m, ...b, component: c }))));
+
+  // Selection from the URL, defaulting to the first business object.
+  const componentId = Number(params.get('c')) || null;
+  const picked = flat.find((f) => f.component.id === componentId);
+  const boId = picked?.bo.id ?? (Number(params.get('bo')) || tree[0]?.bos[0]?.bo.id || null);
+  const boEntry = tree.flatMap((m) => m.bos.map((b) => ({ module: m.module, ...b }))).find((b) => b.bo.id === boId);
+
+  // A component opens on its first to-do, once. Pin that step in the URL so
+  // finishing a step doesn't move the page underneath the person.
+  const pinned = Number(params.get('step')) || null;
+  const opening = picked && journey.data ? openingStep(factsFor(picked.component, picked.bo.id, journey.data)) : null;
+  useEffect(() => {
+    if (picked && !pinned && opening !== null) {
+      setParams({ c: String(picked.component.id), step: String(opening) }, { replace: true });
+    }
+  }, [picked, pinned, opening, setParams]);
+
+  useCrumbs(
+    workspace
+      ? [workspace.name, ...(boEntry ? [boEntry.bo.name] : []), ...(picked ? [picked.component.name] : [])]
+      : null,
+  );
+
+  if (workspaces.data && !workspace) {
+    return (
+      <div className="page">
+        <Panel>
+          <EmptyNote>That workspace doesn&apos;t exist, or you don&apos;t have access to it.</EmptyNote>
+        </Panel>
+      </div>
+    );
+  }
+  if (!workspace || !catalog.data) return <PageState error={workspaces.error ?? catalog.error} />;
+
+  const pod = pods.data?.find((p) => p.id === workspace.podId);
+  const facts = picked ? factsFor(picked.component, picked.bo.id, journey.data) : null;
+  const step = pinned ?? opening ?? 1;
+
+  const pickBo = (bo: number) => setParams({ bo: String(bo) });
+  const pickComponent = (c: number) => setParams({ c: String(c) });
+  const goStep = (n: number) => picked && setParams({ c: String(picked.component.id), step: String(n) });
+
+  return (
+    <div className="page fill">
+      <div className="workspace-grid">
+        <TreePane
+          workspace={workspace}
+          pod={pod}
+          tree={tree}
+          journey={journey.data}
+          selection={{ boId, componentId: picked?.component.id ?? null }}
+          admin={admin}
+          onPickBo={pickBo}
+          onPickComponent={pickComponent}
+          onEditStructure={() => setEditing(true)}
+        />
+        <div className={picked ? 'detail-pane' : 'detail-pane bo-pane'}>
+          {journey.error && <PageState error={journey.error} />}
+          {picked && facts ? (
+            <Journey
+              module={picked.module}
+              bo={picked.bo}
+              component={picked.component}
+              facts={facts}
+              step={step}
+              onStep={goStep}
+              panelProps={{
+                workspaceId,
+                state: stateOf(journey.data, picked.component.id),
+                workbookFile: workbookOf(journey.data, picked.bo.id)?.fileName ?? null,
+                me,
+                onUpload: () => setUploadFor(picked.bo.id),
+              }}
+            />
+          ) : boEntry ? (
+            <BoScreen
+              module={boEntry.module}
+              bo={boEntry.bo}
+              components={boEntry.components}
+              journey={journey.data}
+              pod={pod}
+              onUpload={() => setUploadFor(boEntry.bo.id)}
+              onPickComponent={pickComponent}
+            />
+          ) : (
+            <Panel>
+              <EmptyNote>This workspace carries no HDL components yet.</EmptyNote>
+            </Panel>
+          )}
+        </div>
+      </div>
+
+      {uploadFor !== null &&
+        (() => {
+          const entry = tree.flatMap((m) => m.bos).find((b) => b.bo.id === uploadFor);
+          return entry ? (
+            <CustomerDataModal
+              workspaceId={workspaceId}
+              bo={entry.bo}
+              components={entry.components}
+              journey={journey.data}
+              onClose={() => setUploadFor(null)}
+            />
+          ) : null;
+        })()}
+      {editing && <StructureEditor workspace={workspace} onClose={() => setEditing(false)} />}
+    </div>
+  );
+}

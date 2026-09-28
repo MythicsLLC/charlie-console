@@ -6,11 +6,14 @@ requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.0",
     "authlib>=1.8.0",
+    "defusedxml>=0.7.1",
     "fastapi>=0.141.1",
     "httpx2>=2.13.1",
     "itsdangerous>=2.2.0",
+    "openpyxl>=3.1.5",
     "psycopg[binary]>=3.3.6",
     "pydantic-settings>=2.15.0",
+    "python-multipart>=0.0.32",
     "sqlalchemy>=2",
     "sqlglot>=30.20.0",
     "uvicorn[standard]>=0.54.0",
@@ -29,6 +32,8 @@ dev = [
     "pytest>=9.1.1",
     "pytest-cov>=7.1.0",
     "ruff>=0.16.9",
+    "types-defusedxml>=0.7.0.20260504",
+    "types-openpyxl>=3.1.5.20260827",
 ]
 
 [tool.ruff]

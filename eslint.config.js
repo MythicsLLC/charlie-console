@@ -19,7 +19,13 @@ export default tseslint.config(
   },
   {
     // Route tables and providers legitimately mix components with other exports.
-    files: ['**/*.test.{ts,tsx}', '**/routes.tsx', 'packages/ui/src/*.tsx', 'apps/web/src/app/Shell.tsx'],
+    files: [
+      '**/*.test.{ts,tsx}',
+      '**/routes.tsx',
+      '**/crumbs.tsx',
+      'packages/ui/src/*.tsx',
+      'apps/web/src/app/Shell.tsx',
+    ],
     rules: { 'react-refresh/only-export-components': 'off' },
   },
 );

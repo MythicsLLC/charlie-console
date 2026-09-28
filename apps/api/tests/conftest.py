@@ -6,8 +6,11 @@ TEST_IDENTITY_DATABASE_URL to run against PostgreSQL (CI does); otherwise
 two throwaway SQLite files are used.
 """
 
+import json
 import os
 from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -17,9 +20,10 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from charlie import migrate
 from charlie.config import Settings
-from charlie.db import get_db, get_identity_db
+from charlie.db import enforce_foreign_keys, get_db, get_identity_db
 from charlie.main import create_app
 from charlie.models import AppBase, IdentityBase, Role, User
+from charlie.seed import seed_core, seed_users
 
 
 @pytest.fixture(scope="session")
@@ -36,7 +40,9 @@ def urls(tmp_path_factory: pytest.TempPathFactory) -> dict[migrate.Tree, str]:
 def engines(urls: dict[migrate.Tree, str]) -> Iterator[dict[migrate.Tree, Engine]]:
     migrate.downgrade(urls)
     migrate.upgrade(urls)
-    built: dict[migrate.Tree, Engine] = {tree: create_engine(url) for tree, url in urls.items()}
+    built: dict[migrate.Tree, Engine] = {
+        tree: enforce_foreign_keys(create_engine(url)) for tree, url in urls.items()
+    }
     yield built
     for engine in built.values():
         engine.dispose()
@@ -135,3 +141,41 @@ def sign_in(client: TestClient, username: str) -> str:
     assert response.status_code == 200, response.text
     token: str = response.json()["csrfToken"]
     return token
+
+
+# ------------------------------------------ the mockup's seed, and logins
+SEED = json.loads(
+    (Path(__file__).resolve().parents[3] / "mockup/data/seed.json").read_text(encoding="utf-8")
+)
+
+
+@pytest.fixture
+def seeded(app_db: Session, identity_db: Session) -> None:
+    seed_users(identity_db, SEED["users"])
+    identity_db.commit()
+    assert seed_core(app_db, identity_db, SEED)
+    app_db.commit()
+
+
+class Api:
+    """A signed-in client that sends the CSRF token on every change."""
+
+    def __init__(self, client: TestClient, csrf: str) -> None:
+        self.client, self.csrf = client, csrf
+
+    def get(self, path: str) -> Any:
+        return self.client.get(path)
+
+    def send(self, method: str, path: str, body: Any = None) -> Any:
+        return self.client.request(method, path, json=body, headers={"X-CSRF-Token": self.csrf})
+
+
+@pytest.fixture
+def login(
+    make_client: Callable[[Settings], TestClient], settings: Settings, seeded: None
+) -> Iterator[Callable[[str], Api]]:
+    def as_user(username: str) -> Api:
+        client = make_client(settings)
+        return Api(client, sign_in(client, username))
+
+    yield as_user

@@ -39,3 +39,6 @@ test-results/
 Thumbs.db
 .idea/
 .vscode/
+
+# Synthetic test workbooks (no real customer data) are allowed.
+!e2e/fixtures/*.xlsx

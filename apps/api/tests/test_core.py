@@ -5,57 +5,17 @@ ones the mockup demonstrates: admin, the analyst `user` (member of workspaces
 1 and 2, may load from ACME-UAT) and the customer `acme.customer`.
 """
 
-import json
-from collections.abc import Callable, Iterator
-from pathlib import Path
+from collections.abc import Callable
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from charlie.config import Settings
 from charlie.models import AuditEvent, AuthSession, Workspace
 from charlie.routers import pods as pods_router
-from charlie.seed import seed_core, seed_users
-from tests.conftest import sign_in
-
-SEED = json.loads(
-    (Path(__file__).resolve().parents[3] / "mockup/data/seed.json").read_text(encoding="utf-8")
-)
-
-
-@pytest.fixture
-def seeded(app_db: Session, identity_db: Session) -> None:
-    seed_users(identity_db, SEED["users"])
-    identity_db.commit()
-    assert seed_core(app_db, identity_db, SEED)
-    app_db.commit()
-
-
-class Api:
-    """A signed-in client that sends the CSRF token on every change."""
-
-    def __init__(self, client: TestClient, csrf: str) -> None:
-        self.client, self.csrf = client, csrf
-
-    def get(self, path: str) -> Any:
-        return self.client.get(path)
-
-    def send(self, method: str, path: str, body: Any = None) -> Any:
-        return self.client.request(method, path, json=body, headers={"X-CSRF-Token": self.csrf})
-
-
-@pytest.fixture
-def login(
-    make_client: Callable[[Settings], TestClient], settings: Settings, seeded: None
-) -> Iterator[Callable[[str], Api]]:
-    def as_user(username: str) -> Api:
-        client = make_client(settings)
-        return Api(client, sign_in(client, username))
-
-    yield as_user
+from charlie.seed import seed_core
+from tests.conftest import SEED, Api
 
 
 def names(rows: list[dict[str, Any]]) -> list[str]:
@@ -479,3 +439,17 @@ def test_overview_counts(login: Callable[[str], Api], app_db: Session) -> None:
     )
     assert overview["podsWithoutCredentials"] == sum(not p.get("oracleUser") for p in SEED["pods"])
     assert len(app_db.scalars(select(Workspace)).all()) == overview["workspaces"]
+
+
+def test_deleting_a_workspace_removes_what_hangs_off_it(
+    login: Callable[[str], Api], app_db: Session
+) -> None:
+    from charlie.models import WorkspaceComponent, WorkspaceRule
+
+    admin = login("admin")
+    workspace = admin.get("/api/workspaces").json()[0]
+    assert admin.send("DELETE", f"/api/workspaces/{workspace['id']}").status_code == 204
+    app_db.expire_all()
+    for model in (WorkspaceComponent, WorkspaceRule):
+        rows = app_db.scalars(select(model).where(model.workspace_id == workspace["id"])).all()
+        assert rows == [], model.__name__

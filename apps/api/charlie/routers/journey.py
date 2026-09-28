@@ -1,0 +1,613 @@
+"""The journey inside a workspace: Customer Data, attributes, source keys,
+transform, rules and the .dat review. Everything here is scoped to a
+workspace the caller can open; changing attributes or attaching rules is for
+administrators, the rest is for anyone working in the workspace.
+"""
+
+from datetime import UTC, datetime
+from typing import Annotated
+from urllib.parse import quote
+
+from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFile, status
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from charlie.auth.deps import AdminUser, Db, StaffUser
+from charlie.models import (
+    AttributeOverride,
+    CatalogBusinessObject,
+    CatalogComponent,
+    ComponentAttribute,
+    ComponentProgress,
+    CustomerWorkbook,
+    Rule,
+    RuleScope,
+    RuleStatus,
+    Workspace,
+    WorkspaceRule,
+)
+from charlie.schemas.journey import (
+    AttachedRule,
+    AttachRules,
+    AttributeOut,
+    AttributePatch,
+    ComponentState,
+    DatPreview,
+    JourneyOut,
+    ProgressPatch,
+    RuleToggle,
+    SheetOut,
+    SourceKey,
+    TransformOut,
+    WorkbookOut,
+)
+from charlie.services import audit, files, workbook
+from charlie.services import transform as tx
+from charlie.services.access import require_workspace
+
+router = APIRouter(prefix="/api/workspaces/{workspace_id}", tags=["journey"])
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+PREVIEW_ROWS = 5
+DAT_PREVIEW_LINES = 25
+
+
+# ------------------------------------------------------------------ helpers
+def _component(db: Session, workspace: Workspace, component_id: int) -> CatalogComponent:
+    if component_id not in {c.component_id for c in workspace.components}:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That component is not in this workspace")
+    component = db.get(CatalogComponent, component_id)
+    if component is None:  # only if deleted mid-request; the FK normally guards it
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Component not found")
+    return component
+
+
+def _progress(db: Session, workspace_id: int, component_id: int) -> ComponentProgress:
+    row = db.get(ComponentProgress, (workspace_id, component_id))
+    if row is None:
+        row = ComponentProgress(
+            workspace_id=workspace_id, component_id=component_id, source_keys=[], transform_notes=[]
+        )
+        db.add(row)
+        db.flush()
+    return row
+
+
+def _current_workbook(db: Session, workspace_id: int, bo_id: int) -> CustomerWorkbook | None:
+    return db.scalar(
+        select(CustomerWorkbook).where(
+            CustomerWorkbook.workspace_id == workspace_id,
+            CustomerWorkbook.business_object_id == bo_id,
+            CustomerWorkbook.current,
+        )
+    )
+
+
+def _pick(own: bool | None, base: bool) -> bool:
+    """A workspace override when there is one, else the catalog default."""
+    return base if own is None else own
+
+
+def effective_attributes(db: Session, workspace_id: int, component_id: int) -> list[AttributeOut]:
+    """The catalog's attributes with this workspace's overrides on top."""
+    attrs = db.scalars(
+        select(ComponentAttribute)
+        .where(ComponentAttribute.component_id == component_id)
+        .order_by(ComponentAttribute.position, ComponentAttribute.id)
+    ).all()
+    overrides = {
+        o.attribute_id: o
+        for o in db.scalars(
+            select(AttributeOverride).where(
+                AttributeOverride.workspace_id == workspace_id,
+                AttributeOverride.attribute_id.in_([a.id for a in attrs]),
+            )
+        )
+    }
+    out: list[AttributeOut] = []
+    for a in attrs:
+        o = overrides.get(a.id)
+        out.append(
+            AttributeOut(
+                id=a.id,
+                name=a.name,
+                data_type=a.data_type,
+                required=_pick(o.required if o else None, a.required),
+                key=_pick(o.key if o else None, a.key),
+                included=_pick(o.included if o else None, a.included),
+                lookup=a.lookup,
+                transformation=a.transformation,
+                overridden=o is not None,
+            )
+        )
+    return out
+
+
+def _active_rules(db: Session, workspace_id: int) -> dict[int, int]:
+    rows = db.execute(
+        select(WorkspaceRule.component_id)
+        .join(Rule, Rule.id == WorkspaceRule.rule_id)
+        .where(
+            WorkspaceRule.workspace_id == workspace_id,
+            WorkspaceRule.active,
+            Rule.status == RuleStatus.approved,
+        )
+    )
+    counts: dict[int, int] = {}
+    for (component_id,) in rows:
+        counts[component_id] = counts.get(component_id, 0) + 1
+    return counts
+
+
+def _sheet_for(book: CustomerWorkbook | None, component: CatalogComponent) -> SheetOut | None:
+    if book is None:
+        return None
+    sheet = workbook.match_sheet(component.name, book.sheets)
+    return SheetOut.model_validate(sheet) if sheet else None
+
+
+def _workbook_out(book: CustomerWorkbook) -> WorkbookOut:
+    return WorkbookOut(
+        business_object_id=book.business_object_id,
+        file_name=book.file_name,
+        size=book.size,
+        sheets=[SheetOut.model_validate(s) for s in book.sheets],
+        uploaded_by=book.uploaded_by,
+        uploaded_at=book.created_at,
+    )
+
+
+def _download(data: bytes, name: str, media_type: str) -> Response:
+    return Response(
+        content=data,
+        media_type=media_type,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"},
+    )
+
+
+# ------------------------------------------------------------- the journey
+@router.get("/journey")
+def journey(workspace_id: int, db: Db, user: StaffUser) -> JourneyOut:
+    workspace = require_workspace(db, user, workspace_id)
+    component_ids = [c.component_id for c in workspace.components]
+    components = {
+        c.id: c
+        for c in db.scalars(select(CatalogComponent).where(CatalogComponent.id.in_(component_ids)))
+    }
+    books = {
+        b.business_object_id: b
+        for b in db.scalars(
+            select(CustomerWorkbook).where(
+                CustomerWorkbook.workspace_id == workspace.id, CustomerWorkbook.current
+            )
+        )
+    }
+    progress = {
+        p.component_id: p
+        for p in db.scalars(
+            select(ComponentProgress).where(ComponentProgress.workspace_id == workspace.id)
+        )
+    }
+    active = _active_rules(db, workspace.id)
+    states: list[ComponentState] = []
+    for cid in sorted(component_ids):
+        component = components[cid]
+        p = progress.get(cid)
+        states.append(
+            ComponentState(
+                component_id=cid,
+                sheet=_sheet_for(books.get(component.business_object_id), component),
+                attributes_reviewed_by=p.attributes_reviewed_by if p else "",
+                attributes_reviewed_at=p.attributes_reviewed_at if p else None,
+                source_keys=[SourceKey.model_validate(k) for k in (p.source_keys if p else [])],
+                transformed_at=p.transformed_at if p else None,
+                transformed_by=p.transformed_by if p else "",
+                transformed_rows=p.transformed_rows if p else 0,
+                transform_notes=list(p.transform_notes) if p else [],
+                oracle_fetched_at=p.oracle_fetched_at if p else None,
+                validated_at=p.validated_at if p else None,
+                dat_reviewed_by=p.dat_reviewed_by if p else "",
+                dat_reviewed_at=p.dat_reviewed_at if p else None,
+                active_rules=active.get(cid, 0),
+            )
+        )
+    return JourneyOut(
+        workspace_id=workspace.id,
+        workbooks=[_workbook_out(b) for b in books.values()],
+        components=states,
+    )
+
+
+@router.patch("/components/{component_id}/progress")
+def update_progress(
+    workspace_id: int,
+    component_id: int,
+    body: ProgressPatch,
+    db: Db,
+    user: StaffUser,
+    request: Request,
+) -> JourneyOut:
+    workspace = require_workspace(db, user, workspace_id)
+    _component(db, workspace, component_id)
+    row = _progress(db, workspace.id, component_id)
+    now = datetime.now(UTC)
+    if body.attributes_reviewed is not None:
+        row.attributes_reviewed_at = now if body.attributes_reviewed else None
+        row.attributes_reviewed_by = user.username if body.attributes_reviewed else ""
+    if body.dat_reviewed is not None:
+        row.dat_reviewed_at = now if body.dat_reviewed else None
+        row.dat_reviewed_by = user.username if body.dat_reviewed else ""
+    if body.source_keys is not None:
+        row.source_keys = [k.model_dump() for k in body.source_keys]
+        # The transformed file was built from the old keys.
+        _clear_transform(row)
+    audit.record(
+        db,
+        user,
+        "progress",
+        "component",
+        f"{workspace.id}/{component_id}",
+        after=body.model_dump(exclude_none=True, by_alias=True),
+        request=request,
+    )
+    db.flush()
+    return journey(workspace.id, db, user)
+
+
+def _clear_transform(row: ComponentProgress) -> None:
+    files.delete(row.transformed_key)
+    row.transformed_key, row.transformed_rows, row.transformed_by = "", 0, ""
+    row.transformed_at, row.transform_notes = None, []
+    # Later steps were confirmed against data that no longer exists.
+    row.dat_reviewed_at, row.dat_reviewed_by = None, ""
+
+
+# ------------------------------------------------------------- attributes
+@router.get("/components/{component_id}/attributes")
+def attributes(workspace_id: int, component_id: int, db: Db, user: StaffUser) -> list[AttributeOut]:
+    workspace = require_workspace(db, user, workspace_id)
+    _component(db, workspace, component_id)
+    return effective_attributes(db, workspace.id, component_id)
+
+
+@router.patch("/components/{component_id}/attributes/{attribute_id}")
+def set_attribute(
+    workspace_id: int,
+    component_id: int,
+    attribute_id: int,
+    body: AttributePatch,
+    db: Db,
+    admin: AdminUser,
+    request: Request,
+) -> list[AttributeOut]:
+    workspace = require_workspace(db, admin, workspace_id)
+    _component(db, workspace, component_id)
+    attribute = db.get(ComponentAttribute, attribute_id)
+    if attribute is None or attribute.component_id != component_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Attribute not found")
+    override = db.get(AttributeOverride, (workspace.id, attribute_id))
+    if override is None:
+        override = AttributeOverride(workspace_id=workspace.id, attribute_id=attribute_id)
+        db.add(override)
+    setattr(override, body.field, body.value)
+    # Back to the catalog default: drop the override rather than keep a copy.
+    if all(
+        getattr(override, f) in (None, getattr(attribute, f))
+        for f in ("required", "key", "included")
+    ):
+        db.delete(override)
+    audit.record(
+        db,
+        admin,
+        "set attribute",
+        "workspace",
+        workspace.id,
+        after={"attribute": attribute.name, body.field: body.value},
+        request=request,
+    )
+    db.flush()
+    return effective_attributes(db, workspace.id, component_id)
+
+
+# ------------------------------------------------------- Customer Data upload
+@router.post("/business-objects/{bo_id}/workbook", status_code=status.HTTP_201_CREATED)
+def upload_workbook(
+    workspace_id: int,
+    bo_id: int,
+    db: Db,
+    user: StaffUser,
+    request: Request,
+    file: Annotated[UploadFile, File()],
+) -> JourneyOut:
+    workspace = require_workspace(db, user, workspace_id)
+    bo = db.get(CatalogBusinessObject, bo_id)
+    in_workspace = {c.component_id for c in workspace.components}
+    if bo is None or not any(c.id in in_workspace for c in bo.components):
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "That business object is not in this workspace"
+        )
+    name = files.safe_name(file.filename, f"{bo.name}.xlsx")
+    if not name.lower().endswith((".xlsx", ".xlsm")):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Upload an .xlsx workbook")
+    data = files.read_upload(file, workbook.MAX_UPLOAD_BYTES)
+    sheets = workbook.read_shapes(data)
+    stored = files.save_bytes(data, f"workbooks/{workspace.id}/{bo.id}", ".xlsx")
+
+    db.execute(
+        update(CustomerWorkbook)
+        .where(
+            CustomerWorkbook.workspace_id == workspace.id,
+            CustomerWorkbook.business_object_id == bo.id,
+        )
+        .values(current=False)
+    )
+    db.add(
+        CustomerWorkbook(
+            workspace_id=workspace.id,
+            business_object_id=bo.id,
+            file_name=name,
+            file_key=stored.key,
+            size=stored.size,
+            sha256=stored.sha256,
+            sheets=[s.as_json() for s in sheets],
+            uploaded_by=user.username,
+        )
+    )
+    # A new workbook means every transformed file in the BO is out of date.
+    for component in bo.components:
+        if component.id in in_workspace:
+            existing = db.get(ComponentProgress, (workspace.id, component.id))
+            if existing is not None:
+                _clear_transform(existing)
+    audit.record(
+        db,
+        user,
+        "upload workbook",
+        "workspace",
+        workspace.id,
+        after={
+            "businessObject": bo.name,
+            "file": name,
+            "size": stored.size,
+            "sha256": stored.sha256,
+        },
+        request=request,
+    )
+    db.flush()
+    return journey(workspace.id, db, user)
+
+
+@router.get("/business-objects/{bo_id}/workbook")
+def download_workbook(workspace_id: int, bo_id: int, db: Db, user: StaffUser) -> Response:
+    workspace = require_workspace(db, user, workspace_id)
+    book = _current_workbook(db, workspace.id, bo_id)
+    if book is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No workbook uploaded yet")
+    return _download(files.path_of(book.file_key).read_bytes(), book.file_name, XLSX)
+
+
+# ------------------------------------------------------------------ transform
+def _loaded(attrs: list[AttributeOut]) -> list[tx.Attr]:
+    return [tx.Attr(a.name, a.data_type, a.required) for a in attrs if a.included]
+
+
+@router.post("/components/{component_id}/transform")
+def run_transform(
+    workspace_id: int, component_id: int, db: Db, user: StaffUser, request: Request
+) -> TransformOut:
+    workspace = require_workspace(db, user, workspace_id)
+    component = _component(db, workspace, component_id)
+    book = _current_workbook(db, workspace.id, component.business_object_id)
+    if book is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Upload the Customer Data workbook first")
+    sheet = workbook.match_sheet(component.name, book.sheets)
+    if sheet is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"{book.file_name} has no sheet named {component.name}. Add one and upload it again.",
+        )
+    attrs = _loaded(effective_attributes(db, workspace.id, component.id))
+    if not attrs:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{component.name} has no attributes to load")
+    row = _progress(db, workspace.id, component.id)
+    content = workbook.read_sheet(files.path_of(book.file_key).read_bytes(), sheet["name"])
+    result = tx.transform(component.name, attrs, content, list(row.source_keys))
+
+    files.delete(row.transformed_key)
+    stored = files.save_bytes(
+        tx.to_xlsx(component.name, result), f"transformed/{workspace.id}/{component.id}", ".xlsx"
+    )
+    row.transformed_key, row.transformed_rows = stored.key, len(result.rows)
+    row.transformed_by, row.transformed_at = user.username, datetime.now(UTC)
+    row.transform_notes = result.notes
+    row.dat_reviewed_at, row.dat_reviewed_by = None, ""
+    audit.record(
+        db,
+        user,
+        "transform",
+        "component",
+        f"{workspace.id}/{component.id}",
+        after={"rows": len(result.rows), "notes": len(result.notes)},
+        request=request,
+    )
+    return TransformOut(
+        rows=len(result.rows),
+        headers=result.headers,
+        preview=result.rows[:PREVIEW_ROWS],
+        notes=result.notes,
+    )
+
+
+def _transformed(db: Session, workspace: Workspace, component: CatalogComponent) -> bytes:
+    row = db.get(ComponentProgress, (workspace.id, component.id))
+    if row is None or not row.transformed_key:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Transform the customer Excel first")
+    return files.path_of(row.transformed_key).read_bytes()
+
+
+@router.get("/components/{component_id}/transformed")
+def download_transformed(workspace_id: int, component_id: int, db: Db, user: StaffUser) -> Response:
+    workspace = require_workspace(db, user, workspace_id)
+    component = _component(db, workspace, component_id)
+    return _download(
+        _transformed(db, workspace, component), f"transformed_{component.name}.xlsx", XLSX
+    )
+
+
+@router.get("/components/{component_id}/dat")
+def dat_preview(workspace_id: int, component_id: int, db: Db, user: StaffUser) -> DatPreview:
+    workspace = require_workspace(db, user, workspace_id)
+    component = _component(db, workspace, component_id)
+    headers, rows = tx.rows_from_xlsx(_transformed(db, workspace, component))
+    lines = tx.dat_lines(component.name, headers, rows)
+    return DatPreview(
+        lines=lines[: DAT_PREVIEW_LINES + 1],
+        total_records=len(rows),
+        file_name=f"{component.name}.dat",
+    )
+
+
+@router.get("/components/{component_id}/dat/download")
+def dat_download(workspace_id: int, component_id: int, db: Db, user: StaffUser) -> Response:
+    workspace = require_workspace(db, user, workspace_id)
+    component = _component(db, workspace, component_id)
+    headers, rows = tx.rows_from_xlsx(_transformed(db, workspace, component))
+    text = "\n".join(tx.dat_lines(component.name, headers, rows)) + "\n"
+    return _download(text.encode("utf-8"), f"{component.name}.dat", "text/plain; charset=utf-8")
+
+
+# ---------------------------------------------------------------------- rules
+def _fits(rule: Rule, attrs: list[AttributeOut]) -> bool:
+    """Whether a built-in common rule has anything to check on this component."""
+    loaded = [a for a in attrs if a.included]
+    return {
+        "required_populated": any(a.required for a in loaded),
+        "keys_unique": any(a.key for a in loaded),
+        "no_surrounding_whitespace": any(a.data_type == "VARCHAR" for a in loaded),
+        "dates_not_future": any(a.data_type == "DATE" for a in loaded),
+    }.get(rule.kind, False)
+
+
+@router.get("/components/{component_id}/rules")
+def attached_rules(
+    workspace_id: int, component_id: int, db: Db, user: StaffUser
+) -> list[AttachedRule]:
+    workspace = require_workspace(db, user, workspace_id)
+    _component(db, workspace, component_id)
+    rows = db.scalars(
+        select(WorkspaceRule).where(
+            WorkspaceRule.workspace_id == workspace.id, WorkspaceRule.component_id == component_id
+        )
+    )
+    return [AttachedRule(rule_id=r.rule_id, active=r.active, added_by=r.added_by) for r in rows]
+
+
+@router.get("/components/{component_id}/rules/available")
+def available_rules(workspace_id: int, component_id: int, db: Db, user: StaffUser) -> list[int]:
+    """Approved rules that fit this component and aren't attached yet."""
+    workspace = require_workspace(db, user, workspace_id)
+    _component(db, workspace, component_id)
+    attached = {r.rule_id for r in attached_rules(workspace.id, component_id, db, user)}
+    attrs = effective_attributes(db, workspace.id, component_id)
+    rules = db.scalars(select(Rule).where(Rule.status == RuleStatus.approved).order_by(Rule.id))
+    return [
+        r.id
+        for r in rules
+        if r.id not in attached
+        and (r.component_id == component_id if r.scope is RuleScope.component else _fits(r, attrs))
+    ]
+
+
+@router.post("/components/{component_id}/rules", status_code=status.HTTP_201_CREATED)
+def attach_rules(
+    workspace_id: int,
+    component_id: int,
+    body: AttachRules,
+    db: Db,
+    admin: AdminUser,
+    request: Request,
+) -> list[AttachedRule]:
+    workspace = require_workspace(db, admin, workspace_id)
+    _component(db, workspace, component_id)
+    allowed = set(available_rules(workspace.id, component_id, db, admin))
+    refused = [r for r in body.rule_ids if r not in allowed]
+    if refused:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Only approved rules that fit this component, and aren't attached yet, can be added",
+        )
+    for rule_id in dict.fromkeys(body.rule_ids):
+        db.add(
+            WorkspaceRule(
+                workspace_id=workspace.id,
+                rule_id=rule_id,
+                component_id=component_id,
+                active=True,
+                added_by=admin.username,
+            )
+        )
+    audit.record(
+        db,
+        admin,
+        "attach rules",
+        "workspace",
+        workspace.id,
+        after={"component": component_id, "rules": body.rule_ids},
+        request=request,
+    )
+    db.flush()
+    return attached_rules(workspace.id, component_id, db, admin)
+
+
+def _attachment(db: Session, workspace_id: int, component_id: int, rule_id: int) -> WorkspaceRule:
+    row = db.get(WorkspaceRule, (workspace_id, rule_id, component_id))
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That rule is not attached here")
+    return row
+
+
+@router.patch("/components/{component_id}/rules/{rule_id}")
+def toggle_rule(
+    workspace_id: int,
+    component_id: int,
+    rule_id: int,
+    body: RuleToggle,
+    db: Db,
+    admin: AdminUser,
+    request: Request,
+) -> list[AttachedRule]:
+    workspace = require_workspace(db, admin, workspace_id)
+    _attachment(db, workspace.id, component_id, rule_id).active = body.active
+    audit.record(
+        db,
+        admin,
+        "toggle rule",
+        "workspace",
+        workspace.id,
+        after={"component": component_id, "rule": rule_id, "active": body.active},
+        request=request,
+    )
+    db.flush()
+    return attached_rules(workspace.id, component_id, db, admin)
+
+
+@router.delete("/components/{component_id}/rules/{rule_id}", status_code=status.HTTP_204_NO_CONTENT)
+def detach_rule(
+    workspace_id: int,
+    component_id: int,
+    rule_id: int,
+    db: Db,
+    admin: AdminUser,
+    request: Request,
+) -> None:
+    workspace = require_workspace(db, admin, workspace_id)
+    db.delete(_attachment(db, workspace.id, component_id, rule_id))
+    audit.record(
+        db,
+        admin,
+        "detach rule",
+        "workspace",
+        workspace.id,
+        after={"component": component_id, "rule": rule_id},
+        request=request,
+    )

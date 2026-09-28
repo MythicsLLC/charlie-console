@@ -20,9 +20,11 @@ from sqlalchemy.orm import Session
 from charlie.config import get_settings
 from charlie.db import get_identity_sessionmaker, get_sessionmaker
 from charlie.models import (
+    AttributeOverride,
     CatalogBusinessObject,
     CatalogComponent,
     CatalogModule,
+    ComponentAttribute,
     CustomerPod,
     Pod,
     PodEnv,
@@ -90,6 +92,25 @@ def seed_core(db: Session, identity_db: Session, data: dict[str, Any]) -> bool:
         db.add(module)
     db.flush()
 
+    attributes: dict[tuple[str, str], ComponentAttribute] = {}
+    table = data.get("attributes", {})
+    for name, component in components.items():
+        for position, a in enumerate(table.get(name) or table.get("_default") or []):
+            attr = ComponentAttribute(
+                component_id=component.id,
+                name=a["name"],
+                position=position,
+                data_type=a.get("type", "VARCHAR"),
+                required=bool(a.get("required")),
+                key=bool(a.get("key")),
+                included=a.get("included", True) is not False,
+                lookup=a.get("lookupValue") or "",
+                transformation=a.get("dataTransformation") or "",
+            )
+            db.add(attr)
+            attributes[(name, a["name"])] = attr
+    db.flush()
+
     workspaces: dict[int, Workspace] = {}
     for w in data["workspaces"]:
         workspace = Workspace(
@@ -102,6 +123,20 @@ def seed_core(db: Session, identity_db: Session, data: dict[str, Any]) -> bool:
         db.add(workspace)
         workspaces[w["id"]] = workspace
     db.flush()
+
+    for w in data["workspaces"]:
+        for component_name, flags in (w.get("attributeOverrides") or {}).items():
+            for attr_name, values in flags.items():
+                target = attributes.get((component_name, attr_name))
+                if target is None:
+                    continue
+                db.add(
+                    AttributeOverride(
+                        workspace_id=workspaces[w["id"]].id,
+                        attribute_id=target.id,
+                        **{f: values[f] for f in ("required", "key", "included") if f in values},
+                    )
+                )
 
     for mock in data["users"]:
         uid = user_ids.get(mock["username"])

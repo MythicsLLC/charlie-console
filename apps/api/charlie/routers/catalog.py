@@ -17,6 +17,8 @@ from charlie.models import (
     CatalogBusinessObject,
     CatalogComponent,
     CatalogModule,
+    ComponentAttribute,
+    ComponentTemplate,
     Rule,
     Workspace,
     WorkspaceComponent,
@@ -29,6 +31,7 @@ from charlie.schemas.core import (
     ComponentPatch,
     ModuleOut,
     ReorderIn,
+    TemplateSummary,
 )
 from charlie.services import audit
 from charlie.services.queries import count_by
@@ -52,6 +55,13 @@ def catalog_tree(db: Session) -> list[ModuleOut]:
         ),
     )
     rule_counts = count_by(db, select(Rule.component_id, func.count()).group_by(Rule.component_id))
+    attribute_counts = count_by(
+        db,
+        select(ComponentAttribute.component_id, func.count()).group_by(
+            ComponentAttribute.component_id
+        ),
+    )
+    templates = {t.component_id: t for t in db.scalars(select(ComponentTemplate))}
     modules = db.scalars(select(CatalogModule).order_by(CatalogModule.position, CatalogModule.id))
     return [
         ModuleOut(
@@ -69,6 +79,8 @@ def catalog_tree(db: Session) -> list[ModuleOut]:
                             parent_id=c.parent_id,
                             workspace_count=workspace_counts[c.id],
                             rule_count=rule_counts[c.id],
+                            attribute_count=attribute_counts[c.id],
+                            template=_template(templates.get(c.id)),
                         )
                         for c in bo.components
                     ],
@@ -78,6 +90,14 @@ def catalog_tree(db: Session) -> list[ModuleOut]:
         )
         for m in modules
     ]
+
+
+def _template(t: ComponentTemplate | None) -> TemplateSummary | None:
+    if t is None:
+        return None
+    return TemplateSummary(
+        file_name=t.file_name, attribute_count=t.attribute_count, uploaded_at=t.uploaded_at
+    )
 
 
 def _get(db: Db, model: type[Any], entity_id: int, label: str) -> Any:

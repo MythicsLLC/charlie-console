@@ -20,21 +20,35 @@ from charlie.models.core import (
     WorkspaceMember,
     WorkspaceRule,
 )
+from charlie.models.journey import (
+    AttributeOverride,
+    ComponentAttribute,
+    ComponentProgress,
+    ComponentTemplate,
+    CustomerWorkbook,
+    PodTransformationFile,
+)
 from charlie.models.session import AuthSession
 from charlie.models.user import Role, Theme, User
 
 __all__ = [
     "AppBase",
+    "AttributeOverride",
     "AuditEvent",
     "AuthSession",
     "CatalogBusinessObject",
     "CatalogComponent",
     "CatalogModule",
+    "ComponentAttribute",
+    "ComponentProgress",
+    "ComponentTemplate",
     "CustomerPod",
+    "CustomerWorkbook",
     "IdentityBase",
     "Pod",
     "PodEnv",
     "PodStatus",
+    "PodTransformationFile",
     "Role",
     "Rule",
     "RuleScope",

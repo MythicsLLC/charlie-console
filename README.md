@@ -22,8 +22,15 @@ HCM Data Loader (HDL).
   structure editor), Pods, Users, HDL Library and Rule library, all in React
   on the real API. Actions that need a later phase are shown disabled, with
   the reason as a tooltip.
-- **Next, Phase 2 (Journey):** open a workspace, Customer Data upload,
-  attributes, keys, transform, and golden templates.
+- **Phase 2 (Journey):** done. Open a workspace: the HDL structure tree,
+  the business-object screen, and each component's nine-step journey.
+  Customer Data workbooks are uploaded and matched to components by sheet;
+  attributes (with per-workspace overrides), source keys and the transform
+  are real, and the Review step shows the .dat built from the customer's
+  rows. Progress is saved on the server and shared by everyone in the
+  workspace. Golden templates set component attributes in the HDL Library.
+- **Next, Phase 3 (Rules and validation):** run rules against staged rows,
+  Validate, run history, and the AI SQL assistant.
 
 See the [roadmap](docs/PRODUCTION_PLAN.md#10-roadmap).
 

@@ -17,6 +17,9 @@ const ADMIN_PAGES = [
   ['/pods', 'Pods'],
   ['/users', 'Users'],
   ['/ai', 'AI assistant'],
+  // An opened workspace: the business-object screen, and a component's journey.
+  ['/workspaces/1', 'Worker'],
+  ['/workspaces/1?c=1&step=2', 'PersonName'],
 ] as const;
 
 for (const theme of ['light', 'dark'] as const) {

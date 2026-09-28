@@ -13,6 +13,7 @@ import { PlaceholderPage } from '../pages/PlaceholderPage';
 import { PodsPage } from '../pages/PodsPage';
 import { RulesPage } from '../pages/RulesPage';
 import { UsersPage } from '../pages/UsersPage';
+import { WorkspaceDetailPage } from '../pages/WorkspaceDetailPage';
 import { WorkspacesPage } from '../pages/WorkspacesPage';
 import { homeFor, PAGES, type PageDef } from './pages';
 import { Shell, type RouteHandle } from './Shell';
@@ -25,6 +26,11 @@ const BUILT: Record<string, ComponentType> = {
   users: UsersPage,
   'hdl-library': HdlLibraryPage,
   rules: RulesPage,
+};
+
+/** Detail routes built so far (an opened workspace); the rest are placeholders. */
+const DETAIL_BUILT: Record<string, ComponentType> = {
+  workspaces: WorkspaceDetailPage,
 };
 
 /** Extra path segments a page accepts, per §B3. */
@@ -52,10 +58,8 @@ function RequireSession() {
 function Guarded({ page, detail }: { page: PageDef; detail?: boolean }) {
   const me = useSignedIn();
   if (!page.roles.includes(me.role)) return <Navigate to={homeFor(me.role)} replace />;
-  const Built = detail ? undefined : BUILT[page.id];
-  // A detail route (an opened workspace, one upload's logs) is its own phase.
-  const shown = detail && page.id === 'workspaces' ? { ...page, phase: 2 } : page;
-  return Built ? <Built /> : <PlaceholderPage page={shown} me={me} />;
+  const Built = detail ? DETAIL_BUILT[page.id] : BUILT[page.id];
+  return Built ? <Built /> : <PlaceholderPage page={page} me={me} />;
 }
 
 function Home() {

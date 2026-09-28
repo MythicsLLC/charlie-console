@@ -5,7 +5,7 @@ rules and the audit trail. User ids refer to the identity database by value
 
 import enum
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
     JSON,
@@ -22,6 +22,9 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from charlie.models.base import AppBase, Timestamped, utcnow
+
+if TYPE_CHECKING:
+    from charlie.models.journey import PodTransformationFile
 
 # JSONB on PostgreSQL, plain JSON elsewhere (SQLite in unit tests).
 Json = JSON().with_variant(JSONB(), "postgresql")
@@ -64,6 +67,9 @@ class Pod(Timestamped, AppBase):
     created_by: Mapped[int | None] = mapped_column(Integer)
 
     workspaces: Mapped[list["Workspace"]] = relationship(back_populates="pod")
+    transformation_file: Mapped["PodTransformationFile | None"] = relationship(
+        cascade="all, delete-orphan", uselist=False
+    )
 
 
 class CatalogModule(Timestamped, AppBase):

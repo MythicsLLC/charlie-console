@@ -1,13 +1,15 @@
 """Sign-in, sign-out and the current account."""
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from charlie.auth.deps import CurrentPrincipal, Db, Directory, IdentityDb
-from charlie.auth.directory import Account
+from charlie.auth.directory import Account, UserDirectory
 from charlie.auth.oidc import claims_of, get_oauth
 from charlie.auth.sessions import end_session, start_session
 from charlie.config import Settings, get_settings
@@ -78,8 +80,18 @@ async def oidc_callback(
         raise HTTPException(status.HTTP_404_NOT_FOUND)
     client = get_oauth(settings).create_client("idp")
     claims = claims_of(await client.authorize_access_token(request))
-    subject, email = claims.get("sub"), claims.get("email")
+    # The database work is blocking: keep it off the event loop.
+    return await run_in_threadpool(_finish_sso, claims, db, identity_db, directory, settings)
 
+
+def _finish_sso(
+    claims: dict[str, Any],
+    db: Session,
+    identity_db: Session,
+    directory: UserDirectory,
+    settings: Settings,
+) -> Response:
+    subject, email = claims.get("sub"), claims.get("email")
     user = identity_db.scalar(select(User).where(User.idp_subject == subject)) if subject else None
     if user is None and email and claims.get("email_verified", True):
         # First SSO sign-in: an administrator provisioned this person by email.
