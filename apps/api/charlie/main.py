@@ -34,7 +34,7 @@ SECURITY_HEADERS = {
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     app = FastAPI(
-        title="Charlie Console API",
+        title="Mythics HDL Console API",
         version="0.1.0",
         docs_url="/api/docs" if settings.is_local else None,
         # The schema is published for local tooling only; production hides it.

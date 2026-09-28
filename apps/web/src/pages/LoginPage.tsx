@@ -9,24 +9,19 @@ import { Navigate, useNavigate, useSearchParams } from 'react-router';
 
 import { useAuthConfig, useClerkLogin, useDevLogin, useMe } from '../api/auth';
 import { ApiError, withBase } from '../api/client';
+import { BrandLogo } from '../app/BrandLogo';
 import { CLERK_KEY, useClerkSignOut } from '../app/clerkSession';
 import { homeFor, ROLE_NAMES } from '../app/pages';
 
 const ERRORS: Record<string, string> = {
-  not_provisioned: 'Your account has not been given access to Charlie. Ask an administrator.',
+  not_provisioned: 'Your account has not been given access to Mythics. Ask an administrator.',
 };
 
 function Brand() {
   return (
-    <div className="brand">
-      <div className="brandmark" aria-hidden="true">
-        C
-      </div>
-      <div>
-        <h1 className="brand-word">Charlie</h1>
-        <small className="brand-sub">HDL Validation Console</small>
-      </div>
-    </div>
+    <h1 className="brand">
+      <BrandLogo />
+    </h1>
   );
 }
 

@@ -45,34 +45,31 @@
   align-items: center;
   gap: 11px;
   padding: 6px 10px 20px;
+  margin: 0;
 }
-.brandmark {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  flex-shrink: 0;
-  background: linear-gradient(135deg, var(--accent), #16277a);
-  display: grid;
-  place-items: center;
-  color: #fff;
-  font-weight: 700;
-  font-size: 16px;
-  box-shadow: 0 4px 14px rgba(41, 82, 227, 0.35);
+/* The Mythics wordmark: navy lettering in light, white in dark. */
+.brand-logo img {
+  height: 36px;
+  width: auto;
+  max-width: 100%;
 }
-.brand-word {
-  font-size: 16px;
-  font-weight: 700;
-  letter-spacing: -0.2px;
-  line-height: 1.2;
-}
-.brand-sub {
+.brand-logo-light {
   display: block;
-  font-size: 10.5px;
-  font-weight: 500;
-  color: var(--text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-top: 1px;
+}
+.brand-logo-dark,
+:root[data-theme='dark'] .brand-logo-light {
+  display: none;
+}
+:root[data-theme='dark'] .brand-logo-dark {
+  display: block;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .brand-logo-light {
+    display: none;
+  }
+  :root:not([data-theme='light']) .brand-logo-dark {
+    display: block;
+  }
 }
 
 .nav {
