@@ -103,27 +103,24 @@ def test_pod_in_use_cannot_be_deleted(login: Callable[[str], Api]) -> None:
     assert "ACME UAT Migration" in response.json()["detail"]
 
 
-def test_pod_test_records_reachability(
+def test_pod_test_records_what_the_handshake_found(
     login: Callable[[str], Api], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The handshake itself is covered in test_oracle_client; this is the wiring."""
+    from charlie.models import PodStatus
+    from charlie.oracle.client import Handshake
+
     admin = login("admin")
-    pod = admin.get("/api/pods").json()[0]
-    monkeypatch.setattr(pods_router, "probe", lambda url: True)
-    assert admin.send("POST", f"/api/pods/{pod['id']}/test").json()["status"] == "Connected"
-    monkeypatch.setattr(pods_router, "probe", lambda url: False)
-    result = admin.send("POST", f"/api/pods/{pod['id']}/test").json()
-    assert result["status"] == "Unreachable"
-    assert result["checkedAt"]
-
-
-@pytest.mark.parametrize(
-    "url", ["http://acme.example", "https://localhost", "https://127.0.0.1", "ftp://x"]
-)
-def test_pod_probe_refuses_non_public_or_non_https(url: str) -> None:
-    from fastapi import HTTPException
-
-    with pytest.raises(HTTPException):
-        pods_router._public_https_host(url)
+    pod = next(p for p in admin.get("/api/pods").json() if p["secretSet"] and p["serviceAccount"])
+    for status, detail in [
+        (PodStatus.connected, "HDL REST answered in 9 ms"),
+        (PodStatus.rejected, "The pod rejected the service account's password"),
+    ]:
+        found = Handshake(status, detail)
+        monkeypatch.setattr(pods_router, "handshake_pod", lambda p, pw, found=found: found)
+        result = admin.send("POST", f"/api/pods/{pod['id']}/test").json()
+        assert (result["status"], result["checkDetail"]) == (status.value, detail)
+        assert result["checkedAt"]
 
 
 # ----------------------------------------------------------------- catalog
@@ -441,7 +438,9 @@ def test_overview_counts(login: Callable[[str], Api], app_db: Session) -> None:
     assert overview["rulesAwaitingApproval"] == sum(
         r["status"] == "configured" for r in SEED["rules"]
     )
-    assert overview["podsWithoutCredentials"] == sum(not p.get("oracleUser") for p in SEED["pods"])
+    assert overview["podsWithoutCredentials"] == sum(
+        not (p.get("oracleUser") and p.get("secret_set")) for p in SEED["pods"]
+    )
     assert len(app_db.scalars(select(Workspace)).all()) == overview["workspaces"]
 
 

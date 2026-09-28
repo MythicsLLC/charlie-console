@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BeforeValidator, Field, StringConstraints
+from pydantic import BeforeValidator, Field, SecretStr, StringConstraints
 
 from charlie.models import PodEnv, PodStatus, Role, RuleScope, RuleStatus
 from charlie.schemas import ApiModel
@@ -42,9 +42,14 @@ class PodOut(ApiModel):
     env: PodEnv
     base_url: str
     service_account: str
+    # The password itself is never returned; only whether and when it was set.
     secret_set: bool
+    secret_set_at: datetime | None = None
+    secret_set_by: str = ""
     status: PodStatus
     checked_at: datetime | None
+    check_detail: str = ""
+    checked_by: str = ""
     workspace_count: int = 0
     transformation_file: FileSummary | None = None
     # Whether the caller may load lookups and mandatory fields from it.
@@ -57,6 +62,11 @@ class PodIn(ApiModel):
     env: PodEnv = PodEnv.uat
     base_url: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
     service_account: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = ""
+
+
+class PodSecretIn(ApiModel):
+    # SecretStr: a refused value is shown as ********** in validation errors.
+    password: SecretStr = Field(min_length=1, max_length=200)
 
 
 class PodPatch(ApiModel):
