@@ -22,6 +22,10 @@ def test_health(client: TestClient) -> None:
     assert client.get("/api/health/identity").json() == {"status": "ok"}
 
 
+# A real-shaped keyring (32 zero bytes), as deploy.sh would write one.
+PROD_KEYS = "v1:" + "A" * 43 + "="
+
+
 def test_openapi_is_hidden_outside_local() -> None:
     from charlie.main import create_app
 
@@ -35,6 +39,7 @@ def test_openapi_is_hidden_outside_local() -> None:
         database_url="postgresql+psycopg://charlie:strong@db/charlie",
         identity_database_url="postgresql+psycopg://id:strong@neon/identity",
         sandbox_password="a1b2c3d4e5f6a1b2c3d4e5f6",
+        pod_secret_keys=PROD_KEYS,
     )
     client = TestClient(create_app(prod))
     assert client.get("/api/openapi.json").status_code == 404
@@ -87,6 +92,7 @@ def test_production_configuration_is_accepted() -> None:
         database_url="postgresql+psycopg://charlie:strong@db/charlie",
         identity_database_url="postgresql+psycopg://id:strong@neon/identity",
         sandbox_password="a1b2c3d4e5f6a1b2c3d4e5f6",
+        pod_secret_keys=PROD_KEYS,
     )
     assert not settings.is_local
 

@@ -6,6 +6,8 @@ from typing import Literal
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from charlie.services.secrets import DEV_KEYRING, Keyring, SecretError
+
 Environment = Literal["local", "test", "dev", "staging", "prod"]
 
 
@@ -69,6 +71,12 @@ class Settings(BaseSettings):
     sandbox_timeout_ms: int = 5_000
     sandbox_row_cap: int = 50
 
+    # Pod service-account passwords are stored encrypted with this keyring
+    # (ADR 0007): "v2:<base64 32 bytes>,v1:<base64 32 bytes>". The first key
+    # encrypts, every key decrypts. deploy.sh generates it; keep a copy apart
+    # from the backups, which hold only ciphertext.
+    pod_secret_keys: str = DEV_KEYRING
+
     # The Claude SQL assistant (plan §5.4). Off until ANTHROPIC_API_KEY is set;
     # the model itself is chosen on the AI assistant page.
     anthropic_api_key: str = ""
@@ -93,6 +101,12 @@ class Settings(BaseSettings):
                     raise ValueError(f"{name.upper()} still uses the local default password")
             if self.sandbox_password == "charlie-sandbox-local":  # noqa: S105
                 raise ValueError("SANDBOX_PASSWORD must be set outside local and test")
+            if self.pod_secret_keys == DEV_KEYRING:
+                raise ValueError("POD_SECRET_KEYS must be set outside local and test")
+        try:
+            Keyring.parse(self.pod_secret_keys)
+        except SecretError as err:
+            raise ValueError(f"POD_SECRET_KEYS is not usable: {err}") from err
         if not self.sandbox_password.replace("-", "").isalnum():
             # It is written into ALTER ROLE ... PASSWORD, which takes no parameters.
             raise ValueError("SANDBOX_PASSWORD may use only letters, digits and dashes")
