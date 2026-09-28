@@ -1,0 +1,127 @@
+"""The HTTP client for a pod's Oracle HCM REST API, and the handshake.
+
+Basic authentication with the pod's service account, over connections
+pinned to public addresses (charlie.oracle.net). Redirects are never
+followed, so the Authorization header cannot be carried to another host;
+proxies from the environment are ignored; answers are capped in size.
+The password lives only inside the httpx auth object and is never logged.
+"""
+
+import time
+from dataclasses import dataclass
+from types import TracebackType
+from typing import Any
+from urllib.parse import urlparse
+
+import httpx2 as httpx
+
+from charlie.models import PodStatus
+from charlie.oracle.net import UnsafeTarget, check_url, pinned_transport
+
+HDL_DATASETS = "/hcmRestApi/resources/11.13.18.05/dataLoadDataSets"
+CONNECT_SECONDS = 5
+READ_SECONDS = 30
+MAX_BYTES = 5 * 1024 * 1024
+USER_AGENT = "Mythics-HDL-Console"
+
+
+class OracleError(Exception):
+    """An answer Charlie will not accept (too large)."""
+
+
+@dataclass(frozen=True)
+class Reply:
+    status: int
+    headers: httpx.Headers
+    body: bytes
+    elapsed_ms: int
+
+
+class OracleClient:
+    def __init__(
+        self,
+        base_url: str,
+        username: str,
+        password: str,
+        *,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        self.host = check_url(base_url)
+        self.username = username
+        self._http = httpx.Client(
+            base_url=base_url.rstrip("/"),
+            auth=httpx.BasicAuth(username, password),
+            transport=transport or pinned_transport(),
+            follow_redirects=False,
+            trust_env=False,
+            timeout=httpx.Timeout(READ_SECONDS, connect=CONNECT_SECONDS),
+            headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+        )
+
+    def __repr__(self) -> str:
+        return f"OracleClient({self.host!r}, {self.username!r})"
+
+    def get(self, path: str, params: dict[str, str] | None = None) -> Reply:
+        started = time.monotonic()
+        with self._http.stream("GET", path, params=params) as response:
+            body = bytearray()
+            for chunk in response.iter_bytes():
+                body += chunk
+                if len(body) > MAX_BYTES:
+                    raise OracleError(f"The pod's answer was larger than {MAX_BYTES // 2**20} MB")
+            elapsed = int((time.monotonic() - started) * 1000)
+            return Reply(response.status_code, response.headers, bytes(body), elapsed)
+
+    def close(self) -> None:
+        self._http.close()
+
+    def __enter__(self) -> "OracleClient":
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        trace: TracebackType | None,
+    ) -> None:
+        self.close()
+
+    def __getstate__(self) -> dict[str, Any]:
+        raise TypeError("OracleClient carries a password and is not serialisable")
+
+
+@dataclass(frozen=True)
+class Handshake:
+    status: PodStatus
+    detail: str
+
+
+def handshake(client: OracleClient) -> Handshake:
+    """One authenticated call that needs the HCM Data Loader role: it proves the
+    host answers, the password is accepted and the account may load data."""
+    unreachable = PodStatus.unreachable
+    try:
+        reply = client.get(HDL_DATASETS, {"limit": "1", "onlyData": "true"})
+    except UnsafeTarget as err:
+        return Handshake(unreachable, str(err))
+    except OracleError as err:
+        return Handshake(unreachable, str(err))
+    except httpx.ConnectTimeout:
+        return Handshake(unreachable, f"Timed out connecting after {CONNECT_SECONDS} s")
+    except httpx.TimeoutException:
+        return Handshake(unreachable, f"The pod did not answer within {READ_SECONDS} s")
+    except httpx.TransportError:
+        return Handshake(unreachable, f"Could not connect to {client.host}")
+    if reply.status == 200:
+        return Handshake(PodStatus.connected, f"HDL REST answered in {reply.elapsed_ms} ms")
+    if reply.status == 401:
+        return Handshake(PodStatus.rejected, "The pod rejected the service account's password")
+    if reply.status == 403:
+        return Handshake(
+            PodStatus.rejected,
+            f"Signed in, but {client.username} lacks the HCM Data Loader role",
+        )
+    if 300 <= reply.status < 400:
+        target = urlparse(reply.headers.get("location", "")).hostname or "another address"
+        return Handshake(unreachable, f"The pod redirected to {target}; check the URL")
+    return Handshake(unreachable, f"The pod answered {reply.status}")
