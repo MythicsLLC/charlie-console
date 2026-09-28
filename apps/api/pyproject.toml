@@ -63,4 +63,5 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q --cov=charlie --cov-report=term-missing:skip-covered --cov-fail-under=80"
+addopts = "-q -m 'not live_pod' --cov=charlie --cov-report=term-missing:skip-covered --cov-fail-under=80"
+markers = ["live_pod: calls a real Oracle HCM pod (opt-in; see tests/test_live_pod.py)"]
