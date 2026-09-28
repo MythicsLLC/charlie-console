@@ -1,0 +1,15 @@
+# Deploys the prod branch when it moves. Install: see infra/prod/README.md,
+# "Automatic deploys". Logs: journalctl -u charlie-autodeploy
+[Unit]
+Description=Charlie: deploy the prod branch if it has moved
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# gh's git credential helper and Docker's config live under root's home.
+Environment=HOME=/root
+ExecStart=/opt/charlie/infra/prod/auto-deploy.sh
+# A full build takes a few minutes; give it room, but not forever.
+TimeoutStartSec=30min

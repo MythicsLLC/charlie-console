@@ -1,0 +1,10 @@
+[Unit]
+Description=Charlie: check the prod branch every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=1min
+Persistent=false
+
+[Install]
+WantedBy=timers.target
