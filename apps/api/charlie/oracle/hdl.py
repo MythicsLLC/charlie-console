@@ -1,4 +1,4 @@
-"""The three HCM Data Loader REST calls a push makes (plan §5.1 steps 2–4):
+"""The three HCM Data Loader REST calls a push makes (plan §5.1 steps 2-4):
 
     POST dataLoadDataSets/action/uploadFile        the zipped .dat -> ContentId
     POST dataLoadDataSets/action/createFileDataSet ContentId       -> RequestId

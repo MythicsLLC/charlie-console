@@ -4,10 +4,8 @@ the workspace may generate; a push (4.3) sends a stored file, never a rebuilt
 one, so what was reviewed is what loads.
 """
 
-from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from charlie.auth.deps import Db, StaffUser
@@ -19,7 +17,7 @@ from charlie.models import (
     Workspace,
 )
 from charlie.schemas.journey import DatFileOut
-from charlie.services import audit, files
+from charlie.services import audit, dat_files, files
 from charlie.services import dat as builder
 from charlie.services import transform as tx
 from charlie.services.access import require_workspace
@@ -27,13 +25,6 @@ from charlie.services.access import require_workspace
 router = APIRouter(
     prefix="/api/workspaces/{workspace_id}/business-objects/{bo_id}/dat", tags=["dat"]
 )
-
-
-def _aware(moment: datetime | None) -> datetime | None:
-    """SQLite hands timestamps back without their zone; they were stored in UTC."""
-    if moment is None or moment.tzinfo is not None:
-        return moment
-    return moment.replace(tzinfo=UTC)
 
 
 def _business_object(
@@ -49,44 +40,15 @@ def _business_object(
     return bo, components
 
 
-def _progress(db: Session, workspace_id: int, ids: list[int]) -> dict[int, ComponentProgress]:
-    rows = db.scalars(
-        select(ComponentProgress).where(
-            ComponentProgress.workspace_id == workspace_id,
-            ComponentProgress.component_id.in_(ids),
-        )
-    )
-    return {p.component_id: p for p in rows}
-
-
 def _ready(progress: ComponentProgress | None) -> bool:
     return bool(progress and progress.validated_at and progress.transformed_key)
 
 
 def _out(db: Session, row: DatFile) -> DatFileOut:
     out = DatFileOut.model_validate(row)
-    built_at = _aware(row.created_at) or datetime.now(UTC)
-    progress = _progress(db, row.workspace_id, [c["id"] for c in row.components])
-    stale = []
-    for component in row.components:
-        p = progress.get(component["id"])
-        validated, transformed = (
-            _aware(p.validated_at if p else None),
-            _aware(p.transformed_at if p else None),
-        )
-        if validated is None or validated > built_at or (transformed and transformed > built_at):
-            stale.append(component["name"])
-    out.out_of_date, out.stale_components = bool(stale), stale
+    out.stale_components = dat_files.stale_components(db, row)
+    out.out_of_date = bool(out.stale_components)
     return out
-
-
-def _latest(db: Session, workspace_id: int, bo_id: int) -> DatFile | None:
-    return db.scalar(
-        select(DatFile)
-        .where(DatFile.workspace_id == workspace_id, DatFile.business_object_id == bo_id)
-        .order_by(DatFile.created_at.desc(), DatFile.id.desc())
-        .limit(1)
-    )
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -95,7 +57,7 @@ def generate(
 ) -> DatFileOut:
     workspace = require_workspace(db, user, workspace_id)
     bo, components = _business_object(db, workspace, bo_id)
-    progress = _progress(db, workspace.id, [c.id for c in components])
+    progress = dat_files.progress_of(db, workspace.id, [c.id for c in components])
 
     missing = [c.name for c in components if c.mandatory and not _ready(progress.get(c.id))]
     if missing:
@@ -159,7 +121,7 @@ def latest(workspace_id: int, bo_id: int, db: Db, user: StaffUser) -> DatFileOut
     every business-object screen asks about, so not a 404)."""
     workspace = require_workspace(db, user, workspace_id)
     _business_object(db, workspace, bo_id)
-    row = _latest(db, workspace.id, bo_id)
+    row = dat_files.latest(db, workspace.id, bo_id)
     return _out(db, row) if row else None
 
 
