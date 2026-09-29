@@ -17,7 +17,7 @@ from charlie.oracle.net import UnsafeTarget
 
 SERVICE = "/xmlpserver/services/ExternalReportWSSService"
 CATALOG = "/xmlpserver/services/v2/CatalogService"
-SOAP = "text/xml; charset=UTF-8"
+SOAP = "application/soap+xml; charset=UTF-8"
 SOAP_ACTION = '""'
 SOAP_ENVELOPE = "http://schemas.xmlsoap.org/soap/envelope/"
 
