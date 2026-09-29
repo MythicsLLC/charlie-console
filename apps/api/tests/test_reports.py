@@ -53,7 +53,7 @@ def envelope(data: bytes, content_type: str = XLSX_CONTENT_TYPE) -> str:
     encoded = base64.b64encode(data).decode()
     return (
         '<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope">'
-        '<env:Body><ns2:runReportResponse xmlns:ns2="http://xmlns.oracle.com/oxp/service/v2">'
+        '<env:Body><ns2:runReportResponse xmlns:ns2="http://xmlns.oracle.com/oxp/service/PublicReportService">'
         "<ns2:runReportReturn><ns2:reportBytes>" + encoded + "</ns2:reportBytes>"
         f"<ns2:reportContentType>{content_type}</ns2:reportContentType>"
         "</ns2:runReportReturn></ns2:runReportResponse></env:Body></env:Envelope>"
@@ -73,11 +73,13 @@ class FakeBip:
     def __init__(self, answer: str, status: int = 200) -> None:
         self.answer, self.status = answer, status
         self.bodies: list[bytes] = []
+        self.headers: list[httpx.Headers] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.bodies.append(request.content)
+        self.headers.append(request.headers)
         return httpx.Response(
-            self.status, text=self.answer, headers={"Content-Type": "application/soap+xml"}
+            self.status, text=self.answer, headers={"Content-Type": "text/xml; charset=UTF-8"}
         )
 
     def connect(self, pod: Pod, password: str) -> OracleClient:
@@ -98,10 +100,17 @@ def test_run_report_sends_the_path_parameters_and_ws_security() -> None:
     )
     assert data == data_bytes
     sent = fake.bodies[0].decode()
-    assert "<v2:reportAbsolutePath>/Custom/Charlie/Legislations.xdo</v2:reportAbsolutePath>" in sent
-    assert "<v2:attributeFormat>xlsx</v2:attributeFormat>" in sent
-    assert "<v2:name>P_ACTIVE</v2:name>" in sent and "<v2:item>Y</v2:item>" in sent
-    assert "<wsse:Username>SVC</wsse:Username>" in sent
+    assert (
+        "<ns1:reportAbsolutePath>/Custom/Charlie/Legislations.xdo</ns1:reportAbsolutePath>"
+        in sent
+    )
+    assert "<ns1:attributeFormat>xlsx</ns1:attributeFormat>" in sent
+    assert f'xmlns:ns1="{bip.PUBLIC_REPORT}"' in sent
+    assert "<ns0:Header/>" in sent
+    assert "<wsse:Username" not in sent
+    assert "userID" not in sent and "<ns1:password>" not in sent
+    assert "<ns1:name>P_ACTIVE</ns1:name>" in sent and "<ns1:item>Y</ns1:item>" in sent
+    assert fake.headers[0]["Content-Type"].startswith("application/soap+xml;")
 
 
 def test_run_report_uses_the_selected_attribute_format() -> None:
@@ -110,7 +119,7 @@ def test_run_report_uses_the_selected_attribute_format() -> None:
         "https://acme.fa.oraclecloud.com", "SVC", PASSWORD, transport=httpx.MockTransport(fake)
     )
     bip.run_report(client, "SVC", PASSWORD, "/x.xdo", {}, "csv")
-    assert "<v2:attributeFormat>csv</v2:attributeFormat>" in fake.bodies[0].decode()
+    assert "<ns1:attributeFormat>csv</ns1:attributeFormat>" in fake.bodies[0].decode()
 
 
 def test_xml_in_values_is_escaped() -> None:
@@ -120,14 +129,18 @@ def test_xml_in_values_is_escaped() -> None:
     )
     bip.run_report(client, "SVC", "p<&>", "/a&b.xdo", {})
     sent = fake.bodies[0].decode()
-    assert "p&lt;&amp;&gt;" in sent and "/a&amp;b.xdo" in sent
+    assert "/a&amp;b.xdo" in sent
+    assert "p&lt;&amp;&gt;" not in sent
 
 
 @pytest.mark.parametrize(
     ("answer", "status", "message"),
     [
         (FAULT, 500, "Report not found"),
-        ("<html>login</html>", 401, "rejected the service account"),
+        (FAULT, 401, "Report not found"),
+        ("<html>login</html>", 401, "authentication failed"),
+        ("<html>forbidden</html>", 403, "access was denied"),
+        ("<html>forbidden</html>", 500, "The pod answered 500"),
         ("not xml", 200, "no report in the pod's answer"),
     ],
 )
@@ -250,7 +263,7 @@ def test_csv_format_is_saved_sent_and_parsed(
 
     assert loaded.status_code == 200, loaded.text
     assert loaded.json()["rows"] == 1
-    assert "<v2:attributeFormat>csv</v2:attributeFormat>" in fake.bodies[0].decode()
+    assert "<ns1:attributeFormat>csv</ns1:attributeFormat>" in fake.bodies[0].decode()
 
 
 def test_a_failed_load_keeps_the_old_data(

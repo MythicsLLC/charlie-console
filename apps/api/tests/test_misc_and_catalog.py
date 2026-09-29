@@ -112,6 +112,8 @@ def test_list_folder_reads_folders_and_reports() -> None:
     ]
     sent = fake.bodies[0].decode()
     assert "<v2:folderAbsolutePath>/Custom/Charlie</v2:folderAbsolutePath>" in sent
+    assert "http://www.w3.org/2003/05/soap-envelope" in sent
+    assert fake.headers[0]["Content-Type"].startswith("application/soap+xml;")
 
 
 def test_administrators_browse_a_pods_catalog(

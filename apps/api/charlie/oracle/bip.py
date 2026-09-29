@@ -1,6 +1,5 @@
 """Running a BI Publisher report on a pod (plan §5.2): SOAP 1.2
-ExternalReportWSSService.runReport, XLSX out. The service wants a WS-Security
-UsernameToken in the envelope; the pinned OracleClient also sends Basic auth.
+PublicReportService.runReport. The pinned OracleClient sends Basic auth.
 Answers are parsed with defusedxml: the pod's XML is untrusted input.
 """
 
@@ -18,37 +17,36 @@ from charlie.oracle.net import UnsafeTarget
 SERVICE = "/xmlpserver/services/ExternalReportWSSService"
 CATALOG = "/xmlpserver/services/v2/CatalogService"
 SOAP = "application/soap+xml; charset=UTF-8"
+PUBLIC_REPORT = "http://xmlns.oracle.com/oxp/service/PublicReportService"
 
 
 class BipError(Exception):
     """Why a report could not be run, in a sentence."""
 
 
-def _envelope(
-    username: str, password: str, path: str, params: dict[str, str], attribute_format: str
-) -> bytes:
+def _report_envelope(path: str, params: dict[str, str], attribute_format: str) -> bytes:
     items = "".join(
-        f"<v2:item><v2:name>{escape(name)}</v2:name>"
-        f"<v2:values><v2:item>{escape(str(value))}</v2:item></v2:values></v2:item>"
+        f"<ns1:item><ns1:name>{escape(name)}</ns1:name>"
+        f"<ns1:values><ns1:item>{escape(str(value))}</ns1:item></ns1:values></ns1:item>"
         for name, value in params.items()
     )
+    parameter_values = (
+        f"<ns1:parameterNameValues><ns1:listOfParamNameValues>{items}"
+        "</ns1:listOfParamNameValues></ns1:parameterNameValues>"
+        if params
+        else ""
+    )
     return (
-        '<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" '
-        'xmlns:v2="http://xmlns.oracle.com/oxp/service/v2">'
-        '<soap:Header><wsse:Security soap:mustUnderstand="1" '
-        'xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd">'
-        f"<wsse:UsernameToken><wsse:Username>{escape(username)}</wsse:Username>"
-        '<wsse:Password Type="http://docs.oasis-open.org/wss/2004/01/'
-        f'oasis-200401-wss-username-token-profile-1.0#PasswordText">{escape(password)}</wsse:Password>'
-        "</wsse:UsernameToken></wsse:Security></soap:Header>"
-        "<soap:Body><v2:runReport><v2:reportRequest>"
-        f"<v2:attributeFormat>{attribute_format}</v2:attributeFormat>"
-        f"<v2:parameterNameValues><v2:listOfParamNameValues>{items}"
-        "</v2:listOfParamNameValues></v2:parameterNameValues>"
-        f"<v2:reportAbsolutePath>{escape(path)}</v2:reportAbsolutePath>"
-        "<v2:sizeOfDataChunkDownload>-1</v2:sizeOfDataChunkDownload>"
-        "</v2:reportRequest><v2:userID></v2:userID><v2:password></v2:password>"
-        "</v2:runReport></soap:Body></soap:Envelope>"
+        '<ns0:Envelope xmlns:ns0="http://www.w3.org/2003/05/soap-envelope" '
+        f'xmlns:ns1="{PUBLIC_REPORT}" '
+        'xmlns:soap="http://www.w3.org/2003/05/soap-envelope" '
+        f'xmlns:pub="{PUBLIC_REPORT}">'
+        "<ns0:Header/><ns0:Body><ns1:runReport><ns1:reportRequest>"
+        f"<ns1:attributeFormat>{attribute_format}</ns1:attributeFormat>"
+        f"{parameter_values}"
+        f"<ns1:reportAbsolutePath>{escape(path)}</ns1:reportAbsolutePath>"
+        "<ns1:sizeOfDataChunkDownload>-1</ns1:sizeOfDataChunkDownload>"
+        "</ns1:reportRequest></ns1:runReport></ns0:Body></ns0:Envelope>"
     ).encode()
 
 
@@ -76,8 +74,6 @@ def _post(client: OracleClient, service: str, body: bytes) -> object:
         raise BipError("The pod did not answer in time") from err
     except httpx.TransportError as err:
         raise BipError(f"Could not connect to {client.host}") from err
-    if reply.status in (401, 403):
-        raise BipError("The pod rejected the service account for BI Publisher")
     try:
         root = ElementTree.fromstring(reply.body)
     except ElementTree.ParseError:
@@ -86,9 +82,20 @@ def _post(client: OracleClient, service: str, body: bytes) -> object:
         fault = _find(root, "Text") or _find(root, "faultstring")
         if fault:
             raise BipError(f"BI Publisher: {fault.rsplit(': ', 1)[-1]}")
-        return root
+    if reply.status == 401:
+        raise BipError(
+            "BI Publisher authentication failed (HTTP 401); "
+            "check the service account credentials"
+        )
+    if reply.status == 403:
+        raise BipError(
+            "BI Publisher access was denied (HTTP 403); "
+            "check the account's report permissions"
+        )
     if reply.status >= 400:
         raise BipError(f"The pod answered {reply.status}")
+    if root is not None:
+        return root
     raise BipError("There was no report in the pod's answer")
 
 
@@ -128,7 +135,7 @@ def run_report(
     """The report's output bytes in the requested format."""
     if attribute_format not in ("xlsx", "csv"):
         raise BipError(f"Unsupported report attribute format: {attribute_format}")
-    root = _post(client, SERVICE, _envelope(username, password, path, params, attribute_format))
+    root = _post(client, SERVICE, _report_envelope(path, params, attribute_format))
     data = _find(root, "reportBytes")
     if not data:
         raise BipError("There was no report in the pod's answer")
