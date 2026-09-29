@@ -15,7 +15,6 @@ from sqlalchemy.orm import Session
 
 from charlie.config import get_settings
 from charlie.models import Pod, PodEnv, PodStatus, Report, ReportCategory
-from charlie.oracle import bip
 from charlie.oracle.client import OracleClient
 from charlie.routers import reports as reports_router
 from charlie.services import reports, secrets
@@ -52,8 +51,8 @@ def xlsx_bytes(headers: list[str], rows: list[list[Any]]) -> bytes:
 def envelope(data: bytes, content_type: str = XLSX_CONTENT_TYPE) -> str:
     encoded = base64.b64encode(data).decode()
     return (
-        '<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope">'
-        '<env:Body><ns2:runReportResponse xmlns:ns2="http://xmlns.oracle.com/oxp/service/PublicReportService">'
+        '<env:Envelope xmlns:env="http://schemas.xmlsoap.org/soap/envelope/">'
+        '<env:Body><ns2:runReportResponse xmlns:ns2="http://xmlns.oracle.com/oxp/service/v2">'
         "<ns2:runReportReturn><ns2:reportBytes>" + encoded + "</ns2:reportBytes>"
         f"<ns2:reportContentType>{content_type}</ns2:reportContentType>"
         "</ns2:runReportReturn></ns2:runReportResponse></env:Body></env:Envelope>"
@@ -61,10 +60,10 @@ def envelope(data: bytes, content_type: str = XLSX_CONTENT_TYPE) -> str:
 
 
 FAULT = (
-    '<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope"><env:Body>'
-    "<env:Fault><env:Code><env:Value>env:Receiver</env:Value></env:Code>"
-    "<env:Reason><env:Text>oracle.xdo.webservice.exception.OperationFailedException: "
-    "PublicReportService::executeReport failure: Report not found</env:Text></env:Reason>"
+    '<env:Envelope xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"><env:Body>'
+    "<env:Fault><faultcode>env:Server</faultcode>"
+    "<faultstring>oracle.xdo.webservice.exception.OperationFailedException: "
+    "PublicReportService::executeReport failure: Report not found</faultstring>"
     "</env:Fault></env:Body></env:Envelope>"
 )
 
@@ -89,72 +88,9 @@ class FakeBip:
 
 
 # --------------------------------------------------------------- the call
-def test_run_report_sends_the_path_parameters_and_ws_security() -> None:
-    data_bytes = xlsx_bytes(["A", "B"], [[1, 2]])
-    fake = FakeBip(envelope(data_bytes))
-    client = OracleClient(
-        "https://acme.fa.oraclecloud.com", "SVC", PASSWORD, transport=httpx.MockTransport(fake)
-    )
-    data = bip.run_report(
-        client, "SVC", PASSWORD, "/Custom/Charlie/Legislations.xdo", {"P_ACTIVE": "Y"}
-    )
-    assert data == data_bytes
-    sent = fake.bodies[0].decode()
-    assert (
-        "<ns1:reportAbsolutePath>/Custom/Charlie/Legislations.xdo</ns1:reportAbsolutePath>" in sent
-    )
-    assert "<ns1:attributeFormat>xlsx</ns1:attributeFormat>" in sent
-    assert f'xmlns:ns1="{bip.PUBLIC_REPORT}"' in sent
-    assert "<ns0:Header/>" in sent
-    assert "<wsse:Username" not in sent
-    assert "userID" not in sent and "<ns1:password>" not in sent
-    assert "<ns1:name>P_ACTIVE</ns1:name>" in sent and "<ns1:item>Y</ns1:item>" in sent
-    assert fake.headers[0]["Content-Type"].startswith("application/soap+xml;")
+# The BI Publisher request itself is covered in test_bip.py.
 
 
-def test_run_report_uses_the_selected_attribute_format() -> None:
-    fake = FakeBip(envelope(b"A,B\n1,2\n", "text/csv"))
-    client = OracleClient(
-        "https://acme.fa.oraclecloud.com", "SVC", PASSWORD, transport=httpx.MockTransport(fake)
-    )
-    bip.run_report(client, "SVC", PASSWORD, "/x.xdo", {}, "csv")
-    assert "<ns1:attributeFormat>csv</ns1:attributeFormat>" in fake.bodies[0].decode()
-
-
-def test_xml_in_values_is_escaped() -> None:
-    fake = FakeBip(envelope(xlsx_bytes(["A"], [])))
-    client = OracleClient(
-        "https://acme.fa.oraclecloud.com", "SVC", "p<&>", transport=httpx.MockTransport(fake)
-    )
-    bip.run_report(client, "SVC", "p<&>", "/a&b.xdo", {})
-    sent = fake.bodies[0].decode()
-    assert "/a&amp;b.xdo" in sent
-    assert "p&lt;&amp;&gt;" not in sent
-
-
-@pytest.mark.parametrize(
-    ("answer", "status", "message"),
-    [
-        (FAULT, 500, "Report not found"),
-        (FAULT, 401, "Report not found"),
-        ("<html>login</html>", 401, "authentication failed"),
-        ("<html>forbidden</html>", 403, "access was denied"),
-        ("<html>forbidden</html>", 500, "The pod answered 500"),
-        ("not xml", 200, "no report in the pod's answer"),
-    ],
-)
-def test_failures_say_why(answer: str, status: int, message: str) -> None:
-    client = OracleClient(
-        "https://acme.fa.oraclecloud.com",
-        "SVC",
-        PASSWORD,
-        transport=httpx.MockTransport(FakeBip(answer, status)),
-    )
-    with pytest.raises(bip.BipError, match=message):
-        bip.run_report(client, "SVC", PASSWORD, "/x.xdo", {})
-
-
-# ------------------------------------------------------ fitting the table
 def test_headers_match_columns_loosely_and_values_get_their_types() -> None:
     fitted = reports.fit(
         LEGISLATION,
@@ -262,7 +198,7 @@ def test_csv_format_is_saved_sent_and_parsed(
 
     assert loaded.status_code == 200, loaded.text
     assert loaded.json()["rows"] == 1
-    assert "<ns1:attributeFormat>csv</ns1:attributeFormat>" in fake.bodies[0].decode()
+    assert "<pub:attributeFormat>csv</pub:attributeFormat>" in fake.bodies[0].decode()
 
 
 def test_a_failed_load_keeps_the_old_data(

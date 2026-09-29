@@ -86,7 +86,7 @@ def test_only_administrators_change_it(login: Callable[[str], Api]) -> None:
 
 # ------------------------------------------------------------ the catalog
 FOLDER = (
-    '<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope"><env:Body>'
+    '<env:Envelope xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"><env:Body>'
     '<ns2:getFolderContentsResponse xmlns:ns2="http://xmlns.oracle.com/oxp/service/v2">'
     "<ns2:getFolderContentsReturn><ns2:catalogContents>"
     "<ns2:item><ns2:absolutePath>/Custom/Charlie/Lookups</ns2:absolutePath>"
@@ -112,8 +112,10 @@ def test_list_folder_reads_folders_and_reports() -> None:
     ]
     sent = fake.bodies[0].decode()
     assert "<v2:folderAbsolutePath>/Custom/Charlie</v2:folderAbsolutePath>" in sent
-    assert "http://www.w3.org/2003/05/soap-envelope" in sent
-    assert fake.headers[0]["Content-Type"].startswith("application/soap+xml;")
+    assert "http://schemas.xmlsoap.org/soap/envelope/" in sent
+    assert fake.headers[0]["Content-Type"].startswith("text/xml;")
+    assert fake.headers[0]["Accept"] == "text/xml"
+    assert fake.headers[0]["SOAPAction"] == '""'
 
 
 def test_administrators_browse_a_pods_catalog(
