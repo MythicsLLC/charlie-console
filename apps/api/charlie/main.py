@@ -22,6 +22,7 @@ from charlie.routers import (
     rules,
     runs,
     templates,
+    uploads,
     users,
     workspaces,
 )
@@ -85,6 +86,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         workspaces,
         journey,
         dat,
+        uploads,
         users,
         rules,
         runs,

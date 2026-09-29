@@ -1,0 +1,151 @@
+"""Phase 4.3 API: start, watch, cancel uploads; the Logs page's calls."""
+
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from charlie.config import Settings, get_settings
+from charlie.models import AuditEvent, PodEnv, PodStatus, Upload, Workspace
+from charlie.services import push, secrets
+from charlie.services.secrets import DEV_KEYRING, Keyring
+from tests.conftest import Api
+from tests.test_dat_api import Space, space, validated  # noqa: F401 (fixtures)
+from tests.test_push_engine import LOADED, PASSWORD, FakePod
+
+ON = Settings(
+    env="test", auth_mode="dev", cookie_secure=False, user_cache_seconds=0, hdl_push_enabled=True
+)
+
+
+@pytest.fixture(autouse=True)
+def files_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    monkeypatch.setenv("FILES_DIR", str(tmp_path / "files"))
+    get_settings.cache_clear()
+    yield tmp_path / "files"
+    get_settings.cache_clear()
+
+
+@pytest.fixture
+def settings() -> Settings:
+    return ON
+
+
+@pytest.fixture
+def ready(login: Callable[[str], Api], space: Space, app_db: Session) -> dict[str, Any]:  # noqa: F811
+    analyst = login("user")
+    validated(analyst, space)
+    assert analyst.send("POST", space.dat).status_code == 201
+    workspace = app_db.get(Workspace, int(space.base.rsplit("/", 1)[1]))
+    assert workspace is not None
+    pod = workspace.pod
+    pod.env, pod.status, pod.service_account = PodEnv.uat, PodStatus.connected, "SVC_HDL"
+    secrets.store(app_db, Keyring.parse(DEV_KEYRING), pod, PASSWORD, "admin")
+    app_db.commit()
+    return {
+        "analyst": analyst,
+        "body": {"workspaceId": workspace.id, "businessObjectId": space.worker},
+        "workspace": workspace,
+    }
+
+
+def run_to_the_end(app_db: Session, upload_id: int, fake: FakePod) -> None:
+    upload = app_db.get(Upload, upload_id)
+    assert upload is not None
+    for _ in range(20):
+        push.advance(app_db, ON, upload, fake.connect)
+        app_db.commit()
+        if upload.finished_at:
+            return
+        upload.next_poll_at = None
+
+
+# ------------------------------------------------------------------ tests
+def test_an_analyst_pushes_and_watches_it_land(ready: dict[str, Any], app_db: Session) -> None:
+    analyst: Api = ready["analyst"]
+    made = analyst.send("POST", "/api/uploads", ready["body"])
+    assert made.status_code == 201, made.text
+    upload = made.json()
+    assert upload["status"] == "Queued" and upload["fileName"] == "Worker.dat"
+    assert upload["canCancel"] is True
+    assert [s["key"] for s in upload["steps"]] == ["build", "ucm", "submit", "import", "load"]
+
+    fake = FakePod()
+    fake.statuses = [LOADED]
+    run_to_the_end(app_db, upload["id"], fake)
+    done = analyst.get(f"/api/uploads/{upload['id']}").json()
+    assert done["status"] == "Succeeded" and done["canCancel"] is False
+    assert done["contentId"] == "UCMFA00001" and done["requestId"] == "300101"
+    assert done["podName"] and done["businessObject"] == "Worker"
+
+    listed = analyst.get(f"/api/uploads?workspaceId={ready['body']['workspaceId']}").json()
+    assert [u["id"] for u in listed] == [upload["id"]]
+    audit = app_db.scalars(select(AuditEvent).where(AuditEvent.action == "push")).all()
+    assert audit and audit[-1].after is not None and audit[-1].after["file"] == "Worker.dat"
+
+
+def test_a_gate_is_explained(ready: dict[str, Any], app_db: Session) -> None:
+    ready["workspace"].pod.status = PodStatus.unreachable
+    app_db.commit()
+    refused = ready["analyst"].send("POST", "/api/uploads", ready["body"])
+    assert refused.status_code == 409
+    assert refused.json()["detail"].startswith("Test ")
+
+
+def test_pushing_off_is_explained(
+    ready: dict[str, Any], app_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(ON, "hdl_push_enabled", False)
+    refused = ready["analyst"].send("POST", "/api/uploads", ready["body"])
+    assert refused.status_code == 409
+    assert "turned off on this server" in refused.json()["detail"]
+
+
+def test_cancel_while_queued_only(ready: dict[str, Any], app_db: Session) -> None:
+    analyst: Api = ready["analyst"]
+    upload = analyst.send("POST", "/api/uploads", ready["body"]).json()
+    cancelled = analyst.send("POST", f"/api/uploads/{upload['id']}/cancel")
+    assert cancelled.status_code == 200 and cancelled.json()["status"] == "Cancelled"
+    again = analyst.send("POST", f"/api/uploads/{upload['id']}/cancel")
+    assert again.status_code == 409
+
+
+def test_outsiders_see_nothing(ready: dict[str, Any], login: Callable[[str], Api]) -> None:
+    upload = ready["analyst"].send("POST", "/api/uploads", ready["body"]).json()
+    outsider = login("john.doe")
+    assert outsider.get(f"/api/uploads/{upload['id']}").status_code == 404
+    assert outsider.get("/api/uploads").json() == []
+    assert outsider.send("POST", f"/api/uploads/{upload['id']}/cancel").status_code == 404
+    assert outsider.send("POST", "/api/uploads", ready["body"]).status_code == 404
+    assert outsider.get("/api/logs").json() == []
+    assert login("admin").get(f"/api/uploads/{upload['id']}").status_code == 200
+
+
+def test_customers_cannot_push(ready: dict[str, Any], login: Callable[[str], Api]) -> None:
+    assert login("acme.customer").send("POST", "/api/uploads", ready["body"]).status_code == 403
+
+
+def test_logs_list_every_call_newest_first_without_secrets(
+    ready: dict[str, Any], app_db: Session
+) -> None:
+    analyst: Api = ready["analyst"]
+    upload = analyst.send("POST", "/api/uploads", ready["body"]).json()
+    fake = FakePod()
+    fake.fail["status"] = [502]
+    fake.statuses = [LOADED]
+    run_to_the_end(app_db, upload["id"], fake)
+
+    logs = analyst.get("/api/logs").json()
+    assert [c["method"] for c in logs] == ["GET", "GET", "POST", "POST"]
+    assert logs[-1]["path"].endswith("/action/uploadFile")
+    assert logs[0]["fileName"] == "Worker.dat" and logs[0]["podName"]
+    assert logs[0]["uploadId"] == upload["id"] and logs[0]["businessObject"] == "Worker"
+    errors = analyst.get("/api/logs?errorsOnly=true").json()
+    assert [c["status"] for c in errors] == [502]
+    one = analyst.get(f"/api/logs?uploadId={upload['id']}").json()
+    assert len(one) == 4
+    text = str(logs)
+    assert PASSWORD not in text and "METADATA" not in text
