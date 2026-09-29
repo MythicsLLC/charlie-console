@@ -152,3 +152,29 @@ def test_check_names_pods_it_cannot_open_and_nothing_secret(app_db: Session) -> 
     problems = cli.check(app_db, ring)
     assert problems == ["BAD: key v7 is not in POD_SECRET_KEYS"]
     assert "hidden-value" not in " ".join(problems)
+
+
+def test_migrate_leaves_a_newer_database_alone(
+    tmp_path: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Rolling back one release runs the older build's migrate against a
+    database a newer build already migrated. Migrations are additive for one
+    release, so the older code works; migrate must not fail on the revision
+    it has never heard of."""
+    from sqlalchemy import create_engine, text
+
+    urls: dict[migrate.Tree, str] = {
+        "app": f"sqlite:///{tmp_path / 'app.db'}",
+        "identity": f"sqlite:///{tmp_path / 'identity.db'}",
+    }
+    migrate.upgrade(urls)
+    engine = create_engine(urls["app"])
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE alembic_version_app SET version_num = 'z9999'"))
+
+    migrate.upgrade(urls)  # must not raise
+
+    assert "app database is at z9999, newer than this build" in capsys.readouterr().out
+    with engine.connect() as conn:
+        assert conn.scalar(text("SELECT version_num FROM alembic_version_app")) == "z9999"
+    engine.dispose()

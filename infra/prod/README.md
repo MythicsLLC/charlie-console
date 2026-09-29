@@ -154,6 +154,24 @@ systemctl daemon-reload && systemctl enable --now charlie-autodeploy.timer
 | "Your account has not been given access" | Add them: `./deploy.sh users add …` with the email their IdP reports |
 | Disk filling up | `docker system df`; logs are capped at 100 MB per service; check `backups/` retention |
 
+### Rolling back across a migration
+
+Migrations stay backwards-compatible for one release, and `migrate` leaves a
+database that is newer than the build alone, so `./deploy.sh rollback` to the
+previous build just works.
+
+**One exception:** builds from before 2026-09-29 (`8f358f5` and earlier) do
+not know that rule. Rolling back from Phase 4.1 (`6b3c414` or later) to one
+of them first needs the schema taken back, **while the newer build is still
+running** — this deletes every stored pod password:
+
+```sh
+docker compose -f compose.yaml -f compose.behind-proxy.yaml exec -T api alembic -n app downgrade a0005
+./deploy.sh rollback <tag>
+```
+
+(Drop `-f compose.behind-proxy.yaml` when Caddy serves the site.)
+
 ## Changing secrets
 
 - **`SESSION_SECRET`:** edit `.env`, then `./deploy.sh up`. Only people

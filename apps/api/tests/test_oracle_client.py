@@ -130,6 +130,7 @@ def test_the_password_is_not_in_the_client_repr() -> None:
         "https://10.1.2.3",
         "https://[::1]",
         "https://169.254.169.254",
+        "https://[64:ff9b::a00:1]",
     ],
 )
 def test_unsafe_urls_are_refused(url: str) -> None:
@@ -172,6 +173,8 @@ def resolver(*addresses: str) -> Any:
         ("::1",),
         ("169.254.169.254",),
         ("192.168.1.1",),
+        ("::ffff:10.0.0.5",),  # IPv4-mapped
+        ("64:ff9b::a00:5",),  # NAT64 around 10.0.0.5
         ("8.8.8.8", "10.0.0.5"),  # one private answer is enough to refuse
     ],
 )
@@ -181,6 +184,13 @@ def test_non_public_resolutions_are_refused_before_connecting(addresses: tuple[s
     with pytest.raises(UnsafeTarget, match="non-public"):
         backend.connect_tcp("acme.example", 443)
     assert connector.calls == []
+
+
+def test_nat64_around_a_public_address_is_allowed() -> None:
+    connector = Connector()
+    backend = PublicOnlyBackend(resolve=resolver("64:ff9b::808:808"), inner=connector)  # type: ignore[arg-type]
+    backend.connect_tcp("acme.example", 443)
+    assert connector.calls == ["64:ff9b::808:808"]
 
 
 def test_a_public_host_is_reached_at_the_address_that_was_checked() -> None:

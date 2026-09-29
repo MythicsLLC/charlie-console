@@ -25,8 +25,15 @@ class UnsafeTarget(Exception):
     """A URL or address Charlie must not send credentials to."""
 
 
+NAT64 = ipaddress.ip_network("64:ff9b::/96")
+
+
 def _is_public(address: str) -> bool:
-    return ipaddress.ip_address(address.split("%", 1)[0]).is_global
+    ip = ipaddress.ip_address(address.split("%", 1)[0])
+    if isinstance(ip, ipaddress.IPv6Address) and ip in NAT64:
+        # A NAT64 gateway would carry it to the IPv4 address inside.
+        ip = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+    return ip.is_global
 
 
 def check_url(url: str) -> str:
@@ -35,10 +42,10 @@ def check_url(url: str) -> str:
     if parsed.scheme != "https" or not parsed.hostname:
         raise UnsafeTarget("The pod URL must start with https://")
     try:
-        literal = ipaddress.ip_address(parsed.hostname)
+        ipaddress.ip_address(parsed.hostname)
     except ValueError:
         return parsed.hostname
-    if not literal.is_global:
+    if not _is_public(parsed.hostname):
         raise UnsafeTarget(f"{parsed.hostname} is not a public address")
     return parsed.hostname
 
