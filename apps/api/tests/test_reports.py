@@ -52,7 +52,7 @@ def xlsx_bytes(headers: list[str], rows: list[list[Any]]) -> bytes:
 def envelope(data: bytes, content_type: str = XLSX_CONTENT_TYPE) -> str:
     encoded = base64.b64encode(data).decode()
     return (
-        '<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope">'
+        '<env:Envelope xmlns:env="http://schemas.xmlsoap.org/soap/envelope/">'
         '<env:Body><ns2:runReportResponse xmlns:ns2="http://xmlns.oracle.com/oxp/service/v2">'
         "<ns2:runReportReturn><ns2:reportBytes>" + encoded + "</ns2:reportBytes>"
         f"<ns2:reportContentType>{content_type}</ns2:reportContentType>"
@@ -61,10 +61,10 @@ def envelope(data: bytes, content_type: str = XLSX_CONTENT_TYPE) -> str:
 
 
 FAULT = (
-    '<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope"><env:Body>'
-    "<env:Fault><env:Code><env:Value>env:Receiver</env:Value></env:Code>"
-    "<env:Reason><env:Text>oracle.xdo.webservice.exception.OperationFailedException: "
-    "PublicReportService::executeReport failure: Report not found</env:Text></env:Reason>"
+    '<env:Envelope xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"><env:Body>'
+    "<env:Fault><faultcode>env:Server</faultcode>"
+    "<faultstring>oracle.xdo.webservice.exception.OperationFailedException: "
+    "PublicReportService::executeReport failure: Report not found</faultstring>"
     "</env:Fault></env:Body></env:Envelope>"
 )
 
@@ -73,11 +73,13 @@ class FakeBip:
     def __init__(self, answer: str, status: int = 200) -> None:
         self.answer, self.status = answer, status
         self.bodies: list[bytes] = []
+        self.headers: list[httpx.Headers] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         self.bodies.append(request.content)
+        self.headers.append(request.headers)
         return httpx.Response(
-            self.status, text=self.answer, headers={"Content-Type": "application/soap+xml"}
+            self.status, text=self.answer, headers={"Content-Type": "text/xml; charset=UTF-8"}
         )
 
     def connect(self, pod: Pod, password: str) -> OracleClient:
@@ -100,6 +102,11 @@ def test_run_report_sends_the_path_parameters_and_ws_security() -> None:
     sent = fake.bodies[0].decode()
     assert "<v2:reportAbsolutePath>/Custom/Charlie/Legislations.xdo</v2:reportAbsolutePath>" in sent
     assert "<v2:attributeFormat>xlsx</v2:attributeFormat>" in sent
+    assert "http://schemas.xmlsoap.org/soap/envelope/" in sent
+    assert "http://www.w3.org/2003/05/soap-envelope" not in sent
+    assert fake.headers[0]["Content-Type"].startswith("text/xml;")
+    assert fake.headers[0]["Accept"] == "text/xml"
+    assert fake.headers[0]["SOAPAction"] == '""'
     assert "<v2:name>P_ACTIVE</v2:name>" in sent and "<v2:item>Y</v2:item>" in sent
     assert "<wsse:Username>SVC</wsse:Username>" in sent
 

@@ -1,4 +1,4 @@
-"""Running a BI Publisher report on a pod (plan §5.2): SOAP 1.2
+"""Running a BI Publisher report on a pod (plan §5.2): SOAP 1.1
 ExternalReportWSSService.runReport, XLSX out. The service wants a WS-Security
 UsernameToken in the envelope; the pinned OracleClient also sends Basic auth.
 Answers are parsed with defusedxml: the pod's XML is untrusted input.
@@ -17,7 +17,9 @@ from charlie.oracle.net import UnsafeTarget
 
 SERVICE = "/xmlpserver/services/ExternalReportWSSService"
 CATALOG = "/xmlpserver/services/v2/CatalogService"
-SOAP = "application/soap+xml; charset=UTF-8"
+SOAP = "text/xml; charset=UTF-8"
+SOAP_ACTION = '""'
+SOAP_ENVELOPE = "http://schemas.xmlsoap.org/soap/envelope/"
 
 
 class BipError(Exception):
@@ -33,7 +35,7 @@ def _envelope(
         for name, value in params.items()
     )
     return (
-        '<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" '
+        f'<soap:Envelope xmlns:soap="{SOAP_ENVELOPE}" '
         'xmlns:v2="http://xmlns.oracle.com/oxp/service/v2">'
         '<soap:Header><wsse:Security soap:mustUnderstand="1" '
         'xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd">'
@@ -69,7 +71,12 @@ class CatalogItem:
 def _post(client: OracleClient, service: str, body: bytes) -> object:
     """Sends a SOAP call; the parsed answer, or BipError with the reason."""
     try:
-        reply = client.post(service, body, SOAP)
+        reply = client.post(
+            service,
+            body,
+            SOAP,
+            headers={"SOAPAction": SOAP_ACTION, "Accept": "text/xml"},
+        )
     except (UnsafeTarget, OracleError) as err:
         raise BipError(str(err)) from err
     except httpx.TimeoutException as err:
@@ -98,7 +105,7 @@ def list_folder(
     """The folders and reports in a catalog folder (data models and the rest
     are left out: only reports can be run)."""
     body = (
-        '<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" '
+        f'<soap:Envelope xmlns:soap="{SOAP_ENVELOPE}" '
         'xmlns:v2="http://xmlns.oracle.com/oxp/service/v2"><soap:Body><v2:getFolderContents>'
         f"<v2:folderAbsolutePath>{escape(folder)}</v2:folderAbsolutePath>"
         f"<v2:userID>{escape(username)}</v2:userID><v2:password>{escape(password)}</v2:password>"
