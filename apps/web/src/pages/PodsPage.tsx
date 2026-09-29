@@ -22,11 +22,11 @@ import {
 } from '../api/core';
 import { plural, relTime } from '../lib/format';
 import { useLoadReference, usePodReference, useReports } from '../api/reports';
+import { MiscSetupDialog } from '../features/pods/MiscSetupDialog';
 import { PageState } from '../lib/Loading';
 import { quietly, useRun } from '../lib/useRun';
 
 const ENVIRONMENTS: PodEnv[] = ['Production', 'UAT', 'Development', 'Test'];
-const MISC = 'Miscellaneous setup is not built yet';
 const PHASE_2 = 'Transformation files arrive with Customer Data uploads (Phase 2)';
 
 function PodForm({ pod, onClose }: { pod?: Pod; onClose: () => void }) {
@@ -234,6 +234,7 @@ function PodCard({
 }) {
   const test = useTestPod();
   const run = useRun();
+  const [misc, setMisc] = useState(false);
   return (
     <article className="pod-card">
       <header className="pod-head">
@@ -306,9 +307,14 @@ function PodCard({
               <div className="ref-head">
                 <span className="ref-label">Miscellaneous setup</span>
               </div>
-              <div className="ref-meta">Action codes and status mapping are not set up yet</div>
-              <Button size="sm" variant="primary" blockedReason={MISC}>
-                Miscellaneous setup
+              <div className="ref-meta">{pod.miscSummary || 'Not set up yet'}</div>
+              <Button
+                size="sm"
+                variant={pod.miscSetup ? 'default' : 'primary'}
+                aria-label="Miscellaneous setup"
+                onClick={() => setMisc(true)}
+              >
+                {pod.miscSetup ? 'Edit setup' : 'Miscellaneous setup'}
               </Button>
             </div>
             <div className="ref-tile">
@@ -323,6 +329,7 @@ function PodCard({
           </>
         )}
       </div>
+      {misc && <MiscSetupDialog pod={pod} onClose={() => setMisc(false)} />}
     </article>
   );
 }

@@ -9,6 +9,7 @@ import { useState, type FormEvent } from 'react';
 import { useSignedIn } from '../api/auth';
 import { usePods } from '../api/core';
 import {
+  useCatalog,
   useReportActions,
   useReports,
   useTargets,
@@ -36,6 +37,61 @@ const parseParams = (text: string): Record<string, string> =>
       .map(([k, ...v]) => [k!.trim(), v.join('=').trim()]),
   );
 
+/** Walk a pod's catalog and pick a report; its path comes back. */
+function CatalogBrowser({ onPick, onClose }: { onPick: (path: string) => void; onClose: () => void }) {
+  const pods = usePods();
+  const [podId, setPodId] = useState<number | null>(null);
+  const [path, setPath] = useState('/');
+  const chosen = podId ?? pods.data?.[0]?.id ?? null;
+  const listing = useCatalog(chosen, path);
+  const up = path === '/' ? null : path.slice(0, path.lastIndexOf('/')) || '/';
+  return (
+    <Modal
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title="Browse the catalog"
+      size="large"
+      foot={<Button onClick={onClose}>Cancel</Button>}
+    >
+      <div className="form-grid">
+        <div className="form-field">
+          <label htmlFor="cat_pod">Pod</label>
+          <select id="cat_pod" value={chosen ?? ''} onChange={(e) => setPodId(Number(e.target.value))}>
+            {pods.data?.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="form-field">
+          <span className="field-hint mono">{path}</span>
+        </div>
+      </div>
+      <div className="catalog-list" role="list" aria-label="Catalog">
+        {up !== null && (
+          <button type="button" className="catalog-item" onClick={() => setPath(up)}>
+            ↑ Up
+          </button>
+        )}
+        {listing.data?.map((item) => (
+          <button
+            type="button"
+            key={item.path}
+            className="catalog-item"
+            onClick={() => (item.kind === 'folder' ? setPath(item.path) : (onPick(item.path), onClose()))}
+          >
+            <span aria-hidden="true">{item.kind === 'folder' ? '▸' : '▤'}</span> {item.name}
+          </button>
+        ))}
+        {listing.data?.length === 0 && <EmptyNote>Nothing here.</EmptyNote>}
+        {listing.error && <EmptyNote>{listing.error.message}</EmptyNote>}
+        {listing.isPending && chosen !== null && <EmptyNote>Asking the pod…</EmptyNote>}
+      </div>
+    </Modal>
+  );
+}
+
 function ReportForm({ report, onClose }: { report?: Report; onClose: () => void }) {
   const targets = useTargets();
   const { save } = useReportActions();
@@ -50,6 +106,7 @@ function ReportForm({ report, onClose }: { report?: Report; onClose: () => void 
   const set = (field: keyof typeof form) => (e: { target: { value: string } }) =>
     setForm({ ...form, [field]: e.target.value });
   const target = targets.data?.find((t) => t.name === form.targetTable);
+  const [browsing, setBrowsing] = useState(false);
   const title = report ? `Edit ${report.name}` : 'Add report';
 
   function submit(event?: FormEvent) {
@@ -86,6 +143,9 @@ function ReportForm({ report, onClose }: { report?: Report; onClose: () => void 
             onChange={set('catalogPath')}
             placeholder="/Custom/Charlie/Legislations.xdo"
           />
+          <Button size="sm" onClick={() => setBrowsing(true)}>
+            Browse the catalog…
+          </Button>
         </div>
         <div className="form-field">
           <label htmlFor="rep_cat">Category</label>
@@ -115,6 +175,12 @@ function ReportForm({ report, onClose }: { report?: Report; onClose: () => void 
         </div>
         <button type="submit" hidden />
       </form>
+      {browsing && (
+        <CatalogBrowser
+          onPick={(path) => setForm((f) => ({ ...f, catalogPath: path }))}
+          onClose={() => setBrowsing(false)}
+        />
+      )}
     </Modal>
   );
 }

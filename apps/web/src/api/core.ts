@@ -26,8 +26,26 @@ export interface Pod {
   /** What the last Test found, in a sentence. */
   checkDetail: string;
   checkedBy: string;
+  miscSetup: MiscSetup | null;
+  /** "2 of 4 action codes set · 1 rule · else → INACTIVE"; "" when not set up. */
+  miscSummary: string;
   workspaceCount: number;
   canLoad: boolean;
+}
+
+export const ACTION_GROUPS = [
+  { key: 'hire', label: 'Hire' },
+  { key: 'rehire', label: 'Rehire' },
+  { key: 'termination', label: 'Termination' },
+  { key: 'globalTransfer', label: 'Global transfer' },
+] as const;
+
+export interface MiscSetup {
+  version: 1;
+  actionCodes: Record<(typeof ACTION_GROUPS)[number]['key'], string[]>;
+  statusMapping: { rules: Array<{ ifActionCodes: string[]; then: string }>; else: string };
+  updatedBy?: string;
+  updatedAt?: string;
 }
 
 export interface PodInput {
@@ -200,6 +218,12 @@ export const useDeletePod = () =>
   useChange((id: number) => api<void>(`/api/pods/${id}`, { method: 'DELETE' }), podsChanged);
 export const useTestPod = () =>
   useChange((id: number) => api<Pod>(`/api/pods/${id}/test`, { method: 'POST' }), [keys.pods]);
+export const useSaveMiscSetup = () =>
+  useChange(
+    ({ id, setup }: { id: number; setup: MiscSetup }) =>
+      api<Pod>(`/api/pods/${id}/misc-setup`, { method: 'PUT', body: setup }),
+    [keys.pods],
+  );
 export const useSetPodSecret = () =>
   useChange(
     ({ id, password }: { id: number; password: string }) =>

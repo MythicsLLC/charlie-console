@@ -229,3 +229,26 @@ test('an administrator adds a report, and pods offer to load it', async ({ page 
   await page.getByRole('dialog').getByRole('button', { name: 'Delete report' }).click();
   await expect(page.getByRole('row', { name: new RegExp(name) })).toHaveCount(0);
 });
+
+test('an administrator sets up action codes and the status mapping', async ({ page }) => {
+  await signIn(page, 'admin');
+  const pod = await throwawayPod(page);
+  try {
+    await page.goto('/pods');
+    const card = page.locator('.pod-card', { has: page.locator('.pod-name', { hasText: pod.name }) });
+    await expect(card).toContainText('Not set up yet');
+    await card.getByRole('button', { name: 'Miscellaneous setup' }).click();
+    const dialog = page.getByRole('dialog', { name: `Miscellaneous setup · ${pod.name}` });
+    await dialog.getByLabel('Hire', { exact: true }).fill('hire, add_pen_wkr');
+    await dialog.getByLabel('Termination').fill('TERMINATION');
+    await dialog.getByRole('button', { name: '+ Add rule' }).click();
+    await dialog.getByLabel('Rule 1 action codes').fill('HIRE');
+    await dialog.getByLabel('Rule 1 result').fill('ACTIVE');
+    await dialog.getByLabel('Otherwise').fill('INACTIVE');
+    await dialog.getByRole('button', { name: 'Save setup' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(card).toContainText('2 of 4 action codes set · 1 rule · else → INACTIVE');
+  } finally {
+    await page.request.delete(`/api/pods/${pod.id}`, { headers: { 'X-CSRF-Token': await csrf(page.request) } });
+  }
+});

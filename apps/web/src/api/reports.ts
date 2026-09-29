@@ -41,6 +41,21 @@ export interface Preview {
   total: number;
 }
 
+export interface CatalogItem {
+  name: string;
+  path: string;
+  kind: 'folder' | 'report';
+}
+
+/** One folder of a pod's BI Publisher catalog (administrators). */
+export const useCatalog = (podId: number | null, path: string) =>
+  useQuery({
+    queryKey: ['bip-catalog', podId, path],
+    queryFn: () => api<CatalogItem[]>(`/api/reports/catalog?podId=${podId}&path=${encodeURIComponent(path)}`),
+    enabled: podId !== null,
+    retry: false,
+  });
+
 const keys = {
   reports: ['reports'] as const,
   targets: ['report-targets'] as const,

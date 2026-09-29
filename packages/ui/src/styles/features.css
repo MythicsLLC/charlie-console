@@ -618,6 +618,44 @@ textarea.code-block {
   margin-top: 6px;
 }
 
+/* Miscellaneous setup: one status-mapping rule per row. */
+.misc-rule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Report Library: browsing a pod's BI Publisher catalog. */
+.catalog-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  margin-top: 12px;
+}
+.catalog-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.catalog-item:last-child {
+  border-bottom: none;
+}
+.catalog-item:hover {
+  background: var(--surface-2);
+}
+
 /* What the last Test found. Plain text colour: the status pill beside Test
  * carries the tone (--success and --warning are under 4.5:1 on white). */
 .pod-check {
