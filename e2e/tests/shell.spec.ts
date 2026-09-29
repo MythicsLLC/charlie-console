@@ -48,7 +48,16 @@ for (const theme of ['light', 'dark'] as const) {
         if (theme === 'light') axe = axe.disableRules(['color-contrast']);
         const { violations } = await axe.analyze();
         const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-        expect(serious.map((v) => `${path}: ${v.id} — ${v.help}`)).toEqual([]);
+        // Name the elements too, so a failure says what to fix.
+        expect(
+          serious.map(
+            (v) =>
+              `${path}: ${v.id} — ${v.help} — ${v.nodes
+                .slice(0, 3)
+                .map((n) => `${n.target.join(' ')} (${n.any[0]?.message ?? ''})`)
+                .join('; ')}`,
+          ),
+        ).toEqual([]);
       }
       clean();
     });
