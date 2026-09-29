@@ -101,8 +101,7 @@ def test_run_report_sends_the_path_parameters_and_ws_security() -> None:
     assert data == data_bytes
     sent = fake.bodies[0].decode()
     assert (
-        "<ns1:reportAbsolutePath>/Custom/Charlie/Legislations.xdo</ns1:reportAbsolutePath>"
-        in sent
+        "<ns1:reportAbsolutePath>/Custom/Charlie/Legislations.xdo</ns1:reportAbsolutePath>" in sent
     )
     assert "<ns1:attributeFormat>xlsx</ns1:attributeFormat>" in sent
     assert f'xmlns:ns1="{bip.PUBLIC_REPORT}"' in sent

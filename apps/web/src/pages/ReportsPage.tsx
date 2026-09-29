@@ -182,8 +182,8 @@ function ReportForm({ report, onClose }: { report?: Report; onClose: () => void 
           {target && (
             <span className="field-hint">
               Its {form.attributeFormat.toUpperCase()} must have the columns{' '}
-              <span className="mono">{target.columns.map((c) => c.name).join(', ')}</span>{' '}
-              (case and spaces don&apos;t matter; extra columns are ignored).
+              <span className="mono">{target.columns.map((c) => c.name).join(', ')}</span> (case and spaces don&apos;t
+              matter; extra columns are ignored).
             </span>
           )}
         </div>

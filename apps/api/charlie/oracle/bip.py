@@ -84,13 +84,11 @@ def _post(client: OracleClient, service: str, body: bytes) -> object:
             raise BipError(f"BI Publisher: {fault.rsplit(': ', 1)[-1]}")
     if reply.status == 401:
         raise BipError(
-            "BI Publisher authentication failed (HTTP 401); "
-            "check the service account credentials"
+            "BI Publisher authentication failed (HTTP 401); check the service account credentials"
         )
     if reply.status == 403:
         raise BipError(
-            "BI Publisher access was denied (HTTP 403); "
-            "check the account's report permissions"
+            "BI Publisher access was denied (HTTP 403); check the account's report permissions"
         )
     if reply.status >= 400:
         raise BipError(f"The pod answered {reply.status}")

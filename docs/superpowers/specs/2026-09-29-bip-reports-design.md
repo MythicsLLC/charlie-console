@@ -21,7 +21,7 @@ stages the rows each pod returned.
 | Who | Report Library: administrators edit, analysts read. Loading: administrators, and analysts allowed to load from that pod (existing `can_load`). |
 | Gates | The pod needs a password and a Connected Test (as for pushing). |
 | Validation | A rule runs when every reference table it reads is loaded for the workspace's pod; otherwise it is skipped naming the missing tables. |
-| Not in 4.4 | Browsing the BIP catalog (paths are typed), miscellaneous setup (not on the Phase 4 roadmap). |
+| Added after 4.4 | Browsing a pod's BIP catalog to pick a report's path (`GET /api/reports/catalog`), and each pod's miscellaneous setup (action codes, status mapping). |
 
 ## Plan (TDD, one commit per step, push after each)
 
