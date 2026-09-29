@@ -15,10 +15,11 @@ The design is in [ADR 0005](../../docs/adr/0005-identity-in-neon-data-on-the-ser
   points at the server.
 - **Firewall:**
   - inbound: **80 and 443** only, plus SSH for you;
-  - outbound: HTTPS to `ghcr.io`, Neon, your IdP and Let's Encrypt, and
+  - outbound: HTTPS to `ghcr.io`, your IdP and Let's Encrypt, and
     later to the customers' Oracle pods.
-- **A Neon project** with a database for identity (for example
-  `charlie_identity`). Copy its *direct* connection string.
+- **Nothing else for data:** users and customer data both live in the
+  stack's own PostgreSQL ([ADR 0009](../../docs/adr/0009-all-data-on-the-server.md)).
+  Moving from Neon: `./deploy.sh identity-from-neon` (once).
 - **An OIDC app** in your IdP (Entra ID or Okta), with the redirect URI
   `https://<your domain>/api/auth/callback`.
 - **A GitHub token** with `read:packages`, so the server can pull the private
@@ -124,7 +125,7 @@ systemctl daemon-reload && systemctl enable --now charlie-autodeploy.timer
 - **What:** every night after `BACKUP_HOUR` (UTC), `backups/<stamp>/` receives:
   - `charlie.dump`: the local database (sessions and all customer data);
   - `files.tar.gz`: uploaded workbooks and generated `.dat` files;
-  - `identity.dump`: a copy of the Neon identity data;
+  - `identity.dump`: the identity database (users, roles, preferences);
   - `SHA256SUMS`: checksums for the files above.
 - **Not included:** `.env`, and so `POD_SECRET_KEYS`. Pod passwords are in
   the dump only encrypted: keep the keyring in the password manager, or
@@ -138,8 +139,9 @@ systemctl daemon-reload && systemctl enable --now charlie-autodeploy.timer
   - It checks the checksums, stops the app, restores the database and files,
     then starts the app again.
   - It asks you to type the stamp to confirm.
-  - Identity data lives in Neon: use Neon's point-in-time restore, or load
-    `identity.dump` into a Neon branch.
+  - It restores the identity database too (users, roles, preferences).
+    Only if `IDENTITY_DATABASE_URL` still points at Neon is identity left
+    alone: then use Neon's point-in-time restore.
 - **Drills:** every promotion to `prod` runs a backup, damage and restore
   drill in CI. Repeat one on the server each quarter.
 

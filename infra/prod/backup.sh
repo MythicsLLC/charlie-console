@@ -7,7 +7,7 @@
 # Each backup is a folder /backups/<UTC stamp>/ holding:
 #   charlie.dump        pg_dump (custom format) of the server's database
 #   files.tar.gz        uploaded workbooks and generated .dat files
-#   identity.dump       pg_dump of the Neon identity database (best effort)
+#   identity.dump       pg_dump of the identity database (local; or Neon, best effort)
 #   SHA256SUMS          checksums, checked again before any restore
 # A folder only gets its final name once complete, so a crash never leaves a
 # half-written backup that looks valid. Folders older than BACKUP_KEEP_DAYS
@@ -25,7 +25,10 @@ backup() {
   pg_dump --format=custom --no-owner --file="$work/charlie.dump"
   tar -C /data -czf "$work/files.tar.gz" files
 
-  if [ -n "${IDENTITY_DATABASE_URL:-}" ]; then
+  if [ -z "${IDENTITY_DATABASE_URL:-}" ]; then
+    # Identity on this server (the default): the charlie_identity database.
+    pg_dump --format=custom --no-owner --file="$work/identity.dump" --dbname=charlie_identity
+  else
     # SQLAlchemy URLs name the driver (postgresql+psycopg://); libpq doesn't.
     identity_url="$(printf '%s' "$IDENTITY_DATABASE_URL" | sed 's#^postgresql+[a-z0-9]*://#postgresql://#')"
     if ! pg_dump --format=custom --no-owner --file="$work/identity.dump" "$identity_url"; then

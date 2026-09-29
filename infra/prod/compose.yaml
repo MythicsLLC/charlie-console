@@ -4,7 +4,8 @@
 #   internet ─443─▶ caddy (HTTPS, Let's Encrypt) ─▶ web (nginx: SPA + /api proxy) ─▶ api
 #                                                                                   │
 #                          postgres (customer data + sessions) ◀── data network ────┤
-#                          Neon (identity: users, roles, preferences) ◀── internet ─┘
+#                          identity (users, roles, preferences): the same postgres,
+#                          database charlie_identity (or Neon, if IDENTITY_DATABASE_URL is set)
 #
 # Images are never built here: deploys pull the exact images the promotion
 # pipeline tested (ghcr.io/mythicsllc/charlie-{api,web}:<tag>).
@@ -19,6 +20,8 @@ x-api: &api
   env_file: .env
   environment:
     DATABASE_URL: postgresql+psycopg://charlie:${POSTGRES_PASSWORD:?set in .env}@postgres:5432/charlie
+    # Identity lives on this server's postgres unless .env names another (Neon).
+    IDENTITY_DATABASE_URL: ${IDENTITY_DATABASE_URL:-postgresql+psycopg://charlie:${POSTGRES_PASSWORD}@postgres:5432/charlie_identity}
     WEB_ORIGIN: https://${CHARLIE_DOMAIN:?set in .env}
     OIDC_REDIRECT_URL: https://${CHARLIE_DOMAIN}/api/auth/callback
     FILES_DIR: /data/files
@@ -66,7 +69,7 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
 
-  # Hourly housekeeping (expired sessions). Never touches Neon.
+  # Hourly housekeeping (expired sessions).
   maintenance:
     <<: *api
     command: ['sh', '-c', 'while :; do python -m charlie.maintenance; sleep 3600; done']
@@ -103,10 +106,9 @@ services:
     logging: *logging
     restart: unless-stopped
 
-  # Nightly backup of the local database and uploaded files, plus a copy of
-  # the Neon identity data. `./deploy.sh backup` runs one now.
+  # Nightly backup of both databases (app and identity) and uploaded files. `./deploy.sh backup` runs one now.
   backup:
-    image: postgres:18-alpine # same major version as the local database and Neon
+    image: postgres:18-alpine # same major version as the local database
     entrypoint: ['sh', '/backup.sh']
     env_file: .env
     environment:
@@ -118,7 +120,7 @@ services:
       - ./backup.sh:/backup.sh:ro
       - files:/data/files:ro
       - ${BACKUP_DIR:-./backups}:/backups
-    networks: [data, app] # data: local postgres; app: outbound to Neon
+    networks: [data, app] # data: local postgres; app: outbound, only if identity is on Neon
     depends_on:
       postgres: { condition: service_healthy }
     logging: *logging

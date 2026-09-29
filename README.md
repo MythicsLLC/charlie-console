@@ -44,7 +44,7 @@ pnpm install
 (cd apps/api && uv sync)
 
 # PostgreSQL, with both databases: charlie (this server's data) and
-# charlie_identity (standing in for Neon)
+# charlie_identity (users, roles, preferences)
 docker compose -f infra/compose.yaml up -d postgres
 
 # API on :8000: migrate both databases, load the demo accounts, run with reload
@@ -80,13 +80,12 @@ against PostgreSQL, as CI does.
 
 ## Where data lives
 
-- **Neon** holds identity only: users, roles, SSO links and preferences
-  (`IDENTITY_DATABASE_URL`).
-- **The server's own PostgreSQL** holds sessions and all customer data
-  (`DATABASE_URL`).
-- **Uploaded files** stay on the server's disk.
+Everything stays on the server ([ADR 0009](docs/adr/0009-all-data-on-the-server.md)):
 
-See [ADR 0005](docs/adr/0005-identity-in-neon-data-on-the-server.md).
+- **The server's own PostgreSQL** holds two databases: `charlie` (sessions and
+  all customer data, `DATABASE_URL`) and `charlie_identity` (users, roles, SSO
+  links and preferences, `IDENTITY_DATABASE_URL`).
+- **Uploaded files** stay on the server's disk.
 
 ## Deploying to the server
 

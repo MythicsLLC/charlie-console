@@ -9,7 +9,8 @@ decision is changed by a new ADR that supersedes the old one, never by editing i
 | [0002](0002-authentication-and-sessions.md) | Authentication, sessions and CSRF | Accepted |
 | [0003](0003-ui-clone-approach.md) | Rebuilding the mockup's UI | Accepted |
 | [0004](0004-branches-and-promotion.md) | Branches and promotion to prod | Accepted |
-| [0005](0005-identity-in-neon-data-on-the-server.md) | Identity in Neon, customer data on the server | Accepted |
+| [0005](0005-identity-in-neon-data-on-the-server.md) | Identity in Neon, customer data on the server | Superseded by 0009 (identity) |
 | [0006](0006-self-hosted-deployment.md) | Self-hosted deployment on one Linux server | Accepted |
 | [0007](0007-pod-secrets-encrypted-in-postgres.md) | Pod passwords encrypted in the local PostgreSQL | Accepted |
 | [0008](0008-worker-and-postgres-queue.md) | A worker service with PostgreSQL as its queue | Accepted |
+| [0009](0009-all-data-on-the-server.md) | All data on the server's own PostgreSQL | Accepted |
