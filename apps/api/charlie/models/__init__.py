@@ -32,10 +32,12 @@ from charlie.models.journey import (
 )
 from charlie.models.runs import AiModel, CheckStatus, Run, RunKind, RunResult, RunStatus
 from charlie.models.session import AuthSession, UserRevision
+from charlie.models.uploads import ApiCall, Upload, UploadPhase, UploadStatus
 from charlie.models.user import Role, Theme, User
 
 __all__ = [
     "AiModel",
+    "ApiCall",
     "AppBase",
     "AttributeOverride",
     "AuditEvent",
@@ -65,6 +67,9 @@ __all__ = [
     "RunResult",
     "RunStatus",
     "Theme",
+    "Upload",
+    "UploadPhase",
+    "UploadStatus",
     "User",
     "UserLoadPod",
     "UserRevision",

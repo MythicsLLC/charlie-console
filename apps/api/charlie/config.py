@@ -77,6 +77,11 @@ class Settings(BaseSettings):
     # from the backups, which hold only ciphertext.
     pod_secret_keys: str = DEV_KEYRING
 
+    # Pushing .dat files into customers' pods (Phase 4.3, plan §9 feature
+    # flags). Off unless turned on; pods marked Production need both.
+    hdl_push_enabled: bool = False
+    hdl_push_to_production: bool = False
+
     # The Claude SQL assistant (plan §5.4). Off until ANTHROPIC_API_KEY is set;
     # the model itself is chosen on the AI assistant page.
     anthropic_api_key: str = ""
