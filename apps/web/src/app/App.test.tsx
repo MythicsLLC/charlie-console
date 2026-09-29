@@ -23,7 +23,36 @@ const USERS: Record<string, Me> = {
   },
 };
 
+const CALL = {
+  uploadId: 12,
+  latencyMs: 180,
+  fileName: 'Worker.dat',
+  podName: 'ACME-UAT',
+  businessObject: 'Worker',
+  workspaceName: 'ACME UAT Migration',
+};
+
 const FIXTURES: Record<string, unknown> = {
+  '/api/logs': [
+    {
+      ...CALL,
+      id: 2,
+      method: 'GET',
+      path: '/hcmRestApi/resources/11.13.18.05/dataLoadDataSets/300101',
+      status: 502,
+      summary: '502 from the pod',
+      at: '2026-09-29T09:00:10Z',
+    },
+    {
+      ...CALL,
+      id: 1,
+      method: 'POST',
+      path: '/hcmRestApi/resources/11.13.18.05/dataLoadDataSets/action/uploadFile',
+      status: 200,
+      summary: 'ContentId UCMFA00001',
+      at: '2026-09-29T09:00:00Z',
+    },
+  ],
   '/api/workspaces': [
     {
       id: 1,
@@ -233,5 +262,26 @@ describe('the shell', () => {
     await screen.findByRole('button', { name: 'Sign in' });
     expect(router.state.location.pathname).toBe('/login');
     expect(calls.find((c) => c.path === '/api/auth/logout')?.headers['X-CSRF-Token']).toBe('csrf-a');
+  });
+});
+
+describe('the Logs page', () => {
+  it('lists every call with what the pod answered, and filters to errors', async () => {
+    signInAs('analyst');
+    renderAt('/logs');
+    const table = await screen.findByRole('region', { name: 'Calls made to pods' });
+    const rows = await within(table).findAllByRole('row');
+    expect(rows).toHaveLength(3); // the header and two calls, newest first
+    expect(rows[1]).toHaveTextContent('/dataLoadDataSets/300101');
+    expect(rows[1]).toHaveTextContent('502');
+    expect(rows[2]).toHaveTextContent('/dataLoadDataSets/action/uploadFile');
+    expect(rows[2]).toHaveTextContent('ContentId UCMFA00001');
+    expect(within(rows[2]!).getByText('200')).toHaveClass('is-ok');
+
+    const errors = screen.getByRole('button', { name: /^Errors only/ });
+    expect(errors).toHaveTextContent('1');
+    await userEvent.click(errors);
+    expect(within(table).getAllByRole('row')).toHaveLength(2);
+    expect(within(table).getByText('502')).toHaveClass('is-bad');
   });
 });
