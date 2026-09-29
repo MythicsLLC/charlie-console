@@ -2,23 +2,26 @@
 cancel, and every call made to pods (the Logs page). The worker does the
 pushing (charlie.workers); these routes only queue and report.
 
-Administrators see every upload; analysts those of workspaces they can open.
+Administrators see every upload; analysts those of workspaces they can
+open; customers, read-only, those pushed into their pods (Phase 5).
 """
 
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import select
+from sqlalchemy import select, true
 from sqlalchemy.orm import Session
 
-from charlie.auth.deps import Db, StaffUser
+from charlie.auth.deps import CurrentUser, Db, StaffUser
 from charlie.auth.directory import Account
 from charlie.config import Settings, get_settings
 from charlie.models import (
     FINISHED,
     ApiCall,
     CatalogBusinessObject,
+    CustomerPod,
     Pod,
+    Role,
     Upload,
     UploadPhase,
     Workspace,
@@ -40,16 +43,24 @@ def _visible(user: Account) -> Any:
     return workspaces_query(user).with_only_columns(Workspace.id).order_by(None)
 
 
+def visible_uploads(user: Account) -> Any:
+    """The uploads an account may see, as a WHERE clause."""
+    if user.role is Role.admin:
+        return true()
+    if user.role is Role.customer:
+        mine = select(CustomerPod.pod_id).where(CustomerPod.user_id == user.id)
+        return Upload.pod_id.in_(mine)
+    return Upload.workspace_id.in_(_visible(user))
+
+
 def _get(db: Session, user: Account, upload_id: int) -> Upload:
-    upload = db.scalar(
-        select(Upload).where(Upload.id == upload_id, Upload.workspace_id.in_(_visible(user)))
-    )
+    upload = db.scalar(select(Upload).where(Upload.id == upload_id, visible_uploads(user)))
     if upload is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Upload not found")
     return upload
 
 
-def _out(db: Session, upload: Upload) -> UploadOut:
+def upload_out(db: Session, upload: Upload) -> UploadOut:
     snap = push.snapshot(upload)
     workspace = db.get(Workspace, upload.workspace_id)
     bo = db.get(CatalogBusinessObject, upload.business_object_id)
@@ -98,23 +109,23 @@ def start_upload(
         after={"file": upload.file_name, "pod": workspace.pod.name, "records": upload.records},
         request=request,
     )
-    return _out(db, upload)
+    return upload_out(db, upload)
 
 
 @router.get("/uploads")
 def list_uploads(
     db: Db,
-    user: StaffUser,
+    user: CurrentUser,
     workspace_id: Annotated[int | None, Query(alias="workspaceId")] = None,
     business_object_id: Annotated[int | None, Query(alias="businessObjectId")] = None,
 ) -> list[UploadOut]:
-    query = select(Upload).where(Upload.workspace_id.in_(_visible(user)))
+    query = select(Upload).where(visible_uploads(user))
     if workspace_id is not None:
         query = query.where(Upload.workspace_id == workspace_id)
     if business_object_id is not None:
         query = query.where(Upload.business_object_id == business_object_id)
     rows = db.scalars(query.order_by(Upload.started_at.desc(), Upload.id.desc()).limit(LIST_LIMIT))
-    return [_out(db, u) for u in rows]
+    return [upload_out(db, u) for u in rows]
 
 
 @router.get("/uploads/gate")
@@ -132,8 +143,8 @@ def gate(
 
 
 @router.get("/uploads/{upload_id}")
-def get_upload(upload_id: int, db: Db, user: StaffUser) -> UploadOut:
-    return _out(db, _get(db, user, upload_id))
+def get_upload(upload_id: int, db: Db, user: CurrentUser) -> UploadOut:
+    return upload_out(db, _get(db, user, upload_id))
 
 
 @router.post("/uploads/{upload_id}/cancel")
@@ -144,7 +155,7 @@ def cancel_upload(upload_id: int, db: Db, user: StaffUser, request: Request) -> 
     except push.Blocked as err:
         raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from err
     audit.record(db, user, "cancel push", "upload", upload.id, request=request)
-    return _out(db, upload)
+    return upload_out(db, upload)
 
 
 @router.get("/logs")

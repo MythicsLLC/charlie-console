@@ -12,6 +12,7 @@ from charlie.auth.directory import UserDirectory
 from charlie.config import Settings, get_settings
 from charlie.routers import (
     ai,
+    audit,
     auth,
     catalog,
     dat,
@@ -89,6 +90,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         dat,
         uploads,
         reports,
+        audit,
         users,
         rules,
         runs,
