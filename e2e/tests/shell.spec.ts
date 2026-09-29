@@ -22,45 +22,64 @@ const ADMIN_PAGES = [
   ['/workspaces/1?c=1&step=2', 'PersonName'],
 ] as const;
 
+// Every role's own pages get the same scan (Phase 6 accessibility pass).
+const ROLE_PAGES = [
+  ['admin', ADMIN_PAGES],
+  [
+    'analyst',
+    [
+      ['/workspaces', 'My workspaces'],
+      ['/runs', 'Run history'],
+      ['/audit', 'Audit'],
+      ['/logs', 'Logs'],
+      ['/rules', 'Rule library'],
+      ['/reports', 'Report Library'],
+    ],
+  ],
+  ['customer', [['/dashboard', 'Dashboard']]],
+] as const;
+
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`${theme} theme`, () => {
     // Projects run in parallel and share the one admin account, so this never
     // stores a preference: it clears it and lets the (emulated) OS choose.
-    test(`every admin page renders, is accessible and logs no errors`, async ({ page }) => {
-      const csrf = await signIn(page, 'admin');
-      await setTheme(page, csrf, null);
-      await page.emulateMedia({ colorScheme: theme });
-      const clean = watchConsole(page);
+    for (const [role, pages] of ROLE_PAGES) {
+      test(`every ${role} page renders, is accessible and logs no errors`, async ({ page }) => {
+        const csrf = await signIn(page, role);
+        await setTheme(page, csrf, null);
+        await page.emulateMedia({ colorScheme: theme });
+        const clean = watchConsole(page);
 
-      for (const [path, heading] of ADMIN_PAGES) {
-        await page.goto(path);
-        const scheme = await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
-        expect(scheme).toBe(theme);
-        await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
-        // Scan the settled page: mid-fade (the 0.25s page-enter animation)
-        // every colour is blended toward the background and fails contrast.
-        await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+        for (const [path, heading] of pages) {
+          await page.goto(path);
+          const scheme = await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
+          expect(scheme).toBe(theme);
+          await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
+          // Scan the settled page: mid-fade (the 0.25s page-enter animation)
+          // every colour is blended toward the background and fails contrast.
+          await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
 
-        let axe = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']);
-        // Known light-theme issue kept deliberately to match the mockup:
-        // --text-tertiary is 3.2:1 on white (PRODUCTION_PLAN.md §B2.2).
-        // Dark must pass contrast in full.
-        if (theme === 'light') axe = axe.disableRules(['color-contrast']);
-        const { violations } = await axe.analyze();
-        const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
-        // Name the elements too, so a failure says what to fix.
-        expect(
-          serious.map(
-            (v) =>
-              `${path}: ${v.id} — ${v.help} — ${v.nodes
-                .slice(0, 3)
-                .map((n) => `${n.target.join(' ')} (${n.any[0]?.message ?? ''})`)
-                .join('; ')}`,
-          ),
-        ).toEqual([]);
-      }
-      clean();
-    });
+          let axe = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']);
+          // Known light-theme issue kept deliberately to match the mockup:
+          // --text-tertiary is 3.2:1 on white (PRODUCTION_PLAN.md §B2.2).
+          // Dark must pass contrast in full.
+          if (theme === 'light') axe = axe.disableRules(['color-contrast']);
+          const { violations } = await axe.analyze();
+          const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+          // Name the elements too, so a failure says what to fix.
+          expect(
+            serious.map(
+              (v) =>
+                `${path}: ${v.id} — ${v.help} — ${v.nodes
+                  .slice(0, 3)
+                  .map((n) => `${n.target.join(' ')} (${n.any[0]?.message ?? ''})`)
+                  .join('; ')}`,
+            ),
+          ).toEqual([]);
+        }
+        clean();
+      });
+    }
   });
 }
 

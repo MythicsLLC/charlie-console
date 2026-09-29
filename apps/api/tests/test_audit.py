@@ -190,3 +190,19 @@ def test_administrators_read_and_filter_the_activity_trail(
     assert exported[0][:4] == ["When", "Who", "Action", "Entity"]
     assert any("AUDIT-X" in c for r in exported for c in r)
     assert login("user").get("/api/audit/events").status_code == 403
+
+
+# ------------------------------------------------------- worker health
+def test_the_worker_check_reports_stalled_pushes(
+    login: Callable[[str], Api], app_db: Session, identity_db: Session
+) -> None:
+    anon = login("admin").client  # the check needs no sign-in, like the other health checks
+    assert anon.get("/api/health/worker").json() == {"status": "ok", "overdue": 0}
+    s = setup(app_db, identity_db)
+    stuck = s["ours_ok"]
+    stuck.status = UploadStatus.in_progress
+    stuck.next_poll_at = datetime.now(UTC) - timedelta(minutes=10)
+    app_db.commit()
+    answer = anon.get("/api/health/worker")
+    assert answer.status_code == 503
+    assert answer.json()["detail"] == "1 push has waited over 5 minutes for the worker"

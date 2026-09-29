@@ -93,6 +93,19 @@ The same publishable key feeds the web build and the API.
   `./clerk-proxy.sh on`. Undo with `./clerk-proxy.sh off` once Clerk's DNS
   records exist.
 
+### Monitoring and alerts
+
+[`monitor.sh`](monitor.sh) checks, every 5 minutes, that the API answers,
+the push worker keeps up, last night's backup exists and the disks are
+under 85%. It alerts when that changes (and again when it recovers), to
+`ALERT_WEBHOOK_URL` (Teams or Slack) and the journal. Targets: [docs/slo.md](../../docs/slo.md).
+
+```bash
+cp /opt/charlie/infra/prod/systemd/charlie-monitor.* /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now charlie-monitor.timer
+/opt/charlie/infra/prod/monitor.sh status   # every check, now
+```
+
 ### Automatic deploys from `prod`
 
 The server keeps its own clone at `/opt/charlie` on the `prod` branch.
