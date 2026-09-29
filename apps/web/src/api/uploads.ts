@@ -1,0 +1,129 @@
+/* Pushing a business object's .dat to its pod (Phase 4.3), and the calls made
+ * to pods (the Logs page). Types mirror apps/api/charlie/schemas/uploads.py. */
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
+import { api } from './client';
+
+export type UploadStatus = 'Queued' | 'In progress' | 'Succeeded' | 'Completed with errors' | 'Failed' | 'Cancelled';
+export type StepState = 'done' | 'running' | 'waiting' | 'failed' | 'skipped';
+
+export interface UploadStep {
+  key: 'build' | 'ucm' | 'submit' | 'import' | 'load';
+  label: string;
+  state: StepState;
+  finishedAt: string | null;
+  detail: string;
+}
+
+export interface Upload {
+  id: number;
+  workspaceId: number;
+  workspaceName: string;
+  businessObjectId: number;
+  businessObject: string;
+  podId: number;
+  podName: string;
+  fileName: string;
+  status: UploadStatus;
+  phase: string;
+  steps: UploadStep[];
+  counts: { records: number; imported: number; loaded: number; errors: number };
+  contentId: string;
+  requestId: string;
+  error: string;
+  startedBy: string;
+  startedAt: string;
+  finishedAt: string | null;
+  durationSeconds: number | null;
+  canCancel: boolean;
+}
+
+export interface ApiCall {
+  id: number;
+  uploadId: number;
+  method: string;
+  path: string;
+  status: number | null;
+  summary: string;
+  latencyMs: number;
+  at: string;
+  fileName: string;
+  podName: string;
+  businessObject: string;
+  workspaceName: string;
+}
+
+/** Still moving: the dialog keeps asking while this is true. */
+export const isLive = (u: Upload | undefined): boolean => !!u && (u.status === 'Queued' || u.status === 'In progress');
+
+export const POLL_MS = 2000;
+
+export const uploadKeys = {
+  list: (ws: number, bo: number) => ['uploads', ws, bo] as const,
+  one: (id: number) => ['upload', id] as const,
+  gate: (ws: number, bo: number) => ['upload-gate', ws, bo] as const,
+  logs: (errorsOnly: boolean, uploadId: number | null) => ['logs', errorsOnly, uploadId] as const,
+};
+
+export const useUploads = (ws: number, bo: number) =>
+  useQuery({
+    queryKey: uploadKeys.list(ws, bo),
+    queryFn: () => api<Upload[]>(`/api/uploads?workspaceId=${ws}&businessObjectId=${bo}`),
+  });
+
+/** One upload, asked for every two seconds while it is live. */
+export const useUpload = (id: number | null) =>
+  useQuery({
+    queryKey: uploadKeys.one(id ?? 0),
+    queryFn: () => api<Upload>(`/api/uploads/${id}`),
+    enabled: id !== null,
+    refetchInterval: (query) => (isLive(query.state.data) ? POLL_MS : false),
+  });
+
+/** Why Start upload would be refused right now (null: it would start). */
+export const usePushGate = (ws: number, bo: number, enabled: boolean) =>
+  useQuery({
+    queryKey: uploadKeys.gate(ws, bo),
+    queryFn: () => api<{ blockedReason: string | null }>(`/api/uploads/gate?workspaceId=${ws}&businessObjectId=${bo}`),
+    enabled,
+  });
+
+export function useUploadActions(ws: number, bo: number) {
+  const client = useQueryClient();
+  const refresh = () =>
+    Promise.all(
+      [uploadKeys.list(ws, bo), uploadKeys.gate(ws, bo), ['logs']].map((queryKey) =>
+        client.invalidateQueries({ queryKey: [...queryKey] }),
+      ),
+    );
+  return {
+    start: useMutation({
+      mutationFn: () =>
+        api<Upload>('/api/uploads', { method: 'POST', body: { workspaceId: ws, businessObjectId: bo } }),
+      onSuccess: (upload) => {
+        client.setQueryData(uploadKeys.one(upload.id), upload);
+        return refresh();
+      },
+    }),
+    cancel: useMutation({
+      mutationFn: (id: number) => api<Upload>(`/api/uploads/${id}/cancel`, { method: 'POST' }),
+      onSuccess: (upload) => {
+        client.setQueryData(uploadKeys.one(upload.id), upload);
+        return refresh();
+      },
+    }),
+  };
+}
+
+export const useLogs = (errorsOnly: boolean, uploadId: number | null) =>
+  useQuery({
+    queryKey: uploadKeys.logs(errorsOnly, uploadId),
+    queryFn: () => {
+      const params = new URLSearchParams();
+      if (errorsOnly) params.set('errorsOnly', 'true');
+      if (uploadId !== null) params.set('uploadId', String(uploadId));
+      const query = params.toString();
+      return api<ApiCall[]>(`/api/logs${query ? `?${query}` : ''}`);
+    },
+  });

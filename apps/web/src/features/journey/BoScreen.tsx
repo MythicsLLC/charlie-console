@@ -2,18 +2,19 @@
  * opens this in place of a component's steps. Three cards — Upload Customer
  * Data, Create DAT file, Push to cloud — then the components with progress. */
 
-import { Button, cx, EmptyNote, Panel, PanelHeader, Pill } from '@charlie/ui';
-import type { ReactNode } from 'react';
+import { Button, cx, EmptyNote, Panel, PanelHeader, Pill, StatePill } from '@charlie/ui';
+import { useState, type ReactNode } from 'react';
 
 import type { BusinessObject, Component, Module, Pod } from '../../api/core';
 import { downloadUrl, useGenerateDat, useLatestDat, type DatFile, type Journey } from '../../api/journey';
 import { cssVar, widthPct } from '../../lib/css';
 import { plural, relTime } from '../../lib/format';
 import { quietly, useRun } from '../../lib/useRun';
+import { useUploads } from '../../api/uploads';
+import { PushDialog } from './PushDialog';
+import { resultLine } from './pushText';
 import { factsFor, stateOf, treeOrder, workbookOf } from './model';
 import { progress } from './status';
-
-const PHASE_4_PUSH = 'Pushing to the pod arrives with the Oracle integration (Phase 4)';
 
 function Card({
   icon,
@@ -113,6 +114,9 @@ export function BoScreen({
   const run = useRun();
   const dat = latest.data ?? null;
   const blocked = generateBlocked(bo, components, journey);
+  const pushes = useUploads(workspaceId, bo.id);
+  const lastPush = pushes.data?.[0];
+  const [pushing, setPushing] = useState(false);
 
   return (
     <div className="bo-screen">
@@ -220,11 +224,28 @@ export function BoScreen({
         <Card
           icon="☁"
           title="Push to cloud"
-          body={`Nothing pushed to ${pod?.name ?? 'the pod'} yet. Create a DAT file first.`}
-          status={<Pill>Not pushed</Pill>}
-          actions={<Button blockedReason={PHASE_4_PUSH}>Open Upload to Cloud</Button>}
+          body={
+            lastPush
+              ? `Last push to ${lastPush.podName}: ${resultLine(lastPush)}.`
+              : `Nothing pushed to ${pod?.name ?? 'the pod'} yet. Create a DAT file first.`
+          }
+          status={
+            lastPush ? (
+              <>
+                <StatePill label={lastPush.status} /> <span className="mono">{lastPush.fileName}</span> · by{' '}
+                {lastPush.startedBy} {relTime(lastPush.startedAt)}
+              </>
+            ) : (
+              <Pill>Not pushed</Pill>
+            )
+          }
+          actions={<Button onClick={() => setPushing(true)}>Open Upload to Cloud</Button>}
         />
       </section>
+
+      {pushing && (
+        <PushDialog workspaceId={workspaceId} bo={bo} pod={pod} dat={dat} onClose={() => setPushing(false)} />
+      )}
 
       <Panel className="bo-comps">
         <PanelHeader title="Components" intro="Open one to see its steps." />

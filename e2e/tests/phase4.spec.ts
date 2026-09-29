@@ -152,3 +152,20 @@ test('an analyst generates Worker.dat and downloads exactly what was stored', as
     await admin.close();
   }
 });
+
+// ------------------------------------------- Phase 4.3: push to the pod
+test('the push dialog says why Start upload is blocked', async ({ page }) => {
+  await signIn(page, 'analyst');
+  await page.goto('/workspaces/1');
+  const card = page.locator('.bo-card', { hasText: 'Push to cloud' });
+  await card.getByRole('button', { name: 'Open Upload to Cloud' }).click();
+  const dialog = page.getByRole('dialog', { name: /^Upload to Cloud · Worker/ });
+  await expect(dialog).toBeVisible();
+  // The CI stack runs with pushing off (HDL_PUSH_ENABLED=false).
+  const start = dialog.getByRole('button', { name: 'Start upload' });
+  await expect(start).toBeDisabled();
+  await expect(start).toHaveAttribute('title', /turned off on this server|Generate the \.dat first/);
+  await expect(dialog.getByText('Nothing pushed to', { exact: false })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close' }).last().click();
+  await expect(dialog).toBeHidden();
+});

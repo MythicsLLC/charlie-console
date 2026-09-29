@@ -137,6 +137,7 @@ const TONES: Record<string, Tone> = {
   // Answered, but refused the service account: fixable by an administrator.
   Rejected: 'warning',
   Failed: 'danger',
+  Cancelled: 'neutral',
   Error: 'danger',
 };
 
