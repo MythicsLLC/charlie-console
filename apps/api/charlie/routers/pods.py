@@ -24,7 +24,15 @@ from charlie.models import (
 from charlie.models.base import utcnow
 from charlie.oracle.client import Handshake, OracleClient, handshake
 from charlie.oracle.net import UnsafeTarget
-from charlie.schemas.core import FileSummary, PodIn, PodOut, PodPatch, PodSecretIn
+from charlie.schemas.core import (
+    FileSummary,
+    MiscSetupIn,
+    PodIn,
+    PodOut,
+    PodPatch,
+    PodSecretIn,
+    misc_summary,
+)
 from charlie.services import audit, files, secrets
 from charlie.services.queries import count_by
 
@@ -39,6 +47,7 @@ def _out(pod: Pod, workspace_count: int, can_load: bool = True) -> PodOut:
     out.can_load = can_load
     if pod.secret is not None:
         out.secret_set_at, out.secret_set_by = pod.secret.set_at, pod.secret.set_by
+    out.misc_summary = misc_summary(pod.misc_setup)
     file = pod.transformation_file
     if file is not None:
         out.transformation_file = FileSummary(
@@ -187,6 +196,20 @@ def clear_secret(pod_id: int, db: Db, user: AdminUser, request: Request) -> PodO
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No password is stored for this pod")
     _untested(pod)
     audit.record(db, user, "clear password", "pod", pod.id, request=request)
+    db.flush()
+    return _out(pod, _counts(db).get(pod.id, 0))
+
+
+# -------------------------------------------------- miscellaneous setup
+@router.put("/{pod_id}/misc-setup")
+def save_misc_setup(
+    pod_id: int, body: MiscSetupIn, db: Db, user: AdminUser, request: Request
+) -> PodOut:
+    """Action codes and the status mapping for loads into this pod."""
+    pod = _get(db, pod_id)
+    setup = body.model_dump(mode="json", by_alias=True)
+    pod.misc_setup = {**setup, "updatedBy": user.username, "updatedAt": utcnow().isoformat()}
+    audit.record(db, user, "misc setup", "pod", pod.id, after=setup, request=request)
     db.flush()
     return _out(pod, _counts(db).get(pod.id, 0))
 

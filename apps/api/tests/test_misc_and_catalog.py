@@ -1,0 +1,129 @@
+"""Pods' miscellaneous setup, and browsing the BI Publisher catalog."""
+
+from collections.abc import Callable
+from typing import Any
+
+import httpx2 as httpx
+import pytest
+from sqlalchemy.orm import Session
+
+from charlie.oracle import bip
+from charlie.oracle.client import OracleClient
+from charlie.routers import reports as reports_router
+from tests.conftest import Api
+from tests.test_journey import Ctx
+from tests.test_reports import FakeBip, ctx  # noqa: F401 (fixture)
+
+SETUP = {
+    "version": 1,
+    "actionCodes": {"hire": ["hire", " HIRE", "add_pen_wkr"], "termination": ["TERMINATION"]},
+    "statusMapping": {
+        "rules": [
+            {"ifActionCodes": ["hire", "rehire"], "then": "ACTIVE"},
+            {"ifActionCodes": [], "then": ""},  # blank rows are dropped
+        ],
+        "else": " INACTIVE ",
+    },
+}
+
+
+def pod_id(admin: Api) -> int:
+    return int(admin.get("/api/pods").json()[0]["id"])
+
+
+def test_an_administrator_saves_the_setup_cleaned(login: Callable[[str], Api]) -> None:
+    admin = login("admin")
+    saved = admin.send("PUT", f"/api/pods/{pod_id(admin)}/misc-setup", SETUP)
+    assert saved.status_code == 200, saved.text
+    setup = saved.json()["miscSetup"]
+    assert setup["actionCodes"] == {
+        "hire": ["HIRE", "ADD_PEN_WKR"],
+        "rehire": [],
+        "termination": ["TERMINATION"],
+        "globalTransfer": [],
+    }
+    assert setup["statusMapping"] == {
+        "rules": [{"ifActionCodes": ["HIRE", "REHIRE"], "then": "ACTIVE"}],
+        "else": "INACTIVE",
+    }
+    assert setup["updatedBy"] == "admin" and setup["updatedAt"]
+    assert saved.json()["miscSummary"] == "2 of 4 action codes set · 1 rule · else → INACTIVE"
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"version": 2}, "version must be 1"),
+        (
+            {"statusMapping": {"rules": [{"ifActionCodes": ["X"], "then": ""}]}},
+            "Rule 1 has action codes but no result",
+        ),
+        (
+            {"statusMapping": {"rules": [{"ifActionCodes": [], "then": "Y"}]}},
+            "Rule 1 has a result value but no action codes",
+        ),
+        (
+            {"statusMapping": {"rules": [{"ifActionCodes": ["X"], "then": "Y"}] * 21}},
+            "at most 20 rules",
+        ),
+    ],
+)
+def test_a_bad_setup_is_explained(
+    login: Callable[[str], Api], change: dict[str, Any], message: str
+) -> None:
+    admin = login("admin")
+    refused = admin.send("PUT", f"/api/pods/{pod_id(admin)}/misc-setup", {**SETUP, **change})
+    assert refused.status_code == 422
+    assert message in refused.text
+
+
+def test_only_administrators_change_it(login: Callable[[str], Api]) -> None:
+    admin = login("admin")
+    assert (
+        login("user").send("PUT", f"/api/pods/{pod_id(admin)}/misc-setup", SETUP).status_code == 403
+    )
+
+
+# ------------------------------------------------------------ the catalog
+FOLDER = (
+    '<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope"><env:Body>'
+    '<ns2:getFolderContentsResponse xmlns:ns2="http://xmlns.oracle.com/oxp/service/v2">'
+    "<ns2:getFolderContentsReturn><ns2:catalogContents>"
+    "<ns2:item><ns2:absolutePath>/Custom/Charlie/Lookups</ns2:absolutePath>"
+    "<ns2:displayName>Lookups</ns2:displayName><ns2:type>Folder</ns2:type></ns2:item>"
+    "<ns2:item><ns2:absolutePath>/Custom/Charlie/Legislations.xdo</ns2:absolutePath>"
+    "<ns2:displayName>Legislations</ns2:displayName><ns2:type>Report</ns2:type></ns2:item>"
+    "<ns2:item><ns2:absolutePath>/Custom/Charlie/Legislations DM.xdm</ns2:absolutePath>"
+    "<ns2:displayName>Legislations DM</ns2:displayName><ns2:type>Data Model</ns2:type></ns2:item>"
+    "</ns2:catalogContents></ns2:getFolderContentsReturn>"
+    "</ns2:getFolderContentsResponse></env:Body></env:Envelope>"
+)
+
+
+def test_list_folder_reads_folders_and_reports() -> None:
+    fake = FakeBip(FOLDER)
+    client = OracleClient(
+        "https://acme.fa.oraclecloud.com", "SVC", "pw", transport=httpx.MockTransport(fake)
+    )
+    items = bip.list_folder(client, "SVC", "pw", "/Custom/Charlie")
+    assert [(i.name, i.path, i.kind) for i in items] == [
+        ("Lookups", "/Custom/Charlie/Lookups", "folder"),
+        ("Legislations", "/Custom/Charlie/Legislations.xdo", "report"),
+    ]
+    sent = fake.bodies[0].decode()
+    assert "<v2:folderAbsolutePath>/Custom/Charlie</v2:folderAbsolutePath>" in sent
+
+
+def test_administrators_browse_a_pods_catalog(
+    login: Callable[[str], Api],
+    ctx: Ctx,  # noqa: F811 (the fixture)
+    monkeypatch: pytest.MonkeyPatch,
+    app_db: Session,
+) -> None:
+    monkeypatch.setattr(reports_router, "connect", FakeBip(FOLDER).connect)
+    admin = login("admin")
+    path = f"/api/reports/catalog?podId={ctx.workspace['podId']}&path=/Custom/Charlie"
+    listed = admin.get(path)
+    assert listed.status_code == 200, listed.text
+    assert [i["kind"] for i in listed.json()] == ["folder", "report"]
+    assert login("user").get(path).status_code == 403

@@ -4,7 +4,7 @@ administrators and to analysts allowed to load from that pod."""
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -14,6 +14,7 @@ from charlie.config import Settings, get_settings
 from charlie.models import Pod, PodReferenceData, Report, Role, UserLoadPod
 from charlie.oracle.client import OracleClient
 from charlie.schemas.reports import (
+    CatalogItemOut,
     ReferenceOut,
     ReportIn,
     ReportOut,
@@ -71,6 +72,23 @@ def targets(user: StaffUser) -> list[TargetOut]:
         )
         for t in reports.TARGETS.values()
     ]
+
+
+@router.get("/reports/catalog")
+def browse_catalog(
+    db: Db,
+    user: AdminUser,
+    settings: SettingsDep,
+    pod_id: Annotated[int, Query(alias="podId")],
+    path: Annotated[str, Query(min_length=1, max_length=500, pattern=r"^/")] = "/",
+) -> list[CatalogItemOut]:
+    """Folders and reports in a pod's BI Publisher catalog, to pick a report."""
+    pod = _pod(db, user, pod_id)
+    try:
+        items = reports.browse(settings, pod, path, connect)
+    except reports.ReportError as err:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from err
+    return [CatalogItemOut(name=i.name, path=i.path, kind=i.kind) for i in items]
 
 
 @router.post("/reports", status_code=status.HTTP_201_CREATED)

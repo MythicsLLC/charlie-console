@@ -80,3 +80,9 @@ class ReferenceOut(ApiModel):
     rows: int
     loaded_by: str
     loaded_at: datetime
+
+
+class CatalogItemOut(ApiModel):
+    name: str
+    path: str
+    kind: str  # folder | report

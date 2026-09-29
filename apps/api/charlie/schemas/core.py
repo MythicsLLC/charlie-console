@@ -1,9 +1,9 @@
 """Request and response models for Phase 1: pods, catalog, workspaces, users, rules."""
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BeforeValidator, Field, SecretStr, StringConstraints
+from pydantic import BeforeValidator, Field, SecretStr, StringConstraints, model_validator
 
 from charlie.models import PodEnv, PodStatus, Role, RuleScope, RuleStatus
 from charlie.schemas import ApiModel
@@ -50,6 +50,8 @@ class PodOut(ApiModel):
     checked_at: datetime | None
     check_detail: str = ""
     checked_by: str = ""
+    misc_setup: dict[str, Any] | None = None
+    misc_summary: str = ""
     workspace_count: int = 0
     transformation_file: FileSummary | None = None
     # Whether the caller may load lookups and mandatory fields from it.
@@ -257,3 +259,72 @@ class OverviewOut(ApiModel):
     rules_unused: int
     rules_awaiting_approval: int
     runs: int
+
+
+# --------------------------------------------------- pods' miscellaneous setup
+MISC_GROUPS = ("hire", "rehire", "termination", "globalTransfer")
+MISC_MAX_RULES = 20
+
+
+def _codes(value: list[str] | None) -> list[str]:
+    codes: list[str] = []
+    for raw in value or []:
+        code = raw.strip().upper()
+        if code and code not in codes:
+            codes.append(code)
+    return codes
+
+
+class MiscRule(ApiModel):
+    if_action_codes: list[str] = Field(default_factory=list)
+    then: str = ""
+
+
+class MiscMapping(ApiModel):
+    rules: list[MiscRule] = Field(default_factory=list)
+    # "else" is a keyword: the wire name is set explicitly.
+    otherwise: str = Field(default="", alias="else")
+
+
+class MiscSetupIn(ApiModel):
+    """Action codes per event, and the rule-based status mapping (the mockup's
+    miscSetupData.js rules, with its messages)."""
+
+    version: int
+    action_codes: dict[str, list[str]] = Field(default_factory=dict)
+    status_mapping: MiscMapping = Field(default_factory=MiscMapping)
+
+    @model_validator(mode="after")
+    def _clean(self) -> "MiscSetupIn":
+        if self.version != 1:
+            raise ValueError("version must be 1")
+        if len(self.status_mapping.rules) > MISC_MAX_RULES:
+            raise ValueError(f"Use at most {MISC_MAX_RULES} rules")
+        self.action_codes = {k: _codes(self.action_codes.get(k)) for k in MISC_GROUPS}
+        rules = []
+        for i, rule in enumerate(self.status_mapping.rules, start=1):
+            codes, then = _codes(rule.if_action_codes), rule.then.strip()
+            if not codes and not then:
+                continue
+            if not codes:
+                raise ValueError(f"Rule {i} has a result value but no action codes")
+            if not then:
+                raise ValueError(f"Rule {i} has action codes but no result value")
+            rules.append(MiscRule(if_action_codes=codes, then=then))
+        self.status_mapping = MiscMapping(
+            rules=rules, **{"else": self.status_mapping.otherwise.strip()}
+        )
+        return self
+
+
+def misc_summary(setup: dict[str, Any] | None) -> str:
+    if not setup:
+        return ""
+    codes = setup.get("actionCodes", {})
+    filled = sum(1 for k in MISC_GROUPS if codes.get(k))
+    rules = len(setup.get("statusMapping", {}).get("rules", []))
+    other = setup.get("statusMapping", {}).get("else") or "not set"
+    return (
+        f"{filled} of {len(MISC_GROUPS)} action codes set · {rules} "
+        f"{'rule' if rules == 1 else 'rules'} · else → {other}"
+    )

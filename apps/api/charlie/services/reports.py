@@ -103,20 +103,35 @@ def pod_problem(pod: Pod) -> str | None:
     return None
 
 
-def fetch(settings: Settings, pod: Pod, report: Report, connect: Connect) -> Fitted:
-    """Runs the report on the pod and fits its output. Stores nothing."""
+def _password(settings: Settings, pod: Pod) -> str:
     problem = pod_problem(pod)
     if problem:
         raise ReportError(problem)
-    table = TARGETS.get(report.target_table)
-    if table is None:
-        raise ReportError(f"{report.target_table} is not a reference table")
     try:
         password = secrets.reveal(secrets.get_keyring(settings), pod)
     except secrets.SecretError as err:
         raise ReportError(f"Cannot open {pod.name}'s password ({err})") from err
     if password is None:
         raise ReportError(f"Set {pod.name}'s service account and password first")
+    return password
+
+
+def browse(settings: Settings, pod: Pod, folder: str, connect: Connect) -> list[bip.CatalogItem]:
+    """The folders and reports in one of the pod's catalog folders."""
+    password = _password(settings, pod)
+    try:
+        with connect(pod, password) as client:
+            return bip.list_folder(client, pod.service_account, password, folder)
+    except bip.BipError as err:
+        raise ReportError(str(err)) from err
+
+
+def fetch(settings: Settings, pod: Pod, report: Report, connect: Connect) -> Fitted:
+    """Runs the report on the pod and fits its output. Stores nothing."""
+    table = TARGETS.get(report.target_table)
+    if table is None:
+        raise ReportError(f"{report.target_table} is not a reference table")
+    password = _password(settings, pod)
     params = {k: str(v) for k, v in (report.params or {}).items()}
     try:
         with connect(pod, password) as client:

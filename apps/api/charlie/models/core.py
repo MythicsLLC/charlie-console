@@ -67,6 +67,8 @@ class Pod(Timestamped, AppBase):
     # What the last Test found, in a sentence, and who ran it.
     check_detail: Mapped[str] = mapped_column(Text, default="")
     checked_by: Mapped[str] = mapped_column(String(120), default="")
+    # Action codes and the status mapping (charlie.schemas.core.MiscSetupIn).
+    misc_setup: Mapped[dict[str, Any] | None] = mapped_column(Json, nullable=True)
     created_by: Mapped[int | None] = mapped_column(Integer)
 
     workspaces: Mapped[list["Workspace"]] = relationship(back_populates="pod")

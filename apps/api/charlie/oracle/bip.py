@@ -6,6 +6,7 @@ Answers are parsed with defusedxml: the pod's XML is untrusted input.
 
 import base64
 import binascii
+from dataclasses import dataclass
 from xml.sax.saxutils import escape
 
 import httpx2 as httpx
@@ -15,6 +16,7 @@ from charlie.oracle.client import OracleClient, OracleError
 from charlie.oracle.net import UnsafeTarget
 
 SERVICE = "/xmlpserver/services/ExternalReportWSSService"
+CATALOG = "/xmlpserver/services/v2/CatalogService"
 SOAP = "application/soap+xml; charset=UTF-8"
 
 
@@ -55,12 +57,17 @@ def _find(root: object, local: str) -> str | None:
     return None
 
 
-def run_report(
-    client: OracleClient, username: str, password: str, path: str, params: dict[str, str]
-) -> bytes:
-    """The report's output (CSV bytes)."""
+@dataclass(frozen=True)
+class CatalogItem:
+    name: str
+    path: str
+    kind: str  # folder | report
+
+
+def _post(client: OracleClient, service: str, body: bytes) -> object:
+    """Sends a SOAP call; the parsed answer, or BipError with the reason."""
     try:
-        reply = client.post(SERVICE, _envelope(username, password, path, params), SOAP)
+        reply = client.post(service, body, SOAP)
     except (UnsafeTarget, OracleError) as err:
         raise BipError(str(err)) from err
     except httpx.TimeoutException as err:
@@ -77,12 +84,46 @@ def run_report(
         fault = _find(root, "Text") or _find(root, "faultstring")
         if fault:
             raise BipError(f"BI Publisher: {fault.rsplit(': ', 1)[-1]}")
-        data = _find(root, "reportBytes")
-        if data:
-            try:
-                return base64.b64decode(data)
-            except binascii.Error as err:
-                raise BipError("The report's output could not be read") from err
+        return root
     if reply.status >= 400:
         raise BipError(f"The pod answered {reply.status}")
     raise BipError("There was no report in the pod's answer")
+
+
+def list_folder(
+    client: OracleClient, username: str, password: str, folder: str
+) -> list[CatalogItem]:
+    """The folders and reports in a catalog folder (data models and the rest
+    are left out: only reports can be run)."""
+    body = (
+        '<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" '
+        'xmlns:v2="http://xmlns.oracle.com/oxp/service/v2"><soap:Body><v2:getFolderContents>'
+        f"<v2:folderAbsolutePath>{escape(folder)}</v2:folderAbsolutePath>"
+        f"<v2:userID>{escape(username)}</v2:userID><v2:password>{escape(password)}</v2:password>"
+        "</v2:getFolderContents></soap:Body></soap:Envelope>"
+    ).encode()
+    root = _post(client, CATALOG, body)
+    items = []
+    for element in root.iter():  # type: ignore[attr-defined]
+        if element.tag.rsplit("}", 1)[-1] != "item":
+            continue
+        fields = {c.tag.rsplit("}", 1)[-1]: (c.text or "").strip() for c in element}
+        kind = fields.get("type", "").lower()
+        if kind in ("folder", "report") and fields.get("absolutePath"):
+            name = fields.get("displayName") or fields["absolutePath"]
+            items.append(CatalogItem(name, fields["absolutePath"], kind))
+    return items
+
+
+def run_report(
+    client: OracleClient, username: str, password: str, path: str, params: dict[str, str]
+) -> bytes:
+    """The report's output (CSV bytes)."""
+    root = _post(client, SERVICE, _envelope(username, password, path, params))
+    data = _find(root, "reportBytes")
+    if not data:
+        raise BipError("There was no report in the pod's answer")
+    try:
+        return base64.b64decode(data)
+    except binascii.Error as err:
+        raise BipError("The report's output could not be read") from err
