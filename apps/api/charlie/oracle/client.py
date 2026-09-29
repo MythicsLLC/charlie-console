@@ -7,6 +7,7 @@ proxies from the environment are ignored; answers are capped in size.
 The password lives only inside the httpx auth object and is never logged.
 """
 
+import json
 import time
 from dataclasses import dataclass
 from types import TracebackType
@@ -36,6 +37,13 @@ class Reply:
     body: bytes
     elapsed_ms: int
 
+    def json(self) -> Any:
+        """The body as JSON, or None when it is not JSON."""
+        try:
+            return json.loads(self.body)
+        except ValueError:
+            return None
+
 
 class OracleClient:
     def __init__(
@@ -62,8 +70,30 @@ class OracleClient:
         return f"OracleClient({self.host!r}, {self.username!r})"
 
     def get(self, path: str, params: dict[str, str] | None = None) -> Reply:
+        return self._send("GET", path, params=params)
+
+    def post_action(self, path: str, body: dict[str, Any], content_type: str) -> Reply:
+        """An Oracle REST custom action: a JSON body with its own media type."""
+        return self._send(
+            "POST",
+            path,
+            content=json.dumps(body).encode(),
+            headers={"Content-Type": content_type},
+        )
+
+    def _send(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: dict[str, str] | None = None,
+        content: bytes | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> Reply:
         started = time.monotonic()
-        with self._http.stream("GET", path, params=params) as response:
+        with self._http.stream(
+            method, path, params=params, content=content, headers=headers
+        ) as response:
             body = bytearray()
             for chunk in response.iter_bytes():
                 body += chunk
