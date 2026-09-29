@@ -30,6 +30,7 @@ from charlie.models.journey import (
     DatFile,
     PodTransformationFile,
 )
+from charlie.models.reports import PodReferenceData, Report, ReportCategory
 from charlie.models.runs import AiModel, CheckStatus, Run, RunKind, RunResult, RunStatus
 from charlie.models.session import AuthSession, UserRevision
 from charlie.models.uploads import FINISHED, ApiCall, Upload, UploadPhase, UploadStatus
@@ -56,9 +57,12 @@ __all__ = [
     "IdentityBase",
     "Pod",
     "PodEnv",
+    "PodReferenceData",
     "PodSecret",
     "PodStatus",
     "PodTransformationFile",
+    "Report",
+    "ReportCategory",
     "Role",
     "Rule",
     "RuleScope",

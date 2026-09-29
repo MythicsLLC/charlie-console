@@ -147,7 +147,12 @@ def execute(
     limits: sandbox.Limits,
     *,
     built_in: bool,
+    references: list[sandbox.Staged] | None = None,
 ) -> Outcome:
+    """Runs the checks. `references` are the reference tables the pod has
+    data for; a rule reading any other reference table is skipped."""
+    references = references or []
+    loaded = {r.table.name for r in references}
     checks: list[Check] = []
     queries: dict[str, str] = {}
     pending: dict[str, Check] = {}
@@ -189,15 +194,15 @@ def execute(
                     sql=rule.sql,
                 )
             )
-        elif verdict.references:
+        elif set(verdict.references) - loaded:
+            missing = sorted(set(verdict.references) - loaded)
             checks.append(
                 Check(
                     rule.name,
                     CheckStatus.skipped,
                     rule.rule_id,
                     message=(
-                        f"Reads {', '.join(verdict.references)}: reference data from the pod "
-                        "isn't loaded yet."
+                        f"Reads {', '.join(missing)}: reference data from the pod isn't loaded yet."
                     ),
                     sql=rule.sql,
                 )
@@ -205,7 +210,8 @@ def execute(
         else:
             queue(Check(rule.name, CheckStatus.passed, rule.rule_id), rule.sql)
 
-    for key, result in sandbox.run(engine, [staging.staged], queries, limits).items():
+    staged = [staging.staged, *references]
+    for key, result in sandbox.run(engine, staged, queries, limits).items():
         check = pending[key]
         if not result.ok:
             check.status, check.message = CheckStatus.error, result.error

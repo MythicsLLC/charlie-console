@@ -74,12 +74,10 @@ class OracleClient:
 
     def post_action(self, path: str, body: dict[str, Any], content_type: str) -> Reply:
         """An Oracle REST custom action: a JSON body with its own media type."""
-        return self._send(
-            "POST",
-            path,
-            content=json.dumps(body).encode(),
-            headers={"Content-Type": content_type},
-        )
+        return self.post(path, json.dumps(body).encode(), content_type)
+
+    def post(self, path: str, content: bytes, content_type: str) -> Reply:
+        return self._send("POST", path, content=content, headers={"Content-Type": content_type})
 
     def _send(
         self,

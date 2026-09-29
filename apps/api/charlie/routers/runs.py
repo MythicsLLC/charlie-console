@@ -31,7 +31,7 @@ from charlie.models import (
 )
 from charlie.routers.journey import _component, _transformed, effective_attributes
 from charlie.schemas.runs import CheckOut, RunOut, RunSummary
-from charlie.services import audit, common_rules, rule_schema, sandbox, validation
+from charlie.services import audit, common_rules, reports, rule_schema, sandbox, validation
 from charlie.services import transform as tx
 from charlie.services.access import require_workspace, workspaces_query
 
@@ -163,6 +163,7 @@ def _execute(
         _rules(db, workspace.id, component.id, schema.staging),
         limits,
         built_in=kind is RunKind.validate,
+        references=reports.references_for(db, workspace.pod_id, schema),
     )
     run.status, run.records, run.findings = outcome.status, outcome.records, outcome.findings
     run.finished_at = datetime.now(UTC)

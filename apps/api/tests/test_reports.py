@@ -1,0 +1,290 @@
+"""Phase 4.4: BI Publisher reports fill a pod's reference tables, and
+Validate runs the rules that read them. The pod answers through
+httpx2.MockTransport with recorded SOAP shapes."""
+
+import base64
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import httpx2 as httpx
+import pytest
+from sqlalchemy.orm import Session
+
+from charlie.config import get_settings
+from charlie.models import Pod, PodEnv, PodStatus, Report, ReportCategory
+from charlie.oracle import bip
+from charlie.oracle.client import OracleClient
+from charlie.routers import reports as reports_router
+from charlie.services import reports, secrets
+from charlie.services.rule_schema import REFERENCE_TABLES
+from charlie.services.secrets import DEV_KEYRING, Keyring
+from tests.conftest import Api
+from tests.test_journey import PERSON_ROWS, Ctx
+from tests.test_runs import transformed
+
+PASSWORD = "Bip-Pässword"
+LEGISLATION = next(t for _, t in REFERENCE_TABLES if t.name == "ref_legislation")
+
+
+@pytest.fixture(autouse=True)
+def files_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    monkeypatch.setenv("FILES_DIR", str(tmp_path / "files"))
+    get_settings.cache_clear()
+    yield tmp_path / "files"
+    get_settings.cache_clear()
+
+
+def envelope(csv_text: str) -> str:
+    data = base64.b64encode(csv_text.encode()).decode()
+    return (
+        '<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope">'
+        '<env:Body><ns2:runReportResponse xmlns:ns2="http://xmlns.oracle.com/oxp/service/v2">'
+        "<ns2:runReportReturn><ns2:reportBytes>" + data + "</ns2:reportBytes>"
+        "<ns2:reportContentType>text/csv</ns2:reportContentType>"
+        "</ns2:runReportReturn></ns2:runReportResponse></env:Body></env:Envelope>"
+    )
+
+
+FAULT = (
+    '<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope"><env:Body>'
+    "<env:Fault><env:Code><env:Value>env:Receiver</env:Value></env:Code>"
+    "<env:Reason><env:Text>oracle.xdo.webservice.exception.OperationFailedException: "
+    "PublicReportService::executeReport failure: Report not found</env:Text></env:Reason>"
+    "</env:Fault></env:Body></env:Envelope>"
+)
+
+
+class FakeBip:
+    def __init__(self, answer: str, status: int = 200) -> None:
+        self.answer, self.status = answer, status
+        self.bodies: list[bytes] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.bodies.append(request.content)
+        return httpx.Response(
+            self.status, text=self.answer, headers={"Content-Type": "application/soap+xml"}
+        )
+
+    def connect(self, pod: Pod, password: str) -> OracleClient:
+        return OracleClient(
+            pod.base_url, pod.service_account, password, transport=httpx.MockTransport(self)
+        )
+
+
+# --------------------------------------------------------------- the call
+def test_run_report_sends_the_path_parameters_and_ws_security() -> None:
+    fake = FakeBip(envelope("A,B\n1,2\n"))
+    client = OracleClient(
+        "https://acme.fa.oraclecloud.com", "SVC", PASSWORD, transport=httpx.MockTransport(fake)
+    )
+    data = bip.run_report(
+        client, "SVC", PASSWORD, "/Custom/Charlie/Legislations.xdo", {"P_ACTIVE": "Y"}
+    )
+    assert data == b"A,B\n1,2\n"
+    sent = fake.bodies[0].decode()
+    assert "<v2:reportAbsolutePath>/Custom/Charlie/Legislations.xdo</v2:reportAbsolutePath>" in sent
+    assert "<v2:attributeFormat>csv</v2:attributeFormat>" in sent
+    assert "<v2:name>P_ACTIVE</v2:name>" in sent and "<v2:item>Y</v2:item>" in sent
+    assert "<wsse:Username>SVC</wsse:Username>" in sent
+
+
+def test_xml_in_values_is_escaped() -> None:
+    fake = FakeBip(envelope("A\n"))
+    client = OracleClient(
+        "https://acme.fa.oraclecloud.com", "SVC", "p<&>", transport=httpx.MockTransport(fake)
+    )
+    bip.run_report(client, "SVC", "p<&>", "/a&b.xdo", {})
+    sent = fake.bodies[0].decode()
+    assert "p&lt;&amp;&gt;" in sent and "/a&amp;b.xdo" in sent
+
+
+@pytest.mark.parametrize(
+    ("answer", "status", "message"),
+    [
+        (FAULT, 500, "Report not found"),
+        ("<html>login</html>", 401, "rejected the service account"),
+        ("not xml", 200, "no report in the pod's answer"),
+    ],
+)
+def test_failures_say_why(answer: str, status: int, message: str) -> None:
+    client = OracleClient(
+        "https://acme.fa.oraclecloud.com",
+        "SVC",
+        PASSWORD,
+        transport=httpx.MockTransport(FakeBip(answer, status)),
+    )
+    with pytest.raises(bip.BipError, match=message):
+        bip.run_report(client, "SVC", PASSWORD, "/x.xdo", {})
+
+
+# ------------------------------------------------------ fitting the table
+def test_headers_match_columns_loosely_and_values_get_their_types() -> None:
+    fitted = reports.fit(
+        LEGISLATION,
+        ["Legislation Code", "NAME", "Active", "Extra"],
+        [
+            ["GB", "United Kingdom", "Y", "x"],
+            ["US", "United States", "N", "y"],
+        ],
+    )
+    assert [c.name for c in fitted.table.columns] == ["legislation_code", "name", "active"]
+    assert fitted.rows == [
+        {"legislation_code": "GB", "name": "United Kingdom", "active": True},
+        {"legislation_code": "US", "name": "United States", "active": False},
+    ]
+
+
+def test_a_missing_column_is_named() -> None:
+    with pytest.raises(reports.ReportError, match="missing: active"):
+        reports.fit(LEGISLATION, ["legislation_code", "name"], [["GB", "UK"]])
+
+
+# ------------------------------------------------------------ end to end
+@pytest.fixture
+def ctx(login: Callable[[str], Api], app_db: Session) -> Ctx:
+    ctx = Ctx(login("admin"))
+    pod = app_db.get(Pod, ctx.workspace["podId"])
+    assert pod is not None
+    pod.env, pod.status, pod.service_account = PodEnv.uat, PodStatus.connected, "SVC_BIP"
+    secrets.store(app_db, Keyring.parse(DEV_KEYRING), pod, PASSWORD, "admin")
+    app_db.commit()
+    return ctx
+
+
+def legislation_report(admin: Api) -> dict[str, Any]:
+    made = admin.send(
+        "POST",
+        "/api/reports",
+        {
+            "name": "Legislations",
+            "catalogPath": "/Custom/Charlie/Legislations.xdo",
+            "category": "lookup",
+            "targetTable": "ref_legislation",
+            "params": {"P_ACTIVE": "Y"},
+        },
+    )
+    assert made.status_code == 201, made.text
+    report: dict[str, Any] = made.json()
+    return report
+
+
+def validate_legislation(api: Api, ctx: Ctx) -> dict[str, Any]:
+    transformed(api, ctx, PERSON_ROWS)
+    run = api.send("POST", f"{ctx.base}/components/{ctx.person}/validate").json()
+    check: dict[str, Any] = next(
+        c for c in run["results"] if c["name"] == "Legislation Code Must Exist"
+    )
+    return check
+
+
+def test_loaded_reference_data_makes_the_rule_run(
+    login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin, analyst = login("admin"), login("user")
+    report = legislation_report(admin)
+    pod_id = ctx.workspace["podId"]
+    assert validate_legislation(analyst, ctx)["status"] == "Skipped"
+
+    fake = FakeBip(envelope("LEGISLATION_CODE,NAME,ACTIVE\nUS,United States,Y\n"))
+    monkeypatch.setattr(reports_router, "connect", fake.connect)
+    loaded = admin.send("POST", f"/api/pods/{pod_id}/reference/{report['id']}")
+    assert loaded.status_code == 200, loaded.text
+    assert loaded.json()["rows"] == 1 and loaded.json()["table"] == "ref_legislation"
+    check = validate_legislation(analyst, ctx)
+    assert check["status"] == "Failed" and check["findings"] == 2  # GB is not a loaded code
+
+    fake.answer = envelope(
+        "LEGISLATION_CODE,NAME,ACTIVE\nGB,United Kingdom,Y\nUS,United States,Y\n"
+    )
+    admin.send("POST", f"/api/pods/{pod_id}/reference/{report['id']}")
+    assert validate_legislation(analyst, ctx)["status"] == "Passed"
+    listed = admin.get(f"/api/pods/{pod_id}/reference").json()
+    assert [(r["table"], r["rows"], r["loadedBy"]) for r in listed] == [
+        ("ref_legislation", 2, "admin")
+    ]
+
+
+def test_a_failed_load_keeps_the_old_data(
+    login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = login("admin")
+    report = legislation_report(admin)
+    pod_id = ctx.workspace["podId"]
+    fake = FakeBip(envelope("LEGISLATION_CODE,NAME,ACTIVE\nGB,UK,Y\n"))
+    monkeypatch.setattr(reports_router, "connect", fake.connect)
+    admin.send("POST", f"/api/pods/{pod_id}/reference/{report['id']}")
+    fake.answer, fake.status = FAULT, 500
+    failed = admin.send("POST", f"/api/pods/{pod_id}/reference/{report['id']}")
+    assert failed.status_code == 409 and "Report not found" in failed.json()["detail"]
+    assert admin.get(f"/api/pods/{pod_id}/reference").json()[0]["rows"] == 1
+
+
+def test_try_previews_without_storing(
+    login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = login("admin")
+    report = legislation_report(admin)
+    monkeypatch.setattr(
+        reports_router,
+        "connect",
+        FakeBip(envelope("LEGISLATION_CODE,NAME,ACTIVE\nGB,UK,Y\n")).connect,
+    )
+    tried = admin.send(
+        "POST", f"/api/reports/{report['id']}/try", {"podId": ctx.workspace["podId"]}
+    ).json()
+    assert tried["columns"] == ["legislation_code", "name", "active"] and tried["rows"] == [
+        ["GB", "UK", "True"]
+    ]
+    assert admin.get(f"/api/pods/{ctx.workspace['podId']}/reference").json() == []
+
+
+def test_who_may_do_what(login: Callable[[str], Api], ctx: Ctx, app_db: Session) -> None:
+    admin, analyst, customer = login("admin"), login("user"), login("acme.customer")
+    report = legislation_report(admin)
+    assert analyst.get("/api/reports").status_code == 200
+    assert (
+        analyst.send(
+            "POST",
+            "/api/reports",
+            {
+                "name": "x",
+                "catalogPath": "/x.xdo",
+                "category": "lookup",
+                "targetTable": "ref_lookup",
+            },
+        ).status_code
+        == 403
+    )
+    assert analyst.send("DELETE", f"/api/reports/{report['id']}").status_code == 403
+    assert customer.get("/api/reports").status_code == 403
+    targets = admin.get("/api/reports/targets").json()
+    assert "ref_legislation" in [t["name"] for t in targets]
+    assert (
+        admin.send(
+            "POST",
+            "/api/reports",
+            {
+                "name": "bad",
+                "catalogPath": "/x.xdo",
+                "category": "lookup",
+                "targetTable": "not_a_table",
+            },
+        ).status_code
+        == 422
+    )
+    assert app_db.get(Report, report["id"]).category is ReportCategory.lookup  # type: ignore[union-attr]
+    edited = admin.send("PATCH", f"/api/reports/{report['id']}", {"params": {}}).json()
+    assert edited["params"] == {}
+    assert admin.send("DELETE", f"/api/reports/{report['id']}").status_code == 204
+
+
+def test_loading_needs_a_ready_pod(login: Callable[[str], Api], ctx: Ctx, app_db: Session) -> None:
+    admin = login("admin")
+    report = legislation_report(admin)
+    pod = app_db.get(Pod, ctx.workspace["podId"])
+    assert pod is not None
+    pod.status = PodStatus.rejected
+    app_db.commit()
+    refused = admin.send("POST", f"/api/pods/{pod.id}/reference/{report['id']}")
+    assert refused.status_code == 409 and refused.json()["detail"].startswith("Test ")

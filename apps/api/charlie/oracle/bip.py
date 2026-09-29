@@ -1,0 +1,88 @@
+"""Running a BI Publisher report on a pod (plan §5.2): SOAP 1.2
+ExternalReportWSSService.runReport, CSV out. The service wants a WS-Security
+UsernameToken in the envelope; the pinned OracleClient also sends Basic auth.
+Answers are parsed with defusedxml: the pod's XML is untrusted input.
+"""
+
+import base64
+import binascii
+from xml.sax.saxutils import escape
+
+import httpx2 as httpx
+from defusedxml import ElementTree
+
+from charlie.oracle.client import OracleClient, OracleError
+from charlie.oracle.net import UnsafeTarget
+
+SERVICE = "/xmlpserver/services/ExternalReportWSSService"
+SOAP = "application/soap+xml; charset=UTF-8"
+
+
+class BipError(Exception):
+    """Why a report could not be run, in a sentence."""
+
+
+def _envelope(username: str, password: str, path: str, params: dict[str, str]) -> bytes:
+    items = "".join(
+        f"<v2:item><v2:name>{escape(name)}</v2:name>"
+        f"<v2:values><v2:item>{escape(str(value))}</v2:item></v2:values></v2:item>"
+        for name, value in params.items()
+    )
+    return (
+        '<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" '
+        'xmlns:v2="http://xmlns.oracle.com/oxp/service/v2">'
+        '<soap:Header><wsse:Security soap:mustUnderstand="1" '
+        'xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd">'
+        f"<wsse:UsernameToken><wsse:Username>{escape(username)}</wsse:Username>"
+        '<wsse:Password Type="http://docs.oasis-open.org/wss/2004/01/'
+        f'oasis-200401-wss-username-token-profile-1.0#PasswordText">{escape(password)}</wsse:Password>'
+        "</wsse:UsernameToken></wsse:Security></soap:Header>"
+        "<soap:Body><v2:runReport><v2:reportRequest>"
+        "<v2:attributeFormat>csv</v2:attributeFormat>"
+        f"<v2:parameterNameValues><v2:listOfParamNameValues>{items}"
+        "</v2:listOfParamNameValues></v2:parameterNameValues>"
+        f"<v2:reportAbsolutePath>{escape(path)}</v2:reportAbsolutePath>"
+        "<v2:sizeOfDataChunkDownload>-1</v2:sizeOfDataChunkDownload>"
+        "</v2:reportRequest><v2:userID></v2:userID><v2:password></v2:password>"
+        "</v2:runReport></soap:Body></soap:Envelope>"
+    ).encode()
+
+
+def _find(root: object, local: str) -> str | None:
+    for element in root.iter():  # type: ignore[attr-defined]
+        if element.tag.rsplit("}", 1)[-1] == local and element.text:
+            return str(element.text).strip()
+    return None
+
+
+def run_report(
+    client: OracleClient, username: str, password: str, path: str, params: dict[str, str]
+) -> bytes:
+    """The report's output (CSV bytes)."""
+    try:
+        reply = client.post(SERVICE, _envelope(username, password, path, params), SOAP)
+    except (UnsafeTarget, OracleError) as err:
+        raise BipError(str(err)) from err
+    except httpx.TimeoutException as err:
+        raise BipError("The pod did not answer in time") from err
+    except httpx.TransportError as err:
+        raise BipError(f"Could not connect to {client.host}") from err
+    if reply.status in (401, 403):
+        raise BipError("The pod rejected the service account for BI Publisher")
+    try:
+        root = ElementTree.fromstring(reply.body)
+    except ElementTree.ParseError:
+        root = None
+    if root is not None:
+        fault = _find(root, "Text") or _find(root, "faultstring")
+        if fault:
+            raise BipError(f"BI Publisher: {fault.rsplit(': ', 1)[-1]}")
+        data = _find(root, "reportBytes")
+        if data:
+            try:
+                return base64.b64decode(data)
+            except binascii.Error as err:
+                raise BipError("The report's output could not be read") from err
+    if reply.status >= 400:
+        raise BipError(f"The pod answered {reply.status}")
+    raise BipError("There was no report in the pod's answer")
