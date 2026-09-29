@@ -17,6 +17,7 @@ from charlie.auth.sessions import end_session, start_session
 from charlie.config import Settings, get_settings
 from charlie.models import AuthSession, Role, User
 from charlie.schemas.auth import AuthConfig, DevLogin, DevUser, Me, Preferences
+from charlie.services.throttle import login_throttle
 
 router = APIRouter(prefix="/api", tags=["auth"])
 
@@ -44,7 +45,7 @@ def auth_config(identity_db: IdentityDb, settings: SettingsDep) -> AuthConfig:
     return AuthConfig(mode="dev", dev_users=[DevUser.model_validate(u) for u in users])
 
 
-@router.post("/auth/dev-login")
+@router.post("/auth/dev-login", dependencies=[Depends(login_throttle)])
 def dev_login(
     body: DevLogin,
     response: Response,
@@ -115,7 +116,7 @@ def _finish_sso(
 PENDING = "Your account is waiting for an administrator to give you access to Mythics."
 
 
-@router.post("/auth/clerk")
+@router.post("/auth/clerk", dependencies=[Depends(login_throttle)])
 def clerk_login(
     response: Response,
     db: Db,

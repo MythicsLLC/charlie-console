@@ -99,6 +99,8 @@ jobs:
             -e "s#^AUTH_MODE=.*#AUTH_MODE=dev#" \
             -e "s#^IDENTITY_DATABASE_URL=.*#IDENTITY_DATABASE_URL=#" \
             .env
+          # The E2E suite signs in ~150 times from one address in minutes.
+          echo 'LOGIN_ATTEMPTS_PER_WINDOW=100000' >> .env
           cp compose.ci.yaml compose.override.yaml
 
       - name: Deploy

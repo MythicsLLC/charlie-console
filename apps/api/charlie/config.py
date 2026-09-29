@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     # opaque tokens stored (hashed) in the database.
     session_secret: str = "change-me-local-only"  # noqa: S105
     session_ttl_hours: int = 12
+    # Sign-in attempts allowed per client address per window (plan §6).
+    login_attempts_per_window: int = 10
+    login_window_seconds: int = 300
     cookie_secure: bool = True
 
     # Where the SPA lives, for post-login redirects.
