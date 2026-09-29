@@ -15,6 +15,7 @@ import {
   useTargets,
   type Preview,
   type Report,
+  type ReportAttributeFormat,
   type ReportCategory,
   type ReportInput,
 } from '../api/reports';
@@ -22,6 +23,7 @@ import { PageState } from '../lib/Loading';
 import { quietly, useRun } from '../lib/useRun';
 
 const CATEGORIES: ReportCategory[] = ['lookup', 'mandatory', 'validation'];
+const ATTRIBUTE_FORMATS: ReportAttributeFormat[] = ['xlsx', 'csv'];
 
 /** "P_ACTIVE=Y, P_BG=Global" <-> {P_ACTIVE: 'Y', P_BG: 'Global'} */
 const paramsText = (params: Record<string, string>) =>
@@ -100,6 +102,7 @@ function ReportForm({ report, onClose }: { report?: Report; onClose: () => void 
     name: report?.name ?? '',
     catalogPath: report?.catalogPath ?? '',
     category: report?.category ?? ('lookup' as ReportCategory),
+    attributeFormat: report?.attributeFormat ?? 'xlsx',
     targetTable: report?.targetTable ?? 'ref_lookup',
     params: paramsText(report?.params ?? {}),
   });
@@ -156,6 +159,16 @@ function ReportForm({ report, onClose }: { report?: Report; onClose: () => void 
           </select>
         </div>
         <div className="form-field">
+          <label htmlFor="rep_format">Attribute format</label>
+          <select id="rep_format" value={form.attributeFormat} onChange={set('attributeFormat')}>
+            {ATTRIBUTE_FORMATS.map((format) => (
+              <option key={format} value={format}>
+                {format.toUpperCase()}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="form-field">
           <label htmlFor="rep_target">Fills</label>
           <select id="rep_target" value={form.targetTable} onChange={set('targetTable')}>
             {targets.data?.map((t) => (
@@ -168,7 +181,8 @@ function ReportForm({ report, onClose }: { report?: Report; onClose: () => void 
           <input id="rep_params" value={form.params} onChange={set('params')} placeholder="P_ACTIVE=Y, P_BG=Global" />
           {target && (
             <span className="field-hint">
-              Its CSV must have the columns <span className="mono">{target.columns.map((c) => c.name).join(', ')}</span>{' '}
+              Its {form.attributeFormat.toUpperCase()} must have the columns{' '}
+              <span className="mono">{target.columns.map((c) => c.name).join(', ')}</span>{' '}
               (case and spaces don&apos;t matter; extra columns are ignored).
             </span>
           )}

@@ -30,6 +30,7 @@ class Report(AppBase):
     category: Mapped[ReportCategory] = mapped_column(
         Enum(ReportCategory, name="report_category", values_callable=lambda e: [m.value for m in e])
     )
+    attribute_format: Mapped[str] = mapped_column(String(8), default="xlsx", server_default="xlsx")
     target_table: Mapped[str] = mapped_column(String(60))
     params: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
     created_by: Mapped[str] = mapped_column(String(120))

@@ -1,7 +1,7 @@
 """The Report Library and pods' reference data (Phase 4.4)."""
 
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import Field, StringConstraints, field_validator
 
@@ -25,6 +25,7 @@ class ReportIn(ApiModel):
     name: Name
     catalog_path: Path
     category: ReportCategory
+    attribute_format: Literal["xlsx", "csv"] = "xlsx"
     target_table: str
     params: dict[str, str] = Field(default_factory=dict)
 
@@ -35,6 +36,7 @@ class ReportPatch(ApiModel):
     name: Name | None = None
     catalog_path: Path | None = None
     category: ReportCategory | None = None
+    attribute_format: Literal["xlsx", "csv"] | None = None
     target_table: str | None = None
     params: dict[str, str] | None = None
 
@@ -46,6 +48,7 @@ class ReportOut(ApiModel):
     name: str
     catalog_path: str
     category: ReportCategory
+    attribute_format: Literal["xlsx", "csv"]
     target_table: str
     params: dict[str, Any]
     created_by: str

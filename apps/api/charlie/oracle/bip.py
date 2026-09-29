@@ -1,5 +1,5 @@
 """Running a BI Publisher report on a pod (plan §5.2): SOAP 1.2
-ExternalReportWSSService.runReport, CSV out. The service wants a WS-Security
+ExternalReportWSSService.runReport, XLSX out. The service wants a WS-Security
 UsernameToken in the envelope; the pinned OracleClient also sends Basic auth.
 Answers are parsed with defusedxml: the pod's XML is untrusted input.
 """
@@ -24,7 +24,9 @@ class BipError(Exception):
     """Why a report could not be run, in a sentence."""
 
 
-def _envelope(username: str, password: str, path: str, params: dict[str, str]) -> bytes:
+def _envelope(
+    username: str, password: str, path: str, params: dict[str, str], attribute_format: str
+) -> bytes:
     items = "".join(
         f"<v2:item><v2:name>{escape(name)}</v2:name>"
         f"<v2:values><v2:item>{escape(str(value))}</v2:item></v2:values></v2:item>"
@@ -40,7 +42,7 @@ def _envelope(username: str, password: str, path: str, params: dict[str, str]) -
         f'oasis-200401-wss-username-token-profile-1.0#PasswordText">{escape(password)}</wsse:Password>'
         "</wsse:UsernameToken></wsse:Security></soap:Header>"
         "<soap:Body><v2:runReport><v2:reportRequest>"
-        "<v2:attributeFormat>csv</v2:attributeFormat>"
+        f"<v2:attributeFormat>{attribute_format}</v2:attributeFormat>"
         f"<v2:parameterNameValues><v2:listOfParamNameValues>{items}"
         "</v2:listOfParamNameValues></v2:parameterNameValues>"
         f"<v2:reportAbsolutePath>{escape(path)}</v2:reportAbsolutePath>"
@@ -116,10 +118,17 @@ def list_folder(
 
 
 def run_report(
-    client: OracleClient, username: str, password: str, path: str, params: dict[str, str]
+    client: OracleClient,
+    username: str,
+    password: str,
+    path: str,
+    params: dict[str, str],
+    attribute_format: str = "xlsx",
 ) -> bytes:
-    """The report's output (CSV bytes)."""
-    root = _post(client, SERVICE, _envelope(username, password, path, params))
+    """The report's output bytes in the requested format."""
+    if attribute_format not in ("xlsx", "csv"):
+        raise BipError(f"Unsupported report attribute format: {attribute_format}")
+    root = _post(client, SERVICE, _envelope(username, password, path, params, attribute_format))
     data = _find(root, "reportBytes")
     if not data:
         raise BipError("There was no report in the pod's answer")

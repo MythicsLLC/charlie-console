@@ -3,12 +3,14 @@ Validate runs the rules that read them. The pod answers through
 httpx2.MockTransport with recorded SOAP shapes."""
 
 import base64
+import io
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import httpx2 as httpx
 import pytest
+from openpyxl import Workbook
 from sqlalchemy.orm import Session
 
 from charlie.config import get_settings
@@ -25,6 +27,7 @@ from tests.test_runs import transformed
 
 PASSWORD = "Bip-Pässword"
 LEGISLATION = next(t for _, t in REFERENCE_TABLES if t.name == "ref_legislation")
+XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
 @pytest.fixture(autouse=True)
@@ -35,13 +38,24 @@ def files_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]
     get_settings.cache_clear()
 
 
-def envelope(csv_text: str) -> str:
-    data = base64.b64encode(csv_text.encode()).decode()
+def xlsx_bytes(headers: list[str], rows: list[list[Any]]) -> bytes:
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.append(headers)
+    for row in rows:
+        sheet.append(row)
+    output = io.BytesIO()
+    workbook.save(output)
+    return output.getvalue()
+
+
+def envelope(data: bytes, content_type: str = XLSX_CONTENT_TYPE) -> str:
+    encoded = base64.b64encode(data).decode()
     return (
         '<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope">'
         '<env:Body><ns2:runReportResponse xmlns:ns2="http://xmlns.oracle.com/oxp/service/v2">'
-        "<ns2:runReportReturn><ns2:reportBytes>" + data + "</ns2:reportBytes>"
-        "<ns2:reportContentType>text/csv</ns2:reportContentType>"
+        "<ns2:runReportReturn><ns2:reportBytes>" + encoded + "</ns2:reportBytes>"
+        f"<ns2:reportContentType>{content_type}</ns2:reportContentType>"
         "</ns2:runReportReturn></ns2:runReportResponse></env:Body></env:Envelope>"
     )
 
@@ -74,23 +88,33 @@ class FakeBip:
 
 # --------------------------------------------------------------- the call
 def test_run_report_sends_the_path_parameters_and_ws_security() -> None:
-    fake = FakeBip(envelope("A,B\n1,2\n"))
+    data_bytes = xlsx_bytes(["A", "B"], [[1, 2]])
+    fake = FakeBip(envelope(data_bytes))
     client = OracleClient(
         "https://acme.fa.oraclecloud.com", "SVC", PASSWORD, transport=httpx.MockTransport(fake)
     )
     data = bip.run_report(
         client, "SVC", PASSWORD, "/Custom/Charlie/Legislations.xdo", {"P_ACTIVE": "Y"}
     )
-    assert data == b"A,B\n1,2\n"
+    assert data == data_bytes
     sent = fake.bodies[0].decode()
     assert "<v2:reportAbsolutePath>/Custom/Charlie/Legislations.xdo</v2:reportAbsolutePath>" in sent
-    assert "<v2:attributeFormat>csv</v2:attributeFormat>" in sent
+    assert "<v2:attributeFormat>xlsx</v2:attributeFormat>" in sent
     assert "<v2:name>P_ACTIVE</v2:name>" in sent and "<v2:item>Y</v2:item>" in sent
     assert "<wsse:Username>SVC</wsse:Username>" in sent
 
 
+def test_run_report_uses_the_selected_attribute_format() -> None:
+    fake = FakeBip(envelope(b"A,B\n1,2\n", "text/csv"))
+    client = OracleClient(
+        "https://acme.fa.oraclecloud.com", "SVC", PASSWORD, transport=httpx.MockTransport(fake)
+    )
+    bip.run_report(client, "SVC", PASSWORD, "/x.xdo", {}, "csv")
+    assert "<v2:attributeFormat>csv</v2:attributeFormat>" in fake.bodies[0].decode()
+
+
 def test_xml_in_values_is_escaped() -> None:
-    fake = FakeBip(envelope("A\n"))
+    fake = FakeBip(envelope(xlsx_bytes(["A"], [])))
     client = OracleClient(
         "https://acme.fa.oraclecloud.com", "SVC", "p<&>", transport=httpx.MockTransport(fake)
     )
@@ -152,17 +176,20 @@ def ctx(login: Callable[[str], Api], app_db: Session) -> Ctx:
     return ctx
 
 
-def legislation_report(admin: Api) -> dict[str, Any]:
+def legislation_report(admin: Api, attribute_format: str | None = None) -> dict[str, Any]:
+    body: dict[str, Any] = {
+        "name": "Legislations",
+        "catalogPath": "/Custom/Charlie/Legislations.xdo",
+        "category": "lookup",
+        "targetTable": "ref_legislation",
+        "params": {"P_ACTIVE": "Y"},
+    }
+    if attribute_format is not None:
+        body["attributeFormat"] = attribute_format
     made = admin.send(
         "POST",
         "/api/reports",
-        {
-            "name": "Legislations",
-            "catalogPath": "/Custom/Charlie/Legislations.xdo",
-            "category": "lookup",
-            "targetTable": "ref_legislation",
-            "params": {"P_ACTIVE": "Y"},
-        },
+        body,
     )
     assert made.status_code == 201, made.text
     report: dict[str, Any] = made.json()
@@ -186,7 +213,9 @@ def test_loaded_reference_data_makes_the_rule_run(
     pod_id = ctx.workspace["podId"]
     assert validate_legislation(analyst, ctx)["status"] == "Skipped"
 
-    fake = FakeBip(envelope("LEGISLATION_CODE,NAME,ACTIVE\nUS,United States,Y\n"))
+    fake = FakeBip(
+        envelope(xlsx_bytes(["LEGISLATION_CODE", "NAME", "ACTIVE"], [["US", "United States", "Y"]]))
+    )
     monkeypatch.setattr(reports_router, "connect", fake.connect)
     loaded = admin.send("POST", f"/api/pods/{pod_id}/reference/{report['id']}")
     assert loaded.status_code == 200, loaded.text
@@ -195,7 +224,10 @@ def test_loaded_reference_data_makes_the_rule_run(
     assert check["status"] == "Failed" and check["findings"] == 2  # GB is not a loaded code
 
     fake.answer = envelope(
-        "LEGISLATION_CODE,NAME,ACTIVE\nGB,United Kingdom,Y\nUS,United States,Y\n"
+        xlsx_bytes(
+            ["LEGISLATION_CODE", "NAME", "ACTIVE"],
+            [["GB", "United Kingdom", "Y"], ["US", "United States", "Y"]],
+        )
     )
     admin.send("POST", f"/api/pods/{pod_id}/reference/{report['id']}")
     assert validate_legislation(analyst, ctx)["status"] == "Passed"
@@ -205,13 +237,30 @@ def test_loaded_reference_data_makes_the_rule_run(
     ]
 
 
+def test_csv_format_is_saved_sent_and_parsed(
+    login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = login("admin")
+    report = legislation_report(admin, "csv")
+    assert report["attributeFormat"] == "csv"
+    fake = FakeBip(envelope(b"LEGISLATION_CODE,NAME,ACTIVE\nGB,UK,Y\n", "text/csv"))
+    monkeypatch.setattr(reports_router, "connect", fake.connect)
+
+    loaded = admin.send("POST", f"/api/pods/{ctx.workspace['podId']}/reference/{report['id']}")
+
+    assert loaded.status_code == 200, loaded.text
+    assert loaded.json()["rows"] == 1
+    assert "<v2:attributeFormat>csv</v2:attributeFormat>" in fake.bodies[0].decode()
+
+
 def test_a_failed_load_keeps_the_old_data(
     login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     admin = login("admin")
     report = legislation_report(admin)
     pod_id = ctx.workspace["podId"]
-    fake = FakeBip(envelope("LEGISLATION_CODE,NAME,ACTIVE\nGB,UK,Y\n"))
+    data = xlsx_bytes(["LEGISLATION_CODE", "NAME", "ACTIVE"], [["GB", "UK", "Y"]])
+    fake = FakeBip(envelope(data))
     monkeypatch.setattr(reports_router, "connect", fake.connect)
     admin.send("POST", f"/api/pods/{pod_id}/reference/{report['id']}")
     fake.answer, fake.status = FAULT, 500
@@ -228,7 +277,9 @@ def test_try_previews_without_storing(
     monkeypatch.setattr(
         reports_router,
         "connect",
-        FakeBip(envelope("LEGISLATION_CODE,NAME,ACTIVE\nGB,UK,Y\n")).connect,
+        FakeBip(
+            envelope(xlsx_bytes(["LEGISLATION_CODE", "NAME", "ACTIVE"], [["GB", "UK", "Y"]]))
+        ).connect,
     )
     tried = admin.send(
         "POST", f"/api/reports/{report['id']}/try", {"podId": ctx.workspace["podId"]}

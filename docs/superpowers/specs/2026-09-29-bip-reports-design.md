@@ -15,8 +15,8 @@ stages the rows each pod returned.
 | Question | Decision |
 | --- | --- |
 | Which reports | Data-driven: no report paths are built in. Each library entry names the catalog path (`/Custom/Charlie/Lookups.xdo`), the reference table it fills, and fixed parameters. |
-| Call | SOAP 1.2 `ExternalReportWSSService.runReport`, `attributeFormat=csv`, WS-Security UsernameToken over HTTPS (plus Basic), through the pinned `OracleClient`. |
-| Shape | The CSV's header row is matched to the target table's columns (case, spaces and underscores ignored). A missing column fails the load and names it; extra columns are ignored. Values are converted to the column's type. |
+| Call | SOAP 1.2 `ExternalReportWSSService.runReport`, with the report's saved `attributeFormat` (`xlsx` by default, or `csv`), WS-Security UsernameToken over HTTPS (plus Basic), through the pinned `OracleClient`. |
+| Shape | XLSX uses the first worksheet; CSV uses its first row. The header is matched to the target table's columns (case, spaces and underscores ignored). A missing column fails the load and names it; extra columns are ignored. Values are converted to the column's type. |
 | Storage | `pod_reference_data` (one row per pod and table: columns, rows, count, who, when). Loading again replaces it. Capped at 200 000 rows. |
 | Who | Report Library: administrators edit, analysts read. Loading: administrators, and analysts allowed to load from that pod (existing `can_load`). |
 | Gates | The pod needs a password and a Connected Test (as for pushing). |

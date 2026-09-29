@@ -6,12 +6,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './client';
 
 export type ReportCategory = 'lookup' | 'mandatory' | 'validation';
+export type ReportAttributeFormat = 'xlsx' | 'csv';
 
 export interface Report {
   id: number;
   name: string;
   catalogPath: string;
   category: ReportCategory;
+  attributeFormat: ReportAttributeFormat;
   targetTable: string;
   params: Record<string, string>;
   createdBy: string;

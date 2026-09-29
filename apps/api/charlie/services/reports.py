@@ -1,6 +1,6 @@
 """Reference data from BI Publisher (Phase 4.4): run a library report on a
-pod, fit its CSV to the reference table it fills, keep the rows per pod, and
-stage them for Validate so rules that read ref_*/hcm_* tables really run.
+pod, fit its XLSX output to the reference table it fills, keep the rows per
+pod, and stage them for Validate so rules that read ref_*/hcm_* tables run.
 """
 
 import csv
@@ -11,7 +11,10 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
+from zipfile import BadZipFile
 
+from openpyxl import load_workbook
+from openpyxl.utils.exceptions import InvalidFileException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -87,9 +90,29 @@ def fit(table: Table, headers: list[str], rows: list[list[str]]) -> Fitted:
     return Fitted(table, out)
 
 
+def parse_xlsx(data: bytes) -> tuple[list[str], list[list[str]]]:
+    try:
+        workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    except (BadZipFile, EOFError, InvalidFileException, OSError, ValueError) as err:
+        raise ReportError("The report did not return a readable XLSX workbook") from err
+    try:
+        if not workbook.worksheets:
+            raise ReportError("The report returned nothing")
+        rows = [
+            ["" if value is None else str(value) for value in row]
+            for row in workbook.worksheets[0].iter_rows(values_only=True)
+        ]
+    finally:
+        workbook.close()
+    rows = [row for row in rows if any(cell.strip() for cell in row)]
+    if not rows:
+        raise ReportError("The report returned nothing")
+    return rows[0], rows[1:]
+
+
 def parse_csv(data: bytes) -> tuple[list[str], list[list[str]]]:
     text = data.decode("utf-8-sig", errors="replace")
-    rows = [r for r in csv.reader(io.StringIO(text)) if any(cell.strip() for cell in r)]
+    rows = [row for row in csv.reader(io.StringIO(text)) if any(cell.strip() for cell in row)]
     if not rows:
         raise ReportError("The report returned nothing")
     return rows[0], rows[1:]
@@ -136,11 +159,17 @@ def fetch(settings: Settings, pod: Pod, report: Report, connect: Connect) -> Fit
     try:
         with connect(pod, password) as client:
             data = bip.run_report(
-                client, pod.service_account, password, report.catalog_path, params
+                client,
+                pod.service_account,
+                password,
+                report.catalog_path,
+                params,
+                report.attribute_format,
             )
     except bip.BipError as err:
         raise ReportError(str(err)) from err
-    return fit(table, *parse_csv(data))
+    parsed = parse_xlsx(data) if report.attribute_format == "xlsx" else parse_csv(data)
+    return fit(table, *parsed)
 
 
 def load(
