@@ -6,8 +6,8 @@ import { Badge, cx, EmptyNote, PageHeader, Panel, PanelHeader } from '@charlie/u
 import { useState } from 'react';
 
 import { uploadsCsvUrl, useDashboard } from '../api/audit';
-import { UploadModal } from '../features/uploads/UploadModal';
-import { UploadsTable } from '../features/uploads/UploadsTable';
+import { UploadModal } from '../features/pushes/UploadModal';
+import { UploadsTable } from '../features/pushes/UploadsTable';
 import { plural, relTime } from '../lib/format';
 import { PageState } from '../lib/Loading';
 

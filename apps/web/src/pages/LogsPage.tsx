@@ -8,7 +8,7 @@ import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
 
 import { useLogs, type ApiCall } from '../api/uploads';
-import { UploadModal } from '../features/uploads/UploadModal';
+import { UploadModal } from '../features/pushes/UploadModal';
 import { plural } from '../lib/format';
 import { PageState } from '../lib/Loading';
 

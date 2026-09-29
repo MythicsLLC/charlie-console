@@ -7,8 +7,8 @@ import { useMemo, useState } from 'react';
 import { eventsCsvUrl, uploadsCsvUrl, useAllUploads, useAuditEvents, type EventFilter } from '../api/audit';
 import { useSignedIn } from '../api/auth';
 import type { UploadStatus } from '../api/uploads';
-import { UploadModal } from '../features/uploads/UploadModal';
-import { UploadsTable } from '../features/uploads/UploadsTable';
+import { UploadModal } from '../features/pushes/UploadModal';
+import { UploadsTable } from '../features/pushes/UploadsTable';
 import { PageState } from '../lib/Loading';
 
 const STATUSES: Array<[UploadStatus | null, string]> = [
