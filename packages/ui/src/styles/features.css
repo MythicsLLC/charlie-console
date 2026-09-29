@@ -1276,6 +1276,17 @@ button.wizard-step:focus-visible {
   color: var(--text);
   font-size: 12.5px;
 }
+/* A select in a toolbar looks like its inputs (unstyled, phone browsers draw
+ * it grey in the dark theme, below 4.5:1). */
+.cloud-toolbar select {
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+}
 .cloud-toolbar .count {
   font-size: 12px;
   color: var(--text-secondary);
