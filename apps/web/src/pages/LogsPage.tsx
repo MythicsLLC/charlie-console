@@ -3,12 +3,12 @@
  * answered, newest first. /logs/:uploadId shows one upload's calls. Clicking a
  * row opens that upload's live status. */
 
-import { Button, cx, EmptyNote, Modal, PageHeader, Panel, TableWrap } from '@charlie/ui';
+import { cx, PageHeader, Panel, TableWrap } from '@charlie/ui';
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
 
-import { useLogs, useUpload, type ApiCall } from '../api/uploads';
-import { StatusPanel } from '../features/journey/PushDialog';
+import { useLogs, type ApiCall } from '../api/uploads';
+import { UploadModal } from '../features/uploads/UploadModal';
 import { plural } from '../lib/format';
 import { PageState } from '../lib/Loading';
 
@@ -16,29 +16,6 @@ const HCM_PREFIX = '/hcmRestApi/resources/11.13.18.05';
 const METHODS = ['all', 'POST', 'GET'] as const;
 
 const isError = (c: ApiCall) => c.status === null || c.status >= 400;
-
-function UploadModal({ id, onClose }: { id: number; onClose: () => void }) {
-  const upload = useUpload(id);
-  return (
-    <Modal
-      open
-      onOpenChange={(open) => !open && onClose()}
-      title={`Upload #${id}`}
-      size="large"
-      foot={
-        <Button variant="primary" onClick={onClose}>
-          Close
-        </Button>
-      }
-    >
-      {upload.data ? (
-        <StatusPanel upload={upload.data} logLink={false} />
-      ) : (
-        <EmptyNote>{upload.error ? upload.error.message : 'Asking the server for the latest status…'}</EmptyNote>
-      )}
-    </Modal>
-  );
-}
 
 export function LogsPage() {
   const { uploadId: param } = useParams();

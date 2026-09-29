@@ -7,6 +7,8 @@ import { Navigate, Outlet, useParams, type RouteObject } from 'react-router';
 
 import { useMe, useSignedIn } from '../api/auth';
 import { AiPage } from '../pages/AiPage';
+import { AuditPage } from '../pages/AuditPage';
+import { DashboardPage } from '../pages/DashboardPage';
 import { HdlLibraryPage } from '../pages/HdlLibraryPage';
 import { LoginPage } from '../pages/LoginPage';
 import { LogsPage } from '../pages/LogsPage';
@@ -34,6 +36,8 @@ const BUILT: Record<string, ComponentType> = {
   ai: AiPage,
   logs: LogsPage,
   reports: ReportsPage,
+  audit: AuditPage,
+  dashboard: DashboardPage,
 };
 
 /** Detail routes built so far (an opened workspace); the rest are placeholders. */

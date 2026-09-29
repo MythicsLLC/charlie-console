@@ -2739,3 +2739,26 @@ button.wizard-step:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+
+/* Customer dashboard: a pod card is also the filter (mockup components.css). */
+button.dash-pod {
+  text-align: left;
+  width: 100%;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+button.dash-pod:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-md);
+}
+.dash-pod.is-focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.dash-pod.is-dim {
+  opacity: 0.55;
+}
+.dash-pods {
+  margin-bottom: 16px;
+}
