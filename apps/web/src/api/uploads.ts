@@ -116,9 +116,12 @@ export function useUploadActions(ws: number, bo: number) {
   };
 }
 
+/** Calls made to pods, newest first; refreshed every few seconds so a push
+ *  in flight shows up as it happens. */
 export const useLogs = (errorsOnly: boolean, uploadId: number | null) =>
   useQuery({
     queryKey: uploadKeys.logs(errorsOnly, uploadId),
+    refetchInterval: 5000,
     queryFn: () => {
       const params = new URLSearchParams();
       if (errorsOnly) params.set('errorsOnly', 'true');

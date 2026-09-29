@@ -2669,3 +2669,35 @@ button.wizard-step:focus-visible {
 .log-errors {
   border: none;
 }
+
+/* Segmented toggle (Logs: method; mockup components.css). */
+.view-toggle {
+  display: inline-flex;
+  background: var(--surface-2);
+  border-radius: 9px;
+  padding: 3px;
+  gap: 2px;
+}
+.view-opt {
+  border: 0;
+  background: none;
+  padding: 5px 12px;
+  border-radius: 7px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.view-opt:hover {
+  color: var(--text);
+}
+.view-opt.active {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+.view-opt:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

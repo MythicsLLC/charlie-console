@@ -169,3 +169,29 @@ test('the push dialog says why Start upload is blocked', async ({ page }) => {
   await dialog.getByRole('button', { name: 'Close' }).last().click();
   await expect(dialog).toBeHidden();
 });
+
+// -------------------------------------------------------------- Logs page
+test('the Logs page lists calls to pods, and filters them', async ({ page }) => {
+  await signIn(page, 'analyst');
+  await page.goto('/logs');
+  await expect(page.getByRole('heading', { name: 'Logs', level: 1 })).toBeVisible();
+  const table = page.getByRole('region', { name: 'Calls made to pods' });
+  await expect(table.getByRole('columnheader', { name: 'Endpoint' })).toBeVisible();
+  // Nothing is pushed in the CI stack, so the table explains itself.
+  await expect(table).toContainText(/No calls yet|newest first/);
+
+  const errors = page.getByRole('button', { name: /^Errors only/ });
+  await expect(errors).toHaveAttribute('aria-pressed', 'false');
+  await errors.click();
+  await expect(errors).toHaveAttribute('aria-pressed', 'true');
+  const post = page.getByRole('button', { name: 'POST', exact: true });
+  await post.click();
+  await expect(post).toHaveAttribute('aria-pressed', 'true');
+
+  // One upload's calls, with a way back to all of them.
+  await page.goto('/logs/987654');
+  const scope = page.getByRole('link', { name: /Upload #987654/ });
+  await expect(scope).toBeVisible();
+  await scope.click();
+  await expect(page).toHaveURL(/\/logs$/);
+});

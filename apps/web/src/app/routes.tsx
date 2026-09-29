@@ -9,6 +9,7 @@ import { useMe, useSignedIn } from '../api/auth';
 import { AiPage } from '../pages/AiPage';
 import { HdlLibraryPage } from '../pages/HdlLibraryPage';
 import { LoginPage } from '../pages/LoginPage';
+import { LogsPage } from '../pages/LogsPage';
 import { OverviewPage } from '../pages/OverviewPage';
 import { PlaceholderPage } from '../pages/PlaceholderPage';
 import { PodsPage } from '../pages/PodsPage';
@@ -30,11 +31,13 @@ const BUILT: Record<string, ComponentType> = {
   rules: RulesPage,
   runs: RunsPage,
   ai: AiPage,
+  logs: LogsPage,
 };
 
 /** Detail routes built so far (an opened workspace); the rest are placeholders. */
 const DETAIL_BUILT: Record<string, ComponentType> = {
   workspaces: WorkspaceDetailPage,
+  logs: LogsPage,
 };
 
 /** Extra path segments a page accepts, per §B3. */
