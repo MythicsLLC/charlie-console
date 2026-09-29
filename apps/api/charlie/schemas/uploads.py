@@ -10,6 +10,10 @@ class UploadIn(ApiModel):
     business_object_id: int
 
 
+class PushGate(ApiModel):
+    blocked_reason: str | None
+
+
 class UploadStep(ApiModel):
     key: str
     label: str

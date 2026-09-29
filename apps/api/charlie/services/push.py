@@ -87,26 +87,23 @@ def _pod_problem(settings: Settings, pod: Pod | None) -> str | None:
     return None
 
 
-def start(
-    db: Session,
-    settings: Settings,
-    started_by: str,
-    workspace: Workspace,
-    bo_id: int,
-    now: datetime | None = None,
-) -> Upload:
-    now = now or utcnow()
+def check(
+    db: Session, settings: Settings, workspace: Workspace, bo_id: int
+) -> tuple[str | None, DatFile | None]:
+    """Why a push of this business object can't start now (None if it can),
+    and the file it would send. The web asks this before offering Start."""
     pod = workspace.pod
     problem = _pod_problem(settings, pod)
     if problem:
-        raise Blocked(problem)
+        return problem, None
     dat = dat_files.latest(db, workspace.id, bo_id)
     if dat is None:
-        raise Blocked("Generate the .dat first")
+        return "Generate the .dat first", None
     stale = dat_files.stale_components(db, dat)
     if stale:
-        raise Blocked(
-            f"{dat.file_name} is out of date ({', '.join(stale)} changed): generate it again"
+        return (
+            f"{dat.file_name} is out of date ({', '.join(stale)} changed): generate it again",
+            dat,
         )
     active = db.scalar(
         select(Upload.id).where(
@@ -117,12 +114,27 @@ def start(
         )
     )
     if active:
-        raise Blocked(f"{dat.file_name} is already being pushed to {pod.name}")
+        return f"{dat.file_name} is already being pushed to {pod.name}", dat
+    return None, dat
+
+
+def start(
+    db: Session,
+    settings: Settings,
+    started_by: str,
+    workspace: Workspace,
+    bo_id: int,
+    now: datetime | None = None,
+) -> Upload:
+    now = now or utcnow()
+    problem, dat = check(db, settings, workspace, bo_id)
+    if problem or dat is None:
+        raise Blocked(problem or "Generate the .dat first")
     upload = Upload(
         workspace_id=workspace.id,
         business_object_id=bo_id,
         dat_file_id=dat.id,
-        pod_id=pod.id,
+        pod_id=workspace.pod.id,
         file_name=dat.file_name,
         status=UploadStatus.queued,
         phase=UploadPhase.ucm,

@@ -149,3 +149,16 @@ def test_logs_list_every_call_newest_first_without_secrets(
     assert len(one) == 4
     text = str(logs)
     assert PASSWORD not in text and "METADATA" not in text
+
+
+def test_the_gate_can_be_asked_without_starting_anything(
+    ready: dict[str, Any], app_db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    analyst: Api = ready["analyst"]
+    query = "/api/uploads/gate?workspaceId={workspaceId}&businessObjectId={businessObjectId}"
+    path = query.format(**ready["body"])
+    assert analyst.get(path).json() == {"blockedReason": None}
+    monkeypatch.setattr(ON, "hdl_push_enabled", False)
+    reason = analyst.get(path).json()["blockedReason"]
+    assert "turned off on this server" in reason
+    assert app_db.scalars(select(Upload)).all() == []

@@ -24,7 +24,7 @@ from charlie.models import (
     Workspace,
 )
 from charlie.models.base import utcnow
-from charlie.schemas.uploads import ApiCallOut, UploadIn, UploadOut
+from charlie.schemas.uploads import ApiCallOut, PushGate, UploadIn, UploadOut
 from charlie.services import audit, push
 from charlie.services.access import require_workspace, workspaces_query
 from charlie.services.dat_files import aware
@@ -115,6 +115,20 @@ def list_uploads(
         query = query.where(Upload.business_object_id == business_object_id)
     rows = db.scalars(query.order_by(Upload.started_at.desc(), Upload.id.desc()).limit(LIST_LIMIT))
     return [_out(db, u) for u in rows]
+
+
+@router.get("/uploads/gate")
+def gate(
+    db: Db,
+    user: StaffUser,
+    settings: SettingsDep,
+    workspace_id: Annotated[int, Query(alias="workspaceId")],
+    business_object_id: Annotated[int, Query(alias="businessObjectId")],
+) -> PushGate:
+    """Whether Start upload would be accepted now, and if not, why. Nothing starts."""
+    workspace = require_workspace(db, user, workspace_id)
+    problem, _ = push.check(db, settings, workspace, business_object_id)
+    return PushGate(blocked_reason=problem)
 
 
 @router.get("/uploads/{upload_id}")
