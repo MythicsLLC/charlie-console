@@ -13,6 +13,7 @@ import { LogsPage } from '../pages/LogsPage';
 import { OverviewPage } from '../pages/OverviewPage';
 import { PlaceholderPage } from '../pages/PlaceholderPage';
 import { PodsPage } from '../pages/PodsPage';
+import { ReportsPage } from '../pages/ReportsPage';
 import { RulesPage } from '../pages/RulesPage';
 import { RunsPage } from '../pages/RunsPage';
 import { UsersPage } from '../pages/UsersPage';
@@ -32,6 +33,7 @@ const BUILT: Record<string, ComponentType> = {
   runs: RunsPage,
   ai: AiPage,
   logs: LogsPage,
+  reports: ReportsPage,
 };
 
 /** Detail routes built so far (an opened workspace); the rest are placeholders. */

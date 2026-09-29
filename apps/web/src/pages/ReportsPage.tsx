@@ -1,0 +1,288 @@
+/* Report Library (Phase 4.4): the BI Publisher reports pods load reference
+ * data from. Administrators add, edit, try and delete; analysts read. Each
+ * report names the reference table it fills; its output must have that
+ * table's columns. */
+
+import { Button, ConfirmModal, EmptyNote, Modal, PageHeader, Panel, TableWrap } from '@charlie/ui';
+import { useState, type FormEvent } from 'react';
+
+import { useSignedIn } from '../api/auth';
+import { usePods } from '../api/core';
+import {
+  useReportActions,
+  useReports,
+  useTargets,
+  type Preview,
+  type Report,
+  type ReportCategory,
+  type ReportInput,
+} from '../api/reports';
+import { PageState } from '../lib/Loading';
+import { quietly, useRun } from '../lib/useRun';
+
+const CATEGORIES: ReportCategory[] = ['lookup', 'mandatory', 'validation'];
+
+/** "P_ACTIVE=Y, P_BG=Global" <-> {P_ACTIVE: 'Y', P_BG: 'Global'} */
+const paramsText = (params: Record<string, string>) =>
+  Object.entries(params)
+    .map(([k, v]) => `${k}=${v}`)
+    .join(', ');
+const parseParams = (text: string): Record<string, string> =>
+  Object.fromEntries(
+    text
+      .split(',')
+      .map((pair) => pair.split('='))
+      .filter(([k]) => k?.trim())
+      .map(([k, ...v]) => [k!.trim(), v.join('=').trim()]),
+  );
+
+function ReportForm({ report, onClose }: { report?: Report; onClose: () => void }) {
+  const targets = useTargets();
+  const { save } = useReportActions();
+  const run = useRun();
+  const [form, setForm] = useState({
+    name: report?.name ?? '',
+    catalogPath: report?.catalogPath ?? '',
+    category: report?.category ?? ('lookup' as ReportCategory),
+    targetTable: report?.targetTable ?? 'ref_lookup',
+    params: paramsText(report?.params ?? {}),
+  });
+  const set = (field: keyof typeof form) => (e: { target: { value: string } }) =>
+    setForm({ ...form, [field]: e.target.value });
+  const target = targets.data?.find((t) => t.name === form.targetTable);
+  const title = report ? `Edit ${report.name}` : 'Add report';
+
+  function submit(event?: FormEvent) {
+    event?.preventDefault();
+    const body: ReportInput & { id?: number } = { ...form, params: parseParams(form.params), id: report?.id };
+    quietly(run(() => save.mutateAsync(body), report ? `Saved ${form.name}` : `Added ${form.name}`).then(onClose));
+  }
+
+  return (
+    <Modal
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={title}
+      foot={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={() => submit()} disabled={save.isPending}>
+            {report ? 'Save report' : 'Add report'}
+          </Button>
+        </>
+      }
+    >
+      <form className="form-grid" onSubmit={submit}>
+        <div className="form-field full">
+          <label htmlFor="rep_name">Name</label>
+          <input id="rep_name" value={form.name} onChange={set('name')} placeholder="Legislations" autoFocus />
+        </div>
+        <div className="form-field full">
+          <label htmlFor="rep_path">Catalog path</label>
+          <input
+            id="rep_path"
+            className="mono"
+            value={form.catalogPath}
+            onChange={set('catalogPath')}
+            placeholder="/Custom/Charlie/Legislations.xdo"
+          />
+        </div>
+        <div className="form-field">
+          <label htmlFor="rep_cat">Category</label>
+          <select id="rep_cat" value={form.category} onChange={set('category')}>
+            {CATEGORIES.map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+          </select>
+        </div>
+        <div className="form-field">
+          <label htmlFor="rep_target">Fills</label>
+          <select id="rep_target" value={form.targetTable} onChange={set('targetTable')}>
+            {targets.data?.map((t) => (
+              <option key={t.name}>{t.name}</option>
+            ))}
+          </select>
+        </div>
+        <div className="form-field full">
+          <label htmlFor="rep_params">Parameters</label>
+          <input id="rep_params" value={form.params} onChange={set('params')} placeholder="P_ACTIVE=Y, P_BG=Global" />
+          {target && (
+            <span className="field-hint">
+              Its CSV must have the columns <span className="mono">{target.columns.map((c) => c.name).join(', ')}</span>{' '}
+              (case and spaces don&apos;t matter; extra columns are ignored).
+            </span>
+          )}
+        </div>
+        <button type="submit" hidden />
+      </form>
+    </Modal>
+  );
+}
+
+function TryDialog({ report, onClose }: { report: Report; onClose: () => void }) {
+  const pods = usePods();
+  const { tryOn } = useReportActions();
+  const run = useRun();
+  const [podId, setPodId] = useState<number | null>(null);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const chosen = podId ?? pods.data?.[0]?.id ?? null;
+
+  return (
+    <Modal
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={`Try ${report.name}`}
+      size="large"
+      foot={
+        <>
+          <Button onClick={onClose}>Close</Button>
+          <Button
+            variant="primary"
+            disabled={tryOn.isPending || chosen === null}
+            onClick={() =>
+              chosen !== null &&
+              quietly(run(() => tryOn.mutateAsync({ id: report.id, podId: chosen })).then(setPreview))
+            }
+          >
+            {tryOn.isPending ? 'Running…' : 'Run on the pod'}
+          </Button>
+        </>
+      }
+    >
+      <div className="form-field">
+        <label htmlFor="try_pod">Pod</label>
+        <select id="try_pod" value={chosen ?? ''} onChange={(e) => setPodId(Number(e.target.value))}>
+          {pods.data?.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        <span className="field-hint">Runs the report and shows its first rows. Nothing is stored.</span>
+      </div>
+      {preview && (
+        <TableWrap label={`${report.name} preview`}>
+          <table className="table">
+            <thead>
+              <tr>
+                {preview.columns.map((c) => (
+                  <th key={c}>{c}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {preview.rows.map((r, i) => (
+                <tr key={i}>
+                  {r.map((v, j) => (
+                    <td key={j}>{v}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="table-foot">
+            <span className="dim">
+              {preview.rows.length} of {preview.total} rows
+            </span>
+          </div>
+        </TableWrap>
+      )}
+    </Modal>
+  );
+}
+
+export function ReportsPage() {
+  const me = useSignedIn();
+  const admin = me.role === 'admin';
+  const reports = useReports();
+  const { remove } = useReportActions();
+  const run = useRun();
+  const [editing, setEditing] = useState<Report | 'new' | null>(null);
+  const [trying, setTrying] = useState<Report | null>(null);
+  const [deleting, setDeleting] = useState<Report | null>(null);
+
+  return (
+    <div className="page">
+      <PageHeader
+        title="Report Library"
+        intro="BI Publisher reports, shared by every pod."
+        actions={
+          admin && (
+            <Button variant="primary" onClick={() => setEditing('new')}>
+              + Add report
+            </Button>
+          )
+        }
+      />
+      {reports.data ? (
+        <Panel>
+          {reports.data.length ? (
+            <TableWrap label="Reports">
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Catalog path</th>
+                    <th>Fills</th>
+                    <th>Category</th>
+                    <th>Parameters</th>
+                    {admin && <th aria-label="Actions" />}
+                  </tr>
+                </thead>
+                <tbody>
+                  {reports.data.map((r) => (
+                    <tr key={r.id}>
+                      <td>
+                        <b>{r.name}</b>
+                      </td>
+                      <td className="mono">{r.catalogPath}</td>
+                      <td className="mono">{r.targetTable}</td>
+                      <td>{r.category}</td>
+                      <td className="mono">{paramsText(r.params) || '—'}</td>
+                      {admin && (
+                        <td className="row-actions">
+                          <Button size="sm" onClick={() => setTrying(r)}>
+                            Try
+                          </Button>
+                          <Button size="sm" onClick={() => setEditing(r)}>
+                            Edit
+                          </Button>
+                          <Button size="sm" variant="danger" onClick={() => setDeleting(r)}>
+                            Delete
+                          </Button>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableWrap>
+          ) : (
+            <EmptyNote>
+              No reports yet.{' '}
+              {admin
+                ? 'Add the BI Publisher reports that return lookups, legislations and other reference data.'
+                : 'An administrator adds them.'}
+            </EmptyNote>
+          )}
+        </Panel>
+      ) : (
+        <PageState error={reports.error} />
+      )}
+      {editing && <ReportForm report={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />}
+      {trying && <TryDialog report={trying} onClose={() => setTrying(null)} />}
+      {deleting && (
+        <ConfirmModal
+          open
+          onOpenChange={(open) => !open && setDeleting(null)}
+          title="Delete report"
+          confirmLabel="Delete report"
+          danger
+          onConfirm={() => run(() => remove.mutateAsync(deleting.id), `Deleted ${deleting.name}`)}
+        >
+          Delete <b>{deleting.name}</b>? Reference data already loaded from it stays with each pod.
+        </ConfirmModal>
+      )}
+    </div>
+  );
+}

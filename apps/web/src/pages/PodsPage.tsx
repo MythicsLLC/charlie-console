@@ -21,11 +21,12 @@ import {
   type PodInput,
 } from '../api/core';
 import { plural, relTime } from '../lib/format';
+import { useLoadReference, usePodReference, useReports } from '../api/reports';
 import { PageState } from '../lib/Loading';
 import { quietly, useRun } from '../lib/useRun';
 
 const ENVIRONMENTS: PodEnv[] = ['Production', 'UAT', 'Development', 'Test'];
-const PHASE_4 = 'Loading from a pod arrives with the Oracle integration (Phase 4)';
+const MISC = 'Miscellaneous setup is not built yet';
 const PHASE_2 = 'Transformation files arrive with Customer Data uploads (Phase 2)';
 
 function PodForm({ pod, onClose }: { pod?: Pod; onClose: () => void }) {
@@ -159,17 +160,64 @@ function testBlocked(pod: Pod): string | undefined {
   return undefined;
 }
 
-function RefTile({ label, pod, reason }: { label: string; pod: Pod; reason: string }) {
-  return (
-    <div className="ref-tile">
-      <div className="ref-head">
-        <span className="ref-label">{label}</span>
+/** One library report's tile: what this pod returned for it, and Load. */
+function ReferenceTiles({ pod }: { pod: Pod }) {
+  const reports = useReports();
+  const loaded = usePodReference(pod.id);
+  const load = useLoadReference(pod.id);
+  const run = useRun();
+  const ready = pod.serviceAccount && pod.secretSet && pod.status === 'Connected';
+  const reason = !pod.canLoad
+    ? "You haven't been allowed to load from this pod"
+    : ready
+      ? undefined
+      : 'Set the service account and password, and Test, first';
+  if (!reports.data?.length) {
+    return (
+      <div className="ref-tile">
+        <div className="ref-head">
+          <span className="ref-label">Reference data</span>
+        </div>
+        <div className="ref-meta">No reports in the Report Library yet</div>
       </div>
-      <div className="ref-meta">{pod.serviceAccount ? 'Not loaded yet' : 'Needs a service account'}</div>
-      <Button size="sm" variant="primary" blockedReason={reason}>
-        Load {label.toLowerCase()}
-      </Button>
-    </div>
+    );
+  }
+  return (
+    <>
+      {reports.data.map((report) => {
+        const have = loaded.data?.find((r) => r.table === report.targetTable);
+        return (
+          <div className="ref-tile" key={report.id}>
+            <div className="ref-head">
+              <span className="ref-label">{report.name}</span>
+              <span className="mono dim">{report.targetTable}</span>
+            </div>
+            <div className="ref-meta">
+              {have
+                ? `${plural(have.rows, 'row')} · loaded by ${have.loadedBy} ${relTime(have.loadedAt)}`
+                : 'Not loaded yet'}
+            </div>
+            <Button
+              size="sm"
+              variant="primary"
+              blockedReason={reason}
+              disabled={load.isPending}
+              aria-label={`Load ${report.name}`}
+              onClick={() =>
+                quietly(
+                  run(
+                    () => load.mutateAsync(report.id),
+                    (r) => `Loaded ${plural(r.rows, 'row')} into ${r.table}`,
+                  ),
+                )
+              }
+            >
+              {have ? 'Load again' : 'Load'}
+            </Button>
+          </div>
+        );
+      })}
+    </>
   );
 }
 
@@ -251,8 +299,7 @@ function PodCard({
         </div>
       )}
       <div className="ref-grid">
-        <RefTile label="Lookups" pod={pod} reason={PHASE_4} />
-        <RefTile label="Mandatory fields" pod={pod} reason={PHASE_4} />
+        <ReferenceTiles pod={pod} />
         {admin && (
           <>
             <div className="ref-tile">
@@ -260,7 +307,7 @@ function PodCard({
                 <span className="ref-label">Miscellaneous setup</span>
               </div>
               <div className="ref-meta">Action codes and status mapping are not set up yet</div>
-              <Button size="sm" variant="primary" blockedReason={PHASE_4}>
+              <Button size="sm" variant="primary" blockedReason={MISC}>
                 Miscellaneous setup
               </Button>
             </div>

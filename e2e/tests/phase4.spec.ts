@@ -195,3 +195,37 @@ test('the Logs page lists calls to pods, and filters them', async ({ page }) => 
   await scope.click();
   await expect(page).toHaveURL(/\/logs$/);
 });
+
+// ------------------------------------------ Phase 4.4: BI Publisher reports
+test('an administrator adds a report, and pods offer to load it', async ({ page }) => {
+  await signIn(page, 'admin');
+  const name = `E2E report ${test.info().project.name} ${Date.now().toString(36)}`;
+  await page.goto('/reports');
+  await page.getByRole('button', { name: '+ Add report' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add report' });
+  await dialog.getByLabel('Name').fill(name);
+  await dialog.getByLabel('Catalog path').fill('/Custom/Charlie/Legislations.xdo');
+  await dialog.getByLabel('Fills').selectOption('ref_legislation');
+  await dialog.getByRole('button', { name: 'Add report' }).click();
+  const row = page.getByRole('row', { name: new RegExp(name) });
+  await expect(row).toContainText('ref_legislation');
+
+  // A pod without a password can't load it yet, and says why.
+  const pod = await throwawayPod(page);
+  try {
+    await page.goto('/pods');
+    const card = page.locator('.pod-card', { has: page.locator('.pod-name', { hasText: pod.name }) });
+    const load = card.getByRole('button', { name: `Load ${name}` });
+    await expect(load).toBeDisabled();
+    await expect(load).toHaveAttribute('title', 'Set the service account and password, and Test, first');
+  } finally {
+    await page.request.delete(`/api/pods/${pod.id}`, { headers: { 'X-CSRF-Token': await csrf(page.request) } });
+  }
+  await page.goto('/reports');
+  await page
+    .getByRole('row', { name: new RegExp(name) })
+    .getByRole('button', { name: 'Delete' })
+    .click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete report' }).click();
+  await expect(page.getByRole('row', { name: new RegExp(name) })).toHaveCount(0);
+});
