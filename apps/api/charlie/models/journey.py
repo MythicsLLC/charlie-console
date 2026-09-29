@@ -140,3 +140,29 @@ class PodTransformationFile(AppBase):
     uploaded_by: Mapped[str] = mapped_column(String(120), default="")
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     note: Mapped[str] = mapped_column(Text, default="")
+
+
+class DatFile(AppBase):
+    """A business object's .dat as built from its validated components (Phase
+    4.2). Every Generate keeps a new one; the newest is the one shown, and a
+    push (4.3) names the exact file it sent. The bytes live in the file store."""
+
+    __tablename__ = "dat_files"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    workspace_id: Mapped[int] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    business_object_id: Mapped[int] = mapped_column(
+        ForeignKey("catalog_business_objects.id", ondelete="CASCADE"), index=True
+    )
+    file_name: Mapped[str] = mapped_column(String(255))
+    file_key: Mapped[str] = mapped_column(String(255))
+    size: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    records: Mapped[int] = mapped_column(Integer)
+    # [{"id", "name", "rows"}] in file order; [{"id", "name", "reason"}] left out.
+    components: Mapped[list[Any]] = mapped_column(Json, default=list)
+    skipped: Mapped[list[Any]] = mapped_column(Json, default=list)
+    created_by: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

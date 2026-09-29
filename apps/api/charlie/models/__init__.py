@@ -27,6 +27,7 @@ from charlie.models.journey import (
     ComponentProgress,
     ComponentTemplate,
     CustomerWorkbook,
+    DatFile,
     PodTransformationFile,
 )
 from charlie.models.runs import AiModel, CheckStatus, Run, RunKind, RunResult, RunStatus
@@ -48,6 +49,7 @@ __all__ = [
     "ComponentTemplate",
     "CustomerPod",
     "CustomerWorkbook",
+    "DatFile",
     "IdentityBase",
     "Pod",
     "PodEnv",
