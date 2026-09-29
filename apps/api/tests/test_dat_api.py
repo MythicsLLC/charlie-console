@@ -128,8 +128,13 @@ def test_nothing_validated_is_refused(login: Callable[[str], Api], space: Space)
     assert refused.json()["detail"] == "Validate the mandatory components first: PersonName"
 
 
-def test_no_file_yet_is_404(login: Callable[[str], Api], space: Space) -> None:
-    assert login("user").get(space.dat).status_code == 404
+def test_no_file_yet_is_an_empty_answer_not_an_error(
+    login: Callable[[str], Api], space: Space
+) -> None:
+    """Every business-object screen asks; "none yet" is normal, not a 404."""
+    answer = login("user").get(space.dat)
+    assert answer.status_code == 200
+    assert answer.json() is None
 
 
 def test_retransforming_makes_the_file_out_of_date(

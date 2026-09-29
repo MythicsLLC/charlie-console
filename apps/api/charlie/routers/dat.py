@@ -154,13 +154,13 @@ def generate(
 
 
 @router.get("")
-def latest(workspace_id: int, bo_id: int, db: Db, user: StaffUser) -> DatFileOut:
+def latest(workspace_id: int, bo_id: int, db: Db, user: StaffUser) -> DatFileOut | None:
+    """The newest file, or null before the first Generate (a normal state that
+    every business-object screen asks about, so not a 404)."""
     workspace = require_workspace(db, user, workspace_id)
     _business_object(db, workspace, bo_id)
     row = _latest(db, workspace.id, bo_id)
-    if row is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "No .dat has been generated yet")
-    return _out(db, row)
+    return _out(db, row) if row else None
 
 
 @router.get("/{file_id}/download")

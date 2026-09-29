@@ -3,9 +3,12 @@
  * shown again. No call reaches Oracle: Test is not pressed here (the
  * handshake itself is covered by the API's recorded-response tests). */
 
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+
 import { expect, test, type Page } from '@playwright/test';
 
-import { csrf, signIn } from './helpers';
+import { csrf, signIn, WORKBOOK } from './helpers';
 
 const PASSWORD = 'e2e-Pässwörd-not-real';
 
@@ -77,5 +80,75 @@ test('Test explains what it needs before calling the pod', async ({ page }) => {
     await expect(testButton).toHaveAttribute('title', 'Set the service account and its password first');
   } finally {
     await page.request.delete(`/api/pods/${pod.id}`, { headers: { 'X-CSRF-Token': await csrf(page.request) } });
+  }
+});
+
+// ------------------------------------------------ Phase 4.2: the .dat file
+test('an analyst generates Worker.dat and downloads exactly what was stored', async ({ page, browser }) => {
+  test.setTimeout(90_000);
+  const admin = await browser.newPage();
+  await signIn(admin, 'admin');
+  const token = await csrf(admin.request);
+  const headers = { 'X-CSRF-Token': token };
+  const catalog = (await (await admin.request.get('/api/catalog')).json()) as Array<{
+    businessObjects: Array<{ id: number; name: string; components: Array<{ id: number; name: string }> }>;
+  }>;
+  const worker = catalog.flatMap((m) => m.businessObjects).find((b) => b.name === 'Worker')!;
+  const personName = worker.components.find((c) => c.name === 'PersonName')!.id;
+  const pods = (await (await admin.request.get('/api/pods')).json()) as Array<{ id: number }>;
+  const users = (await (await admin.request.get('/api/users')).json()) as Array<{ id: number; username: string }>;
+  const made = await admin.request.post('/api/workspaces', {
+    headers,
+    data: {
+      name: `E2E dat ${test.info().project.name} ${Date.now().toString(36)}`,
+      podId: pods[0]!.id,
+      componentIds: [personName],
+      memberIds: [users.find((u) => u.username === 'user')!.id],
+    },
+  });
+  expect(made.status(), await made.text()).toBe(201);
+  const ws = ((await made.json()) as { id: number }).id;
+  const base = `/api/workspaces/${ws}`;
+  try {
+    const upload = await admin.request.post(`${base}/business-objects/${worker.id}/workbook`, {
+      headers,
+      multipart: {
+        file: {
+          name: 'Worker_customer_data.xlsx',
+          mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          buffer: readFileSync(WORKBOOK),
+        },
+      },
+    });
+    expect(upload.status(), await upload.text()).toBe(201);
+    await admin.request.patch(`${base}/components/${personName}/progress`, {
+      headers,
+      data: { sourceKeys: [{ key: 'PersonNumber', value: 'P{PersonNumber}' }] },
+    });
+    expect((await admin.request.post(`${base}/components/${personName}/transform`, { headers })).status()).toBe(200);
+    const run = await admin.request.post(`${base}/components/${personName}/validate`, { headers });
+    expect(run.status(), await run.text()).toBe(201);
+
+    await signIn(page, 'analyst');
+    await page.goto(`/workspaces/${ws}`);
+    const card = page.locator('.bo-card', { hasText: 'Create DAT file' });
+    await card.getByRole('button', { name: 'Generate HDL' }).click();
+    await expect(page.locator('.toast')).toContainText('Generated Worker.dat');
+    await expect(card).toContainText('Worker.dat · 1 component · 6 records');
+
+    const stored = (await (await page.request.get(`${base}/business-objects/${worker.id}/dat`)).json()) as {
+      sha256: string;
+    };
+    await expect(card).toContainText(stored.sha256.slice(0, 12));
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      card.getByRole('link', { name: 'Download HDL file' }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe('Worker.dat');
+    const bytes = readFileSync((await download.path())!);
+    expect(createHash('sha256').update(bytes).digest('hex')).toBe(stored.sha256);
+  } finally {
+    await admin.request.delete(`/api/workspaces/${ws}`, { headers: { 'X-CSRF-Token': await csrf(admin.request) } });
+    await admin.close();
   }
 });

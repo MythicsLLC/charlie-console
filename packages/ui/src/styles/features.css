@@ -609,6 +609,15 @@ textarea.code-block {
   color: var(--text-secondary);
 }
 
+/* The stored .dat's checksum and whether it is still current. */
+.bo-dat-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
 /* What the last Test found. Plain text colour: the status pill beside Test
  * carries the tone (--success and --warning are under 4.5:1 on white). */
 .pod-check {

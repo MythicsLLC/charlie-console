@@ -111,6 +111,7 @@ export function WorkspaceDetailPage() {
             />
           ) : boEntry ? (
             <BoScreen
+              workspaceId={workspaceId}
               module={boEntry.module}
               bo={boEntry.bo}
               components={boEntry.components}

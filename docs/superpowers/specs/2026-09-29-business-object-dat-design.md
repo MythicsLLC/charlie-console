@@ -39,7 +39,7 @@ Under `/api/workspaces/{workspace_id}/business-objects/{bo_id}`:
   (`"Validate the mandatory components first: PersonName, …"`,
   `"Validate a component of Worker first"`). Audited: `generate dat` with
   file name, records, checksum.
-- `GET /dat` → the newest `DatFileOut` or 404, with `outOfDate: bool` and
+- `GET /dat` → the newest `DatFileOut`, or `null` before the first Generate (a normal state, not a 404), with `outOfDate: bool` and
   `staleComponents: [name]`.
 - `GET /dat/{file_id}/download` → the stored bytes, `text/plain; charset=utf-8`,
   `Content-Disposition: attachment; filename="Worker.dat"`, `ETag` = sha256.
