@@ -187,7 +187,7 @@ def test_the_pod_must_be_tested_and_have_a_password(
 
 def test_the_file_must_be_current(
     login: Callable[[str], Api],
-    space: Space,
+    space: Space,  # noqa: F811 (the fixture)
     app_db: Session,
     ready: tuple[Workspace, int],
 ) -> None:
