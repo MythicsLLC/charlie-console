@@ -117,7 +117,7 @@ def test_run_report_uses_the_selected_attribute_format() -> None:
         "https://acme.fa.oraclecloud.com", "SVC", PASSWORD, transport=httpx.MockTransport(fake)
     )
     bip.run_report(client, "SVC", PASSWORD, "/x.xdo", {}, "csv")
-    assert "<v2:attributeFormat>csv</v2:attributeFormat>" in fake.bodies[0].decode()
+    assert "<ns1:attributeFormat>csv</ns1:attributeFormat>" in fake.bodies[0].decode()
 
 
 def test_xml_in_values_is_escaped() -> None:
@@ -127,14 +127,18 @@ def test_xml_in_values_is_escaped() -> None:
     )
     bip.run_report(client, "SVC", "p<&>", "/a&b.xdo", {})
     sent = fake.bodies[0].decode()
-    assert "p&lt;&amp;&gt;" in sent and "/a&amp;b.xdo" in sent
+    assert "/a&amp;b.xdo" in sent
+    assert "p&lt;&amp;&gt;" not in sent
 
 
 @pytest.mark.parametrize(
     ("answer", "status", "message"),
     [
         (FAULT, 500, "Report not found"),
-        ("<html>login</html>", 401, "rejected the service account"),
+        (FAULT, 401, "Report not found"),
+        ("<html>login</html>", 401, "authentication failed"),
+        ("<html>forbidden</html>", 403, "access was denied"),
+        ("<html>forbidden</html>", 500, "The pod answered 500"),
         ("not xml", 200, "no report in the pod's answer"),
     ],
 )
@@ -257,7 +261,7 @@ def test_csv_format_is_saved_sent_and_parsed(
 
     assert loaded.status_code == 200, loaded.text
     assert loaded.json()["rows"] == 1
-    assert "<v2:attributeFormat>csv</v2:attributeFormat>" in fake.bodies[0].decode()
+    assert "<ns1:attributeFormat>csv</ns1:attributeFormat>" in fake.bodies[0].decode()
 
 
 def test_a_failed_load_keeps_the_old_data(

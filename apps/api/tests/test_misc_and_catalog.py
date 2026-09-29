@@ -118,6 +118,7 @@ def test_list_folder_reads_folders_and_reports() -> None:
     assert fake.headers[0]["SOAPAction"] == '""'
 
 
+
 def test_administrators_browse_a_pods_catalog(
     login: Callable[[str], Api],
     ctx: Ctx,  # noqa: F811 (the fixture)
