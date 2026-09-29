@@ -157,7 +157,7 @@ cmd_restore() {
   fi
 
   say "stopping the app"
-  "${COMPOSE[@]}" stop api maintenance web
+  "${COMPOSE[@]}" stop api worker maintenance web
   say "restoring the database"
   # Restore with the same tools that wrote the dump (the backup container).
   "${COMPOSE[@]}" exec -T backup pg_restore --clean --if-exists --no-owner \

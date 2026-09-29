@@ -12,9 +12,10 @@ from typing import Any
 
 import httpx2 as httpx
 import pytest
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session, sessionmaker
 
+from charlie import workers
 from charlie.config import Settings, get_settings
 from charlie.models import (
     ApiCall,
@@ -394,3 +395,78 @@ def test_no_cancel_once_oracle_has_it(app_db: Session, ready: tuple[Workspace, i
     run(app_db, upload, fake, T0)
     with pytest.raises(push.Blocked, match="already submitted"):
         push.cancel(upload, "user", now=T0)
+
+
+# ------------------------------------------------------------- the worker
+
+
+def test_the_worker_advances_only_what_is_due(
+    app_db: Session, ready: tuple[Workspace, int], engines: dict[str, Any]
+) -> None:
+    fake = FakePod()
+    upload = started(app_db, ready)
+    upload.next_poll_at = T0 + timedelta(minutes=5)
+    app_db.commit()
+    maker = sessionmaker(bind=engines["app"], expire_on_commit=False)
+    assert workers.run_once(maker, ON, fake.connect, now=T0) == 0
+    # Uploaded, then (due at once) submitted; the first poll waits 5 s.
+    assert workers.run_once(maker, ON, fake.connect, now=T0 + timedelta(minutes=5)) == 2
+    app_db.expire_all()
+    done = app_db.get(Upload, upload.id)
+    assert done is not None and (done.content_id, done.request_id) == ("UCMFA00001", "300101")
+
+
+def test_an_unexpected_error_is_logged_and_retried_later(
+    app_db: Session, ready: tuple[Workspace, int], engines: dict[str, Any]
+) -> None:
+    upload = started(app_db, ready)
+
+    def broken(pod: Pod, password: str) -> OracleClient:
+        raise RuntimeError("bug")
+
+    maker = sessionmaker(bind=engines["app"], expire_on_commit=False)
+    assert workers.run_once(maker, ON, broken, now=T0) == 1
+    app_db.expire_all()
+    again = app_db.get(Upload, upload.id)
+    assert again is not None and again.status is not UploadStatus.failed
+    assert aware(again.next_poll_at) == T0 + workers.AFTER_A_CRASH
+    for n in range(1, workers.CRASHES_ALLOWED + 1):
+        workers.run_once(maker, ON, broken, now=T0 + n * workers.AFTER_A_CRASH)
+    app_db.expire_all()
+    again = app_db.get(Upload, upload.id)
+    assert again is not None and again.status is UploadStatus.failed
+    assert "unexpected error" in again.error
+
+
+def test_two_workers_never_share_an_upload(
+    app_db: Session, ready: tuple[Workspace, int], urls: dict[str, str]
+) -> None:
+    if not urls["app"].startswith("postgresql"):
+        pytest.skip("row locks are PostgreSQL's (CI runs this)")
+    started(app_db, ready)
+    engine = create_engine(urls["app"])
+    first, second = sessionmaker(bind=engine)(), sessionmaker(bind=engine)()
+    try:
+        assert workers.claim_due(first, T0) is not None  # held, not committed
+        assert workers.claim_due(second, T0) is None
+    finally:
+        first.rollback()
+        second.rollback()
+        first.close()
+        second.close()
+        engine.dispose()
+
+
+def test_a_file_that_goes_stale_while_queued_is_not_sent(
+    login: Callable[[str], Api],
+    space: Space,  # noqa: F811 (the fixture)
+    app_db: Session,
+    ready: tuple[Workspace, int],
+) -> None:
+    fake = FakePod()
+    upload = started(app_db, ready)
+    login("user").send("POST", f"{space.base}/components/{space.person}/transform")
+    app_db.expire_all()
+    run(app_db, upload, fake, T0)
+    assert upload.status is UploadStatus.failed
+    assert "out of date" in upload.error and fake.uploads == 0

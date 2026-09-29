@@ -74,6 +74,16 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
 
+  # Pushes .dat files to pods and watches them load (ADR 0008). Its queue is
+  # the uploads table; it needs the pods' network route, like the API.
+  worker:
+    <<: *api
+    command: ['python', '-m', 'charlie.workers']
+    healthcheck: { disable: true }
+    stop_grace_period: 40s # lets the step in hand (an HTTP call) finish
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
   # The server's own database. On an internal network: no published port and
   # no route to the internet.
   postgres:

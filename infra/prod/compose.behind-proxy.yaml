@@ -46,3 +46,6 @@ services:
 
   maintenance:
     <<: *api-build
+
+  worker:
+    <<: *api-build

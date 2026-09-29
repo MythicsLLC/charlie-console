@@ -50,6 +50,14 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
 
+  worker:
+    image: charlie-api:local
+    environment: *api-env
+    command: ['python', '-m', 'charlie.workers']
+    volumes: [files:/data/files]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
   web:
     image: charlie-web:local
     build: { context: .., dockerfile: infra/docker/web.Dockerfile }

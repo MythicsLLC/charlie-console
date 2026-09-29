@@ -232,6 +232,16 @@ def _upload(
     if dat is None:
         _fail(upload, "Upload to UCM: the .dat file is gone", now)
         return
+    # What was checked at start must still hold when the bytes leave.
+    stale = dat_files.stale_components(db, dat)
+    if stale:
+        _fail(
+            upload,
+            f"Upload to UCM: {dat.file_name} went out of date while queued "
+            f"({', '.join(stale)} changed); generate it again",
+            now,
+        )
+        return
     zipped = hdl.zip_dat(dat.file_name, files.path_of(dat.file_key).read_bytes())
     zip_name = dat.file_name.rsplit(".", 1)[0] + ".zip"
     try:
