@@ -82,7 +82,11 @@ class PublicOnlyBackend(httpcore2.NetworkBackend):
                 return self._inner.connect_tcp(
                     address, port, timeout, local_address, socket_options
                 )
-            except httpcore2.ConnectError:
+            # A pod address that accepts no connection times out rather than
+            # refusing, and ConnectTimeout is a TimeoutException, not a
+            # ConnectError: both have to end here, or the first silent address
+            # ends the attempt and the pod looks unreachable at random.
+            except (httpcore2.ConnectError, httpcore2.ConnectTimeout):
                 continue
         return self._inner.connect_tcp(last, port, timeout, local_address, socket_options)
 

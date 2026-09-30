@@ -9,6 +9,7 @@ import base64
 import socket
 from typing import Any
 
+import httpcore2 as httpcore
 import httpx2 as httpx
 import pytest
 
@@ -144,13 +145,18 @@ def test_a_public_https_url_is_accepted() -> None:
 
 
 class Connector:
-    """Stands in for the socket backend, recording where it was asked to connect."""
+    """Stands in for the socket backend, recording where it was asked to connect.
+    `fail` gives an address the error connecting to it raises."""
 
-    def __init__(self) -> None:
+    def __init__(self, fail: dict[str, Exception] | None = None) -> None:
         self.calls: list[str] = []
+        self.fail = fail or {}
 
     def connect_tcp(self, host: str, port: int, *args: Any, **kwargs: Any) -> str:
         self.calls.append(host)
+        problem = self.fail.get(host)
+        if problem is not None:
+            raise problem
         return f"stream:{host}"
 
     def sleep(self, seconds: float) -> None:
@@ -198,6 +204,44 @@ def test_a_public_host_is_reached_at_the_address_that_was_checked() -> None:
     backend = PublicOnlyBackend(resolve=resolver("8.8.8.8"), inner=connector)  # type: ignore[arg-type]
     assert backend.connect_tcp("acme.example", 443) == "stream:8.8.8.8"  # type: ignore[comparison-overlap]
     assert connector.calls == ["8.8.8.8"]
+
+
+@pytest.mark.parametrize(
+    "problem",
+    [
+        httpcore.ConnectError("refused"),
+        # A pod that accepts no connection on one of its addresses times out
+        # rather than refusing. httpcore's ConnectTimeout is a TimeoutException,
+        # not a ConnectError, so catching only ConnectError ended the attempt
+        # there: the pod looked unreachable whenever DNS put that address first.
+        httpcore.ConnectTimeout("no answer"),
+    ],
+)
+def test_the_other_addresses_are_tried_when_one_does_not_answer(problem: Exception) -> None:
+    connector = Connector(fail={"23.11.215.105": problem})
+    backend = PublicOnlyBackend(
+        resolve=resolver("23.11.215.105", "23.11.215.65"),  # type: ignore[arg-type]
+        inner=connector,  # type: ignore[arg-type]
+    )
+    stream = backend.connect_tcp("ejir-test.example", 443)
+    assert stream == "stream:23.11.215.65"  # type: ignore[comparison-overlap]
+    assert connector.calls == ["23.11.215.105", "23.11.215.65"]
+
+
+def test_when_no_address_answers_the_last_error_stands() -> None:
+    connector = Connector(
+        fail={
+            "23.11.215.105": httpcore.ConnectTimeout("no answer"),
+            "23.11.215.65": httpcore.ConnectError("refused"),
+        }
+    )
+    backend = PublicOnlyBackend(
+        resolve=resolver("23.11.215.105", "23.11.215.65"),  # type: ignore[arg-type]
+        inner=connector,  # type: ignore[arg-type]
+    )
+    with pytest.raises(httpcore.ConnectError, match="refused"):
+        backend.connect_tcp("ejir-test.example", 443)
+    assert connector.calls == ["23.11.215.105", "23.11.215.65"]
 
 
 def test_a_host_that_does_not_resolve_is_refused() -> None:
