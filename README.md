@@ -29,8 +29,19 @@ HCM Data Loader (HDL).
   are real, and the Review step shows the .dat built from the customer's
   rows. Progress is saved on the server and shared by everyone in the
   workspace. Golden templates set component attributes in the HDL Library.
-- **Next, Phase 3 (Rules and validation):** run rules against staged rows,
-  Validate, run history, and the AI SQL assistant.
+- **Phase 3 (Rules and validation):** done. Approved rules run against the
+  staged rows in a sandbox; Validate, run history and the AI SQL assistant.
+- **Phase 4 (Oracle integration):** done. Pod credentials and the handshake,
+  BI Publisher reports and reference data, the business object's DAT file,
+  Push to cloud with live status, and Logs.
+- **Phase 5 (Audit and customer):** done. Audit with its exports, the
+  activity trail, and the customer dashboard.
+- **Phase 6 (Hardening):** monitoring, alerts, runbooks, the load test and
+  the accessibility pass are in. The pen test and the go-live sign-off
+  ([plan §11](docs/PRODUCTION_PLAN.md#11-go-live-checklist)) are still open.
+- **The clone (Part B):** every page follows the mockup's light theme. A test
+  (`apps/web/src/app/mockupParity.test.ts`) compares the ported CSS with the
+  mockup's, rule by rule, and lists the deliberate differences.
 
 See the [roadmap](docs/PRODUCTION_PLAN.md#10-roadmap).
 

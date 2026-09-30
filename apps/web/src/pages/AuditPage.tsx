@@ -1,14 +1,16 @@
-/* Audit (Phase 5): every push the account can see, filterable and
+/* Audit (Phase 5): every push the account can see — who sent what, where,
+ * when, how long it took and what the instance did with it — filterable and
  * exportable; for administrators, the append-only activity trail too. */
 
-import { cx, PageHeader, Panel, PanelHeader, TableWrap } from '@charlie/ui';
+import { cx, PageHeader, Panel, PanelHeader, StatCard, StatePill, TableWrap } from '@charlie/ui';
 import { useMemo, useState } from 'react';
 
 import { eventsCsvUrl, uploadsCsvUrl, useAllUploads, useAuditEvents, type EventFilter } from '../api/audit';
 import { useSignedIn } from '../api/auth';
-import type { UploadStatus } from '../api/uploads';
+import { isLive, type Upload, type UploadStatus } from '../api/uploads';
+import { duration, resultLine } from '../features/journey/pushText';
 import { UploadModal } from '../features/pushes/UploadModal';
-import { UploadsTable } from '../features/pushes/UploadsTable';
+import { formatStamp, relTime } from '../lib/format';
 import { PageState } from '../lib/Loading';
 
 const STATUSES: Array<[UploadStatus | null, string]> = [
@@ -90,24 +92,111 @@ function Activity() {
   );
 }
 
+const searchText = (u: Upload): string =>
+  [u.fileName, u.businessObject, u.module, u.workspaceName, u.podName, u.startedBy, u.requestId, u.status]
+    .join(' ')
+    .toLowerCase();
+
+function PushesTable({
+  uploads,
+  empty,
+  onOpen,
+}: {
+  uploads: Upload[];
+  /** What to say when nothing is listed. */
+  empty: string;
+  onOpen: (id: number) => void;
+}) {
+  return (
+    <TableWrap label="Pushes">
+      <table className="table audit-table">
+        <thead>
+          <tr>
+            <th>File</th>
+            <th>Business object</th>
+            <th>Workspace</th>
+            <th>Pod</th>
+            <th>Pushed by</th>
+            <th>Started</th>
+            <th>Took</th>
+            <th>Result</th>
+            <th>
+              <span className="visually-hidden">Open</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {uploads.length ? (
+            uploads.map((u) => (
+              <tr
+                key={u.id}
+                className="audit-row"
+                tabIndex={0}
+                onClick={() => onOpen(u.id)}
+                onKeyDown={(e) => e.key === 'Enter' && onOpen(u.id)}
+              >
+                <td>
+                  <div className="mono audit-file">{u.fileName}</div>
+                  <div className="dim audit-id">
+                    #{u.id}
+                    {u.requestId && ` · Request ${u.requestId}`}
+                  </div>
+                </td>
+                <td>
+                  <div>{u.businessObject}</div>
+                  <div className="dim">{u.module}</div>
+                </td>
+                <td>{u.workspaceName}</td>
+                <td>
+                  <span className="pod-chip">{u.podName}</span>
+                </td>
+                <td>{u.startedBy}</td>
+                <td>
+                  <div className="mono job-stamp">{formatStamp(u.startedAt)}</div>
+                  <div className="dim job-rel">{relTime(u.startedAt)}</div>
+                </td>
+                <td className="dim">{duration(u.durationSeconds)}</td>
+                <td>
+                  <StatePill label={u.status} />
+                  <div className="dim audit-result">{resultLine(u)}</div>
+                </td>
+                <td className="audit-chev" aria-hidden="true">
+                  ›
+                </td>
+              </tr>
+            ))
+          ) : (
+            <tr>
+              <td colSpan={9} className="empty-note">
+                {empty}
+              </td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+    </TableWrap>
+  );
+}
+
 export function AuditPage() {
   const me = useSignedIn();
   const uploads = useAllUploads();
   const [status, setStatus] = useState<UploadStatus | null>(null);
   const [text, setText] = useState('');
   const [open, setOpen] = useState<number | null>(null);
-  const shown = useMemo(() => {
-    const needle = text.trim().toLowerCase();
-    return (uploads.data ?? []).filter(
-      (u) =>
-        (status === null || u.status === status) &&
-        (!needle ||
-          [u.fileName, u.businessObject, u.podName, u.workspaceName, u.startedBy, u.requestId]
-            .join(' ')
-            .toLowerCase()
-            .includes(needle)),
-    );
-  }, [uploads.data, status, text]);
+  const all = useMemo(() => uploads.data ?? [], [uploads.data]);
+  const needle = text.trim().toLowerCase();
+  const shown = useMemo(
+    () => all.filter((u) => (status === null || u.status === status) && (!needle || searchText(u).includes(needle))),
+    [all, status, needle],
+  );
+  const count = (wanted: UploadStatus) => all.filter((u) => u.status === wanted).length;
+  const running = all.filter(isLive).length;
+  const empty = needle
+    ? 'No uploads match that filter.'
+    : all.length
+      ? 'No uploads with that status.'
+      : "Nothing has been pushed yet. Create a DAT file on a business object's screen, then push it from its Push to cloud card.";
 
   return (
     <div className="page">
@@ -120,10 +209,16 @@ export function AuditPage() {
           </a>
         }
       />
+      <div className="stat-grid">
+        <StatCard title="Pushes" value={all.length} sub={running ? `${running} in progress` : undefined} />
+        <StatCard title="Succeeded" value={count('Succeeded')} />
+        <StatCard title="With errors" value={count('Completed with errors')} />
+        <StatCard title="Failed" value={count('Failed')} />
+      </div>
       <div className="cloud-toolbar">
         <input
           aria-label="Filter the pushes"
-          placeholder="Filter by file, pod, workspace, person or request id…"
+          placeholder="Filter by file, business object, pod, person or request ID…"
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
@@ -143,7 +238,7 @@ export function AuditPage() {
       </div>
       {uploads.data ? (
         <Panel>
-          <UploadsTable uploads={shown} label="Pushes" onOpen={setOpen} />
+          <PushesTable uploads={shown} empty={empty} onOpen={setOpen} />
         </Panel>
       ) : (
         <PageState error={uploads.error} />

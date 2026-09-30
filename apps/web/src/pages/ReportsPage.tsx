@@ -3,7 +3,7 @@
  * report names the reference table it fills; its output must have that
  * table's columns. */
 
-import { Button, ConfirmModal, EmptyNote, Modal, PageHeader, Panel, TableWrap } from '@charlie/ui';
+import { Badge, Button, ConfirmModal, cx, EmptyNote, Modal, PageHeader, Panel, StatCard, TableWrap } from '@charlie/ui';
 import { useState, type FormEvent } from 'react';
 
 import { useSignedIn } from '../api/auth';
@@ -19,10 +19,17 @@ import {
   type ReportCategory,
   type ReportInput,
 } from '../api/reports';
+import { relTime } from '../lib/format';
 import { PageState } from '../lib/Loading';
 import { quietly, useRun } from '../lib/useRun';
 
 const CATEGORIES: ReportCategory[] = ['lookup', 'mandatory', 'validation'];
+/** The tabs use the plural; a report's type in the table, the singular. */
+const CATEGORY_TABS: Array<{ id: ReportCategory; label: string; one: string }> = [
+  { id: 'validation', label: 'Validations', one: 'Validation' },
+  { id: 'lookup', label: 'Lookups', one: 'Lookup' },
+  { id: 'mandatory', label: 'Mandatory fields', one: 'Mandatory fields' },
+];
 const ATTRIBUTE_FORMATS: ReportAttributeFormat[] = ['xlsx', 'csv'];
 
 /** "P_ACTIVE=Y, P_BG=Global" <-> {P_ACTIVE: 'Y', P_BG: 'Global'} */
@@ -280,6 +287,17 @@ export function ReportsPage() {
   const [editing, setEditing] = useState<Report | 'new' | null>(null);
   const [trying, setTrying] = useState<Report | null>(null);
   const [deleting, setDeleting] = useState<Report | null>(null);
+  const [category, setCategory] = useState<ReportCategory | null>(null);
+  const [text, setText] = useState('');
+
+  const all = reports.data ?? [];
+  const needle = text.trim().toLowerCase();
+  const shown = all.filter(
+    (r) =>
+      (category === null || r.category === category) &&
+      (!needle || [r.name, r.catalogPath, r.targetTable].join(' ').toLowerCase().includes(needle)),
+  );
+  const newest = all.reduce<Report | null>((a, r) => (!a || r.createdAt > a.createdAt ? r : a), null);
 
   return (
     <div className="page">
@@ -295,57 +313,127 @@ export function ReportsPage() {
         }
       />
       {reports.data ? (
-        <Panel>
-          {reports.data.length ? (
+        <>
+          <div className="stat-grid">
+            <StatCard title="Reports" value={all.length} />
+            <StatCard title="Parameters" value={all.reduce((n, r) => n + Object.keys(r.params).length, 0)} />
+            <StatCard title="Tables filled" value={new Set(all.map((r) => r.targetTable)).size} />
+            <StatCard
+              title="Last added"
+              value={newest ? relTime(newest.createdAt) : '—'}
+              sub={newest ? `${newest.name}, by ${newest.createdBy}` : undefined}
+            />
+          </div>
+          <div className="cloud-toolbar">
+            <input
+              aria-label="Filter the reports"
+              placeholder="Filter by name, path or table…"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+            />
+            <div className="view-toggle rl-cats" role="group" aria-label="Category">
+              {[{ id: null, label: 'All' }, ...CATEGORY_TABS].map((tab) => (
+                <button
+                  type="button"
+                  key={tab.label}
+                  className={cx('view-opt', category === tab.id && 'active')}
+                  aria-pressed={category === tab.id}
+                  onClick={() => setCategory(tab.id)}
+                >
+                  {tab.label}{' '}
+                  <span className="rl-cat-n">
+                    {tab.id === null ? all.length : all.filter((r) => r.category === tab.id).length}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+          <Panel>
             <TableWrap label="Reports">
               <table className="table">
                 <thead>
                   <tr>
-                    <th>Name</th>
-                    <th>Catalog path</th>
-                    <th>Fills</th>
-                    <th>Category</th>
+                    <th>Report</th>
+                    <th>Type</th>
                     <th>Parameters</th>
-                    {admin && <th aria-label="Actions" />}
+                    <th>Fills</th>
+                    <th>Format</th>
+                    <th>Added</th>
+                    {admin && (
+                      <th>
+                        <span className="visually-hidden">Actions</span>
+                      </th>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
-                  {reports.data.map((r) => (
-                    <tr key={r.id}>
-                      <td>
-                        <b>{r.name}</b>
-                      </td>
-                      <td className="mono">{r.catalogPath}</td>
-                      <td className="mono">{r.targetTable}</td>
-                      <td>{r.category}</td>
-                      <td className="mono">{paramsText(r.params) || '—'}</td>
-                      {admin && (
-                        <td className="row-actions">
-                          <Button size="sm" onClick={() => setTrying(r)}>
-                            Try
-                          </Button>
-                          <Button size="sm" onClick={() => setEditing(r)}>
-                            Edit
-                          </Button>
-                          <Button size="sm" variant="danger" onClick={() => setDeleting(r)}>
-                            Delete
-                          </Button>
+                  {shown.map((r) => {
+                    const params = Object.keys(r.params).length;
+                    return (
+                      <tr key={r.id}>
+                        <td>
+                          <div className="rl-name">{r.name}</div>
+                          <div className="rl-path mono">{r.catalogPath}</div>
                         </td>
-                      )}
+                        <td>
+                          <span className={cx('rl-type', `is-${r.category}`)}>
+                            {CATEGORY_TABS.find((c) => c.id === r.category)?.one}
+                          </span>
+                        </td>
+                        <td>
+                          {params ? (
+                            <>
+                              {params}
+                              <div className="rl-path mono">{paramsText(r.params)}</div>
+                            </>
+                          ) : (
+                            <span className="dim">None</span>
+                          )}
+                        </td>
+                        <td className="mono">{r.targetTable}</td>
+                        <td>
+                          <Badge>{r.attributeFormat.toUpperCase()}</Badge>
+                        </td>
+                        <td className="dim">
+                          {relTime(r.createdAt)}
+                          {r.createdBy && ` · ${r.createdBy}`}
+                        </td>
+                        {admin && (
+                          <td className="right">
+                            <div className="rl-actions">
+                              <Button size="sm" variant="primary" onClick={() => setTrying(r)}>
+                                Try
+                              </Button>
+                              <Button size="sm" onClick={() => setEditing(r)}>
+                                Edit
+                              </Button>
+                              <Button size="sm" variant="danger" onClick={() => setDeleting(r)}>
+                                Delete
+                              </Button>
+                            </div>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                  {!shown.length && (
+                    <tr>
+                      <td colSpan={admin ? 7 : 6} className="empty-note">
+                        {all.length
+                          ? 'No reports match that filter.'
+                          : `No reports yet. ${
+                              admin
+                                ? 'Add the BI Publisher reports that return lookups, legislations and other reference data.'
+                                : 'An administrator adds them.'
+                            }`}
+                      </td>
                     </tr>
-                  ))}
+                  )}
                 </tbody>
               </table>
             </TableWrap>
-          ) : (
-            <EmptyNote>
-              No reports yet.{' '}
-              {admin
-                ? 'Add the BI Publisher reports that return lookups, legislations and other reference data.'
-                : 'An administrator adds them.'}
-            </EmptyNote>
-          )}
-        </Panel>
+          </Panel>
+        </>
       ) : (
         <PageState error={reports.error} />
       )}

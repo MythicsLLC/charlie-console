@@ -18,7 +18,7 @@ test('an analyst uploads Customer Data and works PersonName through to Review', 
 
     // The business-object screen opens first.
     await expect(page.getByRole('heading', { name: 'Worker', level: 1 })).toBeVisible();
-    await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText(`${ws.name}›Worker`);
+    await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText(`${ws.name}›Core HR›Worker`);
 
     // Upload the workbook: two of its sheets match components.
     await page.getByRole('button', { name: 'Upload Customer Data' }).click();
@@ -55,8 +55,11 @@ test('an analyst uploads Customer Data and works PersonName through to Review', 
     await expect(page.locator('.toast')).toContainText('Transformed 6 rows');
     await expect(page.getByRole('region', { name: 'Transformed rows preview' })).toContainText('P100023');
 
-    // Review: the .dat is built from those rows.
-    await page.getByRole('button', { name: 'Review' }).click();
+    // Review: the .dat is built from those rows. Phones show "Step 4 of 9"
+    // in place of the stepper, so there it is Next, five times.
+    const review = page.locator('.jr-step', { hasText: 'Review' });
+    if (await review.isVisible()) await review.click();
+    else for (let step = 4; step < 9; step++) await page.getByRole('button', { name: /^Next: / }).click();
     const dat = page.getByLabel('PersonName.dat preview');
     await expect(dat).toContainText('METADATA|PersonName|LegislationCode');
     await expect(dat).toContainText('MERGE|GB|GLOBAL|P100023|2024-01-15|Whitfield');

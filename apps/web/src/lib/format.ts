@@ -23,3 +23,15 @@ export function relTime(iso: string | null | undefined, now: number = Date.now()
 export function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const pad = (n: number): string => String(n).padStart(2, '0');
+
+/** "21 Sep 2026, 10:42:07" in the viewer's local time. */
+export function formatStamp(iso: string): string {
+  const d = new Date(iso);
+  return (
+    `${pad(d.getDate())} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ` +
+    `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  );
+}

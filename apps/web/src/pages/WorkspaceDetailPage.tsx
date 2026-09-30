@@ -54,7 +54,12 @@ export function WorkspaceDetailPage() {
 
   useCrumbs(
     workspace
-      ? [workspace.name, ...(boEntry ? [boEntry.bo.name] : []), ...(picked ? [picked.component.name] : [])]
+      ? [
+          workspace.name,
+          ...(boEntry && !picked ? [boEntry.module.name] : []),
+          ...(boEntry ? [boEntry.bo.name] : []),
+          ...(picked ? [picked.component.name] : []),
+        ]
       : null,
   );
 

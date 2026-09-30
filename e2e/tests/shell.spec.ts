@@ -36,7 +36,8 @@ const ROLE_PAGES = [
       ['/reports', 'Report Library'],
     ],
   ],
-  ['customer', [['/dashboard', 'Dashboard']]],
+  // The dashboard's heading is its verdict on the customer's loads, not a title.
+  ['customer', [['/dashboard', /load/i]]],
 ] as const;
 
 for (const theme of ['light', 'dark'] as const) {

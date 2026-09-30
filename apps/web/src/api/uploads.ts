@@ -22,6 +22,8 @@ export interface Upload {
   workspaceName: string;
   businessObjectId: number;
   businessObject: string;
+  /** The business object's module, e.g. "Core HR". */
+  module: string;
   podId: number;
   podName: string;
   fileName: string;

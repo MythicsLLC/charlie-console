@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { plural, relTime } from './format';
+import { formatStamp, plural, relTime } from './format';
 
 describe('format', () => {
   it('pluralises', () => {
@@ -17,5 +17,9 @@ describe('format', () => {
     expect(relTime('2026-09-27T10:00:00Z', now)).toBe('2 hrs ago');
     expect(relTime('2026-09-26T12:00:00Z', now)).toBe('1 day ago');
     expect(relTime('2026-06-01T00:00:00Z', now)).toBe('2026-06-01');
+  });
+
+  it('stamps a moment to the second, in the viewer’s own time', () => {
+    expect(formatStamp(new Date(2026, 8, 7, 9, 4, 5).toISOString())).toBe('07 Sep 2026, 09:04:05');
   });
 });

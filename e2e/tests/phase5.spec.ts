@@ -5,16 +5,23 @@ import { expect, test } from '@playwright/test';
 
 import { csrf, signIn } from './helpers';
 
-test('a customer sees a card per pod of theirs, and exports their pushes', async ({ page }) => {
+test('a customer reads how their loads went, pod by pod, and exports their pushes', async ({ page }) => {
   await signIn(page, 'customer');
   await page.goto('/dashboard');
-  await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible();
-  const cards = page.locator('.dash-pod');
+  // One plain sentence on how their data is doing, and the share that landed cleanly.
+  await expect(page.getByRole('heading', { name: /load/i, level: 1 })).toBeVisible();
+  await expect(page.getByRole('img', { name: /% of finished loads went in cleanly$/ })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Loads per day over the last 14 days' })).toBeVisible();
+  const cards = page.getByRole('region', { name: 'Your pods' }).getByRole('button');
   await expect(cards.first()).toBeVisible();
   // acme.customer is linked to the ACME pods only.
-  for (const name of await cards.locator('h3').allTextContents()) expect(name).toContain('ACME');
+  for (const name of await cards.locator('.dash-pod-head b').allTextContents()) expect(name).toContain('ACME');
+  // A pod's card is also the filter: everything on the page follows it.
   await cards.first().click();
   await expect(cards.first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.dash-hero-meta')).toContainText(/Showing ACME-\w+ only/);
+  await page.getByRole('button', { name: '30 days' }).click();
+  await expect(page.getByRole('group', { name: 'Loads per day over the last 30 days' })).toBeVisible();
 
   const csv = await page.request.get((await page.getByRole('link', { name: 'Export CSV' }).getAttribute('href')) ?? '');
   expect(csv.status()).toBe(200);

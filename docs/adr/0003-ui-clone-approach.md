@@ -34,3 +34,18 @@ with class names (`.btn-primary`, `.panel-header`, `.nav-item.active`…).
   button to show its reason as a tooltip, and a tooltip needs pointer events.
 - The visual-regression suite (§B6.3) can compare class-for-class with the
   mockup. It is still to be built; it needs the pages to exist first.
+
+## Update, 2026-09-30
+
+- The class-for-class comparison exists as a unit test,
+  `apps/web/src/app/mockupParity.test.ts`. For every class the app uses, each
+  rule in the mockup's light stylesheets must be in the port with the same
+  values. It runs with `pnpm test`, so it gates promotion.
+- Deliberate deviations live in that test's `DEVIATIONS` list, each with its
+  reason. The `.btn:disabled` one above is there too.
+- It found what review had not: the mockup's late overrides (the workspace
+  grid's 10px gap and zero bottom padding, the stepper's phone layout) were
+  never ported.
+- Screenshot comparison against the running mockup (§B6.3 as written) is
+  **not** built. The two can no longer match pixel for pixel: the app has the
+  Mythics logo, Sign out, and real data. Comparing rules is what stays true.

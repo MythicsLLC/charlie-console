@@ -1304,7 +1304,7 @@ button.wizard-step:focus-visible {
 /* Phase 2: the opened workspace (tree, journey, business-object screen). */
 .workspace-grid {
   display: flex;
-  gap: 14px;
+  gap: 10px;
   align-items: stretch;
   height: 100%;
 }
@@ -2751,7 +2751,452 @@ button.wizard-step:focus-visible {
   outline-offset: 1px;
 }
 
-/* Customer dashboard: a pod card is also the filter (mockup components.css). */
+/* Audit table (mockup components.css, "Audit table" and "upload queue"). */
+.audit-row {
+  cursor: pointer;
+}
+.audit-file {
+  font-weight: 600;
+  font-size: 12.5px;
+}
+.audit-id,
+.audit-result {
+  font-size: 11.5px;
+  margin-top: 2px;
+}
+.audit-chev {
+  width: 28px;
+  color: var(--text-tertiary);
+  font-size: 18px;
+  text-align: right;
+}
+.audit-row:hover .audit-chev {
+  color: var(--accent-text);
+}
+.audit-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.job-stamp {
+  font-size: 11.5px;
+}
+.job-rel {
+  font-size: 11px;
+  margin-top: 2px;
+}
+
+/* ------------------------------------------------ customer dashboard */
+/* The dashboard lays itself out from its own width, not the window's: when
+   the sidebar collapses or expands, the space changes and the grid follows
+   (container queries). No width cap, so it always fills what it is given. */
+.dash {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  container-type: inline-size;
+  container-name: dash;
+}
+.dash-kicker {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-text);
+}
+.dash-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.dash-hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 28px;
+  padding: 28px 32px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+.dash-hero-text {
+  max-width: 62ch;
+}
+.dash-hero h1 {
+  margin: 6px 0 12px;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.3px;
+}
+.dash-hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+/* Not in the mockup: the export, kept as a quiet link in the meta line. */
+.dash-hero-meta a {
+  color: var(--accent-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+.dash-hero-meta a:hover {
+  text-decoration: underline;
+}
+.dash-hero-ring {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  flex-shrink: 0;
+}
+.dash-ring {
+  width: 132px;
+  height: 132px;
+  rotate: -90deg;
+}
+.dash-ring circle {
+  fill: none;
+  stroke-width: 10;
+}
+.dash-ring-track {
+  stroke: var(--surface-2);
+}
+.dash-ring-fill {
+  stroke: var(--success);
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.dash-ring-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.dash-ring-label b {
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.8px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.dash-ring-label b i {
+  font-style: normal;
+  font-size: 15px;
+  color: var(--text-secondary);
+}
+.dash-ring-label > span {
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-top: 4px;
+}
+
+.dash-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 14px;
+}
+.dash-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 18px 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+.dash-kpi span {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.dash-kpi b {
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -0.8px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.dash-kpi small {
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.dash-grid,
+.dash-grid-even {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.dash-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  padding: 18px 20px;
+  min-width: 0;
+}
+.dash-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.dash-card-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+.dash-card-head .dim {
+  font-size: 12px;
+}
+
+/* Chart: drawn at its real width, fixed height. */
+.dash-chart-wrap {
+  position: relative;
+}
+.dash-chart-host {
+  width: 100%;
+  min-height: 180px;
+  overflow: hidden;
+}
+.dash-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.dash-bar {
+  fill: var(--accent);
+  transition: opacity 0.15s ease;
+}
+.dash-chart-host:hover .dash-bar {
+  opacity: 0.55;
+}
+.dash-chart-host:hover .dash-bar:has(+ .dash-tick + .dash-hit:hover),
+.dash-chart-host:hover .dash-bar:has(+ .dash-hit:hover) {
+  opacity: 1;
+}
+.dash-hit {
+  fill: transparent;
+  cursor: default;
+  outline: none;
+}
+.dash-hit:hover,
+.dash-hit:focus-visible {
+  fill: var(--accent-soft);
+}
+.dash-gridline {
+  stroke: var(--border);
+  stroke-dasharray: 3 4;
+}
+.dash-axis {
+  stroke: var(--border-strong);
+}
+.dash-tick {
+  fill: var(--text-tertiary);
+  font-size: 10.5px;
+  font-family: var(--font-body);
+}
+.dash-tip {
+  position: absolute;
+  top: -6px;
+  left: var(--tip-x, 50%);
+  transform: translate(-50%, -100%);
+  padding: 7px 10px;
+  border-radius: 8px;
+  white-space: nowrap;
+  background: var(--text);
+  color: var(--surface);
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: var(--shadow-md);
+  pointer-events: none;
+  z-index: 2;
+}
+.dash-table-toggle {
+  margin-top: 10px;
+  font-size: 12.5px;
+}
+.dash-table-toggle summary {
+  cursor: pointer;
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.dash-table {
+  min-width: 0;
+  margin-top: 8px;
+}
+.dash-table th,
+.dash-table td {
+  padding: 8px 12px;
+}
+.dash-table td {
+  white-space: nowrap;
+}
+.dash-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Filters: which pod, which range. */
+.dash-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 14px;
+}
+.dash-chip {
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--surface-2);
+  border: 1px solid transparent;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+.dash-chip:hover {
+  color: var(--text);
+}
+.dash-chip.is-on {
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+.dash-range {
+  display: inline-flex;
+  padding: 2px;
+  gap: 2px;
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.dash-range-btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.dash-range-btn.is-on {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+
+.dash-team {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dash-person {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+}
+.dash-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(135deg, var(--accent), #6c3fd1);
+  color: #fff;
+  font-weight: 700;
+  font-size: 14px;
+}
+.dash-person-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 13px;
+}
+.dash-person-text .dim {
+  font-size: 12px;
+}
+
+/* Pod cards are the other way to filter. */
+.dash-pods {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 14px;
+}
+.dash-pod {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+.dash-pod-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.dash-pod-facts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.dash-pod-facts dt {
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+.dash-pod-facts dd {
+  margin: 2px 0 0;
+  font-size: 17px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.dash-health {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+}
+.dash-health-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+}
+.dash-pod.is-ok .dash-health-dot {
+  background: var(--success);
+}
+.dash-pod.is-warn .dash-health-dot {
+  background: var(--warning);
+}
+.dash-pod.is-live .dash-health-dot {
+  background: var(--accent);
+}
+.dash-health-note {
+  font-size: 12px;
+  margin-top: -4px;
+}
 button.dash-pod {
   text-align: left;
   width: 100%;
@@ -2762,6 +3207,7 @@ button.dash-pod {
 button.dash-pod:hover {
   border-color: var(--border-strong);
   box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
 }
 .dash-pod.is-focus {
   border-color: var(--accent);
@@ -2770,6 +3216,320 @@ button.dash-pod:hover {
 .dash-pod.is-dim {
   opacity: 0.55;
 }
-.dash-pods {
-  margin-bottom: 16px;
+.dash-pod.is-dim:hover {
+  opacity: 0.85;
+}
+
+.dash-event-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 700;
+  background: var(--surface);
+  color: var(--text-secondary);
+}
+.dash-event.is-warn .dash-event-icon,
+.dash-event-icon.is-warn {
+  color: var(--warning);
+  background: var(--warning-soft);
+}
+.dash-event.is-bad .dash-event-icon,
+.dash-event-icon.is-bad {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+.dash-event.is-ok .dash-event-icon,
+.dash-event-icon.is-ok {
+  color: var(--success);
+  background: var(--success-soft);
+}
+.dash-event.is-live .dash-event-icon,
+.dash-event-icon.is-live {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+/* Not in the mockup, which had no cancelled pushes. */
+.dash-event.is-quiet .dash-event-icon,
+.dash-event-icon.is-quiet {
+  background: var(--surface-2);
+}
+
+.dash-feed {
+  list-style: none;
+  margin: 0 -8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.dash-day {
+  padding: 12px 8px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+.dash-day:first-child {
+  padding-top: 0;
+}
+.dash-event {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 9px 8px;
+  border-radius: 10px;
+  text-align: left;
+  color: var(--text);
+  font-size: 13px;
+}
+.dash-event:hover {
+  background: var(--surface-2);
+}
+.dash-event-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.dash-event-text .dim {
+  font-size: 11.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dash-event-time {
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dash-objects {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.dash-object {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.dash-object:last-child {
+  border-bottom: none;
+}
+.dash-object-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 13px;
+}
+.dash-object-text .dim {
+  font-size: 12px;
+}
+.dash-object-nums {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: baseline;
+  gap: 0 6px;
+  text-align: right;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+.dash-object-nums b {
+  font-size: 15px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.dash-object-nums b.is-bad {
+  color: var(--danger);
+}
+
+/* Cards ease into their new columns rather than snapping. */
+.dash-card,
+.dash-kpi,
+.dash-pod {
+  transition:
+    background 0.2s ease,
+    box-shadow 0.2s ease,
+    border-color 0.2s ease,
+    opacity 0.2s ease,
+    transform 0.2s ease;
+}
+
+@media (max-width: 760px) {
+  .dash-hero {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 22px;
+  }
+}
+@container dash (min-width:860px) {
+  .dash-grid {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  }
+  .dash-grid-even {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+}
+@container dash (min-width:1400px) {
+  .dash-kpis {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@container dash (max-width:640px) {
+  .dash-hero {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .dash-hero-ring {
+    align-self: center;
+  }
+  .dash-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@container dash (max-width:420px) {
+  .dash-kpis {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button.dash-pod:hover {
+    transform: none;
+  }
+  .dash-ring-fill {
+    transition: none;
+  }
+}
+
+/* ------------------------------------------ mockup rules the port lacked */
+/* The workspace page fills the viewport: its panes scroll, not the page. */
+.content:has(> .page > .workspace-grid) {
+  padding-bottom: 0;
+}
+.checkbox:disabled:checked {
+  background: var(--text-tertiary);
+  border-color: var(--text-tertiary);
+}
+
+/* Report mapping: read-only summary on the page, editor in a wide dialog. */
+.rm-summary {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.rm-summary-main {
+  flex: 1;
+  min-width: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12px;
+}
+.rm-summary-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+/* Activity (not in the mockup): its filters sit in the panel, not in a card of their own. */
+.panel > .cloud-toolbar {
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+@media (max-width: 640px) {
+  .src-keys-grid {
+    grid-template-columns: 1fr;
+  }
+}
+/* Phones: the nine dots give way to "Step 3 of 9" and the step's name. */
+@media (max-width: 720px) {
+  .ref-grid {
+    grid-template-columns: 1fr;
+  }
+  .jr-stepper {
+    display: none;
+  }
+  .jr-compact {
+    display: flex;
+  }
+}
+@media (max-width: 760px) {
+  .bo-comp {
+    grid-template-columns: minmax(0, 1fr) auto 14px;
+  }
+  .bo-comp-progress {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jr-dot {
+    transition: none;
+  }
+}
+
+/* ------------------------------------------------------- Report Library */
+.rl-name {
+  font-weight: 600;
+}
+.rl-path {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  margin-top: 2px;
+  word-break: break-all;
+}
+.rl-actions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+/* Category tabs. */
+.rl-cats {
+  margin-left: auto;
+}
+.rl-cat-n {
+  margin-left: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+}
+.view-opt.active .rl-cat-n {
+  color: inherit;
+  opacity: 0.7;
+}
+/* The report's type in the table. */
+.rl-type {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.rl-type.is-validation {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.rl-type.is-lookup {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.rl-type.is-mandatory {
+  background: var(--warning-soft);
+  color: var(--warning);
 }
