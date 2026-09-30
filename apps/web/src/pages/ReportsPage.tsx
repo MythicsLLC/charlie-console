@@ -19,7 +19,7 @@ import {
   type ReportCategory,
   type ReportInput,
 } from '../api/reports';
-import { relTime } from '../lib/format';
+import { plural, relTime } from '../lib/format';
 import { PageState } from '../lib/Loading';
 import { quietly, useRun } from '../lib/useRun';
 
@@ -110,12 +110,12 @@ function ReportForm({ report, onClose }: { report?: Report; onClose: () => void 
     catalogPath: report?.catalogPath ?? '',
     category: report?.category ?? ('lookup' as ReportCategory),
     attributeFormat: report?.attributeFormat ?? 'xlsx',
-    targetTable: report?.targetTable ?? '',
+    tableName: report?.tableName ?? '',
     params: paramsText(report?.params ?? {}),
   });
   const set = (field: keyof typeof form) => (e: { target: { value: string } }) =>
     setForm({ ...form, [field]: e.target.value });
-  const target = targets.data?.find((t) => t.name === form.targetTable);
+  const target = targets.data?.find((t) => t.name === form.tableName);
   const [browsing, setBrowsing] = useState(false);
   const title = report ? `Edit ${report.name}` : 'Add report';
 
@@ -123,7 +123,7 @@ function ReportForm({ report, onClose }: { report?: Report; onClose: () => void 
     event?.preventDefault();
     const body: ReportInput & { id?: number } = {
       ...form,
-      targetTable: form.targetTable || null,
+      tableName: form.tableName.trim() || null,
       params: parseParams(form.params),
       id: report?.id,
     };
@@ -181,27 +181,44 @@ function ReportForm({ report, onClose }: { report?: Report; onClose: () => void 
           </select>
         </div>
         <div className="form-field">
-          <label htmlFor="rep_target">Fills</label>
-          <select id="rep_target" value={form.targetTable} onChange={set('targetTable')}>
-            <option value="">Nothing — run it and read it</option>
+          <label htmlFor="rep_target">Table</label>
+          <input
+            id="rep_target"
+            className="mono"
+            list="rep_target_options"
+            value={form.tableName}
+            onChange={set('tableName')}
+            placeholder={report ? '' : 'rpt_…'}
+          />
+          <datalist id="rep_target_options">
             {targets.data?.map((t) => (
-              <option key={t.name}>{t.name}</option>
+              <option key={t.name} value={t.name} />
             ))}
-          </select>
-          {!form.targetTable && (
-            <span className="field-hint">
-              A custom report fills no reference table: it can be tried on a pod, but not loaded.
-            </span>
-          )}
+          </datalist>
+          <span className="field-hint">
+            {form.tableName
+              ? `Rules read this report's rows as ${form.tableName}.`
+              : 'Left empty, it is named after the report — rules read it by that name.'}
+          </span>
         </div>
         <div className="form-field full">
           <label htmlFor="rep_params">Parameters</label>
           <input id="rep_params" value={form.params} onChange={set('params')} placeholder="P_ACTIVE=Y, P_BG=Global" />
-          {target && (
+          {target ? (
             <span className="field-hint">
-              Its {form.attributeFormat.toUpperCase()} must have the columns{' '}
-              <span className="mono">{target.columns.map((c) => c.name).join(', ')}</span> (case and spaces don&apos;t
-              matter; extra columns are ignored).
+              <span className="mono">{target.name}</span> is a built-in table, so its columns{' '}
+              <span className="mono">{target.columns.map((c) => c.name).join(', ')}</span> keep their types. Anything
+              else the report returns is added; a column it leaves out comes back empty.
+            </span>
+          ) : (
+            <span className="field-hint">
+              The table takes whatever columns the report returns (case and spaces don&apos;t matter).
+            </span>
+          )}
+          {report && report.columns.length > 0 && (
+            <span className="field-hint">
+              Last run returned{' '}
+              <span className="mono">{report.columns.map((c) => `${c.name} ${c.type}`).join(', ')}</span>.
             </span>
           )}
         </div>
@@ -256,7 +273,9 @@ function TryDialog({ report, onClose }: { report: Report; onClose: () => void })
             </option>
           ))}
         </select>
-        <span className="field-hint">Runs the report and shows its first rows. Nothing is stored.</span>
+        <span className="field-hint">
+          Runs the report and shows its first rows, as the table it fills. No rows are stored.
+        </span>
       </div>
       {preview && (
         <TableWrap label={`${report.name} preview`}>
@@ -264,7 +283,10 @@ function TryDialog({ report, onClose }: { report: Report; onClose: () => void })
             <thead>
               <tr>
                 {preview.columns.map((c) => (
-                  <th key={c}>{c}</th>
+                  <th key={c.name} title={c.source && c.source !== c.name ? `Returned as ${c.source}` : undefined}>
+                    {c.name}
+                    <div className="rl-path dim">{c.type}</div>
+                  </th>
                 ))}
               </tr>
             </thead>
@@ -280,7 +302,7 @@ function TryDialog({ report, onClose }: { report: Report; onClose: () => void })
           </table>
           <div className="table-foot">
             <span className="dim">
-              {preview.rows.length} of {preview.total} rows
+              {preview.rows.length} of {preview.total} rows · <span className="mono">{preview.table}</span>
             </span>
           </div>
         </TableWrap>
@@ -306,7 +328,7 @@ export function ReportsPage() {
   const shown = all.filter(
     (r) =>
       (category === null || r.category === category) &&
-      (!needle || [r.name, r.catalogPath, r.targetTable ?? ''].join(' ').toLowerCase().includes(needle)),
+      (!needle || [r.name, r.catalogPath, r.tableName].join(' ').toLowerCase().includes(needle)),
   );
   const newest = all.reduce<Report | null>((a, r) => (!a || r.createdAt > a.createdAt ? r : a), null);
 
@@ -328,7 +350,7 @@ export function ReportsPage() {
           <div className="stat-grid">
             <StatCard title="Reports" value={all.length} />
             <StatCard title="Parameters" value={all.reduce((n, r) => n + Object.keys(r.params).length, 0)} />
-            <StatCard title="Tables filled" value={new Set(all.map((r) => r.targetTable).filter(Boolean)).size} />
+            <StatCard title="Tables filled" value={new Set(all.map((r) => r.tableName)).size} />
             <StatCard
               title="Last added"
               value={newest ? relTime(newest.createdAt) : '—'}
@@ -367,7 +389,7 @@ export function ReportsPage() {
                     <th>Report</th>
                     <th>Type</th>
                     <th>Parameters</th>
-                    <th>Fills</th>
+                    <th>Table</th>
                     <th>Format</th>
                     <th>Added</th>
                     {admin && (
@@ -401,7 +423,12 @@ export function ReportsPage() {
                             <span className="dim">None</span>
                           )}
                         </td>
-                        <td className={r.targetTable ? 'mono' : 'dim'}>{r.targetTable ?? '—'}</td>
+                        <td>
+                          <div className="mono">{r.tableName}</div>
+                          <div className="rl-path dim">
+                            {r.columns.length ? plural(r.columns.length, 'column') : 'Not run yet'}
+                          </div>
+                        </td>
                         <td>
                           <Badge>{r.attributeFormat.toUpperCase()}</Badge>
                         </td>

@@ -5,7 +5,7 @@ administrators and to analysts allowed to load from that pod."""
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from charlie.auth.deps import AdminUser, Db, StaffUser
@@ -16,6 +16,7 @@ from charlie.oracle.client import OracleClient
 from charlie.schemas.reports import (
     CatalogItemOut,
     ReferenceOut,
+    ReportColumn,
     ReportIn,
     ReportOut,
     ReportPatch,
@@ -63,7 +64,9 @@ def list_reports(db: Db, user: StaffUser) -> list[ReportOut]:
 
 @router.get("/reports/targets")
 def targets(user: StaffUser) -> list[TargetOut]:
-    """The reference tables a report can fill, with the columns it must return."""
+    """The built-in reference tables, which a report may be pointed at to fill
+    instead of a table of its own. Their columns keep their types; a report
+    need not return all of them."""
     return [
         TargetOut(
             name=t.name,
@@ -91,15 +94,36 @@ def browse_catalog(
     return [CatalogItemOut(name=i.name, path=i.path, kind=i.kind) for i in items]
 
 
+def _free_table(db: Session, table_name: str, report_id: int | None = None) -> str:
+    if table_name in reports.taken_tables(db, report_id):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"{table_name} is already filled by another report"
+        )
+    return table_name
+
+
 @router.post("/reports", status_code=status.HTTP_201_CREATED)
 def create_report(body: ReportIn, db: Db, user: AdminUser, request: Request) -> ReportOut:
     if db.scalar(select(Report.id).where(Report.name == body.name)):
         raise HTTPException(status.HTTP_409_CONFLICT, f"{body.name} is already in the library")
-    report = Report(**body.model_dump(), created_by=user.username)
+    fields = body.model_dump()
+    chosen = fields.pop("table_name", None)
+    table_name = (
+        _free_table(db, chosen)
+        if chosen
+        else reports.table_name_for(body.name, reports.taken_tables(db))
+    )
+    report = Report(**fields, table_name=table_name, created_by=user.username)
     db.add(report)
     db.flush()
     audit.record(
-        db, user, "create", "report", report.id, after=body.model_dump(mode="json"), request=request
+        db,
+        user,
+        "create",
+        "report",
+        report.id,
+        after={**body.model_dump(mode="json"), "tableName": table_name},
+        request=request,
     )
     return ReportOut.model_validate(report)
 
@@ -110,8 +134,12 @@ def update_report(
 ) -> ReportOut:
     report = _report(db, report_id)
     changes = body.model_dump(exclude_unset=True)
+    table_name = changes.pop("table_name", None)
     for field, value in changes.items():
         setattr(report, field, value)
+    if table_name:
+        # The rows pods already loaded move with it, so none are orphaned.
+        reports.rename_table(db, report, _free_table(db, table_name, report.id))
     db.flush()
     audit.record(
         db,
@@ -129,8 +157,17 @@ def update_report(
 def delete_report(report_id: int, db: Db, user: AdminUser, request: Request) -> None:
     report = _report(db, report_id)
     audit.record(
-        db, user, "delete", "report", report.id, before={"name": report.name}, request=request
+        db,
+        user,
+        "delete",
+        "report",
+        report.id,
+        before={"name": report.name, "tableName": report.table_name},
+        request=request,
     )
+    # Its table leaves the schema with it, so the rows pods loaded go too
+    # rather than sitting under a name nothing can read.
+    db.execute(delete(PodReferenceData).where(PodReferenceData.report_id == report.id))
     db.delete(report)
 
 
@@ -138,16 +175,21 @@ def delete_report(report_id: int, db: Db, user: AdminUser, request: Request) -> 
 def try_report(
     report_id: int, body: TryIn, db: Db, user: AdminUser, settings: SettingsDep
 ) -> TryOut:
-    """Runs the report on a pod and shows its first rows. Stores nothing."""
+    """Runs the report on a pod and shows its first rows, as the table it
+    fills. No rows are stored; the columns it returned are."""
     report = _report(db, report_id)
     pod = _pod(db, user, body.pod_id)
     try:
         fitted = reports.fetch(settings, pod, report, connect)
     except reports.ReportError as err:
         raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from err
+    # No rows are kept, but the shape is: it is the table rules are written
+    # against, and a report that has only been tried already has one.
+    reports.remember(report, fitted)
     columns = fitted.columns
     return TryOut(
-        columns=columns,
+        table=fitted.table.name,
+        columns=[ReportColumn.model_validate(c) for c in fitted.stored()],
         rows=[
             ["" if r[c] is None else str(r[c]) for c in columns] for r in fitted.rows[:PREVIEW_ROWS]
         ],

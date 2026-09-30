@@ -8,20 +8,34 @@ import { api } from './client';
 export type ReportCategory = 'lookup' | 'mandatory' | 'validation';
 export type ReportAttributeFormat = 'xlsx' | 'csv';
 
+/** A column of the table a report fills, as its last run returned it. */
+export interface ReportColumn {
+  name: string;
+  type: string;
+  /** The header the report returned it under, when that differs. */
+  source: string;
+}
+
 export interface Report {
   id: number;
   name: string;
   catalogPath: string;
   category: ReportCategory;
   attributeFormat: ReportAttributeFormat;
-  /** The reference table it fills; null for a custom report, run and read. */
-  targetTable: string | null;
+  /** The table it fills, and the name rules read it by. */
+  tableName: string;
+  /** The columns its last run returned; empty until it has run once. */
+  columns: ReportColumn[];
+  columnsAt: string | null;
   params: Record<string, string>;
   createdBy: string;
   createdAt: string;
 }
 
-export type ReportInput = Omit<Report, 'id' | 'createdBy' | 'createdAt'>;
+export type ReportInput = Omit<Report, 'id' | 'createdBy' | 'createdAt' | 'columns' | 'columnsAt' | 'tableName'> & {
+  /** Left empty, the table is named after the report (`rpt_lookup_values`). */
+  tableName: string | null;
+};
 
 export interface Target {
   name: string;
@@ -39,7 +53,8 @@ export interface Reference {
 }
 
 export interface Preview {
-  columns: string[];
+  table: string;
+  columns: ReportColumn[];
   rows: string[][];
   total: number;
 }
@@ -91,6 +106,8 @@ export function useReportActions() {
     tryOn: useMutation({
       mutationFn: ({ id, podId }: { id: number; podId: number }) =>
         api<Preview>(`/api/reports/${id}/try`, { method: 'POST', body: { podId } }),
+      // A try stores no rows, but it does record the shape the pod returned.
+      onSuccess: refresh,
     }),
   };
 }

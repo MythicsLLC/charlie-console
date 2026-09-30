@@ -172,8 +172,8 @@ function ReferenceTiles({ pod }: { pod: Pod }) {
     : ready
       ? undefined
       : 'Set the service account and password, and Test, first';
-  // A custom report fills no reference table, so there is nothing to load from it.
-  const fillers = reports.data?.filter((report) => report.targetTable);
+  // Every report fills a table of its own, so every one of them can be loaded.
+  const fillers = reports.data;
   if (!fillers?.length) {
     return (
       <div className="ref-tile">
@@ -187,12 +187,12 @@ function ReferenceTiles({ pod }: { pod: Pod }) {
   return (
     <>
       {fillers.map((report) => {
-        const have = loaded.data?.find((r) => r.table === report.targetTable);
+        const have = loaded.data?.find((r) => r.table === report.tableName);
         return (
           <div className="ref-tile" key={report.id}>
             <div className="ref-head">
               <span className="ref-label">{report.name}</span>
-              <span className="mono dim">{report.targetTable}</span>
+              <span className="mono dim">{report.tableName}</span>
             </div>
             <div className="ref-meta">
               {have

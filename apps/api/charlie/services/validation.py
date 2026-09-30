@@ -10,8 +10,9 @@ A run stages the rows (one per record, in .dat order) as the component's
 
 Rules are the approved ones attached and switched on in the workspace. A
 common rule's SQL is generated for this component; a rule that reads
-reference data (ref_* and hcm_* tables, filled from the pod) is skipped until
-that data is loaded.
+reference data (the built-in ref_* and hcm_* tables, and the rpt_* table each
+library report fills, all loaded from the pod) is skipped until that data is
+loaded.
 """
 
 import re

@@ -140,7 +140,12 @@ const FIXTURES: Record<string, unknown> = {
       catalogPath: '/Custom/Charlie/Lookups/Lookup Codes Extract.xdo',
       category: 'lookup',
       attributeFormat: 'csv',
-      targetTable: 'ref_lookup',
+      tableName: 'ref_lookup',
+      columns: [
+        { name: 'lookup_type', type: 'varchar(60)', source: 'LOOKUP_TYPE' },
+        { name: 'lookup_code', type: 'varchar(60)', source: 'LOOKUP_CODE' },
+      ],
+      columnsAt: '2026-09-29T09:30:00Z',
       params: { P_ACTIVE: 'Y', P_BG: 'Global' },
       createdBy: 'admin',
       createdAt: '2026-09-29T09:00:00Z',
@@ -151,7 +156,9 @@ const FIXTURES: Record<string, unknown> = {
       catalogPath: '/Custom/Charlie/HDL Validation/Worker Delta Extract.xdo',
       category: 'validation',
       attributeFormat: 'xlsx',
-      targetTable: 'ref_legislation',
+      tableName: 'ref_legislation',
+      columns: [],
+      columnsAt: null,
       params: {},
       createdBy: 'admin',
       createdAt: '2026-09-28T09:00:00Z',
@@ -162,7 +169,9 @@ const FIXTURES: Record<string, unknown> = {
       catalogPath: '/Custom/Human Capital Management/HDL_BO_LKP_VS_SETUPS.xdo',
       category: 'validation',
       attributeFormat: 'xlsx',
-      targetTable: null,
+      tableName: 'rpt_hdl_bo_lookups_against_setups',
+      columns: [{ name: 'business_object', type: 'varchar(30)', source: 'Business Object' }],
+      columnsAt: '2026-09-27T09:30:00Z',
       params: {},
       createdBy: 'admin',
       createdAt: '2026-09-27T09:00:00Z',
@@ -434,16 +443,23 @@ describe('the Report Library', () => {
     expect(within(table).getByText('No reports match that filter.')).toBeInTheDocument();
   });
 
-  it('shows a custom report as filling nothing, and counts only the tables that are filled', async () => {
+  it('names the table each report fills, and how many columns it returned', async () => {
     signInAs('analyst');
     renderAt('/reports');
     const table = await screen.findByRole('region', { name: 'Reports' });
+    // A report with columns of its own is given a table named after itself.
     const custom = within(table).getByRole('row', { name: /HDL BO lookups against setups/ });
-    expect(within(custom).getByText('—')).toBeInTheDocument();
-    expect(custom).not.toHaveTextContent('ref_');
-    // ref_lookup and ref_legislation; the custom report fills neither.
+    expect(within(custom).getByText('rpt_hdl_bo_lookups_against_setups')).toBeInTheDocument();
+    expect(within(custom).getByText('1 column')).toBeInTheDocument();
+    // One pointed at a built-in reference table fills that one instead.
+    const lookups = within(table).getByRole('row', { name: /Lookup Codes Extract/ });
+    expect(within(lookups).getByText('ref_lookup')).toBeInTheDocument();
+    expect(within(lookups).getByText('2 columns')).toBeInTheDocument();
+    // A report that has not run yet says so rather than showing a shape.
+    const delta = within(table).getByRole('row', { name: /Worker Delta Extract/ });
+    expect(within(delta).getByText('Not run yet')).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 3, name: 'Tables filled' }).parentElement).toHaveTextContent(
-      'Tables filled2',
+      'Tables filled3',
     );
   });
 });

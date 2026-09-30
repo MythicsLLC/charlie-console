@@ -7,17 +7,25 @@ from pydantic import Field, StringConstraints, field_validator
 
 from charlie.models import ReportCategory
 from charlie.schemas import ApiModel
-from charlie.services.reports import TARGETS
 
 Path = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=2, max_length=500, pattern=r"^/")
 ]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+# The table a report fills: a plain SQL identifier, because rules read it by name.
+TableName = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, min_length=2, max_length=60, pattern=r"^[a-z][a-z0-9_]*$"
+    ),
+]
 
 
-def _known_table(value: str | None) -> str | None:
-    if value is not None and value not in TARGETS:
-        raise ValueError(f"{value} is not a reference table")
+def _own_table(value: str | None) -> str | None:
+    """`stg_<component>` is a component's staging table, built from the
+    attributes the workspace loads; a report cannot take that name."""
+    if value is not None and value.startswith("stg_"):
+        raise ValueError("stg_ names belong to components' staging tables")
     return value
 
 
@@ -26,10 +34,11 @@ class ReportIn(ApiModel):
     catalog_path: Path
     category: ReportCategory
     attribute_format: Literal["xlsx", "csv"] = "xlsx"
-    target_table: str | None = None
+    # Left out: named after the report ("Lookup values" -> rpt_lookup_values).
+    table_name: TableName | None = None
     params: dict[str, str] = Field(default_factory=dict)
 
-    _table = field_validator("target_table")(_known_table)
+    _table = field_validator("table_name")(_own_table)
 
 
 class ReportPatch(ApiModel):
@@ -37,10 +46,16 @@ class ReportPatch(ApiModel):
     catalog_path: Path | None = None
     category: ReportCategory | None = None
     attribute_format: Literal["xlsx", "csv"] | None = None
-    target_table: str | None = None
+    table_name: TableName | None = None
     params: dict[str, str] | None = None
 
-    _table = field_validator("target_table")(_known_table)
+    _table = field_validator("table_name")(_own_table)
+
+
+class ReportColumn(ApiModel):
+    name: str
+    type: str
+    source: str = ""  # the header the report returned it under
 
 
 class ReportOut(ApiModel):
@@ -49,7 +64,9 @@ class ReportOut(ApiModel):
     catalog_path: str
     category: ReportCategory
     attribute_format: Literal["xlsx", "csv"]
-    target_table: str | None
+    table_name: str
+    columns: list[ReportColumn]
+    columns_at: datetime | None
     params: dict[str, Any]
     created_by: str
     created_at: datetime
@@ -71,7 +88,8 @@ class TryIn(ApiModel):
 
 
 class TryOut(ApiModel):
-    columns: list[str]
+    table: str
+    columns: list[ReportColumn]
     rows: list[list[str]]
     total: int
 

@@ -3,8 +3,10 @@
 Every HDL component becomes a staging table, `stg_<component>`, whose columns
 come from the attributes the workspace loads, so the schema a rule author (or
 Claude) sees is derived from the same source as the journey: it can't drift.
-Reference tables stand in for live HCM data a rule may join against; their
-rows arrive from the pod with the Oracle integration (Phase 4).
+Reference tables stand in for live HCM data a rule may join against. The
+well-known ones below are always offered; every report in the Report Library
+also brings its own table, shaped by the columns that report returns, so a
+rule can read data no built-in table describes.
 """
 
 import re
@@ -58,6 +60,12 @@ LOAD_COLUMNS = (
 
 def _ref(name: str, description: str, *columns: tuple[str, str]) -> Table:
     return Table(name, description, tuple(Column(n, t) for n, t in columns), reference=True)
+
+
+def reference_table(name: str, description: str, columns: tuple[Column, ...]) -> Table:
+    """A reference table whose columns are not known ahead of time: what a
+    report in the library returned, named after the report."""
+    return Table(name, description, columns, reference=True)
 
 
 # (modules it serves, table); "*" serves every module.
@@ -142,6 +150,9 @@ REFERENCE_TABLES: tuple[tuple[frozenset[str], Table], ...] = (
 )
 
 
+REFERENCE_BY_NAME: dict[str, Table] = {t.name: t for _, t in REFERENCE_TABLES}
+
+
 def snake(label: str) -> str:
     """PersonName -> person_name, 'National Identifier' -> national_identifier."""
     text = re.sub(r"[^A-Za-z0-9]+", "_", label)
@@ -192,8 +203,19 @@ class RuleSchema:
         return (self.staging, *self.references)
 
 
-def build(component: str, module: str, attributes: list[AttrShape]) -> RuleSchema:
-    refs = tuple(t for modules, t in REFERENCE_TABLES if "*" in modules or module in modules)
+def build(
+    component: str,
+    module: str,
+    attributes: list[AttrShape],
+    references: tuple[Table, ...] = (),
+) -> RuleSchema:
+    """The schema for one component: its staging table, the built-in reference
+    tables this module uses, and `references` - the library's report tables.
+    A report table wins over a built-in of the same name: it is the shape the
+    pod actually returned."""
+    named = {t.name: t for modules, t in REFERENCE_TABLES if "*" in modules or module in modules}
+    named.update({t.name: t for t in references})
+    refs = tuple(named[name] for name in sorted(named))
     return RuleSchema(component, staging_table(component, attributes), refs)
 
 

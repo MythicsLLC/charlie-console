@@ -1,21 +1,30 @@
 """Reference data from BI Publisher (Phase 4.4): run a library report on a
-pod, fit its XLSX output to the reference table it fills, keep the rows per
-pod, and stage them for Validate so rules that read ref_*/hcm_* tables run.
+pod, keep the rows per pod, and stage them for Validate so rules that read
+them run.
+
+A report's columns are whatever the report returns - two customers' "lookups"
+reports rarely agree - so a report is not squeezed into one of a handful of
+built-in shapes. Each report fills a table of its own, `rpt_<report name>`
+unless an administrator names it, and that name (kept on the report itself)
+is what the rows are stored under, what rules read, and what Validate stages.
+A report may still be pointed at a built-in reference table, and then the
+built-in column types are kept and any column the report left out simply
+comes back empty.
 """
 
 import csv
 import io
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 from zipfile import BadZipFile
 
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
-from sqlalchemy import select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from charlie.config import Settings
@@ -23,11 +32,30 @@ from charlie.models import Pod, PodReferenceData, PodStatus, Report
 from charlie.models.base import utcnow
 from charlie.oracle import bip
 from charlie.oracle.client import OracleClient
-from charlie.services import sandbox, secrets
-from charlie.services.rule_schema import REFERENCE_TABLES, RuleSchema, Table
+from charlie.services import rule_schema, sandbox, secrets
+from charlie.services.rule_schema import REFERENCE_BY_NAME, Column, RuleSchema, Table
 
 MAX_ROWS = 200_000
-TARGETS: dict[str, Table] = {t.name: t for _, t in REFERENCE_TABLES}
+MAX_COLUMNS = 200
+TABLE_PREFIX = "rpt_"
+TABLE_LIMIT = 60  # the column that holds it, and well inside PostgreSQL's 63
+TABLE_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
+TARGETS: dict[str, Table] = dict(REFERENCE_BY_NAME)
+
+# How a built-in table's boolean column reads what the report sent for it.
+BOOLEANS = {
+    "Y": True,
+    "YES": True,
+    "TRUE": True,
+    "T": True,
+    "N": False,
+    "NO": False,
+    "FALSE": False,
+    "F": False,
+}
+ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}([ T].*)?$")
+VARCHAR_SIZES = (30, 60, 120, 240, 4000)
+SAMPLE = 5_000  # rows looked at when deciding a column's type
 
 Connect = Callable[[Pod, str], OracleClient]
 
@@ -38,16 +66,121 @@ class ReportError(Exception):
 
 @dataclass(frozen=True)
 class Fitted:
-    """A report's output: fitted to a reference table, or as the pod returned
-    it. `table` is None for a report that fills nothing."""
+    """A report's output as the table it fills: the table's shape, and the
+    rows keyed by column name."""
 
-    table: Table | None
-    columns: list[str]
+    table: Table
     rows: list[dict[str, Any]]
 
+    @property
+    def columns(self) -> list[str]:
+        return [c.name for c in self.table.columns]
 
+    def stored(self) -> list[dict[str, str]]:
+        """The shape to keep on the report and with the rows."""
+        return [
+            {"name": c.name, "type": c.type, "source": c.note or c.name} for c in self.table.columns
+        ]
+
+
+# ------------------------------------------------------------- naming a table
+def table_name_for(name: str, taken: Collection[str] = ()) -> str:
+    """The table a report fills, named after the report: `Lookup values` ->
+    `rpt_lookup_values`. Deduplicated, because the name is an identifier."""
+    stem = rule_schema.snake(name)[: TABLE_LIMIT - len(TABLE_PREFIX)].strip("_") or "report"
+    base = TABLE_PREFIX + stem
+    candidate, suffix = base, 2
+    while candidate in taken:
+        tail = f"_{suffix}"
+        candidate, suffix = base[: TABLE_LIMIT - len(tail)] + tail, suffix + 1
+    return candidate
+
+
+def taken_tables(db: Session, besides: int | None = None) -> set[str]:
+    """The table names already spoken for, so a new report gets its own."""
+    query = select(Report.table_name)
+    if besides is not None:
+        query = query.where(Report.id != besides)
+    return {t for t in db.scalars(query) if t}
+
+
+def table_of(report: Report) -> str:
+    """A report's table. Named now for a row the previous build wrote."""
+    return report.table_name or table_name_for(report.name)
+
+
+# ------------------------------------------------------- shaping what came back
 def _key(name: str) -> str:
     return re.sub(r"[\s_]+", "", name).lower()
+
+
+def _column_name(header: str, taken: set[str]) -> str:
+    name = rule_schema.snake(header)[:60].strip("_")
+    if not name or not TABLE_NAME.match(name):
+        name = f"column_{len(taken) + 1}" if not name else f"c_{name}"[:60]
+    candidate, suffix = name, 2
+    while candidate in taken:
+        tail = f"_{suffix}"
+        candidate, suffix = name[: 60 - len(tail)] + tail, suffix + 1
+    taken.add(candidate)
+    return candidate
+
+
+def _column_type(values: Iterable[str]) -> str:
+    """A column's type from what the report put in it: a date when every
+    value is plainly one, and text otherwise.
+
+    Text is the safe reading, and the only guess worth making is the one that
+    cannot be wrong. A person number read as a number loses its leading
+    zeros, and a `Y` read as a flag stops being the `Y` the report sent - a
+    rule can always cast. Built-in reference tables declare their own types,
+    and keep them.
+    """
+    seen = [v.strip() for v in values if v and v.strip()]
+    if not seen:
+        return "varchar(240)"
+    if all(ISO_DATE.match(v) for v in seen):
+        return "date"
+    longest = max(len(v) for v in seen)
+    return f"varchar({next((s for s in VARCHAR_SIZES if longest <= s), VARCHAR_SIZES[-1])})"
+
+
+def shape(
+    headers: list[str], rows: list[list[str]], base: Table | None
+) -> list[tuple[Column, int | None]]:
+    """The table's columns, each with the header it reads - None for a
+    built-in column this report did not return.
+
+    Headers are matched ignoring case, spaces and underscores, so
+    `LEGISLATION_CODE`, `Legislation Code` and `legislationcode` are one
+    column. When the report fills a built-in reference table its columns come
+    first, keeping their types; one it left out is kept and comes back empty
+    rather than failing the load. Every other header becomes a column of its
+    own, typed from the values underneath it.
+    """
+    where = {_key(h): i for i, h in enumerate(headers)}
+    at: list[tuple[Column, int | None]] = []
+    taken = {c.name for c in (base.columns if base else ())}
+    covered: set[str] = set()
+    for column in base.columns if base else ():
+        covered.add(_key(column.name))
+        at.append((column, where.get(_key(column.name))))
+    sample = rows[:SAMPLE]
+    for index, header in enumerate(headers):
+        if _key(header) in covered:
+            continue
+        if len(at) >= MAX_COLUMNS:
+            raise ReportError(
+                f"The report returned {len(headers)} columns; at most {MAX_COLUMNS} are kept"
+            )
+        covered.add(_key(header))
+        name = _column_name(header, taken)
+        values = [row[index] for row in sample if index < len(row)]
+        note = "" if name == header.strip() else header.strip()
+        at.append((Column(name, _column_type(values), note=note), index))
+    if not at:
+        raise ReportError("The report returned no columns")
+    return at
 
 
 def _value(text: str, column_type: str) -> Any:
@@ -56,7 +189,7 @@ def _value(text: str, column_type: str) -> Any:
         return None
     kind = column_type.lower()
     if kind == "boolean":
-        return text.upper() in ("Y", "YES", "TRUE", "T", "1")
+        return BOOLEANS.get(text.upper(), text.upper() in ("1", "TRUE"))
     if kind == "date":
         try:
             return date.fromisoformat(text[:10]).isoformat()
@@ -71,39 +204,70 @@ def _value(text: str, column_type: str) -> Any:
     return text
 
 
-def fit(table: Table, headers: list[str], rows: list[list[str]]) -> Fitted:
-    """The rows as the table's columns (matched ignoring case, spaces and
-    underscores); extra columns are dropped, a missing one is an error."""
-    where = {_key(h): i for i, h in enumerate(headers)}
-    missing = [c.name for c in table.columns if _key(c.name) not in where]
-    if missing:
-        raise ReportError(
-            f"The report's columns don't fit {table.name}; missing: {', '.join(missing)}"
-        )
+def fit(table_name: str, description: str, headers: list[str], rows: list[list[str]]) -> Fitted:
+    """The report's output as the table it fills. Every column it returned is
+    kept, so nothing about its columns can fail the load."""
     if len(rows) > MAX_ROWS:
         raise ReportError(f"The report returned {len(rows)} rows; at most {MAX_ROWS} are kept")
-    out = [
-        {
-            c.name: _value(
-                row[where[_key(c.name)]] if where[_key(c.name)] < len(row) else "", c.type
-            )
-            for c in table.columns
-        }
-        for row in rows
-    ]
-    return Fitted(table, [c.name for c in table.columns], out)
-
-
-def as_returned(headers: list[str], rows: list[list[str]]) -> Fitted:
-    """A report with no reference table: its own columns, left as text."""
-    if len(rows) > MAX_ROWS:
-        raise ReportError(f"The report returned {len(rows)} rows; at most {MAX_ROWS} are kept")
-    columns = [header.strip() for header in headers]
-    return Fitted(
-        None,
-        columns,
-        [{name: row[i] if i < len(row) else "" for i, name in enumerate(columns)} for row in rows],
+    base = TARGETS.get(table_name)
+    at = shape(headers, rows, base)
+    table = rule_schema.reference_table(
+        table_name,
+        base.description if base else description,
+        tuple(column for column, _ in at),
     )
+    return Fitted(
+        table,
+        [
+            {
+                c.name: _value(row[i], c.type) if i is not None and i < len(row) else None
+                for c, i in at
+            }
+            for row in rows
+        ],
+    )
+
+
+def table_for(report: Report) -> Table | None:
+    """The table a report fills, as rules see it: the columns its last run
+    returned, or a built-in's if it fills one and has not run yet.
+
+    A report pointed at a built-in table always shows that table's columns,
+    whether it has run yet or not, so a rule written against a built-in keeps
+    running whatever this report has returned so far. It is the same shape a
+    load produces.
+    """
+    name = table_of(report)
+    base = TARGETS.get(name)
+    stored = [c for c in (report.columns or []) if isinstance(c, dict) and c.get("name")]
+    if not stored:
+        return base
+    columns = list(base.columns) if base else []
+    known = {c.name for c in columns}
+    columns.extend(_column(c) for c in stored if str(c["name"]) not in known)
+    return rule_schema.reference_table(
+        name,
+        base.description if base else f"Rows {report.name} returned from the pod.",
+        tuple(columns),
+    )
+
+
+def _column(stored: dict[str, Any]) -> Column:
+    """One stored column back as the schema's; the header it came back under
+    is worth reading in the DDL, unless it is the column name already."""
+    name = str(stored["name"])
+    source = str(stored.get("source") or "")
+    return Column(
+        name,
+        str(stored.get("type") or "varchar(240)"),
+        note="" if source == name else source,
+    )
+
+
+def report_tables(db: Session) -> tuple[Table, ...]:
+    """Every library report's table, for the schema rules are written against."""
+    tables = [table_for(r) for r in db.scalars(select(Report).order_by(Report.id))]
+    return tuple(t for t in tables if t is not None)
 
 
 def parse_xlsx(data: bytes) -> tuple[list[str], list[list[str]]]:
@@ -166,10 +330,7 @@ def browse(settings: Settings, pod: Pod, folder: str, connect: Connect) -> list[
 
 
 def fetch(settings: Settings, pod: Pod, report: Report, connect: Connect) -> Fitted:
-    """Runs the report on the pod and fits its output. Stores nothing."""
-    table = TARGETS.get(report.target_table) if report.target_table else None
-    if report.target_table and table is None:
-        raise ReportError(f"{report.target_table} is not a reference table")
+    """Runs the report on the pod and shapes its output. Stores nothing."""
     password = _password(settings, pod)
     params = {k: str(v) for k, v in (report.params or {}).items()}
     try:
@@ -184,8 +345,15 @@ def fetch(settings: Settings, pod: Pod, report: Report, connect: Connect) -> Fit
             )
     except bip.BipError as err:
         raise ReportError(str(err)) from err
-    parsed = parse_xlsx(data) if report.attribute_format == "xlsx" else parse_csv(data)
-    return fit(table, *parsed) if table is not None else as_returned(*parsed)
+    headers, rows = parse_xlsx(data) if report.attribute_format == "xlsx" else parse_csv(data)
+    return fit(table_of(report), f"Rows {report.name} returned from the pod.", headers, rows)
+
+
+def remember(report: Report, fitted: Fitted) -> None:
+    """Keep the shape the report came back in: it is the table rules read,
+    so it is known as soon as the report has run once, loaded or only tried."""
+    report.table_name = fitted.table.name
+    report.columns, report.columns_at = fitted.stored(), utcnow()
 
 
 def load(
@@ -193,18 +361,34 @@ def load(
 ) -> PodReferenceData:
     """Fetches and keeps the rows, replacing what the pod had for that table.
     On any failure the previous rows stay."""
-    table_name = report.target_table
-    if not table_name:
-        raise ReportError(f"{report.name} fills no reference table, so there is nothing to load")
     fitted = fetch(settings, pod, report, connect)
+    table_name = fitted.table.name
     row = db.get(PodReferenceData, (pod.id, table_name))
     if row is None:
         row = PodReferenceData(pod_id=pod.id, table_name=table_name)
         db.add(row)
     row.report_id, row.rows, row.row_count = report.id, fitted.rows, len(fitted.rows)
-    row.loaded_by, row.loaded_at = by, utcnow()
+    row.columns, row.loaded_by, row.loaded_at = fitted.stored(), by, utcnow()
+    remember(report, fitted)
     db.flush()
     return row
+
+
+def rename_table(db: Session, report: Report, table_name: str) -> None:
+    """Point a report at another table, taking the rows pods already loaded
+    with it so none are orphaned under the old name."""
+    old = report.table_name
+    report.table_name = table_name
+    if not old or old == table_name:
+        return
+    # Anything already under the new name belongs to no report (the caller
+    # has checked that much), so this report's rows replace it.
+    db.execute(delete(PodReferenceData).where(PodReferenceData.table_name == table_name))
+    db.execute(
+        update(PodReferenceData)
+        .where(PodReferenceData.table_name == old, PodReferenceData.report_id == report.id)
+        .values(table_name=table_name)
+    )
 
 
 def references_for(db: Session, pod_id: int | None, schema: RuleSchema) -> list[sandbox.Staged]:
@@ -224,18 +408,37 @@ def references_for(db: Session, pod_id: int | None, schema: RuleSchema) -> list[
 
 
 def _typed_rows(table: Table, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Rows as stored (JSON) back to Python types for the sandbox."""
+    """Rows as stored (JSON) back to Python types for the sandbox, as exactly
+    the table's columns: the shape they were loaded in may have moved on."""
     kinds = {c.name: c.type.lower() for c in table.columns}
     out = []
     for row in rows:
-        typed = dict(row)
+        typed: dict[str, Any] = {}
         for name, kind in kinds.items():
-            value = typed.get(name)
+            value = row.get(name) if isinstance(row, dict) else None
             if value is None:
-                continue
-            if kind == "date":
-                typed[name] = date.fromisoformat(value)
+                typed[name] = None
+            elif kind == "date":
+                typed[name] = _as_date(value)
             elif kind.startswith("numeric"):
-                typed[name] = Decimal(value)
+                typed[name] = _as_number(value)
+            else:
+                typed[name] = value
         out.append(typed)
     return out
+
+
+def _as_date(value: Any) -> date | None:
+    if isinstance(value, date | datetime):
+        return value if isinstance(value, date) else value.date()
+    try:
+        return date.fromisoformat(str(value)[:10])
+    except ValueError:
+        return None
+
+
+def _as_number(value: Any) -> Decimal | None:
+    try:
+        return Decimal(str(value))
+    except InvalidOperation:
+        return None

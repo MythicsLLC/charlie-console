@@ -62,7 +62,7 @@ def workspace_schema(
         for a in effective_attributes(db, workspace_id, component.id)
         if a.included
     ]
-    return rule_schema.build(component.name, module_of(component), attrs)
+    return rule_schema.build(component.name, module_of(component), attrs, reports.report_tables(db))
 
 
 def catalog_schema(db: Session, component: CatalogComponent) -> rule_schema.RuleSchema:
@@ -76,7 +76,7 @@ def catalog_schema(db: Session, component: CatalogComponent) -> rule_schema.Rule
         )
         if a.included
     ]
-    return rule_schema.build(component.name, module_of(component), attrs)
+    return rule_schema.build(component.name, module_of(component), attrs, reports.report_tables(db))
 
 
 def _rules(

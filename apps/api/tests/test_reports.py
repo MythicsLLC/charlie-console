@@ -1,6 +1,8 @@
-"""Phase 4.4: BI Publisher reports fill a pod's reference tables, and
-Validate runs the rules that read them. The pod answers through
-httpx2.MockTransport with recorded SOAP shapes."""
+"""Phase 4.4: BI Publisher reports fill their tables, and Validate runs the
+rules that read them. A report's columns are whatever it returns, so each
+report has a table of its own; one pointed at a built-in reference table
+fills that instead. The pod answers through httpx2.MockTransport with
+recorded SOAP shapes."""
 
 import base64
 import io
@@ -14,7 +16,7 @@ from openpyxl import Workbook
 from sqlalchemy.orm import Session
 
 from charlie.config import get_settings
-from charlie.models import Pod, PodEnv, PodStatus, Report, ReportCategory
+from charlie.models import Pod, PodEnv, PodReferenceData, PodStatus, Report, ReportCategory
 from charlie.oracle.client import OracleClient
 from charlie.routers import reports as reports_router
 from charlie.services import reports, secrets
@@ -91,25 +93,86 @@ class FakeBip:
 # The BI Publisher request itself is covered in test_bip.py.
 
 
+def fitted_legislation(headers: list[str], rows: list[list[str]]) -> reports.Fitted:
+    return reports.fit(LEGISLATION.name, "Legislations", headers, rows)
+
+
 def test_headers_match_columns_loosely_and_values_get_their_types() -> None:
-    fitted = reports.fit(
-        LEGISLATION,
+    fitted = fitted_legislation(
         ["Legislation Code", "NAME", "Active", "Extra"],
         [
             ["GB", "United Kingdom", "Y", "x"],
             ["US", "United States", "N", "y"],
         ],
     )
-    assert [c.name for c in fitted.table.columns] == ["legislation_code", "name", "active"]
+    # A built-in table keeps its columns and their types; a column the report
+    # returned on top of them is kept too, typed from its own values.
+    assert [c.name for c in fitted.table.columns] == [
+        "legislation_code",
+        "name",
+        "active",
+        "extra",
+    ]
     assert fitted.rows == [
-        {"legislation_code": "GB", "name": "United Kingdom", "active": True},
-        {"legislation_code": "US", "name": "United States", "active": False},
+        {"legislation_code": "GB", "name": "United Kingdom", "active": True, "extra": "x"},
+        {"legislation_code": "US", "name": "United States", "active": False, "extra": "y"},
     ]
 
 
-def test_a_missing_column_is_named() -> None:
-    with pytest.raises(reports.ReportError, match="missing: active"):
-        reports.fit(LEGISLATION, ["legislation_code", "name"], [["GB", "UK"]])
+def test_a_column_the_report_left_out_comes_back_empty() -> None:
+    """What used to fail the load: the report is the customer's, and its
+    columns are theirs. A built-in column it does not return is still there,
+    so a rule written against the table still runs."""
+    fitted = fitted_legislation(["legislation_code", "name"], [["GB", "UK"]])
+    assert fitted.rows == [{"legislation_code": "GB", "name": "UK", "active": None}]
+
+
+def test_a_report_of_its_own_is_shaped_by_what_it_returned() -> None:
+    fitted = reports.fit(
+        "rpt_lookups",
+        "Lookups",
+        ["Lookup Type", "Lookup Code", "Start Date", "Enabled"],
+        [["SEX", "M", "2020-01-01", "Y"], ["SEX", "F", "2021-06-30", "N"]],
+    )
+    assert [(c.name, c.type) for c in fitted.table.columns] == [
+        ("lookup_type", "varchar(30)"),
+        ("lookup_code", "varchar(30)"),
+        ("start_date", "date"),
+        ("enabled", "varchar(30)"),  # a flag stays the Y the report sent
+    ]
+    assert fitted.rows[0] == {
+        "lookup_type": "SEX",
+        "lookup_code": "M",
+        "start_date": "2020-01-01",
+        "enabled": "Y",
+    }
+    # The header it came back under is kept, for the columns it had to rename.
+    assert fitted.stored()[0] == {
+        "name": "lookup_type",
+        "type": "varchar(30)",
+        "source": "Lookup Type",
+    }
+
+
+def test_numbers_stay_text_so_leading_zeros_survive() -> None:
+    fitted = reports.fit("rpt_people", "People", ["Person Number"], [["00123"], ["4567"]])
+    assert fitted.table.columns[0].type == "varchar(30)"
+    assert fitted.rows == [{"person_number": "00123"}, {"person_number": "4567"}]
+
+
+def test_two_headers_that_read_the_same_become_one_column() -> None:
+    fitted = reports.fit("rpt_dupes", "Dupes", ["Lookup Type", "LOOKUP_TYPE"], [["a", "b"]])
+    assert [c.name for c in fitted.table.columns] == ["lookup_type"]
+
+
+def test_a_table_is_named_after_its_report() -> None:
+    assert reports.table_name_for("Lookup values") == "rpt_lookup_values"
+    assert reports.table_name_for("Lookup values", {"rpt_lookup_values"}) == "rpt_lookup_values_2"
+
+
+def test_too_many_rows_is_refused() -> None:
+    with pytest.raises(reports.ReportError, match="at most"):
+        reports.fit("rpt_big", "Big", ["a"], [["x"]] * (reports.MAX_ROWS + 1))
 
 
 # ------------------------------------------------------------ end to end
@@ -129,7 +192,7 @@ def legislation_report(admin: Api, attribute_format: str | None = None) -> dict[
         "name": "Legislations",
         "catalogPath": "/Custom/Charlie/Legislations.xdo",
         "category": "lookup",
-        "targetTable": "ref_legislation",
+        "tableName": "ref_legislation",
         "params": {"P_ACTIVE": "Y"},
     }
     if attribute_format is not None:
@@ -185,6 +248,31 @@ def test_loaded_reference_data_makes_the_rule_run(
     ]
 
 
+def test_a_report_that_returns_fewer_columns_still_loads_and_runs(
+    login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The load that used to be refused outright: the customer's report does
+    not return `active`, and the rule that reads the table still runs."""
+    admin, analyst = login("admin"), login("user")
+    report = legislation_report(admin)
+    pod_id = ctx.workspace["podId"]
+    fake = FakeBip(envelope(xlsx_bytes(["LEGISLATION_CODE", "NAME"], [["GB", "United Kingdom"]])))
+    monkeypatch.setattr(reports_router, "connect", fake.connect)
+
+    loaded = admin.send("POST", f"/api/pods/{pod_id}/reference/{report['id']}")
+
+    assert loaded.status_code == 200, loaded.text
+    assert loaded.json()["rows"] == 1
+    # The built-in column it left out is still part of the table, and empty.
+    assert [c["name"] for c in admin.get("/api/reports").json()[0]["columns"]] == [
+        "legislation_code",
+        "name",
+        "active",
+    ]
+    assert "active" in admin.get(f"/api/rules/schema?componentId={ctx.person}").json()["ddl"]
+    assert validate_legislation(analyst, ctx)["status"] == "Failed"  # US is not loaded
+
+
 def test_csv_format_is_saved_sent_and_parsed(
     login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -232,16 +320,21 @@ def test_try_previews_without_storing(
     tried = admin.send(
         "POST", f"/api/reports/{report['id']}/try", {"podId": ctx.workspace["podId"]}
     ).json()
-    assert tried["columns"] == ["legislation_code", "name", "active"] and tried["rows"] == [
-        ["GB", "UK", "True"]
-    ]
+    assert [c["name"] for c in tried["columns"]] == ["legislation_code", "name", "active"]
+    assert tried["table"] == "ref_legislation" and tried["rows"] == [["GB", "UK", "True"]]
     assert admin.get(f"/api/pods/{ctx.workspace['podId']}/reference").json() == []
+    # No rows were kept, but the shape the pod returned was.
+    assert [c["name"] for c in admin.get("/api/reports").json()[0]["columns"]] == [
+        "legislation_code",
+        "name",
+        "active",
+    ]
 
 
-# --------------------------------- a custom report, filling no reference table
+# ------------------------------- a report with columns of its own
 def custom_report(admin: Api) -> dict[str, Any]:
-    """A report a consultant wrote for themselves: run it and read it, nothing
-    in Charlie's schema to fit it to."""
+    """A report a consultant wrote for themselves: its columns are its own,
+    and no built-in table describes them."""
     made = admin.send(
         "POST",
         "/api/reports",
@@ -256,56 +349,158 @@ def custom_report(admin: Api) -> dict[str, Any]:
     return report
 
 
-def test_a_report_may_fill_no_reference_table(login: Callable[[str], Api]) -> None:
+CUSTOM_XLSX = xlsx_bytes(
+    ["Business Object", "Lookup Type", "On the pod"],
+    [["Worker", "SEX", "Y"], ["Worker", "MAR_STATUS", ""]],
+)
+
+
+def test_a_report_is_given_a_table_named_after_itself(
+    login: Callable[[str], Api], app_db: Session
+) -> None:
     admin = login("admin")
     report = custom_report(admin)
-    assert report["targetTable"] is None
-    assert admin.get("/api/reports").json()[0]["targetTable"] is None
+    assert report["tableName"] == "rpt_hdl_bo_lookups_against_setups"
+    assert report["columns"] == [] and report["columnsAt"] is None
+    # Kept on the report itself, not worked out again wherever it is needed.
+    stored = app_db.get(Report, report["id"])
+    assert stored is not None and stored.table_name == report["tableName"]
+    assert admin.get("/api/reports").json()[0]["tableName"] == report["tableName"]
 
 
-def test_trying_a_custom_report_shows_the_columns_it_returned(
+def test_two_reports_never_share_a_table(login: Callable[[str], Api]) -> None:
+    admin = login("admin")
+    custom_report(admin)
+    same = admin.send(
+        "POST",
+        "/api/reports",
+        {
+            "name": "HDL BO lookups against setups (UAT)",
+            "catalogPath": "/Custom/HDL_BO_LKP_VS_SETUPS.xdo",
+            "category": "validation",
+            "tableName": "rpt_hdl_bo_lookups_against_setups",
+        },
+    )
+    assert same.status_code == 409 and "already filled" in same.json()["detail"]
+
+
+def test_trying_a_custom_report_shows_the_table_it_fills(
     login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With no table to fit, the report's own columns come back as they are."""
+    """Its own columns, named as the table holds them."""
     admin = login("admin")
     report = custom_report(admin)
-    monkeypatch.setattr(
-        reports_router,
-        "connect",
-        FakeBip(
-            envelope(
-                xlsx_bytes(
-                    ["Business Object", "Lookup Type", "On the pod"],
-                    [["Worker", "SEX", "Y"], ["Worker", "MAR_STATUS", ""]],
-                )
-            )
-        ).connect,
-    )
+    monkeypatch.setattr(reports_router, "connect", FakeBip(envelope(CUSTOM_XLSX)).connect)
     tried = admin.send(
         "POST", f"/api/reports/{report['id']}/try", {"podId": ctx.workspace["podId"]}
     )
     assert tried.status_code == 200, tried.text
     assert tried.json() == {
-        "columns": ["Business Object", "Lookup Type", "On the pod"],
+        "table": "rpt_hdl_bo_lookups_against_setups",
+        "columns": [
+            {"name": "business_object", "type": "varchar(30)", "source": "Business Object"},
+            {"name": "lookup_type", "type": "varchar(30)", "source": "Lookup Type"},
+            {"name": "on_the_pod", "type": "varchar(30)", "source": "On the pod"},
+        ],
         "rows": [["Worker", "SEX", "Y"], ["Worker", "MAR_STATUS", ""]],
         "total": 2,
     }
 
 
-def test_a_custom_report_cannot_load_reference_data(login: Callable[[str], Api], ctx: Ctx) -> None:
+def test_a_custom_report_loads_into_its_own_table(
+    login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch, app_db: Session
+) -> None:
     admin = login("admin")
     report = custom_report(admin)
-    refused = admin.send("POST", f"/api/pods/{ctx.workspace['podId']}/reference/{report['id']}")
-    assert refused.status_code == 409
-    assert "fills no reference table" in refused.json()["detail"]
+    pod_id = ctx.workspace["podId"]
+    monkeypatch.setattr(reports_router, "connect", FakeBip(envelope(CUSTOM_XLSX)).connect)
+
+    loaded = admin.send("POST", f"/api/pods/{pod_id}/reference/{report['id']}")
+
+    assert loaded.status_code == 200, loaded.text
+    assert loaded.json()["table"] == "rpt_hdl_bo_lookups_against_setups"
+    assert loaded.json()["rows"] == 2
+    kept = app_db.get(PodReferenceData, (pod_id, "rpt_hdl_bo_lookups_against_setups"))
+    assert kept is not None
+    assert [c["name"] for c in kept.columns] == ["business_object", "lookup_type", "on_the_pod"]
+    assert kept.rows[0]["lookup_type"] == "SEX"
 
 
-def test_a_reference_table_can_be_taken_off_a_report(login: Callable[[str], Api]) -> None:
+def test_a_rule_may_read_a_report_table(
+    login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The table the report filled is in the schema rules are written
+    against, by the name stored on the report."""
     admin = login("admin")
-    report = legislation_report(admin)
-    patched = admin.send("PATCH", f"/api/reports/{report['id']}", {"targetTable": None})
-    assert patched.status_code == 200, patched.text
-    assert patched.json()["targetTable"] is None
+    report = custom_report(admin)
+    monkeypatch.setattr(reports_router, "connect", FakeBip(envelope(CUSTOM_XLSX)).connect)
+    admin.send("POST", f"/api/pods/{ctx.workspace['podId']}/reference/{report['id']}")
+
+    schema = admin.get(f"/api/rules/schema?componentId={ctx.person}").json()
+    assert "CREATE TABLE rpt_hdl_bo_lookups_against_setups" in schema["ddl"]
+    # The header a column came back under is worth reading; its own name isn't.
+    assert "lookup_type     varchar(30), -- Lookup Type" in schema["ddl"]
+    verdict = admin.send(
+        "POST",
+        "/api/rules/verify",
+        {
+            "componentId": ctx.person,
+            "sql": (
+                "SELECT s.line_number FROM stg_person_name s "
+                "LEFT JOIN rpt_hdl_bo_lookups_against_setups r ON r.lookup_type = s.last_name "
+                "WHERE r.lookup_type IS NULL"
+            ),
+        },
+    ).json()
+    assert verdict["ok"] and verdict["warnings"] == []
+    assert "rpt_hdl_bo_lookups_against_setups" in verdict["tables"]
+
+
+def test_a_report_can_be_pointed_at_another_table_taking_its_rows(
+    login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin = login("admin")
+    report = custom_report(admin)
+    pod_id = ctx.workspace["podId"]
+    monkeypatch.setattr(reports_router, "connect", FakeBip(envelope(CUSTOM_XLSX)).connect)
+    admin.send("POST", f"/api/pods/{pod_id}/reference/{report['id']}")
+
+    moved = admin.send("PATCH", f"/api/reports/{report['id']}", {"tableName": "rpt_bo_lookups"})
+
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["tableName"] == "rpt_bo_lookups"
+    listed = admin.get(f"/api/pods/{pod_id}/reference").json()
+    assert [(r["table"], r["rows"]) for r in listed] == [("rpt_bo_lookups", 2)]
+
+
+def test_deleting_a_report_takes_the_rows_pods_loaded_with_it(
+    login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch, app_db: Session
+) -> None:
+    admin = login("admin")
+    report = custom_report(admin)
+    pod_id = ctx.workspace["podId"]
+    monkeypatch.setattr(reports_router, "connect", FakeBip(envelope(CUSTOM_XLSX)).connect)
+    admin.send("POST", f"/api/pods/{pod_id}/reference/{report['id']}")
+
+    assert admin.send("DELETE", f"/api/reports/{report['id']}").status_code == 204
+
+    assert admin.get(f"/api/pods/{pod_id}/reference").json() == []
+    assert app_db.get(PodReferenceData, (pod_id, "rpt_hdl_bo_lookups_against_setups")) is None
+
+
+def test_a_report_cannot_take_a_components_staging_table(login: Callable[[str], Api]) -> None:
+    admin = login("admin")
+    refused = admin.send(
+        "POST",
+        "/api/reports",
+        {
+            "name": "Sneaky",
+            "catalogPath": "/x.xdo",
+            "category": "lookup",
+            "tableName": "stg_person_name",
+        },
+    )
+    assert refused.status_code == 422
 
 
 def test_who_may_do_what(login: Callable[[str], Api], ctx: Ctx, app_db: Session) -> None:
@@ -320,7 +515,7 @@ def test_who_may_do_what(login: Callable[[str], Api], ctx: Ctx, app_db: Session)
                 "name": "x",
                 "catalogPath": "/x.xdo",
                 "category": "lookup",
-                "targetTable": "ref_lookup",
+                "tableName": "ref_lookup",
             },
         ).status_code
         == 403
@@ -329,6 +524,7 @@ def test_who_may_do_what(login: Callable[[str], Api], ctx: Ctx, app_db: Session)
     assert customer.get("/api/reports").status_code == 403
     targets = admin.get("/api/reports/targets").json()
     assert "ref_legislation" in [t["name"] for t in targets]
+    # A table name is an identifier: rules read the table by it.
     assert (
         admin.send(
             "POST",
@@ -337,7 +533,7 @@ def test_who_may_do_what(login: Callable[[str], Api], ctx: Ctx, app_db: Session)
                 "name": "bad",
                 "catalogPath": "/x.xdo",
                 "category": "lookup",
-                "targetTable": "not_a_table",
+                "tableName": "Not A Table",
             },
         ).status_code
         == 422

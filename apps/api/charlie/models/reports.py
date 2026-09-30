@@ -20,7 +20,13 @@ class ReportCategory(enum.StrEnum):
 
 class Report(AppBase):
     """A BI Publisher report in the Report Library: where it lives in the
-    catalog, the reference table its rows fill, and fixed parameters."""
+    catalog, the table its rows land in, and fixed parameters.
+
+    A report's columns are whatever the report returns, so each one gets a
+    table of its own (`rpt_<report name>` unless an administrator names it).
+    That name is what rules read and what `pod_reference_data` is keyed by, so
+    it is kept here rather than derived wherever it is needed.
+    """
 
     __tablename__ = "reports"
 
@@ -31,15 +37,19 @@ class Report(AppBase):
         Enum(ReportCategory, name="report_category", values_callable=lambda e: [m.value for m in e])
     )
     attribute_format: Mapped[str] = mapped_column(String(8), default="xlsx", server_default="xlsx")
-    # A custom report fills nothing: it is run and read, not staged.
-    target_table: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    # The table this report fills, and the name rules read it by.
+    table_name: Mapped[str] = mapped_column(String(60), unique=True)
+    # [{"name", "type", "source"}] - the shape of the last run, empty until
+    # the report has been tried or loaded once.
+    columns: Mapped[list[Any]] = mapped_column(Json, default=list)
+    columns_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     params: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
     created_by: Mapped[str] = mapped_column(String(120))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class PodReferenceData(AppBase):
-    """The rows a pod returned for one reference table; loading again replaces them."""
+    """The rows a pod returned for one report's table; loading again replaces them."""
 
     __tablename__ = "pod_reference_data"
 
@@ -48,6 +58,9 @@ class PodReferenceData(AppBase):
     report_id: Mapped[int | None] = mapped_column(
         ForeignKey("reports.id", ondelete="SET NULL"), nullable=True
     )
+    # The shape these rows were stored in; the report may have been re-run
+    # against a pod that returns different columns since.
+    columns: Mapped[list[Any]] = mapped_column(Json, default=list)
     rows: Mapped[list[Any]] = mapped_column(Json, default=list)  # [{column: value}]
     row_count: Mapped[int] = mapped_column(Integer, default=0)
     loaded_by: Mapped[str] = mapped_column(String(120))

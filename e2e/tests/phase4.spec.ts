@@ -205,7 +205,7 @@ test('an administrator adds a report, and pods offer to load it', async ({ page 
   const dialog = page.getByRole('dialog', { name: 'Add report' });
   await dialog.getByLabel('Name').fill(name);
   await dialog.getByLabel('Catalog path').fill('/Custom/Charlie/Legislations.xdo');
-  await dialog.getByLabel('Fills').selectOption('ref_legislation');
+  await dialog.getByLabel('Table').fill('ref_legislation');
   await dialog.getByRole('button', { name: 'Add report' }).click();
   const row = page.getByRole('row', { name: new RegExp(name) });
   await expect(row).toContainText('ref_legislation');
@@ -230,7 +230,7 @@ test('an administrator adds a report, and pods offer to load it', async ({ page 
   await expect(page.getByRole('row', { name: new RegExp(name) })).toHaveCount(0);
 });
 
-test('a custom report fills no reference table, and no pod offers to load it', async ({ page }) => {
+test('a report with columns of its own is given a table named after itself', async ({ page }) => {
   await signIn(page, 'admin');
   const name = `E2E custom ${test.info().project.name} ${Date.now().toString(36)}`;
   await page.goto('/reports');
@@ -238,18 +238,20 @@ test('a custom report fills no reference table, and no pod offers to load it', a
   const dialog = page.getByRole('dialog', { name: 'Add report' });
   await dialog.getByLabel('Name').fill(name);
   await dialog.getByLabel('Catalog path').fill('/Custom/HDL_BO_LKP_VS_SETUPS.xdo');
-  // Fills opens on nothing, and is left there: this report is run and read.
-  await expect(dialog.getByLabel('Fills')).toHaveValue('');
+  // Table opens empty, and is left there: it is named after the report.
+  await expect(dialog.getByLabel('Table')).toHaveValue('');
   await dialog.getByRole('button', { name: 'Add report' }).click();
   const row = page.getByRole('row', { name: new RegExp(name) });
-  await expect(row).toContainText('—');
+  // Named after the report, the way an attribute name is made into a column.
+  await expect(row).toContainText('rpt_e2_e_custom_');
+  await expect(row).toContainText('Not run yet');
 
+  // Its own table, so every pod offers to load it.
   const pod = await throwawayPod(page);
   try {
     await page.goto('/pods');
     const card = page.locator('.pod-card', { has: page.locator('.pod-name', { hasText: pod.name }) });
-    await expect(card).toBeVisible();
-    await expect(card.getByRole('button', { name: `Load ${name}` })).toHaveCount(0);
+    await expect(card.getByRole('button', { name: `Load ${name}` })).toHaveCount(1);
   } finally {
     await page.request.delete(`/api/pods/${pod.id}`, { headers: { 'X-CSRF-Token': await csrf(page.request) } });
   }
