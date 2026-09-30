@@ -35,6 +35,7 @@ class UploadOut(ApiModel):
     workspace_name: str
     business_object_id: int
     business_object: str
+    module: str
     pod_id: int
     pod_name: str
     file_name: str

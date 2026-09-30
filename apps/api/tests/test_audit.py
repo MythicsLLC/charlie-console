@@ -136,6 +136,10 @@ def test_the_dashboard_counts_each_pod(
     assert ours["lastPushAt"]
     assert "baseUrl" not in ours and "serviceAccount" not in ours  # nothing about credentials
     assert [u["id"] for u in board["uploads"]] == [s["ours_bad"].id, s["ours_ok"].id]
+    # Each push names its business object's module, for the dashboard's "Core HR, Worker".
+    bo = app_db.get(CatalogBusinessObject, s["ours_ok"].business_object_id)
+    assert bo is not None
+    assert {u["module"] for u in board["uploads"]} == {bo.module.name}
 
 
 # --------------------------------------------------------------- export

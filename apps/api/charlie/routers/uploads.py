@@ -71,6 +71,7 @@ def upload_out(db: Session, upload: Upload) -> UploadOut:
         workspace_name=workspace.name if workspace else "",
         business_object_id=upload.business_object_id,
         business_object=bo.name if bo else "",
+        module=bo.module.name if bo else "",
         pod_id=upload.pod_id,
         pod_name=pod.name if pod else "",
         file_name=upload.file_name,
