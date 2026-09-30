@@ -37,8 +37,14 @@ class Report(AppBase):
         Enum(ReportCategory, name="report_category", values_callable=lambda e: [m.value for m in e])
     )
     attribute_format: Mapped[str] = mapped_column(String(8), default="xlsx", server_default="xlsx")
-    # The table this report fills, and the name rules read it by.
-    table_name: Mapped[str] = mapped_column(String(60), unique=True)
+    # The table this report fills, and the name rules read it by. Nullable
+    # only so that a build one release back can still add a report (plan §9):
+    # nothing here leaves it unset, and `reports.table_of` names one for a row
+    # that arrived without it.
+    table_name: Mapped[str | None] = mapped_column(String(60), unique=True)
+    # Written by the build before a0014, and read again if this release is
+    # rolled back to it. Nothing here reads it.
+    target_table: Mapped[str | None] = mapped_column(String(60))
     # [{"name", "type", "source"}] - the shape of the last run, empty until
     # the report has been tried or loaded once.
     columns: Mapped[list[Any]] = mapped_column(Json, default=list)

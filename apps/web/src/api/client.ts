@@ -29,6 +29,21 @@ export function setCsrfToken(token: string | null): void {
 
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
+/** FastAPI's 422 body as a sentence, naming the fields it rejected and why:
+ * "catalogPath: String should have at most 500 characters". Without this a
+ * rejected field reads as "Unprocessable Content", which says nothing. */
+function fieldErrors(detail: unknown[]): string {
+  return detail
+    .map((item) => {
+      const { loc, msg } = (item ?? {}) as { loc?: unknown[]; msg?: unknown };
+      if (typeof msg !== 'string') return '';
+      const field = Array.isArray(loc) ? loc.filter((p) => p !== 'body').join('.') : '';
+      return field ? `${field}: ${msg}` : msg;
+    })
+    .filter(Boolean)
+    .join('; ');
+}
+
 export async function api<T>(
   path: string,
   init: { method?: string; body?: unknown; headers?: Record<string, string> } = {},
@@ -52,6 +67,8 @@ export async function api<T>(
     try {
       const body = (await response.json()) as { detail?: unknown };
       if (typeof body.detail === 'string') message = body.detail;
+      // FastAPI answers a rejected body with one entry per field.
+      else if (Array.isArray(body.detail)) message = fieldErrors(body.detail) || message;
     } catch {
       /* not JSON: keep the status text */
     }

@@ -488,6 +488,64 @@ def test_deleting_a_report_takes_the_rows_pods_loaded_with_it(
     assert app_db.get(PodReferenceData, (pod_id, "rpt_hdl_bo_lookups_against_setups")) is None
 
 
+def test_a_report_the_previous_build_wrote_is_given_a_table_on_first_use(
+    login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch, app_db: Session
+) -> None:
+    """a0014 leaves `table_name` nullable so a build one release back can
+    still add a report. The first run names one, clear of the others."""
+    admin = login("admin")
+    report = custom_report(admin)
+    stored = app_db.get(Report, report["id"])
+    assert stored is not None
+    stored.table_name = None  # as that build would have left it
+    app_db.commit()
+    monkeypatch.setattr(reports_router, "connect", FakeBip(envelope(CUSTOM_XLSX)).connect)
+
+    loaded = admin.send("POST", f"/api/pods/{ctx.workspace['podId']}/reference/{report['id']}")
+
+    assert loaded.status_code == 200, loaded.text
+    assert loaded.json()["table"] == "rpt_hdl_bo_lookups_against_setups"
+    app_db.expire_all()
+    assert app_db.get(Report, report["id"]).table_name == "rpt_hdl_bo_lookups_against_setups"  # type: ignore[union-attr]
+
+
+def test_a_catalog_path_is_made_absolute(login: Callable[[str], Api]) -> None:
+    """A path pasted without its leading slash is the path it plainly is, not
+    a mistake to refuse."""
+    admin = login("admin")
+    made = admin.send(
+        "POST",
+        "/api/reports",
+        {
+            "name": "Pasted",
+            "catalogPath": " Custom//Charlie/Lookups.xdo/ ",
+            "category": "lookup",
+        },
+    )
+    assert made.status_code == 201, made.text
+    assert made.json()["catalogPath"] == "/Custom/Charlie/Lookups.xdo"
+    edited = admin.send(
+        "PATCH", f"/api/reports/{made.json()['id']}", {"catalogPath": "Custom/Other.xdo"}
+    )
+    assert edited.status_code == 200, edited.text
+    assert edited.json()["catalogPath"] == "/Custom/Other.xdo"
+
+
+def test_a_pasted_address_is_refused_with_what_to_paste(login: Callable[[str], Api]) -> None:
+    admin = login("admin")
+    refused = admin.send(
+        "POST",
+        "/api/reports",
+        {
+            "name": "From the address bar",
+            "catalogPath": "https://pod.fa.us6.oraclecloud.com/xmlpserver/Custom/Lookups.xdo",
+            "category": "lookup",
+        },
+    )
+    assert refused.status_code == 422
+    assert "path" in refused.json()["detail"][0]["msg"]
+
+
 def test_a_report_cannot_take_a_components_staging_table(login: Callable[[str], Api]) -> None:
     admin = login("admin")
     refused = admin.send(

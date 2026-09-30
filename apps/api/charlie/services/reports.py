@@ -40,6 +40,7 @@ MAX_COLUMNS = 200
 TABLE_PREFIX = "rpt_"
 TABLE_LIMIT = 60  # the column that holds it, and well inside PostgreSQL's 63
 TABLE_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
+URL = re.compile(r"^[a-z][a-z0-9+.-]*://", re.IGNORECASE)
 TARGETS: dict[str, Table] = dict(REFERENCE_BY_NAME)
 
 # How a built-in table's boolean column reads what the report sent for it.
@@ -83,6 +84,27 @@ class Fitted:
         ]
 
 
+def catalog_path(value: str) -> str:
+    """A BI Publisher path as `reportAbsolutePath` wants it: absolute, with
+    single separators and no trailing one.
+
+    The catalog shows a path without its leading slash in places, and it is
+    what people paste, so `Custom/Charlie/Lookups.xdo` is the same path as
+    `/Custom/Charlie/Lookups.xdo` rather than a mistake to refuse. A pasted
+    address is refused instead of being made into a path that looks right and
+    fails only when the report is run.
+    """
+    text = value.strip()
+    if URL.match(text):
+        raise ValueError(
+            "That is the address of a page, not a path in the catalog. "
+            "Paste the report's path, such as /Custom/Charlie/Lookups.xdo."
+        )
+    cleaned = re.sub(r"/{2,}", "/", text)
+    cleaned = cleaned if cleaned.startswith("/") else "/" + cleaned
+    return cleaned.rstrip("/") or "/"
+
+
 # ------------------------------------------------------------- naming a table
 def table_name_for(name: str, taken: Collection[str] = ()) -> str:
     """The table a report fills, named after the report: `Lookup values` ->
@@ -105,8 +127,17 @@ def taken_tables(db: Session, besides: int | None = None) -> set[str]:
 
 
 def table_of(report: Report) -> str:
-    """A report's table. Named now for a row the previous build wrote."""
+    """A report's table. Named on the spot for a row that arrived without
+    one, which only a build one release back inserts."""
     return report.table_name or table_name_for(report.name)
+
+
+def ensure_table(db: Session, report: Report) -> str:
+    """The same, but kept and kept clear of the other reports' tables: what
+    a report needs before its rows are stored under it."""
+    if not report.table_name:
+        report.table_name = table_name_for(report.name, taken_tables(db, report.id))
+    return report.table_name
 
 
 # ------------------------------------------------------- shaping what came back
@@ -361,6 +392,7 @@ def load(
 ) -> PodReferenceData:
     """Fetches and keeps the rows, replacing what the pod had for that table.
     On any failure the previous rows stay."""
+    ensure_table(db, report)
     fitted = fetch(settings, pod, report, connect)
     table_name = fitted.table.name
     row = db.get(PodReferenceData, (pod.id, table_name))

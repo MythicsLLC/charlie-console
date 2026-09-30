@@ -7,10 +7,11 @@ from pydantic import Field, StringConstraints, field_validator
 
 from charlie.models import ReportCategory
 from charlie.schemas import ApiModel
+from charlie.services.reports import catalog_path
 
-Path = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=2, max_length=500, pattern=r"^/")
-]
+# Made absolute before it is measured, so a pasted path missing its leading
+# slash is the path it plainly is.
+Path = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=500)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 # The table a report fills: a plain SQL identifier, because rules read it by name.
 TableName = Annotated[
@@ -19,6 +20,10 @@ TableName = Annotated[
         strip_whitespace=True, min_length=2, max_length=60, pattern=r"^[a-z][a-z0-9_]*$"
     ),
 ]
+
+
+def _path(value: Any) -> Any:
+    return catalog_path(value) if isinstance(value, str) else value
 
 
 def _own_table(value: str | None) -> str | None:
@@ -38,6 +43,7 @@ class ReportIn(ApiModel):
     table_name: TableName | None = None
     params: dict[str, str] = Field(default_factory=dict)
 
+    _absolute = field_validator("catalog_path", mode="before")(_path)
     _table = field_validator("table_name")(_own_table)
 
 
@@ -49,6 +55,7 @@ class ReportPatch(ApiModel):
     table_name: TableName | None = None
     params: dict[str, str] | None = None
 
+    _absolute = field_validator("catalog_path", mode="before")(_path)
     _table = field_validator("table_name")(_own_table)
 
 

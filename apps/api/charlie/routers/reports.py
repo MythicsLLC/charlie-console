@@ -57,9 +57,27 @@ def _pod(db: Session, user: Account, pod_id: int) -> Pod:
 
 
 # ---------------------------------------------------------- the library
+def _out(report: Report) -> ReportOut:
+    """A report as the API shows it, always naming the table it fills: a row
+    a build one release back inserted arrives without one."""
+    return ReportOut(
+        id=report.id,
+        name=report.name,
+        catalog_path=report.catalog_path,
+        category=report.category,
+        attribute_format=report.attribute_format,
+        table_name=reports.table_of(report),
+        columns=[ReportColumn.model_validate(c) for c in report.columns or []],
+        columns_at=report.columns_at,
+        params=report.params,
+        created_by=report.created_by,
+        created_at=report.created_at,
+    )
+
+
 @router.get("/reports")
 def list_reports(db: Db, user: StaffUser) -> list[ReportOut]:
-    return [ReportOut.model_validate(r) for r in db.scalars(select(Report).order_by(Report.name))]
+    return [_out(r) for r in db.scalars(select(Report).order_by(Report.name))]
 
 
 @router.get("/reports/targets")
@@ -83,12 +101,12 @@ def browse_catalog(
     user: AdminUser,
     settings: SettingsDep,
     pod_id: Annotated[int, Query(alias="podId")],
-    path: Annotated[str, Query(min_length=1, max_length=500, pattern=r"^/")] = "/",
+    path: Annotated[str, Query(min_length=1, max_length=500)] = "/",
 ) -> list[CatalogItemOut]:
     """Folders and reports in a pod's BI Publisher catalog, to pick a report."""
     pod = _pod(db, user, pod_id)
     try:
-        items = reports.browse(settings, pod, path, connect)
+        items = reports.browse(settings, pod, reports.catalog_path(path), connect)
     except reports.ReportError as err:
         raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from err
     return [CatalogItemOut(name=i.name, path=i.path, kind=i.kind) for i in items]
@@ -125,7 +143,7 @@ def create_report(body: ReportIn, db: Db, user: AdminUser, request: Request) -> 
         after={**body.model_dump(mode="json"), "tableName": table_name},
         request=request,
     )
-    return ReportOut.model_validate(report)
+    return _out(report)
 
 
 @router.patch("/reports/{report_id}")
@@ -150,7 +168,7 @@ def update_report(
         after=body.model_dump(mode="json", exclude_unset=True),
         request=request,
     )
-    return ReportOut.model_validate(report)
+    return _out(report)
 
 
 @router.delete("/reports/{report_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -162,7 +180,7 @@ def delete_report(report_id: int, db: Db, user: AdminUser, request: Request) -> 
         "delete",
         "report",
         report.id,
-        before={"name": report.name, "tableName": report.table_name},
+        before={"name": report.name, "tableName": reports.table_of(report)},
         request=request,
     )
     # Its table leaves the schema with it, so the rows pods loaded go too
@@ -179,6 +197,7 @@ def try_report(
     fills. No rows are stored; the columns it returned are."""
     report = _report(db, report_id)
     pod = _pod(db, user, body.pod_id)
+    reports.ensure_table(db, report)
     try:
         fitted = reports.fetch(settings, pod, report, connect)
     except reports.ReportError as err:
