@@ -13,6 +13,7 @@ HCM Data Loader (HDL).
 | [`docs/PRODUCTION_PLAN.md`](docs/PRODUCTION_PLAN.md) | The plan for the production app. Part B is the exact UI spec. |
 | [`docs/adr`](docs/adr) | Architecture decision records |
 | [`mockup/`](mockup/) | The clickable mockup: the frozen reference for behaviour and styling |
+| [`docs/mockup`](docs/mockup) | The mockup written down: each page's and dialog's elements, classes and labels, to read instead of running it |
 
 ## Status
 
