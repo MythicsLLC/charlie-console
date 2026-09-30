@@ -87,7 +87,7 @@ def _wss_envelope(path: str, params: dict[str, str], fmt: str) -> bytes:
     return (
         f'<soap:Envelope xmlns:soap="{SOAP12}" xmlns:pub="{PUBLIC_REPORT}">'
         "<soap:Header/><soap:Body><pub:runReport>"
-        f"{_request('pub', path, params, fmt)}<pub:appParams></pub:appParams>"
+        f"{_request('pub', path, params, fmt)}"
         "</pub:runReport></soap:Body></soap:Envelope>"
     ).encode()
 

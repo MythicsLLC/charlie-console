@@ -91,6 +91,25 @@ def test_the_first_try_is_soap12_publicreportservice_with_basic_auth() -> None:
     assert len(pod.sent) == 1
 
 
+def test_the_envelope_is_the_one_the_pod_accepts() -> None:
+    """Byte for byte the request Oracle's own tooling sends: a SOAP 1.2
+    envelope whose runReport carries reportRequest and nothing else. An empty
+    <pub:appParams> was sent alongside it once; a pod's working request has no
+    such element, and the report is asked for in one chunk (-1)."""
+    pod = Pod(ExternalReportWSSService=ok(b"A\n", True))
+    path = "/Custom/Human Capital Management/HDL Tool Reports/HDL_BO_LKP_VS_SETUPS_Report V2.xdo"
+    bip.run_report(pod.client(), "SVC", PASSWORD, path, {}, "xlsx")
+    assert pod.sent[0].content.decode() == (
+        '<soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope"'
+        ' xmlns:pub="http://xmlns.oracle.com/oxp/service/PublicReportService">'
+        "<soap:Header/><soap:Body><pub:runReport><pub:reportRequest>"
+        "<pub:attributeFormat>xlsx</pub:attributeFormat>"
+        f"<pub:reportAbsolutePath>{path}</pub:reportAbsolutePath>"
+        "<pub:sizeOfDataChunkDownload>-1</pub:sizeOfDataChunkDownload>"
+        "</pub:reportRequest></pub:runReport></soap:Body></soap:Envelope>"
+    )
+
+
 def test_values_are_xml_escaped() -> None:
     pod = Pod(ExternalReportWSSService=ok(b"A\n", True))
     bip.run_report(pod.client(), "SVC", PASSWORD, "/a&b.xdo", {"P": "<x>"})
