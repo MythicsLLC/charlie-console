@@ -230,6 +230,38 @@ test('an administrator adds a report, and pods offer to load it', async ({ page 
   await expect(page.getByRole('row', { name: new RegExp(name) })).toHaveCount(0);
 });
 
+test('a custom report fills no reference table, and no pod offers to load it', async ({ page }) => {
+  await signIn(page, 'admin');
+  const name = `E2E custom ${test.info().project.name} ${Date.now().toString(36)}`;
+  await page.goto('/reports');
+  await page.getByRole('button', { name: '+ Add report' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Add report' });
+  await dialog.getByLabel('Name').fill(name);
+  await dialog.getByLabel('Catalog path').fill('/Custom/HDL_BO_LKP_VS_SETUPS.xdo');
+  // Fills opens on nothing, and is left there: this report is run and read.
+  await expect(dialog.getByLabel('Fills')).toHaveValue('');
+  await dialog.getByRole('button', { name: 'Add report' }).click();
+  const row = page.getByRole('row', { name: new RegExp(name) });
+  await expect(row).toContainText('—');
+
+  const pod = await throwawayPod(page);
+  try {
+    await page.goto('/pods');
+    const card = page.locator('.pod-card', { has: page.locator('.pod-name', { hasText: pod.name }) });
+    await expect(card).toBeVisible();
+    await expect(card.getByRole('button', { name: `Load ${name}` })).toHaveCount(0);
+  } finally {
+    await page.request.delete(`/api/pods/${pod.id}`, { headers: { 'X-CSRF-Token': await csrf(page.request) } });
+  }
+  await page.goto('/reports');
+  await page
+    .getByRole('row', { name: new RegExp(name) })
+    .getByRole('button', { name: 'Delete' })
+    .click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete report' }).click();
+  await expect(page.getByRole('row', { name: new RegExp(name) })).toHaveCount(0);
+});
+
 test('an administrator sets up action codes and the status mapping', async ({ page }) => {
   await signIn(page, 'admin');
   const pod = await throwawayPod(page);

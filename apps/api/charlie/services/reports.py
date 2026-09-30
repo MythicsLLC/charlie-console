@@ -38,7 +38,11 @@ class ReportError(Exception):
 
 @dataclass(frozen=True)
 class Fitted:
-    table: Table
+    """A report's output: fitted to a reference table, or as the pod returned
+    it. `table` is None for a report that fills nothing."""
+
+    table: Table | None
+    columns: list[str]
     rows: list[dict[str, Any]]
 
 
@@ -87,7 +91,19 @@ def fit(table: Table, headers: list[str], rows: list[list[str]]) -> Fitted:
         }
         for row in rows
     ]
-    return Fitted(table, out)
+    return Fitted(table, [c.name for c in table.columns], out)
+
+
+def as_returned(headers: list[str], rows: list[list[str]]) -> Fitted:
+    """A report with no reference table: its own columns, left as text."""
+    if len(rows) > MAX_ROWS:
+        raise ReportError(f"The report returned {len(rows)} rows; at most {MAX_ROWS} are kept")
+    columns = [header.strip() for header in headers]
+    return Fitted(
+        None,
+        columns,
+        [{name: row[i] if i < len(row) else "" for i, name in enumerate(columns)} for row in rows],
+    )
 
 
 def parse_xlsx(data: bytes) -> tuple[list[str], list[list[str]]]:
@@ -151,8 +167,8 @@ def browse(settings: Settings, pod: Pod, folder: str, connect: Connect) -> list[
 
 def fetch(settings: Settings, pod: Pod, report: Report, connect: Connect) -> Fitted:
     """Runs the report on the pod and fits its output. Stores nothing."""
-    table = TARGETS.get(report.target_table)
-    if table is None:
+    table = TARGETS.get(report.target_table) if report.target_table else None
+    if report.target_table and table is None:
         raise ReportError(f"{report.target_table} is not a reference table")
     password = _password(settings, pod)
     params = {k: str(v) for k, v in (report.params or {}).items()}
@@ -169,7 +185,7 @@ def fetch(settings: Settings, pod: Pod, report: Report, connect: Connect) -> Fit
     except bip.BipError as err:
         raise ReportError(str(err)) from err
     parsed = parse_xlsx(data) if report.attribute_format == "xlsx" else parse_csv(data)
-    return fit(table, *parsed)
+    return fit(table, *parsed) if table is not None else as_returned(*parsed)
 
 
 def load(
@@ -177,10 +193,13 @@ def load(
 ) -> PodReferenceData:
     """Fetches and keeps the rows, replacing what the pod had for that table.
     On any failure the previous rows stay."""
+    table_name = report.target_table
+    if not table_name:
+        raise ReportError(f"{report.name} fills no reference table, so there is nothing to load")
     fitted = fetch(settings, pod, report, connect)
-    row = db.get(PodReferenceData, (pod.id, fitted.table.name))
+    row = db.get(PodReferenceData, (pod.id, table_name))
     if row is None:
-        row = PodReferenceData(pod_id=pod.id, table_name=fitted.table.name)
+        row = PodReferenceData(pod_id=pod.id, table_name=table_name)
         db.add(row)
     row.report_id, row.rows, row.row_count = report.id, fitted.rows, len(fitted.rows)
     row.loaded_by, row.loaded_at = by, utcnow()

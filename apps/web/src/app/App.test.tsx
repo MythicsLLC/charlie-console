@@ -156,6 +156,17 @@ const FIXTURES: Record<string, unknown> = {
       createdBy: 'admin',
       createdAt: '2026-09-28T09:00:00Z',
     },
+    {
+      id: 3,
+      name: 'HDL BO lookups against setups',
+      catalogPath: '/Custom/Human Capital Management/HDL_BO_LKP_VS_SETUPS.xdo',
+      category: 'validation',
+      attributeFormat: 'xlsx',
+      targetTable: null,
+      params: {},
+      createdBy: 'admin',
+      createdAt: '2026-09-27T09:00:00Z',
+    },
   ],
   '/api/uploads': [
     { ...PUSH, id: 12, status: 'Completed with errors', counts: { records: 5, imported: 5, loaded: 3, errors: 2 } },
@@ -402,7 +413,7 @@ describe('the Report Library', () => {
     renderAt('/reports');
     const table = await screen.findByRole('region', { name: 'Reports' });
     const rows = await within(table).findAllByRole('row');
-    expect(rows).toHaveLength(3);
+    expect(rows).toHaveLength(4);
     expect(rows[1]).toHaveTextContent('Lookup Codes Extract/Custom/Charlie/Lookups/Lookup Codes Extract.xdo');
     expect(within(rows[1]!).getByText('Lookup')).toHaveClass('rl-type', 'is-lookup');
     expect(rows[1]).toHaveTextContent('2P_ACTIVE=Y, P_BG=Global');
@@ -413,14 +424,27 @@ describe('the Report Library', () => {
     expect(within(table).queryByRole('button')).not.toBeInTheDocument();
 
     const categories = within(screen.getByRole('group', { name: 'Category' }));
-    expect(categories.getByRole('button', { name: 'All 2' })).toHaveAttribute('aria-pressed', 'true');
+    expect(categories.getByRole('button', { name: 'All 3' })).toHaveAttribute('aria-pressed', 'true');
     expect(categories.getByRole('button', { name: 'Mandatory fields 0' })).toBeInTheDocument();
-    await userEvent.click(categories.getByRole('button', { name: 'Validations 1' }));
-    expect(within(table).getAllByRole('row')).toHaveLength(2);
+    await userEvent.click(categories.getByRole('button', { name: 'Validations 2' }));
+    expect(within(table).getAllByRole('row')).toHaveLength(3);
     expect(within(table).getByText('Worker Delta Extract')).toBeInTheDocument();
 
-    await userEvent.type(screen.getByRole('textbox', { name: 'Filter the reports' }), 'lookup');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Filter the reports' }), 'zzz');
     expect(within(table).getByText('No reports match that filter.')).toBeInTheDocument();
+  });
+
+  it('shows a custom report as filling nothing, and counts only the tables that are filled', async () => {
+    signInAs('analyst');
+    renderAt('/reports');
+    const table = await screen.findByRole('region', { name: 'Reports' });
+    const custom = within(table).getByRole('row', { name: /HDL BO lookups against setups/ });
+    expect(within(custom).getByText('—')).toBeInTheDocument();
+    expect(custom).not.toHaveTextContent('ref_');
+    // ref_lookup and ref_legislation; the custom report fills neither.
+    expect(screen.getByRole('heading', { level: 3, name: 'Tables filled' }).parentElement).toHaveTextContent(
+      'Tables filled2',
+    );
   });
 });
 

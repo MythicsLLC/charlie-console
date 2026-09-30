@@ -238,6 +238,76 @@ def test_try_previews_without_storing(
     assert admin.get(f"/api/pods/{ctx.workspace['podId']}/reference").json() == []
 
 
+# --------------------------------- a custom report, filling no reference table
+def custom_report(admin: Api) -> dict[str, Any]:
+    """A report a consultant wrote for themselves: run it and read it, nothing
+    in Charlie's schema to fit it to."""
+    made = admin.send(
+        "POST",
+        "/api/reports",
+        {
+            "name": "HDL BO lookups against setups",
+            "catalogPath": "/Custom/Human Capital Management/HDL_BO_LKP_VS_SETUPS.xdo",
+            "category": "validation",
+        },
+    )
+    assert made.status_code == 201, made.text
+    report: dict[str, Any] = made.json()
+    return report
+
+
+def test_a_report_may_fill_no_reference_table(login: Callable[[str], Api]) -> None:
+    admin = login("admin")
+    report = custom_report(admin)
+    assert report["targetTable"] is None
+    assert admin.get("/api/reports").json()[0]["targetTable"] is None
+
+
+def test_trying_a_custom_report_shows_the_columns_it_returned(
+    login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no table to fit, the report's own columns come back as they are."""
+    admin = login("admin")
+    report = custom_report(admin)
+    monkeypatch.setattr(
+        reports_router,
+        "connect",
+        FakeBip(
+            envelope(
+                xlsx_bytes(
+                    ["Business Object", "Lookup Type", "On the pod"],
+                    [["Worker", "SEX", "Y"], ["Worker", "MAR_STATUS", ""]],
+                )
+            )
+        ).connect,
+    )
+    tried = admin.send(
+        "POST", f"/api/reports/{report['id']}/try", {"podId": ctx.workspace["podId"]}
+    )
+    assert tried.status_code == 200, tried.text
+    assert tried.json() == {
+        "columns": ["Business Object", "Lookup Type", "On the pod"],
+        "rows": [["Worker", "SEX", "Y"], ["Worker", "MAR_STATUS", ""]],
+        "total": 2,
+    }
+
+
+def test_a_custom_report_cannot_load_reference_data(login: Callable[[str], Api], ctx: Ctx) -> None:
+    admin = login("admin")
+    report = custom_report(admin)
+    refused = admin.send("POST", f"/api/pods/{ctx.workspace['podId']}/reference/{report['id']}")
+    assert refused.status_code == 409
+    assert "fills no reference table" in refused.json()["detail"]
+
+
+def test_a_reference_table_can_be_taken_off_a_report(login: Callable[[str], Api]) -> None:
+    admin = login("admin")
+    report = legislation_report(admin)
+    patched = admin.send("PATCH", f"/api/reports/{report['id']}", {"targetTable": None})
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["targetTable"] is None
+
+
 def test_who_may_do_what(login: Callable[[str], Api], ctx: Ctx, app_db: Session) -> None:
     admin, analyst, customer = login("admin"), login("user"), login("acme.customer")
     report = legislation_report(admin)

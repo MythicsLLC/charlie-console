@@ -145,7 +145,7 @@ def try_report(
         fitted = reports.fetch(settings, pod, report, connect)
     except reports.ReportError as err:
         raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from err
-    columns = [c.name for c in fitted.table.columns]
+    columns = fitted.columns
     return TryOut(
         columns=columns,
         rows=[

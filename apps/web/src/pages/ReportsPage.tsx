@@ -110,7 +110,7 @@ function ReportForm({ report, onClose }: { report?: Report; onClose: () => void 
     catalogPath: report?.catalogPath ?? '',
     category: report?.category ?? ('lookup' as ReportCategory),
     attributeFormat: report?.attributeFormat ?? 'xlsx',
-    targetTable: report?.targetTable ?? 'ref_lookup',
+    targetTable: report?.targetTable ?? '',
     params: paramsText(report?.params ?? {}),
   });
   const set = (field: keyof typeof form) => (e: { target: { value: string } }) =>
@@ -121,7 +121,12 @@ function ReportForm({ report, onClose }: { report?: Report; onClose: () => void 
 
   function submit(event?: FormEvent) {
     event?.preventDefault();
-    const body: ReportInput & { id?: number } = { ...form, params: parseParams(form.params), id: report?.id };
+    const body: ReportInput & { id?: number } = {
+      ...form,
+      targetTable: form.targetTable || null,
+      params: parseParams(form.params),
+      id: report?.id,
+    };
     quietly(run(() => save.mutateAsync(body), report ? `Saved ${form.name}` : `Added ${form.name}`).then(onClose));
   }
 
@@ -178,10 +183,16 @@ function ReportForm({ report, onClose }: { report?: Report; onClose: () => void 
         <div className="form-field">
           <label htmlFor="rep_target">Fills</label>
           <select id="rep_target" value={form.targetTable} onChange={set('targetTable')}>
+            <option value="">Nothing — run it and read it</option>
             {targets.data?.map((t) => (
               <option key={t.name}>{t.name}</option>
             ))}
           </select>
+          {!form.targetTable && (
+            <span className="field-hint">
+              A custom report fills no reference table: it can be tried on a pod, but not loaded.
+            </span>
+          )}
         </div>
         <div className="form-field full">
           <label htmlFor="rep_params">Parameters</label>
@@ -295,7 +306,7 @@ export function ReportsPage() {
   const shown = all.filter(
     (r) =>
       (category === null || r.category === category) &&
-      (!needle || [r.name, r.catalogPath, r.targetTable].join(' ').toLowerCase().includes(needle)),
+      (!needle || [r.name, r.catalogPath, r.targetTable ?? ''].join(' ').toLowerCase().includes(needle)),
   );
   const newest = all.reduce<Report | null>((a, r) => (!a || r.createdAt > a.createdAt ? r : a), null);
 
@@ -317,7 +328,7 @@ export function ReportsPage() {
           <div className="stat-grid">
             <StatCard title="Reports" value={all.length} />
             <StatCard title="Parameters" value={all.reduce((n, r) => n + Object.keys(r.params).length, 0)} />
-            <StatCard title="Tables filled" value={new Set(all.map((r) => r.targetTable)).size} />
+            <StatCard title="Tables filled" value={new Set(all.map((r) => r.targetTable).filter(Boolean)).size} />
             <StatCard
               title="Last added"
               value={newest ? relTime(newest.createdAt) : '—'}
@@ -390,7 +401,7 @@ export function ReportsPage() {
                             <span className="dim">None</span>
                           )}
                         </td>
-                        <td className="mono">{r.targetTable}</td>
+                        <td className={r.targetTable ? 'mono' : 'dim'}>{r.targetTable ?? '—'}</td>
                         <td>
                           <Badge>{r.attributeFormat.toUpperCase()}</Badge>
                         </td>

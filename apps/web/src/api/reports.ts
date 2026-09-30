@@ -14,7 +14,8 @@ export interface Report {
   catalogPath: string;
   category: ReportCategory;
   attributeFormat: ReportAttributeFormat;
-  targetTable: string;
+  /** The reference table it fills; null for a custom report, run and read. */
+  targetTable: string | null;
   params: Record<string, string>;
   createdBy: string;
   createdAt: string;

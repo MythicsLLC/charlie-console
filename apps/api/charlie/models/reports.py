@@ -31,7 +31,8 @@ class Report(AppBase):
         Enum(ReportCategory, name="report_category", values_callable=lambda e: [m.value for m in e])
     )
     attribute_format: Mapped[str] = mapped_column(String(8), default="xlsx", server_default="xlsx")
-    target_table: Mapped[str] = mapped_column(String(60))
+    # A custom report fills nothing: it is run and read, not staged.
+    target_table: Mapped[str | None] = mapped_column(String(60), nullable=True)
     params: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
     created_by: Mapped[str] = mapped_column(String(120))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

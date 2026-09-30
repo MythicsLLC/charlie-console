@@ -26,7 +26,7 @@ class ReportIn(ApiModel):
     catalog_path: Path
     category: ReportCategory
     attribute_format: Literal["xlsx", "csv"] = "xlsx"
-    target_table: str
+    target_table: str | None = None
     params: dict[str, str] = Field(default_factory=dict)
 
     _table = field_validator("target_table")(_known_table)
@@ -49,7 +49,7 @@ class ReportOut(ApiModel):
     catalog_path: str
     category: ReportCategory
     attribute_format: Literal["xlsx", "csv"]
-    target_table: str
+    target_table: str | None
     params: dict[str, Any]
     created_by: str
     created_at: datetime
