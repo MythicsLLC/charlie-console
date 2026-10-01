@@ -11,10 +11,24 @@ from sqlalchemy.orm import Session
 from charlie.auth.deps import AdminUser, Db, StaffUser
 from charlie.auth.directory import Account
 from charlie.config import Settings, get_settings
-from charlie.models import Pod, PodReferenceData, Report, Role, UserLoadPod
+from charlie.models import (
+    LOAD_FINISHED,
+    LoadKind,
+    Pod,
+    PodReferenceData,
+    ReferenceLoad,
+    ReferenceLoadItem,
+    Report,
+    ReportCategory,
+    Role,
+    UserLoadPod,
+)
 from charlie.oracle.client import OracleClient
 from charlie.schemas.reports import (
     CatalogItemOut,
+    LoadIn,
+    LoadItemOut,
+    LoadOut,
     ReferenceOut,
     ReportColumn,
     ReportIn,
@@ -25,7 +39,7 @@ from charlie.schemas.reports import (
     TryIn,
     TryOut,
 )
-from charlie.services import audit, reports
+from charlie.services import audit, reference_loads, reports
 from charlie.services.dat_files import aware
 
 router = APIRouter(prefix="/api", tags=["reports"])
@@ -189,31 +203,18 @@ def delete_report(report_id: int, db: Db, user: AdminUser, request: Request) -> 
     db.delete(report)
 
 
-@router.post("/reports/{report_id}/try")
+@router.post("/reports/{report_id}/try", status_code=status.HTTP_202_ACCEPTED)
 def try_report(
     report_id: int, body: TryIn, db: Db, user: AdminUser, settings: SettingsDep
-) -> TryOut:
-    """Runs the report on a pod and shows its first rows, as the table it
-    fills. No rows are stored; the columns it returned are."""
+) -> LoadOut:
+    """Queues the report against a pod to see what it returns. Answers at
+    once with the batch to watch: the report itself takes minutes, so it is
+    run by the worker like any other (poll
+    `/api/pods/{podId}/reference/loads/{id}`). No rows are stored; the
+    columns it returned are, and its first rows come back as the preview."""
     report = _report(db, report_id)
     pod = _pod(db, user, body.pod_id)
-    reports.ensure_table(db, report)
-    try:
-        fitted = reports.fetch(settings, pod, report, connect)
-    except reports.ReportError as err:
-        raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from err
-    # No rows are kept, but the shape is: it is the table rules are written
-    # against, and a report that has only been tried already has one.
-    reports.remember(report, fitted)
-    columns = fitted.columns
-    return TryOut(
-        table=fitted.table.name,
-        columns=[ReportColumn.model_validate(c) for c in fitted.stored()],
-        rows=[
-            ["" if r[c] is None else str(r[c]) for c in columns] for r in fitted.rows[:PREVIEW_ROWS]
-        ],
-        total=len(fitted.rows),
-    )
+    return _queue(db, pod, [report], user, kind=LoadKind.try_)
 
 
 # ------------------------------------------------- a pod's reference data
@@ -226,6 +227,8 @@ def _reference_out(db: Session, row: PodReferenceData) -> ReferenceOut:
         rows=row.row_count,
         loaded_by=row.loaded_by,
         loaded_at=aware(row.loaded_at) or row.loaded_at,
+        batch_at=aware(row.batch_at),
+        load_id=row.load_id,
     )
 
 
@@ -240,23 +243,136 @@ def pod_reference(pod_id: int, db: Db, user: StaffUser) -> list[ReferenceOut]:
     return [_reference_out(db, r) for r in rows]
 
 
-@router.post("/pods/{pod_id}/reference/{report_id}")
-def load_reference(
-    pod_id: int, report_id: int, db: Db, user: StaffUser, request: Request, settings: SettingsDep
-) -> ReferenceOut:
-    pod = _pod(db, user, pod_id)
-    report = _report(db, report_id)
+# ----------------------------------------------- running them in the worker
+def _item_out(item: ReferenceLoadItem) -> LoadItemOut:
+    return LoadItemOut(
+        id=item.id,
+        report_id=item.report_id,
+        report_name=item.report_name,
+        category=item.category,
+        table_name=item.table_name,
+        status=item.status,
+        rows=item.rows,
+        error=item.error,
+        started_at=aware(item.started_at),
+        finished_at=aware(item.finished_at),
+    )
+
+
+def _load_out(load: ReferenceLoad) -> LoadOut:
+    done, total = reference_loads.progress(load)
+    shown = next((i.preview for i in load.items if i.preview), None)
+    return LoadOut(
+        id=load.id,
+        pod_id=load.pod_id,
+        kind=load.kind,
+        status=load.status,
+        error=load.error,
+        started_by=load.started_by,
+        started_at=aware(load.started_at) or load.started_at,
+        finished_at=aware(load.finished_at),
+        done=done,
+        total=total,
+        rows=sum(i.rows for i in load.items),
+        finished=load.status in LOAD_FINISHED,
+        items=[_item_out(i) for i in load.items],
+        preview=TryOut.model_validate(shown) if shown else None,
+    )
+
+
+def _queue(
+    db: Session,
+    pod: Pod,
+    to_run: list[Report],
+    user: Account,
+    *,
+    kind: LoadKind = LoadKind.load,
+    request: Request | None = None,
+) -> LoadOut:
     try:
-        row = reports.load(db, settings, pod, report, user.username, connect)
+        load = reference_loads.start(db, pod, to_run, user.username, kind=kind)
     except reports.ReportError as err:
         raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from err
-    audit.record(
-        db,
-        user,
-        "load reference data",
-        "pod",
-        pod.id,
-        after={"report": report.name, "table": row.table_name, "rows": row.row_count},
-        request=request,
-    )
-    return _reference_out(db, row)
+    if kind is LoadKind.load:
+        audit.record(
+            db,
+            user,
+            "load reference data",
+            "pod",
+            pod.id,
+            after={"load": load.id, "reports": [r.name for r in to_run]},
+            request=request,
+        )
+    return _load_out(load)
+
+
+def _load(db: Session, pod: Pod, load_id: int) -> ReferenceLoad:
+    load = db.get(ReferenceLoad, load_id)
+    if load is None or load.pod_id != pod.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Load not found")
+    return load
+
+
+@router.post("/pods/{pod_id}/reference/loads", status_code=status.HTTP_202_ACCEPTED)
+def start_load(pod_id: int, body: LoadIn, db: Db, user: StaffUser, request: Request) -> LoadOut:
+    """Queues a batch of reports against a pod and answers at once.
+
+    With no body it runs every lookup and mandatory-fields report, which is
+    the point: they are asked for in one batch, and every table the batch
+    fills is stamped with the moment it started, so the pod's reference data
+    is one load taken together rather than tables fetched on different days.
+    """
+    pod = _pod(db, user, pod_id)
+    try:
+        to_run = reference_loads.reports_to_run(
+            db,
+            report_ids=body.report_ids,
+            categories=body.categories or [ReportCategory.lookup, ReportCategory.mandatory],
+        )
+    except reports.ReportError as err:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, str(err)) from err
+    return _queue(db, pod, to_run, user, request=request)
+
+
+@router.get("/pods/{pod_id}/reference/loads/latest")
+def latest_load(pod_id: int, db: Db, user: StaffUser) -> LoadOut | None:
+    """The batch the pod's page should show: the one running, or the last."""
+    pod = _pod(db, user, pod_id)
+    load = reference_loads.latest(db, pod.id)
+    return _load_out(load) if load else None
+
+
+@router.get("/pods/{pod_id}/reference/loads/{load_id}")
+def read_load(pod_id: int, load_id: int, db: Db, user: StaffUser) -> LoadOut:
+    """What a batch has done so far. This is what the browser polls."""
+    return _load_out(_load(db, _pod(db, user, pod_id), load_id))
+
+
+@router.post("/pods/{pod_id}/reference/loads/{load_id}/retry")
+def retry_load(pod_id: int, load_id: int, db: Db, user: StaffUser) -> LoadOut:
+    """Puts the reports that failed back on the queue, leaving the rest."""
+    load = _load(db, _pod(db, user, pod_id), load_id)
+    try:
+        return _load_out(reference_loads.retry(db, load))
+    except reports.ReportError as err:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from err
+
+
+@router.post("/pods/{pod_id}/reference/loads/{load_id}/cancel")
+def cancel_load(pod_id: int, load_id: int, db: Db, user: StaffUser) -> LoadOut:
+    """Stops a batch. A report already running on the pod is left to finish."""
+    load = _load(db, _pod(db, user, pod_id), load_id)
+    try:
+        return _load_out(reference_loads.cancel(db, load))
+    except reports.ReportError as err:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from err
+
+
+@router.post("/pods/{pod_id}/reference/{report_id}", status_code=status.HTTP_202_ACCEPTED)
+def load_reference(
+    pod_id: int, report_id: int, db: Db, user: StaffUser, request: Request
+) -> LoadOut:
+    """One report on its own, as a batch of one: the same queue, so loading a
+    single report and loading the set behave and look the same."""
+    pod = _pod(db, user, pod_id)
+    return _queue(db, pod, [_report(db, report_id)], user, request=request)

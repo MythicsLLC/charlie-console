@@ -10,16 +10,17 @@ import { useSignedIn } from '../api/auth';
 import { usePods } from '../api/core';
 import {
   useCatalog,
+  useLoad,
   useReportActions,
   useReports,
   useTargets,
-  type Preview,
   type Report,
   type ReportAttributeFormat,
   type ReportCategory,
   type ReportInput,
 } from '../api/reports';
-import { plural, relTime } from '../lib/format';
+import { duration, plural, relTime } from '../lib/format';
+import { useElapsed } from '../lib/useElapsed';
 import { PageState } from '../lib/Loading';
 import { quietly, useRun } from '../lib/useRun';
 
@@ -239,8 +240,17 @@ function TryDialog({ report, onClose }: { report: Report; onClose: () => void })
   const { tryOn } = useReportActions();
   const run = useRun();
   const [podId, setPodId] = useState<number | null>(null);
-  const [preview, setPreview] = useState<Preview | null>(null);
+  // A try runs the report, so it takes as long as the report does and goes
+  // through the worker. The dialog watches the batch and shows its preview
+  // when it arrives, rather than holding a request open for a quarter hour.
+  const [watching, setWatching] = useState<number | null>(null);
   const chosen = podId ?? pods.data?.[0]?.id ?? null;
+  const live = useLoad(chosen ?? 0, chosen === null ? null : watching);
+  const load = live.data ?? null;
+  const running = Boolean(load && !load.finished) || tryOn.isPending;
+  const preview = load?.preview ?? null;
+  const failed = load?.items.find((i) => i.status === 'Failed')?.error ?? load?.error ?? '';
+  const waited = useElapsed(load?.startedAt ?? null, Boolean(load && !load.finished));
 
   return (
     <Modal
@@ -253,13 +263,18 @@ function TryDialog({ report, onClose }: { report: Report; onClose: () => void })
           <Button onClick={onClose}>Close</Button>
           <Button
             variant="primary"
-            disabled={tryOn.isPending || chosen === null}
+            disabled={running || chosen === null}
             onClick={() =>
               chosen !== null &&
-              quietly(run(() => tryOn.mutateAsync({ id: report.id, podId: chosen })).then(setPreview))
+              quietly(
+                run(async () => {
+                  const queued = await tryOn.mutateAsync({ id: report.id, podId: chosen });
+                  setWatching(queued.id);
+                }),
+              )
             }
           >
-            {tryOn.isPending ? 'Running…' : 'Run on the pod'}
+            {running ? 'Running…' : 'Run on the pod'}
           </Button>
         </>
       }
@@ -274,9 +289,27 @@ function TryDialog({ report, onClose }: { report: Report; onClose: () => void })
           ))}
         </select>
         <span className="field-hint">
-          Runs the report and shows its first rows, as the table it fills. No rows are stored.
+          Runs the report and shows its first rows, as the table it fills. No rows are stored. A report can take ten to
+          fifteen minutes.
         </span>
       </div>
+      {running && (
+        <div className="ref-batch is-running is-single">
+          <div className="ref-batch-head">
+            <span className="ref-dot" aria-hidden="true" />
+            <span className="ref-batch-title">Running on the pod</span>
+            <span className="ref-batch-count">{duration(waited)}</span>
+          </div>
+          <div className="ref-batch-bar" role="progressbar" aria-label={`Running ${report.name} on the pod`}>
+            <div className="ref-batch-fill" style={{ width: '100%' }} />
+          </div>
+          <div className="ref-batch-note">
+            BI Publisher says nothing until the report is done, so there is no progress to show — only how long it has
+            been going. You can close this and come back.
+          </div>
+        </div>
+      )}
+      {!running && failed && <div className="jr-blocked">{failed}</div>}
       {preview && (
         <TableWrap label={`${report.name} preview`}>
           <table className="table">

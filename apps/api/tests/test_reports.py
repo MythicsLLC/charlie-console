@@ -13,12 +13,12 @@ from typing import Any
 import httpx2 as httpx
 import pytest
 from openpyxl import Workbook
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-from charlie.config import get_settings
+from charlie import workers
+from charlie.config import Settings, get_settings
 from charlie.models import Pod, PodEnv, PodReferenceData, PodStatus, Report, ReportCategory
 from charlie.oracle.client import OracleClient
-from charlie.routers import reports as reports_router
 from charlie.services import reports, secrets
 from charlie.services.rule_schema import REFERENCE_TABLES
 from charlie.services.secrets import DEV_KEYRING, Keyring
@@ -87,6 +87,59 @@ class FakeBip:
         return OracleClient(
             pod.base_url, pod.service_account, password, transport=httpx.MockTransport(self)
         )
+
+    def dial(self, run: reports.RunRequest, read_seconds: float) -> OracleClient:
+        """How the worker opens a client for a report run."""
+        return OracleClient(
+            run.base_url,
+            run.username,
+            run.password,
+            transport=httpx.MockTransport(self),
+            read_seconds=read_seconds,
+        )
+
+
+# Reports run in the worker, not in the request (ADR 0008): one takes ten to
+# fifteen minutes. These three do what the browser's polling does - queue the
+# work, let the worker finish it, read the batch - so a test can still read
+# as one act.
+def drain(app_db: Session, fake: FakeBip, limit: int = 20) -> None:
+    maker = sessionmaker(bind=app_db.get_bind(), expire_on_commit=False)
+    for _ in range(limit):
+        if not workers.reports_once(maker, Settings(env="test"), fake.dial):
+            return
+    raise AssertionError("the reference-load queue never emptied")
+
+
+def load_now(
+    admin: Api, app_db: Session, pod_id: int, report_id: int, fake: FakeBip
+) -> dict[str, Any]:
+    """Queue one report, run it, and return the finished batch."""
+    queued = admin.send("POST", f"/api/pods/{pod_id}/reference/{report_id}")
+    assert queued.status_code == 202, queued.text
+    drain(app_db, fake)
+    done: dict[str, Any] = admin.get(
+        f"/api/pods/{pod_id}/reference/loads/{queued.json()['id']}"
+    ).json()
+    return done
+
+
+def try_now(
+    admin: Api, app_db: Session, pod_id: int, report_id: int, fake: FakeBip
+) -> dict[str, Any]:
+    queued = admin.send("POST", f"/api/reports/{report_id}/try", {"podId": pod_id})
+    assert queued.status_code == 202, queued.text
+    drain(app_db, fake)
+    done: dict[str, Any] = admin.get(
+        f"/api/pods/{pod_id}/reference/loads/{queued.json()['id']}"
+    ).json()
+    return done
+
+
+def only(load: dict[str, Any]) -> dict[str, Any]:
+    """The one report in a batch of one."""
+    item: dict[str, Any] = load["items"][0]
+    return item
 
 
 # --------------------------------------------------------------- the call
@@ -217,7 +270,7 @@ def validate_legislation(api: Api, ctx: Ctx) -> dict[str, Any]:
 
 
 def test_loaded_reference_data_makes_the_rule_run(
-    login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
 ) -> None:
     admin, analyst = login("admin"), login("user")
     report = legislation_report(admin)
@@ -227,10 +280,9 @@ def test_loaded_reference_data_makes_the_rule_run(
     fake = FakeBip(
         envelope(xlsx_bytes(["LEGISLATION_CODE", "NAME", "ACTIVE"], [["US", "United States", "Y"]]))
     )
-    monkeypatch.setattr(reports_router, "connect", fake.connect)
-    loaded = admin.send("POST", f"/api/pods/{pod_id}/reference/{report['id']}")
-    assert loaded.status_code == 200, loaded.text
-    assert loaded.json()["rows"] == 1 and loaded.json()["table"] == "ref_legislation"
+    done = load_now(admin, app_db, pod_id, report["id"], fake)
+    assert done["status"] == "Succeeded", done
+    assert done["rows"] == 1 and only(done)["tableName"] == "ref_legislation"
     check = validate_legislation(analyst, ctx)
     assert check["status"] == "Failed" and check["findings"] == 2  # GB is not a loaded code
 
@@ -240,7 +292,7 @@ def test_loaded_reference_data_makes_the_rule_run(
             [["GB", "United Kingdom", "Y"], ["US", "United States", "Y"]],
         )
     )
-    admin.send("POST", f"/api/pods/{pod_id}/reference/{report['id']}")
+    load_now(admin, app_db, pod_id, report["id"], fake)
     assert validate_legislation(analyst, ctx)["status"] == "Passed"
     listed = admin.get(f"/api/pods/{pod_id}/reference").json()
     assert [(r["table"], r["rows"], r["loadedBy"]) for r in listed] == [
@@ -249,7 +301,7 @@ def test_loaded_reference_data_makes_the_rule_run(
 
 
 def test_a_report_that_returns_fewer_columns_still_loads_and_runs(
-    login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
 ) -> None:
     """The load that used to be refused outright: the customer's report does
     not return `active`, and the rule that reads the table still runs."""
@@ -257,12 +309,11 @@ def test_a_report_that_returns_fewer_columns_still_loads_and_runs(
     report = legislation_report(admin)
     pod_id = ctx.workspace["podId"]
     fake = FakeBip(envelope(xlsx_bytes(["LEGISLATION_CODE", "NAME"], [["GB", "United Kingdom"]])))
-    monkeypatch.setattr(reports_router, "connect", fake.connect)
 
-    loaded = admin.send("POST", f"/api/pods/{pod_id}/reference/{report['id']}")
+    done = load_now(admin, app_db, pod_id, report["id"], fake)
 
-    assert loaded.status_code == 200, loaded.text
-    assert loaded.json()["rows"] == 1
+    assert done["status"] == "Succeeded", done
+    assert done["rows"] == 1
     # The built-in column it left out is still part of the table, and empty.
     assert [c["name"] for c in admin.get("/api/reports").json()[0]["columns"]] == [
         "legislation_code",
@@ -274,52 +325,51 @@ def test_a_report_that_returns_fewer_columns_still_loads_and_runs(
 
 
 def test_csv_format_is_saved_sent_and_parsed(
-    login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
 ) -> None:
     admin = login("admin")
     report = legislation_report(admin, "csv")
     assert report["attributeFormat"] == "csv"
     fake = FakeBip(envelope(b"LEGISLATION_CODE,NAME,ACTIVE\nGB,UK,Y\n", "text/csv"))
-    monkeypatch.setattr(reports_router, "connect", fake.connect)
 
-    loaded = admin.send("POST", f"/api/pods/{ctx.workspace['podId']}/reference/{report['id']}")
+    done = load_now(admin, app_db, ctx.workspace["podId"], report["id"], fake)
 
-    assert loaded.status_code == 200, loaded.text
-    assert loaded.json()["rows"] == 1
+    assert done["status"] == "Succeeded", done
+    assert done["rows"] == 1
     assert "<pub:attributeFormat>csv</pub:attributeFormat>" in fake.bodies[0].decode()
 
 
 def test_a_failed_load_keeps_the_old_data(
-    login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
 ) -> None:
+    """The report fails in the worker now, so the batch carries the reason
+    instead of the request. The rows the pod already had stay put."""
     admin = login("admin")
     report = legislation_report(admin)
     pod_id = ctx.workspace["podId"]
     data = xlsx_bytes(["LEGISLATION_CODE", "NAME", "ACTIVE"], [["GB", "UK", "Y"]])
     fake = FakeBip(envelope(data))
-    monkeypatch.setattr(reports_router, "connect", fake.connect)
-    admin.send("POST", f"/api/pods/{pod_id}/reference/{report['id']}")
+    load_now(admin, app_db, pod_id, report["id"], fake)
+
     fake.answer, fake.status = FAULT, 500
-    failed = admin.send("POST", f"/api/pods/{pod_id}/reference/{report['id']}")
-    assert failed.status_code == 409 and "Report not found" in failed.json()["detail"]
+    failed = load_now(admin, app_db, pod_id, report["id"], fake)
+
+    assert failed["status"] == "Failed"
+    assert "Report not found" in only(failed)["error"]
     assert admin.get(f"/api/pods/{pod_id}/reference").json()[0]["rows"] == 1
 
 
 def test_try_previews_without_storing(
-    login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
 ) -> None:
     admin = login("admin")
     report = legislation_report(admin)
-    monkeypatch.setattr(
-        reports_router,
-        "connect",
-        FakeBip(
-            envelope(xlsx_bytes(["LEGISLATION_CODE", "NAME", "ACTIVE"], [["GB", "UK", "Y"]]))
-        ).connect,
+    fake = FakeBip(
+        envelope(xlsx_bytes(["LEGISLATION_CODE", "NAME", "ACTIVE"], [["GB", "UK", "Y"]]))
     )
-    tried = admin.send(
-        "POST", f"/api/reports/{report['id']}/try", {"podId": ctx.workspace["podId"]}
-    ).json()
+    done = try_now(admin, app_db, ctx.workspace["podId"], report["id"], fake)
+    assert done["status"] == "Succeeded", done
+    tried = done["preview"]
     assert [c["name"] for c in tried["columns"]] == ["legislation_code", "name", "active"]
     assert tried["table"] == "ref_legislation" and tried["rows"] == [["GB", "UK", "True"]]
     assert admin.get(f"/api/pods/{ctx.workspace['podId']}/reference").json() == []
@@ -385,17 +435,16 @@ def test_two_reports_never_share_a_table(login: Callable[[str], Api]) -> None:
 
 
 def test_trying_a_custom_report_shows_the_table_it_fills(
-    login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
 ) -> None:
     """Its own columns, named as the table holds them."""
     admin = login("admin")
     report = custom_report(admin)
-    monkeypatch.setattr(reports_router, "connect", FakeBip(envelope(CUSTOM_XLSX)).connect)
-    tried = admin.send(
-        "POST", f"/api/reports/{report['id']}/try", {"podId": ctx.workspace["podId"]}
+    done = try_now(
+        admin, app_db, ctx.workspace["podId"], report["id"], FakeBip(envelope(CUSTOM_XLSX))
     )
-    assert tried.status_code == 200, tried.text
-    assert tried.json() == {
+    assert done["status"] == "Succeeded", done
+    assert done["preview"] == {
         "table": "rpt_hdl_bo_lookups_against_setups",
         "columns": [
             {"name": "business_object", "type": "varchar(30)", "source": "Business Object"},
@@ -408,18 +457,17 @@ def test_trying_a_custom_report_shows_the_table_it_fills(
 
 
 def test_a_custom_report_loads_into_its_own_table(
-    login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch, app_db: Session
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
 ) -> None:
     admin = login("admin")
     report = custom_report(admin)
     pod_id = ctx.workspace["podId"]
-    monkeypatch.setattr(reports_router, "connect", FakeBip(envelope(CUSTOM_XLSX)).connect)
 
-    loaded = admin.send("POST", f"/api/pods/{pod_id}/reference/{report['id']}")
+    done = load_now(admin, app_db, pod_id, report["id"], FakeBip(envelope(CUSTOM_XLSX)))
 
-    assert loaded.status_code == 200, loaded.text
-    assert loaded.json()["table"] == "rpt_hdl_bo_lookups_against_setups"
-    assert loaded.json()["rows"] == 2
+    assert done["status"] == "Succeeded", done
+    assert only(done)["tableName"] == "rpt_hdl_bo_lookups_against_setups"
+    assert done["rows"] == 2
     kept = app_db.get(PodReferenceData, (pod_id, "rpt_hdl_bo_lookups_against_setups"))
     assert kept is not None
     assert [c["name"] for c in kept.columns] == ["business_object", "lookup_type", "on_the_pod"]
@@ -427,14 +475,13 @@ def test_a_custom_report_loads_into_its_own_table(
 
 
 def test_a_rule_may_read_a_report_table(
-    login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
 ) -> None:
     """The table the report filled is in the schema rules are written
     against, by the name stored on the report."""
     admin = login("admin")
     report = custom_report(admin)
-    monkeypatch.setattr(reports_router, "connect", FakeBip(envelope(CUSTOM_XLSX)).connect)
-    admin.send("POST", f"/api/pods/{ctx.workspace['podId']}/reference/{report['id']}")
+    load_now(admin, app_db, ctx.workspace["podId"], report["id"], FakeBip(envelope(CUSTOM_XLSX)))
 
     schema = admin.get(f"/api/rules/schema?componentId={ctx.person}").json()
     assert "CREATE TABLE rpt_hdl_bo_lookups_against_setups" in schema["ddl"]
@@ -457,13 +504,12 @@ def test_a_rule_may_read_a_report_table(
 
 
 def test_a_report_can_be_pointed_at_another_table_taking_its_rows(
-    login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
 ) -> None:
     admin = login("admin")
     report = custom_report(admin)
     pod_id = ctx.workspace["podId"]
-    monkeypatch.setattr(reports_router, "connect", FakeBip(envelope(CUSTOM_XLSX)).connect)
-    admin.send("POST", f"/api/pods/{pod_id}/reference/{report['id']}")
+    load_now(admin, app_db, pod_id, report["id"], FakeBip(envelope(CUSTOM_XLSX)))
 
     moved = admin.send("PATCH", f"/api/reports/{report['id']}", {"tableName": "rpt_bo_lookups"})
 
@@ -474,13 +520,12 @@ def test_a_report_can_be_pointed_at_another_table_taking_its_rows(
 
 
 def test_deleting_a_report_takes_the_rows_pods_loaded_with_it(
-    login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch, app_db: Session
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
 ) -> None:
     admin = login("admin")
     report = custom_report(admin)
     pod_id = ctx.workspace["podId"]
-    monkeypatch.setattr(reports_router, "connect", FakeBip(envelope(CUSTOM_XLSX)).connect)
-    admin.send("POST", f"/api/pods/{pod_id}/reference/{report['id']}")
+    load_now(admin, app_db, pod_id, report["id"], FakeBip(envelope(CUSTOM_XLSX)))
 
     assert admin.send("DELETE", f"/api/reports/{report['id']}").status_code == 204
 
@@ -489,7 +534,7 @@ def test_deleting_a_report_takes_the_rows_pods_loaded_with_it(
 
 
 def test_a_report_the_previous_build_wrote_is_given_a_table_on_first_use(
-    login: Callable[[str], Api], ctx: Ctx, monkeypatch: pytest.MonkeyPatch, app_db: Session
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
 ) -> None:
     """a0014 leaves `table_name` nullable so a build one release back can
     still add a report. The first run names one, clear of the others."""
@@ -499,12 +544,13 @@ def test_a_report_the_previous_build_wrote_is_given_a_table_on_first_use(
     assert stored is not None
     stored.table_name = None  # as that build would have left it
     app_db.commit()
-    monkeypatch.setattr(reports_router, "connect", FakeBip(envelope(CUSTOM_XLSX)).connect)
 
-    loaded = admin.send("POST", f"/api/pods/{ctx.workspace['podId']}/reference/{report['id']}")
+    done = load_now(
+        admin, app_db, ctx.workspace["podId"], report["id"], FakeBip(envelope(CUSTOM_XLSX))
+    )
 
-    assert loaded.status_code == 200, loaded.text
-    assert loaded.json()["table"] == "rpt_hdl_bo_lookups_against_setups"
+    assert done["status"] == "Succeeded", done
+    assert only(done)["tableName"] == "rpt_hdl_bo_lookups_against_setups"
     app_db.expire_all()
     assert app_db.get(Report, report["id"]).table_name == "rpt_hdl_bo_lookups_against_setups"  # type: ignore[union-attr]
 

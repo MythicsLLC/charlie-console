@@ -30,7 +30,17 @@ from charlie.models.journey import (
     DatFile,
     PodTransformationFile,
 )
-from charlie.models.reports import PodReferenceData, Report, ReportCategory
+from charlie.models.reports import (
+    LOAD_FINISHED,
+    ItemStatus,
+    LoadKind,
+    LoadStatus,
+    PodReferenceData,
+    ReferenceLoad,
+    ReferenceLoadItem,
+    Report,
+    ReportCategory,
+)
 from charlie.models.runs import AiModel, CheckStatus, Run, RunKind, RunResult, RunStatus
 from charlie.models.session import AuthSession, LoginAttempt, UserRevision
 from charlie.models.uploads import FINISHED, ApiCall, Upload, UploadPhase, UploadStatus
@@ -38,6 +48,7 @@ from charlie.models.user import Role, Theme, User
 
 __all__ = [
     "FINISHED",
+    "LOAD_FINISHED",
     "AiModel",
     "ApiCall",
     "AppBase",
@@ -55,6 +66,9 @@ __all__ = [
     "CustomerWorkbook",
     "DatFile",
     "IdentityBase",
+    "ItemStatus",
+    "LoadKind",
+    "LoadStatus",
     "LoginAttempt",
     "Pod",
     "PodEnv",
@@ -62,6 +76,8 @@ __all__ = [
     "PodSecret",
     "PodStatus",
     "PodTransformationFile",
+    "ReferenceLoad",
+    "ReferenceLoadItem",
     "Report",
     "ReportCategory",
     "Role",

@@ -35,3 +35,12 @@ export function formatStamp(iso: string): string {
     `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
   );
 }
+
+/** How long something took, for a progress readout: "48s", "6m 12s", "1h 04m".
+ * Zero-padded past a minute so the number stops jumping width while it ticks. */
+export function duration(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  const mins = Math.floor(seconds / 60);
+  if (mins < 60) return `${mins}m ${String(seconds % 60).padStart(2, '0')}s`;
+  return `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m`;
+}

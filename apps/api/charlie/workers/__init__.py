@@ -1,9 +1,17 @@
 """The background worker (ADR 0008): pushes .dat files to pods and watches
-them load. Run as its own Compose service: `python -m charlie.workers`.
+them load, and runs BI Publisher reports. Run as its own Compose service:
+`python -m charlie.workers`.
 
-The queue is the uploads table. Each pass claims one due upload at a time
+There are two queues, both tables. Each pass claims one due row at a time
 (`SELECT ... FOR UPDATE SKIP LOCKED` on PostgreSQL, so several workers never
-share one), advances it by one step (charlie.services.push) and commits.
+share one):
+
+- `uploads` - advanced one step (charlie.services.push) per claim.
+- `reference_loads` - one report of a batch run per claim
+  (charlie.services.reference_loads). A report takes ten to fifteen minutes
+  and that service holds no transaction while it waits, so a pass that runs
+  one is a long pass; pushes wait behind it. Run `--scale worker=2` where
+  both queues are busy at once.
 """
 
 import logging
@@ -15,7 +23,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from charlie.config import Settings
 from charlie.models import Upload, UploadStatus
 from charlie.models.base import utcnow
-from charlie.services import push
+from charlie.services import push, reference_loads
 
 log = logging.getLogger("charlie.workers")
 
@@ -60,6 +68,36 @@ def _crashed(maker: sessionmaker[Session], upload_id: int, now: datetime) -> Non
 
 
 def run_once(
+    maker: sessionmaker[Session],
+    settings: Settings,
+    connect: push.Connect = push.connect_to,
+    now: datetime | None = None,
+    dial: reference_loads.Dial = reference_loads.dial,
+) -> int:
+    """One pass of both queues. Returns how much work it did, so the loop
+    knows whether to sleep."""
+    return push_once(maker, settings, connect, now) + reports_once(maker, settings, dial, now)
+
+
+def reports_once(
+    maker: sessionmaker[Session],
+    settings: Settings,
+    dial: reference_loads.Dial = reference_loads.dial,
+    now: datetime | None = None,
+) -> int:
+    """Runs one due report of one batch. At most one per pass: it takes ten
+    to fifteen minutes, so there is nothing to gain by staying in here, and
+    returning lets a push that came in meanwhile be picked up."""
+    try:
+        return 1 if reference_loads.advance_one(maker, settings, dial, now) else 0
+    except Exception:
+        # advance_one already fails the report it was running; this only
+        # catches a failure to reach the database at all.
+        log.exception("reference loads: unexpected error")
+        return 0
+
+
+def push_once(
     maker: sessionmaker[Session],
     settings: Settings,
     connect: push.Connect = push.connect_to,

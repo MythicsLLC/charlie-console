@@ -121,7 +121,9 @@ def _send(client: OracleClient, service: str, body: bytes, soap12: bool) -> Repl
     except (UnsafeTarget, OracleError) as err:
         raise BipError(str(err)) from err
     except httpx.TimeoutException as err:
-        raise BipError("The pod did not answer in time") from err
+        minutes = client.read_seconds / 60
+        waited = f"{minutes:g} minutes" if minutes >= 1 else f"{client.read_seconds:g} seconds"
+        raise BipError(f"The pod was still running the report after {waited}") from err
     except httpx.TransportError as err:
         raise BipError(f"Could not connect to {client.host}") from err
 

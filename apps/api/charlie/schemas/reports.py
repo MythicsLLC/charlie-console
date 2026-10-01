@@ -5,7 +5,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, StringConstraints, field_validator
 
-from charlie.models import ReportCategory
+from charlie.models import ItemStatus, LoadKind, LoadStatus, ReportCategory
 from charlie.schemas import ApiModel
 from charlie.services.reports import catalog_path
 
@@ -108,6 +108,56 @@ class ReferenceOut(ApiModel):
     rows: int
     loaded_by: str
     loaded_at: datetime
+    # The batch these rows came from, and the moment it was started. Tables
+    # sharing a batchAt were loaded together and are in step with each other;
+    # null for rows loaded one report at a time by an older build.
+    batch_at: datetime | None = None
+    load_id: int | None = None
+
+
+# -------------------------------------------- running reports in the worker
+class LoadIn(ApiModel):
+    """What to run. Named reports win; otherwise every report in these
+    categories, which is how lookups and mandatory fields are asked for
+    together and end up in step."""
+
+    report_ids: list[int] | None = None
+    categories: list[ReportCategory] | None = None
+
+
+class LoadItemOut(ApiModel):
+    id: int
+    report_id: int
+    report_name: str
+    category: str
+    table_name: str
+    status: ItemStatus
+    rows: int
+    error: str
+    started_at: datetime | None
+    finished_at: datetime | None
+
+
+class LoadOut(ApiModel):
+    id: int
+    pod_id: int
+    kind: LoadKind
+    status: LoadStatus
+    error: str
+    started_by: str
+    started_at: datetime
+    finished_at: datetime | None
+    # What the progress bar is drawn from: reports finished out of reports
+    # asked for. BI Publisher reports no progress while a report runs, so
+    # there is no honest percentage within one - only this count, and the
+    # elapsed time the browser works out from startedAt.
+    done: int
+    total: int
+    rows: int
+    finished: bool
+    items: list[LoadItemOut]
+    # A try keeps no rows; its first ones are here once it has succeeded.
+    preview: TryOut | None = None
 
 
 class CatalogItemOut(ApiModel):

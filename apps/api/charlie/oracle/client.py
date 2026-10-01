@@ -21,6 +21,10 @@ from charlie.oracle.net import UnsafeTarget, check_url, pinned_transport
 
 HDL_DATASETS = "/hcmRestApi/resources/11.13.18.05/dataLoadDataSets"
 CONNECT_SECONDS = 5
+# What an interactive call waits: testing a pod, browsing the catalog, the
+# steps of a push. A mistyped endpoint fails while the person is still
+# looking at it. Running a BI Publisher report takes far longer and passes
+# its own `read_seconds` (Settings.report_timeout_seconds); nothing else does.
 READ_SECONDS = 30
 MAX_BYTES = 5 * 1024 * 1024
 USER_AGENT = "Mythics-HDL-Console"
@@ -53,16 +57,18 @@ class OracleClient:
         password: str,
         *,
         transport: httpx.BaseTransport | None = None,
+        read_seconds: float = READ_SECONDS,
     ) -> None:
         self.host = check_url(base_url)
         self.username = username
+        self.read_seconds = read_seconds
         self._http = httpx.Client(
             base_url=base_url.rstrip("/"),
             auth=httpx.BasicAuth(username, password),
             transport=transport or pinned_transport(),
             follow_redirects=False,
             trust_env=False,
-            timeout=httpx.Timeout(READ_SECONDS, connect=CONNECT_SECONDS),
+            timeout=httpx.Timeout(read_seconds, connect=CONNECT_SECONDS),
             headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
         )
 
@@ -145,7 +151,7 @@ def handshake(client: OracleClient) -> Handshake:
     except httpx.ConnectTimeout:
         return Handshake(unreachable, f"Timed out connecting after {CONNECT_SECONDS} s")
     except httpx.TimeoutException:
-        return Handshake(unreachable, f"The pod did not answer within {READ_SECONDS} s")
+        return Handshake(unreachable, f"The pod did not answer within {client.read_seconds:g} s")
     except httpx.TransportError:
         return Handshake(unreachable, f"Could not connect to {client.host}")
     if reply.status == 200:

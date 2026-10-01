@@ -1,8 +1,12 @@
 /* Pods: one per customer environment. Administrators register, edit and
  * delete them, store the service account's password (write-only, encrypted on
  * the server) and Test them against Oracle; analysts see the pods they may
- * load reference data from. Loading lookups, mandatory fields and misc setup
- * arrives with BI Publisher (Phase 4.4); the tiles say so until then. */
+ * load reference data from.
+ *
+ * Lookups and mandatory fields are loaded as one batch, so the tables a pod
+ * holds are one set taken at one moment. Each report takes ten to fifteen
+ * minutes and runs in the worker, so the page watches the batch rather than
+ * waiting on a request (ADR 0008). */
 
 import { Badge, Button, ConfirmModal, EmptyNote, Modal, PageHeader, StatePill } from '@charlie/ui';
 import { useState, type FormEvent } from 'react';
@@ -20,8 +24,17 @@ import {
   type PodEnv,
   type PodInput,
 } from '../api/core';
-import { plural, relTime } from '../lib/format';
-import { useLoadReference, usePodReference, useReports } from '../api/reports';
+import { duration, plural, relTime } from '../lib/format';
+import { spanSeconds, useElapsed } from '../lib/useElapsed';
+import {
+  useLatestLoad,
+  useLoad,
+  useLoadActions,
+  usePodReference,
+  useReports,
+  type ItemStatus,
+  type Load,
+} from '../api/reports';
 import { MiscSetupDialog } from '../features/pods/MiscSetupDialog';
 import { PageState } from '../lib/Loading';
 import { quietly, useRun } from '../lib/useRun';
@@ -160,11 +173,123 @@ function testBlocked(pod: Pod): string | undefined {
   return undefined;
 }
 
+const PHASE: Record<ItemStatus, string> = {
+  Queued: 'Waiting its turn',
+  Running: 'Running on the pod',
+  Succeeded: 'Loaded',
+  Failed: 'Failed',
+  Cancelled: 'Cancelled',
+};
+
+/** The batch panel: one progress bar for the whole load, so lookups and
+ * mandatory fields read as one thing being fetched rather than several. */
+function LoadPanel({ pod, load }: { pod: Pod; load: Load }) {
+  const actions = useLoadActions(pod.id);
+  const run = useRun();
+  const running = !load.finished;
+  const elapsed = useElapsed(load.startedAt, running);
+  const held = spanSeconds(load.startedAt, load.finishedAt) ?? elapsed;
+  const failed = load.status === 'Failed';
+  // Some arrived and some did not: kept rows are still usable, so this is
+  // warned about rather than shown as a failure.
+  const partial = load.status === 'Completed with errors';
+  const current = load.items.find((i) => i.status === 'Running');
+  const retryable = load.items.some((i) => i.status === 'Failed' || i.status === 'Cancelled');
+  // With one report there is nothing to count, so the bar runs indeterminate.
+  const single = load.total <= 1;
+  const percent = load.total ? Math.round((load.done / load.total) * 100) : 0;
+
+  return (
+    <div
+      className={[
+        'ref-batch',
+        running ? 'is-running' : '',
+        single ? 'is-single' : '',
+        failed ? 'is-failed' : '',
+        partial ? 'is-partial' : '',
+        load.status === 'Succeeded' ? 'is-done' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
+    >
+      <div className="ref-batch-head">
+        {running && <span className="ref-dot" aria-hidden="true" />}
+        <span className="ref-batch-title">
+          {running ? 'Loading reference data' : `Reference data ${load.status.toLowerCase()}`}
+        </span>
+        <span className="ref-batch-count">
+          {load.done} of {plural(load.total, 'report')} · {duration(held)}
+        </span>
+      </div>
+      <div
+        className="ref-batch-bar"
+        role="progressbar"
+        aria-valuenow={single ? undefined : load.done}
+        aria-valuemin={0}
+        aria-valuemax={load.total}
+        aria-label={`${load.done} of ${load.total} reports loaded`}
+      >
+        <div className="ref-batch-fill" style={{ width: `${single && running ? 100 : percent}%` }} />
+      </div>
+      <div className="ref-batch-note">
+        {load.error ||
+          (current
+            ? `Running ${current.reportName}. A report can take ten to fifteen minutes; you can leave this page.`
+            : running
+              ? 'Queued. The worker will pick this up in a moment.'
+              : `${plural(load.rows, 'row')} loaded by ${load.startedBy}.`)}
+      </div>
+      {(running || retryable) && (
+        <div className="ref-batch-actions">
+          {retryable && (
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() =>
+                quietly(
+                  run(
+                    () => actions.retry.mutateAsync(load.id),
+                    () => 'Retrying the reports that failed',
+                  ),
+                )
+              }
+            >
+              Retry the failed
+            </Button>
+          )}
+          {running && (
+            <Button
+              size="sm"
+              onClick={() =>
+                quietly(
+                  run(
+                    () => actions.cancel.mutateAsync(load.id),
+                    () => 'Stopped. A report already running will finish.',
+                  ),
+                )
+              }
+            >
+              Stop
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** One library report's tile: what this pod returned for it, and Load. */
 function ReferenceTiles({ pod }: { pod: Pod }) {
   const reports = useReports();
   const loaded = usePodReference(pod.id);
-  const load = useLoadReference(pod.id);
+  const latest = useLatestLoad(pod.id);
+  const [watching, setWatching] = useState<number | null>(null);
+  // Whichever batch is in hand: one just started here, or the one already
+  // running when the page was opened.
+  const id = watching ?? latest.data?.id ?? null;
+  const live = useLoad(pod.id, id);
+  const load = live.data ?? latest.data ?? null;
+  const actions = useLoadActions(pod.id);
   const run = useRun();
   const ready = pod.serviceAccount && pod.secretSet && pod.status === 'Connected';
   const reason = !pod.canLoad
@@ -172,8 +297,21 @@ function ReferenceTiles({ pod }: { pod: Pod }) {
     : ready
       ? undefined
       : 'Set the service account and password, and Test, first';
+  const busy = Boolean(load && !load.finished);
   // Every report fills a table of its own, so every one of them can be loaded.
   const fillers = reports.data;
+  const started = (promise: Promise<Load>) =>
+    quietly(
+      run<Load>(
+        async () => {
+          const next = await promise;
+          setWatching(next.id);
+          return next;
+        },
+        (next) => `Loading ${plural(next.total, 'report')} from ${pod.name}`,
+      ),
+    );
+
   if (!fillers?.length) {
     return (
       <div className="ref-tile">
@@ -184,12 +322,43 @@ function ReferenceTiles({ pod }: { pod: Pod }) {
       </div>
     );
   }
+
+  // The batch's stamp, so tables fetched together can say they are in step.
+  const together = load?.status === 'Succeeded' ? load.id : null;
+  const inStep = (table: string) =>
+    together !== null && loaded.data?.find((r) => r.table === table)?.loadId === together;
+
   return (
     <>
+      <div className="ref-batch-actions ref-batch-start">
+        <Button
+          size="sm"
+          variant="primary"
+          blockedReason={reason}
+          disabled={busy}
+          onClick={() => started(actions.start.mutateAsync(undefined))}
+        >
+          {busy ? 'Loading…' : 'Load lookups and mandatory fields'}
+        </Button>
+      </div>
+      {load && <LoadPanel pod={pod} load={load} />}
       {fillers.map((report) => {
         const have = loaded.data?.find((r) => r.table === report.tableName);
+        const item = load?.items.find((i) => i.reportId === report.id);
+        const state = busy ? item?.status : undefined;
         return (
-          <div className="ref-tile" key={report.id}>
+          <div
+            className={[
+              'ref-tile',
+              state === 'Running' ? 'is-running' : '',
+              state === 'Queued' ? 'is-waiting' : '',
+              item?.status === 'Failed' ? 'is-failed' : '',
+              !busy && inStep(report.tableName) ? 'is-fresh' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            key={report.id}
+          >
             <div className="ref-head">
               <span className="ref-label">{report.name}</span>
               <span className="mono dim">{report.tableName}</span>
@@ -199,20 +368,21 @@ function ReferenceTiles({ pod }: { pod: Pod }) {
                 ? `${plural(have.rows, 'row')} · loaded by ${have.loadedBy} ${relTime(have.loadedAt)}`
                 : 'Not loaded yet'}
             </div>
+            {item && (state || item.status === 'Failed') ? (
+              <div className={`ref-phase ${item.status === 'Failed' ? 'is-failed' : ''}`.trim()}>
+                {state === 'Running' && <span className="ref-dot" aria-hidden="true" />}
+                {item.error || PHASE[item.status]}
+              </div>
+            ) : (
+              inStep(report.tableName) && <span className="ref-insync">In step with this load</span>
+            )}
             <Button
               size="sm"
               variant="primary"
               blockedReason={reason}
-              disabled={load.isPending}
+              disabled={busy}
               aria-label={`Load ${report.name}`}
-              onClick={() =>
-                quietly(
-                  run(
-                    () => load.mutateAsync(report.id),
-                    (r) => `Loaded ${plural(r.rows, 'row')} into ${r.table}`,
-                  ),
-                )
-              }
+              onClick={() => started(actions.start.mutateAsync([report.id]))}
             >
               {have ? 'Load again' : 'Load'}
             </Button>

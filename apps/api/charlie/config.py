@@ -3,7 +3,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from charlie.services.secrets import DEV_KEYRING, Keyring, SecretError
@@ -84,6 +84,15 @@ class Settings(BaseSettings):
     # flags). Off unless turned on; pods marked Production need both.
     hdl_push_enabled: bool = False
     hdl_push_to_production: bool = False
+
+    # BI Publisher reports (Phase 4.4). A customer's lookups or mandatory
+    # fields report runs for ten to fifteen minutes on a busy pod, which is
+    # far longer than a request may be held open (ADR 0008): the worker runs
+    # the report and the browser polls. This is how long the worker waits for
+    # one report before giving up on it, and nothing else waits that long -
+    # testing a pod and browsing the catalog keep the short interactive
+    # timeout, so a mistyped endpoint still fails in seconds.
+    report_timeout_seconds: float = Field(default=900.0, ge=60.0, le=3_600.0)
 
     # The Claude SQL assistant (plan §5.4). Off until ANTHROPIC_API_KEY is set;
     # the model itself is chosen on the AI assistant page.

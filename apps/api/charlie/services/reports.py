@@ -59,6 +59,9 @@ VARCHAR_SIZES = (30, 60, 120, 240, 4000)
 SAMPLE = 5_000  # rows looked at when deciding a column's type
 
 Connect = Callable[[Pod, str], OracleClient]
+# A report run is handed a client already decided on, because the worker runs
+# it with no pod in hand: it read what it needed before closing its session.
+OpenClient = Callable[[], OracleClient]
 
 
 class ReportError(Exception):
@@ -337,7 +340,9 @@ def pod_problem(pod: Pod) -> str | None:
     return None
 
 
-def _password(settings: Settings, pod: Pod) -> str:
+def password_for(settings: Settings, pod: Pod) -> str:
+    """The pod's service-account password, or ReportError saying what is
+    missing. The one gate every call to a pod goes through."""
     problem = pod_problem(pod)
     if problem:
         raise ReportError(problem)
@@ -352,7 +357,7 @@ def _password(settings: Settings, pod: Pod) -> str:
 
 def browse(settings: Settings, pod: Pod, folder: str, connect: Connect) -> list[bip.CatalogItem]:
     """The folders and reports in one of the pod's catalog folders."""
-    password = _password(settings, pod)
+    password = password_for(settings, pod)
     try:
         with connect(pod, password) as client:
             return bip.list_folder(client, pod.service_account, password, folder)
@@ -362,22 +367,63 @@ def browse(settings: Settings, pod: Pod, folder: str, connect: Connect) -> list[
 
 def fetch(settings: Settings, pod: Pod, report: Report, connect: Connect) -> Fitted:
     """Runs the report on the pod and shapes its output. Stores nothing."""
-    password = _password(settings, pod)
-    params = {k: str(v) for k, v in (report.params or {}).items()}
+    password = password_for(settings, pod)
+    run = request_for(pod, report, password)
+    return run_now(run, lambda: connect(pod, password))
+
+
+@dataclass(frozen=True)
+class RunRequest:
+    """Everything one report run needs, with nothing attached to a session.
+
+    A report runs for ten to fifteen minutes, so the worker must not hold a
+    database transaction open while it waits: an idle transaction that long
+    holds back vacuum and trips PostgreSQL's own idle timeouts. The worker
+    reads these values in a short transaction, closes it, runs the report,
+    and opens a second transaction to store what came back.
+    """
+
+    base_url: str
+    username: str
+    password: str
+    catalog_path: str
+    params: dict[str, str]
+    attribute_format: str
+    table_name: str
+    report_name: str
+
+
+def request_for(pod: Pod, report: Report, password: str) -> RunRequest:
+    """One report run, read off a pod and a report while the session is open."""
+    return RunRequest(
+        base_url=pod.base_url,
+        username=pod.service_account,
+        password=password,
+        catalog_path=report.catalog_path,
+        params={k: str(v) for k, v in (report.params or {}).items()},
+        attribute_format=report.attribute_format,
+        table_name=table_of(report),
+        report_name=report.name,
+    )
+
+
+def run_now(run: RunRequest, open_client: OpenClient) -> Fitted:
+    """Runs one report and shapes its output. Touches no database, so the
+    caller may hold no transaction while this waits on the pod."""
     try:
-        with connect(pod, password) as client:
+        with open_client() as client:
             data = bip.run_report(
                 client,
-                pod.service_account,
-                password,
-                report.catalog_path,
-                params,
-                report.attribute_format,
+                run.username,
+                run.password,
+                run.catalog_path,
+                run.params,
+                run.attribute_format,
             )
     except bip.BipError as err:
         raise ReportError(str(err)) from err
-    headers, rows = parse_xlsx(data) if report.attribute_format == "xlsx" else parse_csv(data)
-    return fit(table_of(report), f"Rows {report.name} returned from the pod.", headers, rows)
+    headers, rows = parse_xlsx(data) if run.attribute_format == "xlsx" else parse_csv(data)
+    return fit(run.table_name, f"Rows {run.report_name} returned from the pod.", headers, rows)
 
 
 def remember(report: Report, fitted: Fitted) -> None:
@@ -393,14 +439,31 @@ def load(
     """Fetches and keeps the rows, replacing what the pod had for that table.
     On any failure the previous rows stay."""
     ensure_table(db, report)
-    fitted = fetch(settings, pod, report, connect)
+    return store(db, pod.id, report, fetch(settings, pod, report, connect), by)
+
+
+def store(
+    db: Session,
+    pod_id: int,
+    report: Report,
+    fitted: Fitted,
+    by: str,
+    *,
+    load_id: int | None = None,
+    batch_at: datetime | None = None,
+) -> PodReferenceData:
+    """Keeps what one report returned, replacing what the pod had for that
+    table. `batch_at` is the moment the batch that fetched it was started:
+    reports in one batch finish minutes apart, and this is what says they
+    were asked for together."""
     table_name = fitted.table.name
-    row = db.get(PodReferenceData, (pod.id, table_name))
+    row = db.get(PodReferenceData, (pod_id, table_name))
     if row is None:
-        row = PodReferenceData(pod_id=pod.id, table_name=table_name)
+        row = PodReferenceData(pod_id=pod_id, table_name=table_name)
         db.add(row)
     row.report_id, row.rows, row.row_count = report.id, fitted.rows, len(fitted.rows)
     row.columns, row.loaded_by, row.loaded_at = fitted.stored(), by, utcnow()
+    row.load_id, row.batch_at = load_id, batch_at
     remember(report, fitted)
     db.flush()
     return row

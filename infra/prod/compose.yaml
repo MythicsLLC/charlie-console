@@ -83,7 +83,12 @@ services:
     <<: *api
     command: ['python', '-m', 'charlie.workers']
     healthcheck: { disable: true }
-    stop_grace_period: 40s # lets the step in hand (an HTTP call) finish
+    # Lets a push step in hand (one HTTP call) finish. A BI Publisher report
+    # run takes ten to fifteen minutes and is not waited for: the batch holds
+    # a lease past the report's deadline, and the next worker puts that one
+    # report back (charlie.services.reference_loads). Waiting instead would
+    # make every deploy take a quarter of an hour.
+    stop_grace_period: 40s
     depends_on:
       migrate: { condition: service_completed_successfully }
 

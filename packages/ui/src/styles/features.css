@@ -3533,3 +3533,286 @@ button.dash-pod:hover {
   background: var(--warning-soft);
   color: var(--warning);
 }
+
+/* ------------------------------------------- loading a pod's reference data
+   A BI Publisher report runs for ten to fifteen minutes and reports nothing
+   at all while it does, so there is no honest percentage to show *within*
+   one. What moves is split in two accordingly:
+
+   - the bar's WIDTH is reports finished out of reports asked for, which is a
+     real count and never goes backwards or sticks at 90%;
+   - the sheen travelling across the filled part says work is still happening,
+     without claiming to know how far through it is.
+
+   Everything that merely moves is dropped under prefers-reduced-motion at the
+   end of this block: the count, the elapsed time and the phase wording carry
+   the whole story without any of it. */
+.ref-batch {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.ref-batch.is-running {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.ref-batch.is-failed {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+/* Some reports came back and some did not. Not the same as a failure, and
+   it should not look like one: the rows that arrived are kept and usable. */
+.ref-batch.is-partial {
+  border-color: var(--warning);
+  background: var(--warning-soft);
+}
+
+.ref-batch-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ref-batch-title {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.ref-batch-count {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* The two-second pulse of a report in flight. Deliberately slow: at one
+   second it reads as a stall being hidden. */
+.ref-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: ref-pulse 2s ease-in-out infinite;
+}
+
+.ref-batch-bar {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.ref-batch-fill {
+  position: relative;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  /* Long and eased: a report finishing should read as an arrival, not a jump. */
+  transition: width 0.6s cubic-bezier(0.22, 0.61, 0.36, 1);
+  overflow: hidden;
+}
+
+.ref-batch.is-done .ref-batch-fill {
+  background: var(--success);
+}
+
+.ref-batch.is-failed .ref-batch-fill {
+  background: var(--danger);
+}
+
+.ref-batch.is-partial .ref-batch-fill {
+  background: var(--warning);
+}
+
+/* The sheen. Only while something is actually running, so a finished or
+   cancelled batch is visibly still. */
+.ref-batch.is-running .ref-batch-fill::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  animation: ref-sheen 1.8s ease-in-out infinite;
+}
+
+/* A batch of one has nothing to count: a filled bar would read as done when
+   the report has barely started. The track stays empty and a segment runs
+   across it instead - the standard way of saying "working, length unknown". */
+.ref-batch.is-running.is-single .ref-batch-fill {
+  display: none;
+}
+
+.ref-batch.is-running.is-single .ref-batch-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  border-radius: inherit;
+  background: var(--accent);
+  animation: ref-slide 1.5s ease-in-out infinite;
+}
+
+.ref-batch-note {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.ref-batch-actions {
+  display: flex;
+  gap: 8px;
+}
+
+/* The one button that loads the set. Spans the tile grid, above the tiles it
+   is about to fill. */
+.ref-batch-start {
+  grid-column: 1 / -1;
+}
+
+/* One report's tile while its batch runs. */
+.ref-tile.is-running {
+  position: relative;
+  overflow: hidden;
+  border-style: solid;
+  border-color: var(--accent);
+}
+
+.ref-tile.is-running::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(100deg, transparent 30%, var(--accent-soft) 50%, transparent 70%);
+  background-size: 300% 100%;
+  animation: ref-shimmer 2.4s linear infinite;
+}
+
+.ref-tile.is-waiting {
+  opacity: 0.65;
+}
+
+.ref-tile.is-failed {
+  border-style: solid;
+  border-color: var(--danger);
+}
+
+/* The phase, in the tile. The wording is the honest part - "Running on the
+   pod" says what is happening without implying it knows how long is left. */
+.ref-phase {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.ref-phase.is-failed {
+  color: var(--danger);
+}
+
+.ref-phase.is-done {
+  color: var(--success);
+}
+
+/* Tables loaded in one batch are in step with each other; the badge says so. */
+.ref-insync {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+@keyframes ref-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+
+@keyframes ref-sheen {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes ref-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
+}
+
+@keyframes ref-shimmer {
+  from {
+    background-position: 150% 0;
+  }
+  to {
+    background-position: -150% 0;
+  }
+}
+
+/* A table that has just arrived, settling in. */
+@keyframes ref-fresh {
+  from {
+    border-color: var(--success);
+    background: var(--success-soft);
+  }
+  to {
+    border-color: var(--border-strong);
+    background: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ref-dot {
+    animation: none;
+  }
+  .ref-batch-fill {
+    transition: none;
+  }
+  /* Removed outright rather than merely stopped: a halted sweep leaves a
+     segment sitting part-way along the track, which reads as a progress
+     figure that was never meant to exist. */
+  .ref-batch.is-running .ref-batch-fill::after,
+  .ref-batch.is-running.is-single .ref-batch-bar::after,
+  .ref-tile.is-running::after {
+    display: none;
+  }
+  /* With no sweep, a batch of one shows a quiet full bar: dimmed, so it is
+     not mistaken for the solid one a finished load leaves behind. */
+  .ref-batch.is-running.is-single .ref-batch-fill {
+    display: block;
+    width: 100% !important;
+    opacity: 0.35;
+  }
+  .ref-tile.is-fresh,
+  .catalog-card.is-fresh,
+  .ref-tile.is-loading {
+    animation: none;
+  }
+}

@@ -50,6 +50,47 @@ export interface Reference {
   rows: number;
   loadedBy: string;
   loadedAt: string;
+  /** The batch this came from. Tables sharing a batchAt were loaded together
+   * and are in step; null for rows an older build loaded one at a time. */
+  batchAt: string | null;
+  loadId: number | null;
+}
+
+export type LoadStatus = 'Queued' | 'In progress' | 'Succeeded' | 'Completed with errors' | 'Failed' | 'Cancelled';
+export type ItemStatus = 'Queued' | 'Running' | 'Succeeded' | 'Failed' | 'Cancelled';
+
+export interface LoadItem {
+  id: number;
+  reportId: number;
+  reportName: string;
+  category: string;
+  tableName: string;
+  status: ItemStatus;
+  rows: number;
+  error: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+/** A batch of report runs. Reports take ten to fifteen minutes, so they run
+ * in the worker (ADR 0008) and this is what the page watches. */
+export interface Load {
+  id: number;
+  podId: number;
+  kind: 'load' | 'try';
+  status: LoadStatus;
+  error: string;
+  startedBy: string;
+  startedAt: string;
+  finishedAt: string | null;
+  /** Reports finished out of reports asked for: the only honest progress
+   * there is, because BI Publisher reports none while a report runs. */
+  done: number;
+  total: number;
+  rows: number;
+  finished: boolean;
+  items: LoadItem[];
+  preview: Preview | null;
 }
 
 export interface Preview {
@@ -104,18 +145,83 @@ export function useReportActions() {
       onSuccess: refresh,
     }),
     tryOn: useMutation({
+      // A try runs the report, so it goes through the worker like any other
+      // and answers with the batch to watch.
       mutationFn: ({ id, podId }: { id: number; podId: number }) =>
-        api<Preview>(`/api/reports/${id}/try`, { method: 'POST', body: { podId } }),
-      // A try stores no rows, but it does record the shape the pod returned.
+        api<Load>(`/api/reports/${id}/try`, { method: 'POST', body: { podId } }),
       onSuccess: refresh,
     }),
   };
 }
 
-export function useLoadReference(pod: number) {
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: (reportId: number) => api<Reference>(`/api/pods/${pod}/reference/${reportId}`, { method: 'POST' }),
-    onSuccess: () => client.invalidateQueries({ queryKey: [...keys.reference(pod)] }),
+// ------------------------------------------------- batches, and watching them
+const loadKey = (pod: number, id: number | null) => ['reference-load', pod, id] as const;
+
+/** How long to wait before asking again, by how long the batch has been
+ * running. A report takes ten to fifteen minutes, so polling every second
+ * for all of it would be nine hundred requests to watch one bar: quick at
+ * first, where something is about to change, then settling down. */
+export function pollAfter(elapsedMs: number): number {
+  if (elapsedMs < 15_000) return 1_000;
+  if (elapsedMs < 60_000) return 3_000;
+  return 5_000;
+}
+
+/** Watches one batch until it finishes. Polling stops the moment it does. */
+export function useLoad(pod: number, id: number | null) {
+  return useQuery({
+    queryKey: loadKey(pod, id),
+    queryFn: () => api<Load>(`/api/pods/${pod}/reference/loads/${id}`),
+    enabled: id !== null,
+    refetchInterval: (query) => {
+      const load = query.state.data;
+      if (!load || load.finished) return false;
+      return pollAfter(Date.now() - new Date(load.startedAt).getTime());
+    },
   });
+}
+
+/** The batch the pod is showing: the one running, or the last one. Asked for
+ * once on load, so a page opened mid-batch picks the running one back up. */
+export function useLatestLoad(pod: number) {
+  return useQuery({
+    queryKey: ['reference-load-latest', pod] as const,
+    queryFn: () => api<Load | null>(`/api/pods/${pod}/reference/loads/latest`),
+  });
+}
+
+export function useLoadActions(pod: number) {
+  const client = useQueryClient();
+  /* A finished batch has changed the pod's reference data and the reports'
+   * recorded shapes, so both are re-read. */
+  const settled = async (load: Load) => {
+    await client.setQueryData(loadKey(pod, load.id), load);
+    if (load.finished) {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: [...keys.reference(pod)] }),
+        client.invalidateQueries({ queryKey: [...keys.reports] }),
+      ]);
+    }
+    await client.invalidateQueries({ queryKey: ['reference-load-latest', pod] });
+  };
+  return {
+    /** With no reportIds, every lookup and mandatory-fields report: they are
+     * asked for together so the tables they fill are one load. */
+    start: useMutation({
+      mutationFn: (reportIds?: number[]) =>
+        api<Load>(`/api/pods/${pod}/reference/loads`, {
+          method: 'POST',
+          body: reportIds ? { reportIds } : {},
+        }),
+      onSuccess: settled,
+    }),
+    retry: useMutation({
+      mutationFn: (id: number) => api<Load>(`/api/pods/${pod}/reference/loads/${id}/retry`, { method: 'POST' }),
+      onSuccess: settled,
+    }),
+    cancel: useMutation({
+      mutationFn: (id: number) => api<Load>(`/api/pods/${pod}/reference/loads/${id}/cancel`, { method: 'POST' }),
+      onSuccess: settled,
+    }),
+  };
 }
