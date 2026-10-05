@@ -1,17 +1,22 @@
 """Customer data landed in `customer_data_rows`: the banks, the slots, the
 worker that fills them, and reading them back for a validation run."""
 
+from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import insert, select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, insert, select
+from sqlalchemy.orm import Session, sessionmaker
 
+from charlie import workers
+from charlie.config import Settings, get_settings
 from charlie.models import (
     CatalogComponent,
     ComponentAttribute,
+    ComponentProgress,
     CustomerWorkbook,
     Workspace,
 )
@@ -25,6 +30,15 @@ from charlie.services import (
     transform,
     workbook,
 )
+from tests.conftest import Api, Ctx, upload, worker_workbook, xlsx
+
+
+@pytest.fixture(autouse=True)
+def files_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    monkeypatch.setenv("FILES_DIR", str(tmp_path / "files"))
+    get_settings.cache_clear()
+    yield tmp_path / "files"
+    get_settings.cache_clear()
 
 
 def _component_named(db: Session, name: str) -> CatalogComponent:
@@ -266,3 +280,153 @@ def test_the_sandbox_builds_the_new_column_types() -> None:
     assert isinstance(sandbox._sa_type("timestamptz"), sa.DateTime)
     assert isinstance(sandbox._sa_type("time"), sa.Time)
     assert isinstance(sandbox._sa_type("bytea"), sa.LargeBinary)
+
+
+def test_uploading_a_workbook_queues_it_for_landing(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
+) -> None:
+    response = upload(
+        login("user"),
+        f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook",
+        worker_workbook(),
+        "worker.xlsx",
+    )
+    assert response.status_code == 201, response.text
+    book = app_db.scalars(select(CustomerWorkbook).where(CustomerWorkbook.current)).one()
+    assert book.status == "Queued"
+    assert book.next_poll_at is not None
+    # Nothing lands in the request: that is the worker's job.
+    assert app_db.scalar(select(func.count()).select_from(customer_data_rows)) == 0
+
+
+def _upload(ctx: Ctx, api: Api, sheets: dict[str, list[list[Any]]], name: str = "w.xlsx") -> Any:
+    return upload(
+        api, f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook", xlsx(sheets), name
+    )
+
+
+def test_the_worker_lands_a_tab_into_the_varchar_banks(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    _upload(
+        ctx,
+        login("user"),
+        {"PersonName": [["LegislationCode", "LastName"], ["US", "Smith"], ["GB", "Jones"]]},
+    )
+    assert customer_data.land_one(maker) is True
+
+    component = _component_named(app_db, "PersonName")
+    rows = app_db.execute(
+        select(customer_data_rows)
+        .where(customer_data_rows.c.component_id == component.id)
+        .order_by(customer_data_rows.c.record_no)
+    ).all()
+    assert [(r.record_no, r.attribute1, r.attribute2) for r in rows] == [
+        (1, "US", "Smith"),
+        (2, "GB", "Jones"),
+    ]
+    assert all(r.stage == RAW for r in rows)
+    assert all(r.sheet_name == "PersonName" for r in rows)
+
+    progress = app_db.get(ComponentProgress, (ctx.workspace["id"], component.id))
+    assert progress is not None
+    assert progress.landed_rows == 2
+    assert progress.landed_at is not None
+
+
+def test_a_blank_header_cell_does_not_shift_the_columns(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    """read_shapes drops blank headers and read_sheet keeps them, so landing
+    must use read_sheet's own header list, not sheets[].columns."""
+    _upload(
+        ctx,
+        login("user"),
+        {"PersonName": [["LegislationCode", "", "LastName"], ["US", "", "Smith"]]},
+    )
+    customer_data.land_one(maker)
+    component = _component_named(app_db, "PersonName")
+    row = app_db.execute(
+        select(customer_data_rows).where(customer_data_rows.c.component_id == component.id)
+    ).one()
+    # The third column is attribute3, not attribute2: positions follow the tab.
+    assert row.attribute1 == "US"
+    assert row.attribute3 == "Smith"
+
+
+def test_a_cell_longer_than_the_bank_is_shortened_not_rejected(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    """varchar(240) raises on overflow in PostgreSQL and accepts silently in
+    SQLite, so the shortening is done in Python where both agree."""
+    _upload(ctx, login("user"), {"PersonName": [["LastName"], ["x" * 500]]})
+    customer_data.land_one(maker)
+    component = _component_named(app_db, "PersonName")
+    row = app_db.execute(
+        select(customer_data_rows).where(customer_data_rows.c.component_id == component.id)
+    ).one()
+    assert len(row.attribute1) == banks.VARCHAR_LIMIT
+    progress = app_db.get(ComponentProgress, (ctx.workspace["id"], component.id))
+    assert progress is not None
+    assert any("shortened" in str(n) for n in progress.land_notes)
+
+
+def test_a_re_upload_supersedes_a_workbook_still_landing(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    analyst = login("user")
+    _upload(ctx, analyst, {"PersonName": [["LastName"], ["Old"]]}, "a.xlsx")
+    _upload(ctx, analyst, {"PersonName": [["LastName"], ["New"]]}, "b.xlsx")
+
+    while customer_data.land_one(maker):
+        pass
+
+    component = _component_named(app_db, "PersonName")
+    rows = app_db.execute(
+        select(customer_data_rows).where(customer_data_rows.c.component_id == component.id)
+    ).all()
+    assert [r.attribute1 for r in rows] == ["New"]
+    current = app_db.scalars(select(CustomerWorkbook).where(CustomerWorkbook.current)).one()
+    assert current.status == "Landed"
+    superseded = app_db.scalars(
+        select(CustomerWorkbook).where(CustomerWorkbook.current.is_(False))
+    ).all()
+    assert all(b.status in {"Queued", "Landing"} for b in superseded)  # never claimed again
+
+
+def test_landing_resumes_without_landing_a_tab_twice(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    """Landing commits per tab, so a worker killed mid-workbook resumes."""
+    _upload(
+        ctx,
+        login("user"),
+        {
+            "PersonName": [["LastName"], ["Smith"]],
+            "Work Relationship": [["LegalEmployer"], ["ACME"]],
+        },
+    )
+    # One claim lands one tab. Calling again is the restarted worker.
+    assert customer_data.land_one(maker) is True
+    first = app_db.scalar(select(func.count()).select_from(customer_data_rows))
+    passes = 1
+    while customer_data.land_one(maker):
+        passes += 1
+    total = app_db.scalar(select(func.count()).select_from(customer_data_rows))
+    assert first == 1  # a tab at a time, not the whole workbook
+    assert total == 2  # each tab landed once
+    book = app_db.scalars(select(CustomerWorkbook).where(CustomerWorkbook.current)).one()
+    assert book.status == "Landed"
+    assert book.next_poll_at is None  # nothing left to claim
+
+
+def test_run_once_lands_a_queued_workbook(
+    login: Callable[[str], Api],
+    ctx: Ctx,
+    app_db: Session,
+    maker: sessionmaker[Session],
+    settings: Settings,
+) -> None:
+    _upload(ctx, login("user"), {"PersonName": [["LastName"], ["Smith"]]})
+    assert workers.run_once(maker, settings) >= 1
+    assert app_db.scalar(select(func.count()).select_from(customer_data_rows)) == 1

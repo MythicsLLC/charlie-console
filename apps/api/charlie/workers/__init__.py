@@ -2,7 +2,7 @@
 them load, and runs BI Publisher reports. Run as its own Compose service:
 `python -m charlie.workers`.
 
-There are two queues, both tables. Each pass claims one due row at a time
+There are three queues, all tables. Each pass claims one due row at a time
 (`SELECT ... FOR UPDATE SKIP LOCKED` on PostgreSQL, so several workers never
 share one):
 
@@ -12,6 +12,9 @@ share one):
   and that service holds no transaction while it waits, so a pass that runs
   one is a long pass; pushes wait behind it. Run `--scale worker=2` where
   both queues are busy at once.
+- `customer_workbooks` - one tab of one Customer Data workbook per claim
+  (charlie.services.customer_data), committed per tab so a restart resumes
+  mid-workbook.
 """
 
 import logging
@@ -23,7 +26,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from charlie.config import Settings
 from charlie.models import Upload, UploadStatus
 from charlie.models.base import utcnow
-from charlie.services import push, reference_loads
+from charlie.services import customer_data, push, reference_loads
 
 log = logging.getLogger("charlie.workers")
 
@@ -74,9 +77,26 @@ def run_once(
     now: datetime | None = None,
     dial: reference_loads.Dial = reference_loads.dial,
 ) -> int:
-    """One pass of both queues. Returns how much work it did, so the loop
+    """One pass of every queue. Returns how much work it did, so the loop
     knows whether to sleep."""
-    return push_once(maker, settings, connect, now) + reports_once(maker, settings, dial, now)
+    return (
+        push_once(maker, settings, connect, now)
+        + reports_once(maker, settings, dial, now)
+        + landing_once(maker, now)
+    )
+
+
+def landing_once(maker: sessionmaker[Session], now: datetime | None = None) -> int:
+    """Lands one tab of one Customer Data workbook. One per pass: a tab is up
+    to workbook.MAX_ROWS rows, so there is nothing to gain by staying in
+    here, and returning lets a push that came in meanwhile be picked up."""
+    try:
+        return 1 if customer_data.land_one(maker, now) else 0
+    except Exception:
+        # land_one already reschedules the workbook it was landing; this only
+        # catches a failure to reach the database at all.
+        log.exception("customer data: unexpected error")
+        return 0
 
 
 def reports_once(

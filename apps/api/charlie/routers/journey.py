@@ -26,6 +26,7 @@ from charlie.models import (
     Workspace,
     WorkspaceRule,
 )
+from charlie.models.base import utcnow
 from charlie.schemas.journey import (
     AttachedRule,
     AttachRules,
@@ -41,7 +42,7 @@ from charlie.schemas.journey import (
     TransformOut,
     WorkbookOut,
 )
-from charlie.services import audit, files, workbook
+from charlie.services import audit, customer_data, files, workbook
 from charlie.services import transform as tx
 from charlie.services.access import require_workspace
 
@@ -342,18 +343,18 @@ def upload_workbook(
         )
         .values(current=False)
     )
-    db.add(
-        CustomerWorkbook(
-            workspace_id=workspace.id,
-            business_object_id=bo.id,
-            file_name=name,
-            file_key=stored.key,
-            size=stored.size,
-            sha256=stored.sha256,
-            sheets=[s.as_json() for s in sheets],
-            uploaded_by=user.username,
-        )
+    book = CustomerWorkbook(
+        workspace_id=workspace.id,
+        business_object_id=bo.id,
+        file_name=name,
+        file_key=stored.key,
+        size=stored.size,
+        sha256=stored.sha256,
+        sheets=[s.as_json() for s in sheets],
+        uploaded_by=user.username,
     )
+    customer_data.enqueue(book, utcnow())
+    db.add(book)
     # A new workbook means every transformed file in the BO is out of date.
     for component in bo.components:
         if component.id in in_workspace:
