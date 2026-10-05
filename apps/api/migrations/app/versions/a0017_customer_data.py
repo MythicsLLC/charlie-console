@@ -12,7 +12,7 @@ Additive (plan §9): every new column is nullable or defaulted and the build one
 release back ignores all of it, so it still runs on this schema.
 
 Revision ID: a0017
-Revises: a0015
+Revises: a0016
 Create Date: 2026-10-05 12:00:00.000000
 
 """
@@ -25,7 +25,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision: str = "a0017"
-down_revision: str | Sequence[str] | None = "a0015"
+down_revision: str | Sequence[str] | None = "a0016"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from charlie.config import Settings, get_settings
 from charlie.models import AiModel, AuditEvent
 from charlie.routers.ai import get_client
-from charlie.services import rule_schema, sandbox, sql_check
+from charlie.services import assistant, rule_schema, sandbox, sql_check
 from charlie.services.rule_schema import AttrShape
 from tests.conftest import SEED, Api
 from tests.test_journey import PERSON_ROWS, Ctx, state_of, upload, xlsx
@@ -591,3 +591,284 @@ def test_only_administrators_change_models(
         "SQL Author",
         "Fast Drafter",
     ]
+
+
+# ----------------------------------------- the model library (add/try/delete)
+# Anthropic releases models faster than Charlie ships, so administrators keep
+# this list themselves, the way they keep the Report Library.
+NEW_MODEL = {
+    "name": "Fable 5.1",
+    "modelId": "claude-fable-5-1",
+    "role": "Long multi-table rules",
+    "category": "review",
+    "effort": "high",
+    "maxTokens": 24000,
+}
+
+
+def test_an_administrator_adds_a_model_without_a_new_build(
+    login: Callable[[str], Api], models: list[AiModel]
+) -> None:
+    admin, analyst = login("admin"), login("user")
+    assert analyst.send("POST", "/api/ai/models", NEW_MODEL).status_code == 403
+
+    made = admin.send("POST", "/api/ai/models", NEW_MODEL)
+    assert made.status_code == 201, made.text
+    added = next(m for m in made.json() if m["modelId"] == "claude-fable-5-1")
+    assert added["category"] == "review" and added["maxTokens"] == 24000
+    assert added["createdBy"] == "admin" and added["createdAt"]
+    # Added, not activated: the assistant does not change hands by surprise.
+    assert added["active"] is False
+    assert admin.get("/api/ai/status").json()["activeModel"] == "claude-opus-5"
+
+
+def test_a_model_is_listed_once(login: Callable[[str], Api], models: list[AiModel]) -> None:
+    admin = login("admin")
+    again = admin.send("POST", "/api/ai/models", {**NEW_MODEL, "modelId": "claude-opus-5"})
+    assert again.status_code == 409 and "already in the library" in again.json()["detail"]
+    # And the same on a rename.
+    clash = admin.send("PATCH", f"/api/ai/models/{models[1].id}", {"modelId": "claude-opus-5"})
+    assert clash.status_code == 409
+
+
+def test_a_model_is_edited_like_a_report(
+    login: Callable[[str], Api], models: list[AiModel]
+) -> None:
+    admin = login("admin")
+    author = models[0]
+    edited = admin.send(
+        "PATCH",
+        f"/api/ai/models/{author.id}",
+        {"name": "Rule Author", "role": "English to PostgreSQL", "category": "drafting"},
+    )
+    assert edited.status_code == 200, edited.text
+    assert edited.json()[0]["name"] == "Rule Author"
+    assert edited.json()[0]["category"] == "drafting"
+    # An effort set on a model that has none is refused outright, even when
+    # the rename that would make it so arrives in the same request.
+    both = admin.send(
+        "PATCH", f"/api/ai/models/{author.id}", {"modelId": "claude-haiku-4-5-x", "effort": "high"}
+    )
+    assert both.status_code == 400
+    assert admin.get("/api/ai/models").json()[0]["modelId"] == "claude-opus-5"
+
+
+def test_the_active_model_cannot_be_deleted_out_from_under_the_assistant(
+    login: Callable[[str], Api], models: list[AiModel]
+) -> None:
+    admin = login("admin")
+    author, haiku = models
+    refused = admin.send("DELETE", f"/api/ai/models/{author.id}")
+    assert refused.status_code == 409 and "active model" in refused.json()["detail"]
+
+    admin.send("PATCH", f"/api/ai/models/{haiku.id}", {"active": True})
+    assert admin.send("DELETE", f"/api/ai/models/{author.id}").status_code == 204
+    assert [m["name"] for m in admin.get("/api/ai/models").json()] == ["Fast Drafter"]
+    assert admin.get("/api/ai/status").json()["activeModel"] == "claude-haiku-4-5"
+
+
+def test_trying_a_model_sends_the_settings_a_real_request_sends(
+    login: Callable[[str], Api], models: list[AiModel]
+) -> None:
+    """The point of Try: the effort, the thinking and the fallback beta are
+    what a newly added model id is most likely to reject."""
+    admin = login("admin")
+    calls = with_claude(admin, [reply(GOOD)])
+
+    tried = admin.send("POST", f"/api/ai/models/{models[0].id}/try")
+
+    assert tried.status_code == 200, tried.text
+    answer = tried.json()
+    assert answer["ok"] and answer["sql"] == GOOD["sql"]
+    assert answer["usage"]["output_tokens"] == 20
+    [call] = calls.calls
+    assert call["model"] == "claude-opus-5"
+    assert call["thinking"] == {"type": "adaptive"}
+    assert call["output_config"]["effort"] == "medium"
+    assert call["betas"] == ["server-side-fallback-2026-07-01"]
+    # Nothing is saved: a try is a question, not a rule.
+    assert not [r for r in admin.get("/api/rules").json() if r["generatedBy"] == "claude"]
+
+
+def test_a_model_that_claude_does_not_know_says_so_against_the_row(
+    login: Callable[[str], Api], models: list[AiModel]
+) -> None:
+    """A wrong model id is the common mistake when adding one by hand, and it
+    belongs on the row rather than as a failed request."""
+    admin = login("admin")
+    with_claude(admin, [request_error(anthropic.NotFoundError, 404)])
+
+    tried = admin.send("POST", f"/api/ai/models/{models[0].id}/try")
+
+    assert tried.status_code == 200, tried.text
+    assert tried.json()["ok"] is False
+    assert "doesn't recognise" in tried.json()["error"]
+    assert "doesn't recognise" in admin.get("/api/ai/status").json()["lastError"]
+
+
+def test_trying_a_model_needs_a_key(login: Callable[[str], Api], models: list[AiModel]) -> None:
+    admin = login("admin")
+    admin.client.app.dependency_overrides[get_client] = lambda: None  # type: ignore[attr-defined]
+    off = admin.send("POST", f"/api/ai/models/{models[0].id}/try")
+    assert off.status_code == 503 and "ANTHROPIC_API_KEY" in off.json()["detail"]
+
+
+# ---------------------------------------------- the Rules library's NLP tab
+# Plain English in, a rule that has been run in, corrected by its own errors.
+RUNNABLE = {
+    "sql": "SELECT line_number, last_name\nFROM stg_person_name\nWHERE last_name IS NULL",
+    "explanation": "Flags records with no last name.",
+}
+# Verifies (the table and columns are real) but PostgreSQL will not run it:
+# only executing against rows finds this, which is the point of the tab.
+WONT_RUN = {
+    "sql": "SELECT line_number, no_such_fn(last_name)\nFROM stg_person_name",
+    "explanation": "Flags bad last names.",
+}
+# Runs, but the findings do not say which line they came from.
+NO_LINE = {
+    "sql": "SELECT last_name\nFROM stg_person_name\nWHERE last_name IS NULL",
+    "explanation": "Flags records with no last name.",
+}
+
+
+def nlp(api: Api, ctx: Ctx, request: str = "Last name must be present", **extra: Any) -> Any:
+    return api.send(
+        "POST", "/api/ai/rule", {"componentId": ctx.person, "request": request, **extra}
+    )
+
+
+def test_the_nlp_tab_runs_the_query_before_offering_it(
+    login: Callable[[str], Api], ctx: Ctx, models: list[AiModel]
+) -> None:
+    analyst = login("user")
+    with_claude(analyst, [reply(RUNNABLE)])
+
+    answer = nlp(analyst, ctx)
+
+    assert answer.status_code == 200, answer.text
+    draft = answer.json()
+    assert draft["ok"] and draft["sql"] == RUNNABLE["sql"]
+    assert len(draft["rounds"]) == 1
+    [only] = draft["rounds"]
+    assert only["ok"] and only["errors"] == []
+    # It really ran, against rows of the component's own shape: it flagged
+    # the one whose last name is NULL (and not the one that is merely blank,
+    # which is exactly the kind of gap running the query is meant to expose).
+    assert only["findings"] == 1
+    assert draft["testRows"] == 6
+
+
+def test_a_query_that_verifies_but_will_not_run_is_sent_back_to_the_same_model(
+    login: Callable[[str], Api], ctx: Ctx, models: list[AiModel]
+) -> None:
+    """The round robin: one model, corrected with its own errors. Static
+    verification passes this SQL - every name in it is real - so only
+    executing it finds the problem."""
+    analyst = login("user")
+    calls = with_claude(analyst, [reply(WONT_RUN), reply(RUNNABLE)])
+
+    draft = nlp(analyst, ctx).json()
+
+    assert draft["ok"] and draft["sql"] == RUNNABLE["sql"]
+    assert [r["ok"] for r in draft["rounds"]] == [False, True]
+    assert "does not run" in draft["rounds"][0]["errors"][0]
+    # The same model was asked again, and told what went wrong.
+    assert [c["model"] for c in calls.calls] == ["claude-opus-5", "claude-opus-5"]
+    correction = calls.calls[1]["messages"][-1]["content"]
+    assert "was rejected" in correction and "does not run" in correction
+
+
+def test_a_query_that_does_not_name_the_line_is_sent_back(
+    login: Callable[[str], Api], ctx: Ctx, models: list[AiModel]
+) -> None:
+    analyst = login("user")
+    with_claude(analyst, [reply(NO_LINE), reply(RUNNABLE)])
+
+    draft = nlp(analyst, ctx).json()
+
+    assert draft["ok"]
+    assert "does not select line_number" in draft["rounds"][0]["errors"][0]
+
+
+def test_the_trail_is_kept_even_when_every_round_fails(
+    login: Callable[[str], Api], ctx: Ctx, models: list[AiModel]
+) -> None:
+    """Three goes, all bad. The tab shows what was tried rather than one
+    bare failure, so the requirement can be reworded."""
+    analyst = login("user")
+    with_claude(analyst, [reply(WONT_RUN), reply(WONT_RUN), reply(WONT_RUN)])
+
+    draft = nlp(analyst, ctx, rounds=3).json()
+
+    assert draft["ok"] is False
+    assert [r["attempt"] for r in draft["rounds"]] == [1, 2, 3]
+    assert all(not r["ok"] for r in draft["rounds"])
+    assert draft["verification"]["ok"] is False
+
+
+def test_the_rounds_asked_for_are_the_rounds_taken(
+    login: Callable[[str], Api], ctx: Ctx, models: list[AiModel]
+) -> None:
+    analyst = login("user")
+    calls = with_claude(analyst, [reply(WONT_RUN), reply(WONT_RUN)])
+    assert nlp(analyst, ctx, rounds=1).json()["ok"] is False
+    assert len(calls.calls) == 1  # asked once, as told
+    assert nlp(analyst, ctx, rounds=9).status_code == 422
+
+
+def test_the_nlp_tab_needs_the_assistant_turned_on(
+    login: Callable[[str], Api], ctx: Ctx, models: list[AiModel]
+) -> None:
+    analyst = login("user")
+    analyst.client.app.dependency_overrides[get_client] = lambda: None  # type: ignore[attr-defined]
+    assert nlp(analyst, ctx).status_code == 503
+
+
+def test_test_rows_match_the_schema_and_include_a_blank() -> None:
+    """The rows are built from the component's own columns, with one blank
+    so a required-value rule has something to catch."""
+    from charlie.services import nlp_rules, rule_schema
+
+    table = rule_schema.Table(
+        name="stg_demo",
+        description="",
+        columns=(
+            rule_schema.Column("line_number", "integer"),
+            rule_schema.Column("last_name", "varchar(150)"),
+            rule_schema.Column("hire_date", "date"),
+            rule_schema.Column("salary", "numeric(18,2)"),
+        ),
+    )
+    staged = nlp_rules.sample(table)
+    assert len(staged.rows) == nlp_rules.ROWS
+    assert [r["line_number"] for r in staged.rows] == [1, 2, 3, 4, 5, 6]
+    # Both kinds of missing, because a required-value rule must catch both.
+    assert staged.rows[nlp_rules.BLANK_ROW]["last_name"] == ""
+    assert staged.rows[nlp_rules.NULL_ROW]["last_name"] is None
+    assert staged.rows[nlp_rules.NULL_ROW]["hire_date"] is None
+    dates = [r["hire_date"] for i, r in enumerate(staged.rows) if i != nlp_rules.NULL_ROW]
+    assert all(isinstance(d, date) for d in dates)
+
+
+def test_the_loop_stops_before_the_proxy_would_drop_it(
+    login: Callable[[str], Api], ctx: Ctx, models: list[AiModel], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Four rounds of model call plus sandbox run can outlast nginx's
+    proxy_read_timeout. A new round is only started if there is time for it,
+    so the answer comes back with its trail instead of the connection being
+    dropped with the work already paid for."""
+    analyst = login("user")
+    calls = with_claude(
+        analyst, [reply(WONT_RUN), reply(WONT_RUN), reply(WONT_RUN), reply(WONT_RUN)]
+    )
+    # Each round appears to take a minute; the budget is 100 seconds.
+    clock = iter([0.0, 60.0, 120.0, 180.0, 240.0])
+    monkeypatch.setattr(assistant, "_now", lambda: next(clock))
+
+    draft = nlp(analyst, ctx, rounds=4).json()
+
+    assert draft["ok"] is False
+    # Two rounds: the first leaves 60s spent (under budget), the second 120s.
+    assert len(calls.calls) == 2 and len(draft["rounds"]) == 2
+    assert "Charlie stopped after 2 of 4 attempts" in " ".join(draft["verification"]["errors"])

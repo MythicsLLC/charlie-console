@@ -3534,6 +3534,20 @@ button.dash-pod:hover {
   color: var(--warning);
 }
 
+/* The AI model library uses the same pill for what a model is kept for. */
+.rl-type.is-writing {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.rl-type.is-drafting {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.rl-type.is-review {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
 /* ------------------------------------------- loading a pod's reference data
    A BI Publisher report runs for ten to fifteen minutes and reports nothing
    at all while it does, so there is no honest percentage to show *within*
@@ -3815,4 +3829,74 @@ button.dash-pod:hover {
   .ref-tile.is-loading {
     animation: none;
   }
+}
+
+/* --------------------------------------------- the Rules library's NLP tab
+   The model writes a query, it is verified and then run against test rows,
+   and whatever went wrong goes back to it. What matters on screen is the
+   trail: when nothing worked it is the only thing that says why, and when
+   something did it shows what had to be corrected to get there. */
+.nlp-progress {
+  margin-top: 12px;
+}
+
+/* How many attempts the model gets. `.assist-row select` is ported from the
+   mockup and grows to fill the row, which is checked by mockupParity; this
+   picker is new and short, so it is sized to its own text here instead of
+   changing the ported rule. */
+.assist-row select.nlp-rounds-pick {
+  flex: 0 0 auto;
+  min-width: 150px;
+}
+
+.nlp-rounds {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  /* Counting up to five attempts; a long trail scrolls rather than pushing
+     the SQL out of the dialog. */
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+.nlp-round {
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border-left: 3px solid var(--border-strong);
+}
+
+.nlp-round.is-ok {
+  border-left-color: var(--success);
+}
+
+.nlp-round.is-bad {
+  border-left-color: var(--danger);
+}
+
+.nlp-round-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.nlp-round-n {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.nlp-round-note {
+  color: var(--text-secondary);
+  /* The model's own reason for failing, which can be a sentence. */
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nlp-round-note.is-bad {
+  color: var(--danger);
 }

@@ -76,8 +76,21 @@ class RunResult(AppBase):
     sample: Mapped[list[Any]] = mapped_column(Json, default=list)
 
 
+class AiModelCategory(enum.StrEnum):
+    """What a model is kept for, and the tabs the library is filtered by."""
+
+    writing = "writing"  # turning a requirement into SQL
+    drafting = "drafting"  # quick, cheap first passes
+    review = "review"  # complex, multi-table work
+
+
 class AiModel(AppBase):
-    """A Claude model the SQL assistant may use; exactly one is active."""
+    """A Claude model the SQL assistant may use; exactly one is active.
+
+    Administrators keep this list themselves, the way they keep the Report
+    Library: Anthropic releases models faster than Charlie ships, so adding
+    one must not need a migration.
+    """
 
     __tablename__ = "ai_models"
 
@@ -85,6 +98,19 @@ class AiModel(AppBase):
     name: Mapped[str] = mapped_column(String(120))
     model_id: Mapped[str] = mapped_column(String(80), unique=True)
     role: Mapped[str] = mapped_column(String(200), default="")
+    category: Mapped[AiModelCategory] = mapped_column(
+        Enum(
+            AiModelCategory,
+            name="ai_model_category",
+            values_callable=lambda e: [m.value for m in e],
+        ),
+        default=AiModelCategory.writing,
+        server_default="writing",
+    )
     effort: Mapped[str] = mapped_column(String(10), default="medium")
     max_tokens: Mapped[int] = mapped_column(Integer, default=8000)
     active: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Who added it and when, for the library's "Added" column. Rows the
+    # a0004 migration seeded carry the build's own name.
+    created_by: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

@@ -20,8 +20,9 @@ import {
   type Rule,
   type RuleCheck,
 } from '../api/core';
-import { useAiStatus, useRuleSchema, verifySql, writeSql, type AiDraft, type SqlVerdict } from '../api/runs';
-import { errorText, plural } from '../lib/format';
+import { useAiStatus, useRuleSchema, verifySql, writeRule, type NlpDraft, type SqlVerdict } from '../api/runs';
+import { duration, errorText, plural } from '../lib/format';
+import { useElapsed } from '../lib/useElapsed';
 import { PageState } from '../lib/Loading';
 import { quietly, useRun } from '../lib/useRun';
 
@@ -52,16 +53,21 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   const canDescribe = !rule && !!ai.data?.configured;
   const [mode, setMode] = useState<'describe' | 'sql'>('describe');
   const describing = canDescribe && mode === 'describe';
-  const [draft, setDraft] = useState<AiDraft | null>(null);
+  const [draft, setDraft] = useState<NlpDraft | null>(null);
   const [writing, setWriting] = useState(false);
+  // How many times the model may be asked again with its own errors.
+  const [rounds, setRounds] = useState(4);
+  const [startedAt, setStartedAt] = useState<string | null>(null);
+  const waited = useElapsed(startedAt, writing);
   const [verdict, setVerdict] = useState<SqlVerdict | null>(null);
   const [showTables, setShowTables] = useState(false);
   const schema = useRuleSchema(showTables ? componentId : null);
 
   function write() {
     setWriting(true);
+    setStartedAt(new Date().toISOString());
     quietly(
-      run(() => writeSql(componentId, description), 'Claude wrote the SQL: check it, then add the rule')
+      run(() => writeRule(componentId, description, rounds))
         .then((d) => {
           setDraft(d);
           setSql(d.sql);
@@ -145,7 +151,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
             <div className="segmented" role="group" aria-label="How to write the SQL">
               {(
                 [
-                  ['describe', 'Describe it'],
+                  ['describe', 'NLP'],
                   ['sql', 'Write SQL'],
                 ] as const
               ).map(([id, label]) => (
@@ -169,7 +175,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                 <span className="spark" aria-hidden="true">
                   ✦
                 </span>
-                <b>Write the SQL from the description</b>
+                <b>Describe the rule in plain English</b>
               </div>
               <label htmlFor="r_desc" className="visually-hidden">
                 What it checks
@@ -181,16 +187,84 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="e.g. Person number must always be present"
               />
-              <span className="field-hint">This is the rule&apos;s description too.</span>
+              <span className="field-hint">
+                This is the rule&apos;s description too. The SQL is verified against this component&apos;s schema and
+                run against test rows before you see it; anything wrong goes back to the model, which tries again.
+              </span>
               <div className="assist-row">
+                <label htmlFor="r_rounds" className="visually-hidden">
+                  Attempts allowed
+                </label>
+                <select
+                  id="r_rounds"
+                  className="nlp-rounds-pick"
+                  value={rounds}
+                  onChange={(e) => setRounds(Number(e.target.value))}
+                >
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <option key={n} value={n}>
+                      {n === 1 ? '1 attempt' : `up to ${n} attempts`}
+                    </option>
+                  ))}
+                </select>
                 <Button variant="primary" onClick={write} disabled={writing || description.trim().length < 3}>
-                  {writing ? 'Writing…' : 'Write the SQL'}
+                  {writing ? 'Writing and testing…' : 'Write and test the SQL'}
                 </Button>
               </div>
-              {draft && (
-                <div className="assist-out">
-                  <Tag mono>{draft.model}</Tag> <span className="why">{draft.explanation}</span>
+
+              {writing && (
+                <div className="ref-batch is-running is-single nlp-progress">
+                  <div className="ref-batch-head">
+                    <span className="ref-dot" aria-hidden="true" />
+                    <span className="ref-batch-title">Writing, then running it against test rows</span>
+                    <span className="ref-batch-count">{duration(waited)}</span>
+                  </div>
+                  <div className="ref-batch-bar" role="progressbar" aria-label="Writing and testing the SQL">
+                    <div className="ref-batch-fill" style={{ width: '100%' }} />
+                  </div>
+                  <div className="ref-batch-note">
+                    Each attempt is a round trip to the model and a run in the sandbox, so up to {rounds}{' '}
+                    {rounds === 1 ? 'attempt' : 'attempts'} can take a minute or two.
+                  </div>
                 </div>
+              )}
+
+              {draft && (
+                <>
+                  <div className={cx('verdict', draft.ok ? 'ok' : 'err')}>
+                    {draft.ok
+                      ? `Verified and run against ${plural(draft.testRows, 'test row')} in ${plural(
+                          draft.rounds.length,
+                          'attempt',
+                        )}.`
+                      : `Still not right after ${plural(draft.rounds.length, 'attempt')}. Reword the description, or edit the SQL yourself.`}
+                  </div>
+                  {/* The trail, not just the winner: when nothing worked it is
+                      the only thing that says why, and when something did it
+                      shows what the model had to correct. */}
+                  {draft.rounds.length > 1 || !draft.ok ? (
+                    <ol className="nlp-rounds">
+                      {draft.rounds.map((r) => (
+                        <li key={r.attempt} className={cx('nlp-round', r.ok ? 'is-ok' : 'is-bad')}>
+                          <div className="nlp-round-head">
+                            <span className="nlp-round-n">Attempt {r.attempt}</span>
+                            <Tag mono>{r.model}</Tag>
+                            {r.ok ? (
+                              <span className="nlp-round-note">
+                                ran · flagged {r.findings ?? 0} of {draft.testRows}
+                              </span>
+                            ) : (
+                              <span className="nlp-round-note is-bad">{r.errors[0]}</span>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : null}
+                  <div className="assist-out">
+                    <Tag mono>{draft.model}</Tag> <span className="why">{draft.explanation}</span>
+                  </div>
+                </>
               )}
             </div>
           </div>

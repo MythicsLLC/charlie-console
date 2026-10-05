@@ -53,15 +53,33 @@ export interface RuleSchema {
   ddl: string;
 }
 
+export type AiModelCategory = 'writing' | 'drafting' | 'review';
+
 export interface AiModel {
   id: number;
   name: string;
   modelId: string;
   role: string;
+  category: AiModelCategory;
   effort: string;
   maxTokens: number;
   active: boolean;
+  createdBy: string;
+  createdAt: string;
   supportsEffort: boolean;
+}
+
+export type AiModelInput = Omit<AiModel, 'id' | 'active' | 'supportsEffort' | 'createdBy' | 'createdAt'>;
+
+/** What a model answered when it was tried. Nothing is saved. */
+export interface AiTry {
+  ok: boolean;
+  model: string;
+  sql: string;
+  explanation: string;
+  ms: number;
+  usage: Record<string, number>;
+  error: string;
 }
 
 export interface AiStatus {
@@ -154,6 +172,36 @@ export const verifySql = (componentId: number, sql: string) =>
 export const writeSql = (componentId: number, request: string) =>
   api<AiDraft>('/api/ai/sql', { method: 'POST', body: { componentId, request } });
 
+/** One pass at the model, as the NLP tab shows it. */
+export interface NlpRound {
+  attempt: number;
+  model: string;
+  sql: string;
+  explanation: string;
+  ok: boolean;
+  errors: string[];
+  /** How many test rows it flagged once it ran; null if it never ran. */
+  findings: number | null;
+}
+
+export interface NlpDraft {
+  ok: boolean;
+  sql: string;
+  explanation: string;
+  model: string;
+  rounds: NlpRound[];
+  verification: SqlVerdict;
+  testRows: number;
+}
+
+/** Plain English in, a rule that has been run against test rows out. Each
+ * answer is verified and executed; whatever went wrong goes back to the same
+ * model and it tries again, for `rounds` passes. */
+export const writeRule = (componentId: number, request: string, rounds = 4) =>
+  api<NlpDraft>('/api/ai/rule', { method: 'POST', body: { componentId, request, rounds } });
+
+/** Effort and Use this: the two the table changes in place. Kept separate
+ * from the library actions below so the row's own controls stay a one-liner. */
 export function useAiModelActions() {
   const client = useQueryClient();
   return useMutation({
@@ -164,4 +212,32 @@ export function useAiModelActions() {
       return client.invalidateQueries({ queryKey: [...runKeys.aiStatus] });
     },
   });
+}
+
+/** Add, edit, try and delete, as the Report Library does it. */
+export function useAiLibrary() {
+  const client = useQueryClient();
+  const refresh = () =>
+    Promise.all(
+      [runKeys.aiModels, runKeys.aiStatus].map((queryKey) => client.invalidateQueries({ queryKey: [...queryKey] })),
+    );
+  return {
+    save: useMutation({
+      mutationFn: ({ id, ...body }: AiModelInput & { id?: number }) =>
+        id
+          ? api<AiModel[]>(`/api/ai/models/${id}`, { method: 'PATCH', body })
+          : api<AiModel[]>('/api/ai/models', { method: 'POST', body }),
+      onSuccess: refresh,
+    }),
+    remove: useMutation({
+      mutationFn: (id: number) => api<void>(`/api/ai/models/${id}`, { method: 'DELETE' }),
+      onSuccess: refresh,
+    }),
+    tryOn: useMutation({
+      mutationFn: (id: number) => api<AiTry>(`/api/ai/models/${id}/try`, { method: 'POST' }),
+      // A try saves nothing, but it does clear or set the status panel's
+      // "last problem", so the status is re-read.
+      onSuccess: refresh,
+    }),
+  };
 }

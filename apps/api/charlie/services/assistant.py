@@ -9,6 +9,8 @@ approved by an administrator before it can run against anyone's data.
 """
 
 import json
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -19,7 +21,18 @@ from charlie.models import AiModel
 from charlie.services import rule_schema
 from charlie.services.rule_schema import RuleSchema, Verification
 
+# What decides whether a candidate query is acceptable. The default only
+# verifies it against the schema; the NLP tab also runs it (nlp_rules).
+Check = Callable[[str], Verification]
+
 MAX_ATTEMPTS = 2  # the first answer, and one repair pass
+
+
+def _now() -> float:
+    """The loop's clock. Named so tests can wind it on without patching
+    `time.monotonic` itself, which everything else is using too."""
+    return time.monotonic()
+
 
 # Models with server-side refusal fallbacks: a declined request is re-run on
 # Anthropic's recommended fallback model inside the same call.
@@ -81,12 +94,17 @@ def supports_effort(model_id: str) -> bool:
     return not model_id.startswith("claude-haiku")
 
 
-def _request(model: AiModel, schema: RuleSchema, messages: list[Any]) -> dict[str, Any]:
+def _request(model: AiModel, ddl: str, messages: list[Any]) -> dict[str, Any]:
+    """The call as it is really made. Takes rendered DDL rather than a schema
+    so trying a model sends exactly these settings: the effort, the adaptive
+    thinking and the fallback beta are the parts a newly added model is most
+    likely to reject, so a try that skipped them would pass for a model that
+    then failed on the first real request."""
     output_config: dict[str, Any] = {"format": {"type": "json_schema", "schema": OUTPUT_SCHEMA}}
     kwargs: dict[str, Any] = {
         "model": model.model_id,
         "max_tokens": model.max_tokens,
-        "system": f"{SYSTEM_PROMPT}\n\nSCHEMA\n------\n{rule_schema.render_ddl(schema)}",
+        "system": f"{SYSTEM_PROMPT}\n\nSCHEMA\n------\n{ddl}",
         "messages": messages,
         "output_config": output_config,
     }
@@ -122,10 +140,36 @@ def _add_usage(total: dict[str, int], response: BetaMessage) -> None:
 
 
 def generate(
-    client: anthropic.Anthropic, model: AiModel, schema: RuleSchema, request: str
+    client: anthropic.Anthropic,
+    model: AiModel,
+    schema: RuleSchema,
+    request: str,
+    check: Check | None = None,
+    rounds: int = MAX_ATTEMPTS,
+    seen: Callable[[Verification, str, str, str], None] | None = None,
+    budget_seconds: float | None = None,
 ) -> Draft:
-    """SQL for an English requirement. Raises AssistantError, or the SDK's own
-    errors for the caller to translate."""
+    """SQL for an English requirement, corrected by its own errors.
+
+    The same model is asked again each round, with the query it wrote and
+    exactly what was wrong with it, until the check passes or the rounds run
+    out. `check` decides what "wrong" means: by default only that the SQL
+    verifies against the schema, while the Rules library's NLP tab also runs
+    it in the sandbox against test rows, so what comes back here is a real
+    failure to execute rather than only a naming mistake.
+
+    `budget_seconds` bounds the whole loop, not one call. A round is a model
+    call plus whatever `check` does, and several of them can outlast the
+    proxy in front of the API - which would drop the connection with the
+    work already paid for. So a new round is only started if there is time
+    for it; otherwise the best answer so far is returned, with its errors,
+    and the caller can ask again.
+
+    Raises AssistantError, or the SDK's own errors for the caller to
+    translate. `seen` is called with each round as it happens, so a caller
+    can show the trail even when the last round still fails.
+    """
+    verify: Check = check or (lambda sql: rule_schema.verify(sql, schema))
     messages: list[Any] = [
         {
             "role": "user",
@@ -133,25 +177,37 @@ def generate(
             f"Write a validation rule for this requirement:\n{request}",
         }
     ]
+    ddl = rule_schema.render_ddl(schema)
     usage: dict[str, int] = {}
-    for attempt in range(1, MAX_ATTEMPTS + 1):
-        response = client.beta.messages.create(**_request(model, schema, messages))
+    started = _now()
+    last = max(rounds, 1)
+    for attempt in range(1, last + 1):
+        response = client.beta.messages.create(**_request(model, ddl, messages))
         _add_usage(usage, response)
         answer = _answer(response)
-        verdict = rule_schema.verify(answer["sql"], schema)
-        if verdict.ok or attempt == MAX_ATTEMPTS:
+        verdict = verify(answer["sql"])
+        if seen:
+            seen(verdict, answer["sql"], answer["explanation"], response.model)
+        spent = _now() - started
+        out_of_time = budget_seconds is not None and spent >= budget_seconds
+        if verdict.ok or attempt == last or out_of_time:
+            if out_of_time and not verdict.ok:
+                verdict.errors.append(
+                    f"Charlie stopped after {attempt} of {last} attempts "
+                    f"({spent:.0f}s). Ask again to keep going."
+                )
             return Draft(
                 answer["sql"], answer["explanation"], response.model, attempt, verdict, usage
             )
-        # Hand the failures back for one repair pass. The whole reply goes
-        # back, thinking included, as the API expects on the same model.
+        # Hand the failures back for another pass. The whole reply goes back,
+        # thinking included, as the API expects on the same model.
         messages += [
             {"role": "assistant", "content": response.content},
             {
                 "role": "user",
-                "content": "That query failed verification:\n- "
+                "content": "That query was rejected:\n- "
                 + "\n- ".join(verdict.errors)
-                + "\n\nRewrite it using only the schema above.",
+                + "\n\nRewrite it using only the schema above, fixing exactly these.",
             },
         ]
     raise AssertionError("unreachable")  # pragma: no cover
@@ -173,3 +229,48 @@ def describe_error(err: anthropic.APIError) -> tuple[int, str]:
     if isinstance(err, anthropic.APIStatusError) and err.status_code >= 500:
         return 502, "Claude had a problem answering. Try again shortly."
     return 502, "Claude couldn't answer that request."
+
+
+# --------------------------------------------------------- trying a model
+# A toy component, so trying a model costs almost nothing and still proves
+# the whole shape works: the settings are accepted, JSON comes back in the
+# agreed form, and the SQL it holds is the kind of thing a rule is made of.
+TRY_DDL = """CREATE TABLE stg_person_name (
+  line_number  integer,
+  person_number varchar(30),
+  last_name    varchar(150)
+);"""
+TRY_REQUEST = "Flag any record that has no last name."
+
+
+@dataclass
+class Attempt:
+    """One pass at a model, as the page shows it."""
+
+    model: str
+    sql: str
+    explanation: str
+    ms: int
+    ok: bool
+    errors: list[str] = field(default_factory=list)
+    usage: dict[str, int] = field(default_factory=dict)
+
+
+def try_model(client: anthropic.Anthropic, model: AiModel) -> Attempt:
+    """Asks the model for one trivial rule, with the settings the real call
+    uses. Saves nothing; the answer is only shown."""
+    started = time.monotonic()
+    response = client.beta.messages.create(
+        **_request(model, TRY_DDL, [{"role": "user", "content": TRY_REQUEST}])
+    )
+    usage: dict[str, int] = {}
+    _add_usage(usage, response)
+    answer = _answer(response)
+    return Attempt(
+        model=response.model,
+        sql=answer["sql"],
+        explanation=answer["explanation"],
+        ms=int((time.monotonic() - started) * 1000),
+        ok=bool(answer["sql"]),
+        usage=usage,
+    )

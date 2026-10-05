@@ -99,6 +99,11 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     ai_requests_per_hour: int = 30
     ai_timeout_seconds: float = 90.0
+    # The NLP tab asks the model again with its own errors, several times.
+    # That whole loop has to answer inside nginx's proxy_read_timeout
+    # (120s, infra/docker/nginx.conf) or the connection is dropped with
+    # the work already paid for, so no new round starts past this.
+    ai_rule_budget_seconds: float = Field(default=100.0, ge=10.0, le=110.0)
 
     @property
     def is_local(self) -> bool:
