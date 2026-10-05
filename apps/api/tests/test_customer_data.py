@@ -4,13 +4,25 @@ worker that fills them, and reading them back for a validation run."""
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
 
+import pytest
 from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
-from charlie.models import CatalogComponent, CustomerWorkbook, Workspace
+from charlie.models import (
+    CatalogComponent,
+    ComponentAttribute,
+    CustomerWorkbook,
+    Workspace,
+)
 from charlie.models.base import utcnow
 from charlie.models.customer_data import RAW, customer_data_rows
-from charlie.services import banks, workbook
+from charlie.services import banks, customer_data, workbook
+
+
+def _component_named(db: Session, name: str) -> CatalogComponent:
+    component = db.scalars(select(CatalogComponent).where(CatalogComponent.name == name)).first()
+    assert component is not None, f"seed has no component {name}"
+    return component
 
 
 def test_every_fusion_type_has_a_bank() -> None:
@@ -114,3 +126,89 @@ def test_a_row_round_trips_every_fusion_type(app_db: Session, seeded: None) -> N
     assert row.attribute_time1 == time(9, 30)
     assert row.attribute_flag1 == "Y"  # not coerced to a boolean
     assert row.attribute_blob1 == bytes([0, 1])
+
+
+def test_slots_are_assigned_from_the_bank_matching_the_type(
+    app_db: Session, seeded: None
+) -> None:
+    component = _component_named(app_db, "PersonName")
+    slots = customer_data.ensure_slots(app_db, component.id)
+    attrs = app_db.scalars(
+        select(ComponentAttribute)
+        .where(ComponentAttribute.component_id == component.id)
+        .order_by(ComponentAttribute.position)
+    ).all()
+    assert attrs, "PersonName should have seeded attributes"
+    for attr in attrs:
+        assert slots[attr.id] in banks.bank_for(attr.data_type).names()
+    assert len(set(slots.values())) == len(slots)  # no slot shared
+
+
+def test_a_slot_is_sticky_when_an_attribute_is_added(app_db: Session, seeded: None) -> None:
+    component = _component_named(app_db, "PersonName")
+    before = customer_data.ensure_slots(app_db, component.id)
+    app_db.add(
+        ComponentAttribute(
+            component_id=component.id, name="NewOne", position=99, data_type="VARCHAR"
+        )
+    )
+    app_db.flush()
+    after = customer_data.ensure_slots(app_db, component.id)
+    for attribute_id, slot in before.items():
+        assert after[attribute_id] == slot  # nothing renumbered
+    assert len(after) == len(before) + 1
+
+
+def test_an_exhausted_bank_raises_rather_than_dropping_an_attribute(
+    app_db: Session, seeded: None
+) -> None:
+    component = _component_named(app_db, "Department")
+    for index in range(banks.BANKS["BLOB"].count + 1):
+        app_db.add(
+            ComponentAttribute(
+                component_id=component.id,
+                name=f"Attachment{index}",
+                position=100 + index,
+                data_type="BLOB",
+            )
+        )
+    app_db.flush()
+    with pytest.raises(banks.BankFull, match="attribute_blob"):
+        customer_data.ensure_slots(app_db, component.id)
+
+
+def test_an_unknown_data_type_lands_in_the_varchar_bank(app_db: Session, seeded: None) -> None:
+    """data_type is a free String(20); an unrecognised or empty one must not
+    fail a load."""
+    assert banks.bank_for("XMLTYPE").prefix == "attribute"
+    assert banks.bank_for("").prefix == "attribute"
+
+    component = _component_named(app_db, "Department")
+    app_db.add_all(
+        [
+            ComponentAttribute(
+                component_id=component.id, name="Odd", position=200, data_type="XMLTYPE"
+            ),
+            ComponentAttribute(
+                component_id=component.id, name="Blank", position=201, data_type=""
+            ),
+        ]
+    )
+    app_db.flush()
+    slots = customer_data.ensure_slots(app_db, component.id)
+    by_name = {
+        a.name: slots[a.id]
+        for a in app_db.scalars(
+            select(ComponentAttribute).where(ComponentAttribute.component_id == component.id)
+        ).all()
+    }
+    varchar_slots = set(banks.BANKS["VARCHAR"].names())
+    assert by_name["Odd"] in varchar_slots
+    assert by_name["Blank"] in varchar_slots
+
+
+def test_the_last_tab_column_has_a_slot() -> None:
+    """workbook.MAX_COLUMNS columns must all land: no off-by-one at the end."""
+    assert customer_data.raw_slot(1) == "attribute1"
+    assert customer_data.raw_slot(workbook.MAX_COLUMNS) == f"attribute{workbook.MAX_COLUMNS}"
+    assert customer_data.raw_slot(workbook.MAX_COLUMNS) in banks.BANKS["VARCHAR"].names()
