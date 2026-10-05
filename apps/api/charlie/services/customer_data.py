@@ -7,10 +7,11 @@ component later never renumbers the rows already landed.
 """
 
 import logging
-from datetime import datetime, timedelta
-from typing import Any
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal, InvalidOperation
+from typing import Any, cast
 
-from sqlalchemy import delete, insert, select
+from sqlalchemy import CursorResult, delete, insert, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from charlie.models import (
@@ -21,8 +22,9 @@ from charlie.models import (
     WorkspaceComponent,
 )
 from charlie.models.base import utcnow
-from charlie.models.customer_data import RAW, customer_data_rows
+from charlie.models.customer_data import MAPPED, RAW, customer_data_rows
 from charlie.services import banks, files, transform, workbook
+from charlie.services.workbook import SheetData
 
 log = logging.getLogger("charlie.customer_data")
 
@@ -230,3 +232,101 @@ def land_one(maker: sessionmaker[Session], now: datetime | None = None) -> bool:
             log.exception("customer data: landing workbook %s", book_id)
             _crashed(maker, book_id, moment)
             return True
+
+
+def _all_slot_names() -> list[str]:
+    """Every slot in every bank. A transform writes them all, so a slot an
+    attribute no longer fills is cleared rather than left stale."""
+    return [name for bank in banks.BANKS.values() for name in bank.names()]
+
+
+def _as_type(text: str, data_type: str) -> Any:
+    """The HDL text as the bank's Python type. None when it is empty or will
+    not convert: one bad date does not fail the load."""
+    value = (text or "").strip()
+    if not value:
+        return None
+    kind = (data_type or "").strip().upper()
+    try:
+        if kind == "NUMBER":
+            return Decimal(value)
+        if kind == "DATE":
+            return date.fromisoformat(value)
+        if kind == "TIMESTAMP":
+            return datetime.fromisoformat(value)
+        if kind == "TIME":
+            return time.fromisoformat(value)
+        if kind == "BLOB":
+            return value.encode()
+        if kind == "FLAG":
+            return value[:1].upper()
+    except (ValueError, InvalidOperation):
+        return None
+    return value[: banks.VARCHAR_LIMIT] if kind in ("", "VARCHAR") else value
+
+
+def raw_sheet(db: Session, workspace_id: int, component: CatalogComponent) -> SheetData | None:
+    """The landed raw rows in the shape transform.transform takes, so that
+    function keeps knowing nothing about files or the database."""
+    where = (
+        customer_data_rows.c.workspace_id == workspace_id,
+        customer_data_rows.c.component_id == component.id,
+        customer_data_rows.c.stage == RAW,
+    )
+    book_id = db.scalar(select(customer_data_rows.c.workbook_id).where(*where))
+    if book_id is None:
+        return None
+    book = db.get(CustomerWorkbook, book_id)
+    sheet = workbook.match_sheet(component.name, list(book.sheets)) if book else None
+    if sheet is None:
+        return None
+    # The tab's own header list, as read_sheet returned it when the rows
+    # landed: blank cells included, because the positions follow it.
+    headers = [str(h) for h in sheet.get("columns", [])]
+    rows = db.execute(
+        select(customer_data_rows).where(*where).order_by(customer_data_rows.c.record_no)
+    ).all()
+    return SheetData(
+        headers=headers,
+        rows=[[getattr(r, raw_slot(i)) for i in range(1, len(headers) + 1)] for r in rows],
+    )
+
+
+def write_mapped(
+    db: Session,
+    workspace_id: int,
+    component: CatalogComponent,
+    result: transform.Result,
+) -> int:
+    """The transformed rows into the bank each attribute's type belongs to,
+    overwriting the raw values in place."""
+    slots = ensure_slots(db, component.id)
+    attributes = {
+        a.name: a
+        for a in db.scalars(
+            select(ComponentAttribute).where(ComponentAttribute.component_id == component.id)
+        ).all()
+    }
+    blank: dict[str, Any] = dict.fromkeys(_all_slot_names())
+    written = 0
+    for index, row in enumerate(result.rows, start=1):
+        values = dict(blank)
+        for header, cell in zip(result.headers, row, strict=False):
+            attribute = attributes.get(header)
+            if attribute is None:
+                continue
+            values[slots[attribute.id]] = _as_type(cell, attribute.data_type)
+        done = cast(
+            "CursorResult[Any]",
+            db.execute(
+                update(customer_data_rows)
+                .where(
+                    customer_data_rows.c.workspace_id == workspace_id,
+                    customer_data_rows.c.component_id == component.id,
+                    customer_data_rows.c.record_no == index,
+                )
+                .values(stage=MAPPED, **values)
+            ),
+        )
+        written += done.rowcount or 0
+    return written

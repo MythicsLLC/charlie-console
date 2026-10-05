@@ -21,7 +21,7 @@ from charlie.models import (
     Workspace,
 )
 from charlie.models.base import utcnow
-from charlie.models.customer_data import RAW, customer_data_rows
+from charlie.models.customer_data import MAPPED, RAW, customer_data_rows
 from charlie.services import (
     banks,
     customer_data,
@@ -430,3 +430,78 @@ def test_run_once_lands_a_queued_workbook(
     _upload(ctx, login("user"), {"PersonName": [["LastName"], ["Smith"]]})
     assert workers.run_once(maker, settings) >= 1
     assert app_db.scalar(select(func.count()).select_from(customer_data_rows)) == 1
+
+
+def test_transform_overwrites_the_banks_in_place_with_typed_values(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    """One generation: the mapped values replace the raw ones, in the bank
+    each attribute's type belongs to."""
+    _upload(ctx, login("user"), {"PersonName": [["EffectiveStartDate"], ["2024-01-31"]]})
+    while customer_data.land_one(maker):
+        pass
+    component = _component_named(app_db, "PersonName")
+    slots = customer_data.ensure_slots(app_db, component.id)
+    attribute = app_db.scalars(
+        select(ComponentAttribute).where(
+            ComponentAttribute.component_id == component.id,
+            ComponentAttribute.name == "EffectiveStartDate",
+        )
+    ).one()
+    assert slots[attribute.id].startswith("attribute_date")
+
+    result = transform.Result(headers=["EffectiveStartDate"], rows=[["2024-01-31"]], notes=[])
+    assert customer_data.write_mapped(app_db, ctx.workspace["id"], component, result) == 1
+    app_db.commit()
+
+    row = app_db.execute(
+        select(customer_data_rows).where(customer_data_rows.c.component_id == component.id)
+    ).one()
+    assert getattr(row, slots[attribute.id]) == date(2024, 1, 31)
+    assert row.stage == MAPPED
+    assert row.attribute1 is None  # the raw value is gone: one generation
+
+
+def test_a_cell_that_will_not_convert_lands_null_and_the_row_survives(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    """One bad date does not fail the load."""
+    _upload(ctx, login("user"), {"PersonName": [["EffectiveStartDate"], ["not a date"]]})
+    while customer_data.land_one(maker):
+        pass
+    component = _component_named(app_db, "PersonName")
+    result = transform.Result(
+        headers=["EffectiveStartDate"],
+        rows=[["not a date"]],
+        notes=["1 value in EffectiveStartDate could not be read as a date."],
+    )
+    assert customer_data.write_mapped(app_db, ctx.workspace["id"], component, result) == 1
+    app_db.commit()
+
+    slots = customer_data.ensure_slots(app_db, component.id)
+    attribute = app_db.scalars(
+        select(ComponentAttribute).where(
+            ComponentAttribute.component_id == component.id,
+            ComponentAttribute.name == "EffectiveStartDate",
+        )
+    ).one()
+    row = app_db.execute(
+        select(customer_data_rows).where(customer_data_rows.c.component_id == component.id)
+    ).one()
+    assert getattr(row, slots[attribute.id]) is None
+    assert row.stage == MAPPED  # the row is still there
+
+
+def test_raw_sheet_feeds_transform_without_touching_the_file(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    _upload(
+        ctx, login("user"), {"PersonName": [["Last Name", "Legislation Code"], ["Smith", "US"]]}
+    )
+    while customer_data.land_one(maker):
+        pass
+    component = _component_named(app_db, "PersonName")
+    sheet = customer_data.raw_sheet(app_db, ctx.workspace["id"], component)
+    assert sheet is not None
+    assert sheet.headers == ["Last Name", "Legislation Code"]
+    assert sheet.rows == [["Smith", "US"]]

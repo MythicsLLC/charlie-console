@@ -412,8 +412,13 @@ def run_transform(
     if not attrs:
         raise HTTPException(status.HTTP_409_CONFLICT, f"{component.name} has no attributes to load")
     row = _progress(db, workspace.id, component.id)
-    content = workbook.read_sheet(files.path_of(book.file_key).read_bytes(), sheet["name"])
+    # The landed raw rows. A second transform, run after the first overwrote
+    # them with mapped values, falls back to the stored workbook.
+    content = customer_data.raw_sheet(db, workspace.id, component)
+    if content is None:
+        content = workbook.read_sheet(files.path_of(book.file_key).read_bytes(), sheet["name"])
     result = tx.transform(component.name, attrs, content, list(row.source_keys))
+    customer_data.write_mapped(db, workspace.id, component, result)
 
     files.delete(row.transformed_key)
     stored = files.save_bytes(
