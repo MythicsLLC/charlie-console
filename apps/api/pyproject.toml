@@ -5,11 +5,11 @@ description = "Charlie Console API: prepare, validate and load Oracle HCM data t
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.0",
-    "anthropic>=1.8.0",
+    "anthropic>=1.11.0",
     "authlib>=1.8.0",
-    "cryptography>=50.0.1",
+    "cryptography>=50.0.2",
     "defusedxml>=0.7.1",
-    "fastapi>=0.141.1",
+    "fastapi>=0.142.2",
     "httpx2>=2.13.1",
     "itsdangerous>=2.2.0",
     "joserfc>=1.7.5",
@@ -17,8 +17,8 @@ dependencies = [
     "psycopg[binary]>=3.3.6",
     "pydantic-settings>=2.15.0",
     "python-multipart>=0.0.32",
-    "sqlalchemy>=2",
-    "sqlglot>=30.20.0",
+    "sqlalchemy>=2.1.2",
+    "sqlglot>=30.21.0",
     "uvicorn[standard]>=0.54.0",
 ]
 
@@ -31,10 +31,10 @@ module-root = ""
 
 [dependency-groups]
 dev = [
-    "mypy>=2.3.1",
+    "mypy>=2.4.0",
     "pytest>=9.1.1",
     "pytest-cov>=7.1.0",
-    "ruff>=0.16.9",
+    "ruff>=0.16.10",
     "types-defusedxml>=0.7.0.20260504",
     "types-openpyxl>=3.1.5.20260827",
 ]
