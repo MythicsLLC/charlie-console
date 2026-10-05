@@ -33,12 +33,15 @@ from sqlalchemy import (
     Boolean,
     Column,
     Date,
+    DateTime,
     Engine,
     Integer,
+    LargeBinary,
     MetaData,
     Numeric,
     Table,
     Text,
+    Time,
     text,
 )
 from sqlalchemy.types import TypeEngine
@@ -78,7 +81,14 @@ class Limits:
 def _sa_type(sql_type: str) -> TypeEngine[Any]:
     if sql_type.startswith("numeric"):
         return Numeric()
-    types: dict[str, TypeEngine[Any]] = {"integer": Integer(), "date": Date(), "boolean": Boolean()}
+    types: dict[str, TypeEngine[Any]] = {
+        "integer": Integer(),
+        "date": Date(),
+        "boolean": Boolean(),
+        "timestamptz": DateTime(timezone=True),
+        "time": Time(),
+        "bytea": LargeBinary(),
+    }
     return types.get(sql_type, Text())
 
 

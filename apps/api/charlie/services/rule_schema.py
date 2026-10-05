@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 import sqlglot
 from sqlglot import exp
 
-from charlie.services import sql_check
+from charlie.services import banks, sql_check
 
 
 @dataclass(frozen=True)
@@ -24,7 +24,7 @@ class Column:
     type: str  # PostgreSQL type as shown to authors, e.g. varchar(240)
     note: str = ""
     attribute: str = ""  # the HDL attribute it holds; "" for bookkeeping columns
-    data_type: str = ""  # VARCHAR | DATE | NUMBER for attribute columns
+    data_type: str = ""  # one of charlie.services.banks.BANKS, for attribute columns
     required: bool = False
     key: bool = False
 
@@ -50,7 +50,9 @@ class AttrShape:
     key: bool
 
 
-TYPE_MAP = {"VARCHAR": "varchar(240)", "DATE": "date", "NUMBER": "numeric(18,2)"}
+# Derived from the banks, so the type a rule author sees is the type the
+# column in customer_data_rows really has.
+TYPE_MAP = {name: bank.sql_type for name, bank in banks.BANKS.items()}
 
 LOAD_COLUMNS = (
     Column("line_number", "integer", "1-based line in the HDL file"),

@@ -3,6 +3,7 @@ worker that fills them, and reading them back for a validation run."""
 
 from datetime import UTC, date, datetime, time
 from decimal import Decimal
+from typing import Any
 
 import pytest
 from sqlalchemy import insert, select
@@ -16,7 +17,14 @@ from charlie.models import (
 )
 from charlie.models.base import utcnow
 from charlie.models.customer_data import RAW, customer_data_rows
-from charlie.services import banks, customer_data, workbook
+from charlie.services import (
+    banks,
+    customer_data,
+    rule_schema,
+    sandbox,
+    transform,
+    workbook,
+)
 
 
 def _component_named(db: Session, name: str) -> CatalogComponent:
@@ -212,3 +220,49 @@ def test_the_last_tab_column_has_a_slot() -> None:
     assert customer_data.raw_slot(1) == "attribute1"
     assert customer_data.raw_slot(workbook.MAX_COLUMNS) == f"attribute{workbook.MAX_COLUMNS}"
     assert customer_data.raw_slot(workbook.MAX_COLUMNS) in banks.BANKS["VARCHAR"].names()
+
+
+def test_every_bank_type_has_a_rule_schema_type() -> None:
+    """A rule author sees the same type the column really is."""
+    for name, bank in banks.BANKS.items():
+        assert rule_schema.TYPE_MAP[name] == bank.sql_type
+
+
+def test_the_staging_table_types_a_timestamp_attribute() -> None:
+    table = rule_schema.staging_table(
+        "PersonName", [rule_schema.AttrShape("UpdatedOn", "TIMESTAMP", False, False)]
+    )
+    column = next(c for c in table.columns if c.attribute == "UpdatedOn")
+    assert column.type == "timestamptz"
+
+
+@pytest.mark.parametrize(
+    ("value", "data_type", "expected", "ok"),
+    [
+        (datetime(2024, 1, 31, 9, 30, tzinfo=UTC), "TIMESTAMP", "2024-01-31 09:30:00+00:00", True),
+        ("2024-01-31 09:30", "TIMESTAMP", "2024-01-31 09:30:00", True),
+        ("not a time", "TIMESTAMP", "not a time", False),
+        (time(9, 30), "TIME", "09:30:00", True),
+        ("09:30", "TIME", "09:30:00", True),
+        ("half nine", "TIME", "half nine", False),
+        (Decimal("1.50"), "NUMBER", "1.50", True),
+        ("1,234.5", "NUMBER", "1234.5", True),
+        ("abc", "NUMBER", "abc", False),
+        ("y", "FLAG", "Y", True),
+        ("TRUE", "FLAG", "Y", True),
+        ("0", "FLAG", "N", True),
+        ("maybe", "FLAG", "maybe", False),
+    ],
+)
+def test_format_value_reads_every_fusion_type(
+    value: Any, data_type: str, expected: str, ok: bool
+) -> None:
+    assert transform.format_value(value, data_type) == (expected, ok)
+
+
+def test_the_sandbox_builds_the_new_column_types() -> None:
+    import sqlalchemy as sa
+
+    assert isinstance(sandbox._sa_type("timestamptz"), sa.DateTime)
+    assert isinstance(sandbox._sa_type("time"), sa.Time)
+    assert isinstance(sandbox._sa_type("bytea"), sa.LargeBinary)
