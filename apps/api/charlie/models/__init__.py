@@ -42,15 +42,7 @@ from charlie.models.reports import (
     Report,
     ReportCategory,
 )
-from charlie.models.runs import (
-    AiModel,
-    AiModelCategory,
-    CheckStatus,
-    Run,
-    RunKind,
-    RunResult,
-    RunStatus,
-)
+from charlie.models.runs import AiModel, CheckStatus, Run, RunKind, RunResult, RunStatus
 from charlie.models.session import AuthSession, LoginAttempt, UserRevision
 from charlie.models.uploads import FINISHED, ApiCall, Upload, UploadPhase, UploadStatus
 from charlie.models.user import Role, Theme, User
@@ -61,7 +53,6 @@ __all__ = [
     "MAPPED",
     "RAW",
     "AiModel",
-    "AiModelCategory",
     "ApiCall",
     "AppBase",
     "AttributeOverride",
