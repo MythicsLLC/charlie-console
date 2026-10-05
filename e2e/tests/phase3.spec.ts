@@ -182,8 +182,10 @@ test('the AI assistant page says what it needs, and only administrators see it',
   await signIn(page, 'admin');
   await page.goto('/ai');
   await expect(page.getByRole('heading', { name: 'AI assistant', level: 1 })).toBeVisible();
-  await expect(page.getByText('Off: set ANTHROPIC_API_KEY')).toBeVisible();
-  const models = page.getByRole('region', { name: 'Models' });
+  // The library says what it needs in the API key card now, and the models
+  // live in the one table on the page.
+  await expect(page.getByText('ANTHROPIC_API_KEY')).toBeVisible();
+  const models = page.getByRole('table');
   await expect(models).toContainText('claude-opus-5');
   await expect(models.getByRole('row', { name: /SQL Author/ })).toContainText('Active');
   // Haiku takes no effort setting.
