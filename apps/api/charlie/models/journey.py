@@ -40,6 +40,11 @@ class ComponentAttribute(AppBase):
     included: Mapped[bool] = mapped_column(Boolean, default=True)
     lookup: Mapped[str] = mapped_column(String(120), default="")
     transformation: Mapped[str] = mapped_column(String(200), default="")
+    # The bank slot in customer_data_rows this attribute occupies:
+    # "attribute7", "attribute_date2". Assigned once when the attribute is
+    # created and never reused, so rows written by an earlier build still read
+    # correctly. "" for attributes created before a0017.
+    column_name: Mapped[str] = mapped_column(String(30), default="")
 
 
 class ComponentTemplate(AppBase):
@@ -96,6 +101,12 @@ class CustomerWorkbook(Timestamped, AppBase):
     sheets: Mapped[list[Any]] = mapped_column(Json, default=list)
     uploaded_by: Mapped[str] = mapped_column(String(120), default="")
     current: Mapped[bool] = mapped_column(Boolean, default=True)
+    # The landing queue (ADR 0008). "" for workbooks uploaded before a0017,
+    # whose rows were never in the database; re-uploading lands them.
+    status: Mapped[str] = mapped_column(String(20), default="")
+    next_poll_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str] = mapped_column(Text, default="")
 
 
 class ComponentProgress(AppBase):
@@ -119,6 +130,16 @@ class ComponentProgress(AppBase):
     transformed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Warnings from the last transform, e.g. required columns not found.
     transform_notes: Mapped[list[Any]] = mapped_column(Json, default=list)
+    # What landed for this component, and from which workbook: a tab that
+    # matched no sheet lands 0 rows, so the workbook id is what tells the
+    # worker this tab is done rather than never claimed.
+    landed_workbook_id: Mapped[int | None] = mapped_column(
+        ForeignKey("customer_workbooks.id", ondelete="SET NULL")
+    )
+    landed_rows: Mapped[int] = mapped_column(Integer, default=0)
+    landed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Warnings from the last landing, e.g. a tab with no matching sheet.
+    land_notes: Mapped[list[Any]] = mapped_column(Json, default=list)
     oracle_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     validated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     dat_reviewed_by: Mapped[str] = mapped_column(String(120), default="")

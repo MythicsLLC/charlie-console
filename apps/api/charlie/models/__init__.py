@@ -21,6 +21,7 @@ from charlie.models.core import (
     WorkspaceMember,
     WorkspaceRule,
 )
+from charlie.models.customer_data import MAPPED, RAW, customer_data_rows
 from charlie.models.journey import (
     AttributeOverride,
     ComponentAttribute,
@@ -41,7 +42,15 @@ from charlie.models.reports import (
     Report,
     ReportCategory,
 )
-from charlie.models.runs import AiModel, CheckStatus, Run, RunKind, RunResult, RunStatus
+from charlie.models.runs import (
+    AiModel,
+    AiModelCategory,
+    CheckStatus,
+    Run,
+    RunKind,
+    RunResult,
+    RunStatus,
+)
 from charlie.models.session import AuthSession, LoginAttempt, UserRevision
 from charlie.models.uploads import FINISHED, ApiCall, Upload, UploadPhase, UploadStatus
 from charlie.models.user import Role, Theme, User
@@ -49,7 +58,10 @@ from charlie.models.user import Role, Theme, User
 __all__ = [
     "FINISHED",
     "LOAD_FINISHED",
+    "MAPPED",
+    "RAW",
     "AiModel",
+    "AiModelCategory",
     "ApiCall",
     "AppBase",
     "AttributeOverride",
@@ -99,4 +111,5 @@ __all__ = [
     "WorkspaceComponent",
     "WorkspaceMember",
     "WorkspaceRule",
+    "customer_data_rows",
 ]
