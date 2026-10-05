@@ -26,7 +26,19 @@ from openpyxl import Workbook
 from charlie.services.workbook import SheetData, normalize
 
 TOKEN = re.compile(r"\{([^{}]+)\}")
-DATE_FORMATS = ("%Y-%m-%d", "%Y/%m/%d", "%d-%b-%Y", "%d/%m/%Y", "%Y%m%d")
+# The last three read a date that arrived carrying a time: an Excel date
+# cell lands in a varchar bank as "2024-01-15 00:00:00", and a DATE
+# attribute has to read it back after that round trip.
+DATE_FORMATS = (
+    "%Y-%m-%d",
+    "%Y/%m/%d",
+    "%d-%b-%Y",
+    "%d/%m/%Y",
+    "%Y%m%d",
+    "%Y-%m-%d %H:%M:%S",
+    "%Y-%m-%dT%H:%M:%S",
+    "%Y-%m-%d %H:%M",
+)
 TIME_FORMATS = ("%H:%M:%S", "%H:%M", "%I:%M %p")
 STAMP_FORMATS = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d")
 # Fusion has no boolean: HDL ships Y/N, so that is what is stored and sent.

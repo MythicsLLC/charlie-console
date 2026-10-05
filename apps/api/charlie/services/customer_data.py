@@ -330,3 +330,32 @@ def write_mapped(
         )
         written += done.rowcount or 0
     return written
+
+
+def mapped_rows(
+    db: Session, workspace_id: int, component_id: int
+) -> tuple[list[str], list[list[str]]]:
+    """The mapped rows as HDL text, in the shape transform.rows_from_xlsx
+    returns, so validation.stage does not change."""
+    attributes = list(
+        db.scalars(
+            select(ComponentAttribute)
+            .where(ComponentAttribute.component_id == component_id)
+            .order_by(ComponentAttribute.position, ComponentAttribute.id)
+        ).all()
+    )
+    slots = ensure_slots(db, component_id)
+    found = db.execute(
+        select(customer_data_rows)
+        .where(
+            customer_data_rows.c.workspace_id == workspace_id,
+            customer_data_rows.c.component_id == component_id,
+            customer_data_rows.c.stage == MAPPED,
+        )
+        .order_by(customer_data_rows.c.record_no)
+    ).all()
+    rows = [
+        [transform.format_value(getattr(row, slots[a.id]), a.data_type)[0] for a in attributes]
+        for row in found
+    ]
+    return [a.name for a in attributes], rows

@@ -30,7 +30,7 @@ from charlie.services import (
     transform,
     workbook,
 )
-from tests.conftest import Api, Ctx, upload, worker_workbook, xlsx
+from tests.conftest import PERSON_ROWS, Api, Ctx, upload, worker_workbook, xlsx
 
 
 @pytest.fixture(autouse=True)
@@ -256,6 +256,11 @@ def test_the_staging_table_types_a_timestamp_attribute() -> None:
         (datetime(2024, 1, 31, 9, 30, tzinfo=UTC), "TIMESTAMP", "2024-01-31 09:30:00+00:00", True),
         ("2024-01-31 09:30", "TIMESTAMP", "2024-01-31 09:30:00", True),
         ("not a time", "TIMESTAMP", "not a time", False),
+        # An Excel date cell lands as text, so a DATE attribute must still
+        # read it back after the round trip through a varchar bank.
+        ("2024-01-15 00:00:00", "DATE", "2024-01-15", True),
+        ("2024-01-15 09:30:00", "DATE", "2024-01-15", True),
+        ("2024-01-15T00:00:00", "DATE", "2024-01-15", True),
         (time(9, 30), "TIME", "09:30:00", True),
         ("09:30", "TIME", "09:30:00", True),
         ("half nine", "TIME", "half nine", False),
@@ -505,3 +510,48 @@ def test_raw_sheet_feeds_transform_without_touching_the_file(
     assert sheet is not None
     assert sheet.headers == ["Last Name", "Legislation Code"]
     assert sheet.rows == [["Smith", "US"]]
+
+
+def test_mapped_rows_match_what_the_transformed_file_holds(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    """The swap is behaviour-preserving: the rows validation sees are the same
+    rows, from a different place."""
+    _upload(ctx, login("user"), {"PersonName": [["EffectiveStartDate"], ["2024-01-31"]]})
+    while customer_data.land_one(maker):
+        pass
+    component = _component_named(app_db, "PersonName")
+    result = transform.Result(headers=["EffectiveStartDate"], rows=[["2024-01-31"]], notes=[])
+    customer_data.write_mapped(app_db, ctx.workspace["id"], component, result)
+    app_db.commit()
+
+    headers, rows = customer_data.mapped_rows(app_db, ctx.workspace["id"], component.id)
+    assert "EffectiveStartDate" in headers
+    at = headers.index("EffectiveStartDate")
+    assert rows[0][at] == "2024-01-31"  # HDL text, as the .xlsx held it
+
+
+def test_a_run_reads_the_landed_rows_not_the_file(
+    login: Callable[[str], Api],
+    ctx: Ctx,
+    maker: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The .xlsx reader is made to fail: the run still works, because the rows
+    come from customer_data_rows."""
+    analyst = login("user")
+    path = f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook"
+    sent = upload(analyst, path, xlsx({"PersonName": PERSON_ROWS}), "worker.xlsx")
+    assert sent.status_code == 201
+    while customer_data.land_one(maker):
+        pass
+    assert analyst.send("POST", f"{ctx.base}/components/{ctx.person}/transform").status_code == 200
+
+    def refuse(*_: Any, **__: Any) -> None:
+        raise AssertionError("read the file, not the table")
+
+    monkeypatch.setattr(transform, "rows_from_xlsx", refuse)
+    response = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate")
+    assert response.status_code == 201, response.text
+    run = response.json()
+    assert run["status"] == "Passed" and run["records"] == 2

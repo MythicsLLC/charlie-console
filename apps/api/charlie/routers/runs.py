@@ -31,7 +31,15 @@ from charlie.models import (
 )
 from charlie.routers.journey import _component, _transformed, effective_attributes
 from charlie.schemas.runs import CheckOut, RunOut, RunSummary
-from charlie.services import audit, common_rules, reports, rule_schema, sandbox, validation
+from charlie.services import (
+    audit,
+    common_rules,
+    customer_data,
+    reports,
+    rule_schema,
+    sandbox,
+    validation,
+)
 from charlie.services import transform as tx
 from charlie.services.access import require_workspace, workspaces_query
 
@@ -141,7 +149,11 @@ def _execute(
 ) -> RunOut:
     workspace = require_workspace(db, user, workspace_id)
     component = _component(db, workspace, component_id)
-    headers, rows = tx.rows_from_xlsx(_transformed(db, workspace, component))
+    headers, rows = customer_data.mapped_rows(db, workspace.id, component.id)
+    if not rows:
+        # Nothing landed yet, or a build before a0017 transformed this
+        # component: the transformed file is still there to read.
+        headers, rows = tx.rows_from_xlsx(_transformed(db, workspace, component))
     schema = workspace_schema(db, workspace.id, component)
     started = datetime.now(UTC)
     run = Run(
