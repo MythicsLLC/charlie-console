@@ -155,6 +155,7 @@ def _workbook_out(book: CustomerWorkbook) -> WorkbookOut:
         sheets=[SheetOut.model_validate(s) for s in book.sheets],
         uploaded_by=book.uploaded_by,
         uploaded_at=book.created_at,
+        status=book.status,
     )
 
 
@@ -205,6 +206,9 @@ def journey(workspace_id: int, db: Db, user: StaffUser) -> JourneyOut:
                 transformed_by=p.transformed_by if p else "",
                 transformed_rows=p.transformed_rows if p else 0,
                 transform_notes=list(p.transform_notes) if p else [],
+                landed_rows=p.landed_rows if p else 0,
+                landed_at=p.landed_at if p else None,
+                land_notes=[str(n) for n in (p.land_notes if p else [])],
                 oracle_fetched_at=p.oracle_fetched_at if p else None,
                 validated_at=p.validated_at if p else None,
                 dat_reviewed_by=p.dat_reviewed_by if p else "",

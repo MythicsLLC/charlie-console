@@ -19,6 +19,7 @@ export interface WorkbookInfo {
   sheets: Sheet[];
   uploadedBy: string;
   uploadedAt: string;
+  status: string;
 }
 
 export interface SourceKey {
@@ -36,6 +37,9 @@ export interface ComponentState {
   transformedBy: string;
   transformedRows: number;
   transformNotes: string[];
+  landedRows: number;
+  landedAt: string | null;
+  landNotes: string[];
   oracleFetchedAt: string | null;
   validatedAt: string | null;
   datReviewedBy: string;

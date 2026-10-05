@@ -21,6 +21,9 @@ class WorkbookOut(ApiModel):
     sheets: list[SheetOut]
     uploaded_by: str
     uploaded_at: datetime
+    # Where the rows of this workbook stand: "" for one uploaded before
+    # a0017, whose rows were never landed.
+    status: str = ""
 
 
 class SourceKey(ApiModel):
@@ -38,6 +41,9 @@ class ComponentState(ApiModel):
     transformed_by: str
     transformed_rows: int
     transform_notes: list[str]
+    landed_rows: int = 0
+    landed_at: datetime | None = None
+    land_notes: list[str] = []
     oracle_fetched_at: datetime | None
     validated_at: datetime | None
     dat_reviewed_by: str

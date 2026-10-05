@@ -42,6 +42,9 @@ const PHASE_4_ORACLE = 'Fetching from Oracle arrives with the Oracle integration
 // ------------------------------------------------------------ Customer Data
 export function CustomerDataStep({ state, workbookFile, onUpload, workspaceId, bo, component }: StepProps) {
   const sheet = state?.sheet;
+  // The rows land on the worker, a tab at a time, so a freshly uploaded
+  // workbook has a file but no landing yet.
+  const landing = Boolean(workbookFile) && !state?.landedAt;
   return (
     <div className="panel-pad">
       <div className="excel-strip">
@@ -53,6 +56,11 @@ export function CustomerDataStep({ state, workbookFile, onUpload, workspaceId, b
           <div className="dim">
             {workbookFile ? <span className="mono">{workbookFile}</span> : 'No file uploaded yet'}
           </div>
+          {workbookFile && (
+            <div className="dim">
+              {landing ? 'Loading the records…' : `${plural(state?.landedRows ?? 0, 'record')} loaded`}
+            </div>
+          )}
         </div>
         <Button size="sm" variant="primary" className="push-right" onClick={onUpload}>
           {workbookFile ? 'Upload again' : 'Choose file'}
@@ -75,6 +83,11 @@ export function CustomerDataStep({ state, workbookFile, onUpload, workspaceId, b
           </a>
         </div>
       )}
+      {(state?.landNotes ?? []).map((note) => (
+        <p className="field-hint" key={note}>
+          {note}
+        </p>
+      ))}
       {sheet && sheet.columns.length > 0 && <p className="field-hint">Columns: {sheet.columns.join(', ')}</p>}
     </div>
   );

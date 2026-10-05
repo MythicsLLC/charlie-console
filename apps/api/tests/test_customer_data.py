@@ -30,7 +30,7 @@ from charlie.services import (
     transform,
     workbook,
 )
-from tests.conftest import PERSON_ROWS, Api, Ctx, upload, worker_workbook, xlsx
+from tests.conftest import PERSON_ROWS, Api, Ctx, state_of, upload, worker_workbook, xlsx
 
 
 @pytest.fixture(autouse=True)
@@ -555,3 +555,24 @@ def test_a_run_reads_the_landed_rows_not_the_file(
     assert response.status_code == 201, response.text
     run = response.json()
     assert run["status"] == "Passed" and run["records"] == 2
+
+
+def test_the_journey_reports_what_landed(
+    login: Callable[[str], Api], ctx: Ctx, maker: sessionmaker[Session]
+) -> None:
+    analyst = login("user")
+    _upload(ctx, analyst, {"PersonName": [["LastName"], ["Smith"], ["Jones"]]})
+    while customer_data.land_one(maker):
+        pass
+
+    journey = analyst.get(f"{ctx.base}/journey").json()
+    person = state_of(journey, ctx.person)
+    assert person["landedRows"] == 2
+    assert person["landedAt"] is not None
+    assert person["landNotes"] == []
+    assert journey["workbooks"][0]["status"] == "Landed"
+
+    # A component whose tab is missing says so rather than staying silent.
+    missing = state_of(journey, ctx.assignment)
+    assert missing["landedRows"] == 0
+    assert any("no tab named Assignment" in n for n in missing["landNotes"])
