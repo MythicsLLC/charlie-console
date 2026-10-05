@@ -28,6 +28,7 @@ from sqlalchemy import (
 from sqlalchemy.types import TypeEngine
 
 from charlie.models.base import AppBase, utcnow
+from charlie.models.core import Json
 from charlie.services.banks import BANKS, VARCHAR_LIMIT
 
 # `stage`: raw as landed from the tab, mapped once transform has rewritten the
@@ -76,6 +77,10 @@ customer_data_rows = Table(
     Column("record_no", Integer, nullable=False),
     Column("stage", String(10), nullable=False, default=RAW),
     Column("loaded_at", DateTime(timezone=True), nullable=False, default=utcnow),
+    # {slot: the text that would not convert}. A typed bank cannot hold
+    # "not a date", and an empty cell reads as clean, so without this the
+    # unreadable value is gone before validation can report it.
+    Column("unreadable", Json, nullable=False, default=dict, server_default="{}"),
     *bank_columns(),
     UniqueConstraint("workspace_id", "component_id", "record_no"),
     Index("ix_customer_data_rows_slice", "workspace_id", "component_id"),

@@ -245,29 +245,34 @@ def _all_slot_names() -> list[str]:
     return [name for bank in banks.BANKS.values() for name in bank.names()]
 
 
-def _as_type(text: str, data_type: str) -> Any:
-    """The HDL text as the bank's Python type. None when it is empty or will
-    not convert: one bad date does not fail the load."""
+def _as_type(text: str, data_type: str) -> tuple[Any, bool]:
+    """The HDL text as the bank's Python type, and whether it converted.
+
+    An empty cell converts cleanly to None. Text that will not convert comes
+    back as `(None, False)` so the caller can keep the text itself: a `date`
+    column cannot hold "not a date", and an empty cell reads as clean, so
+    dropping it would hide the value from validation entirely.
+    """
     value = (text or "").strip()
     if not value:
-        return None
+        return None, True
     kind = (data_type or "").strip().upper()
     try:
         if kind == "NUMBER":
-            return Decimal(value)
+            return Decimal(value), True
         if kind == "DATE":
-            return date.fromisoformat(value)
+            return date.fromisoformat(value), True
         if kind == "TIMESTAMP":
-            return datetime.fromisoformat(value)
+            return datetime.fromisoformat(value), True
         if kind == "TIME":
-            return time.fromisoformat(value)
+            return time.fromisoformat(value), True
         if kind == "BLOB":
-            return value.encode()
+            return value.encode(), True
         if kind == "FLAG":
-            return value[:1].upper()
+            return (value.upper(), True) if value.upper() in ("Y", "N") else (None, False)
     except (ValueError, InvalidOperation):
-        return None
-    return value[: banks.VARCHAR_LIMIT] if kind in ("", "VARCHAR") else value
+        return None, False
+    return (value[: banks.VARCHAR_LIMIT] if kind in ("", "VARCHAR") else value), True
 
 
 def raw_sheet(db: Session, workspace_id: int, component: CatalogComponent) -> SheetData | None:
@@ -316,11 +321,17 @@ def write_mapped(
     written = 0
     for index, row in enumerate(result.rows, start=1):
         values = dict(blank)
+        # The text of each cell its bank could not hold, by slot, so
+        # validation still sees what the customer wrote.
+        unreadable: dict[str, str] = {}
         for header, cell in zip(result.headers, row, strict=False):
             attribute = attributes.get(header)
             if attribute is None:
                 continue
-            values[slots[attribute.id]] = _as_type(cell, attribute.data_type)
+            slot = slots[attribute.id]
+            values[slot], ok = _as_type(cell, attribute.data_type)
+            if not ok:
+                unreadable[slot] = cell
         done = cast(
             "CursorResult[Any]",
             db.execute(
@@ -330,7 +341,7 @@ def write_mapped(
                     customer_data_rows.c.component_id == component.id,
                     customer_data_rows.c.record_no == index,
                 )
-                .values(stage=MAPPED, **values)
+                .values(stage=MAPPED, unreadable=unreadable, **values)
             ),
         )
         written += done.rowcount or 0
@@ -360,7 +371,15 @@ def mapped_rows(
         .order_by(customer_data_rows.c.record_no)
     ).all()
     rows = [
-        [transform.format_value(getattr(row, slots[a.id]), a.data_type)[0] for a in attributes]
+        [
+            # The text that would not convert, where there was one: a typed
+            # bank holds NULL for it, and NULL reads back as a clean empty
+            # cell, which is not what the customer's file says.
+            (row.unreadable or {}).get(
+                slots[a.id], transform.format_value(getattr(row, slots[a.id]), a.data_type)[0]
+            )
+            for a in attributes
+        ]
         for row in found
     ]
     return [a.name for a in attributes], rows

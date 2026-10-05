@@ -612,3 +612,76 @@ def test_a_re_upload_clears_the_previous_landing_at_once(
 
     journey = analyst.get(f"{ctx.base}/journey").json()
     assert state_of(journey, ctx.person)["landedRows"] == 0
+
+
+def _check(run: dict[str, Any], name: str) -> dict[str, Any]:
+    return next(c for c in run["results"] if c["name"] == name)
+
+
+def test_an_unreadable_date_is_still_reported_on_the_table_path(
+    login: Callable[[str], Api], ctx: Ctx, maker: sessionmaker[Session]
+) -> None:
+    """The whole point of the swap is that validation sees the same thing it
+    saw from the file. A date that cannot be read must be reported as such,
+    not silently blanked into a clean empty cell."""
+    analyst = login("user")
+    rows = [list(PERSON_ROWS[0]), list(PERSON_ROWS[1])]
+    at = rows[0].index("Effective Start Date")
+    rows[1][at] = "not a date"
+
+    path = f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook"
+    assert upload(analyst, path, xlsx({"PersonName": rows}), "worker.xlsx").status_code == 201
+    while customer_data.land_one(maker):
+        pass
+    assert analyst.send("POST", f"{ctx.base}/components/{ctx.person}/transform").status_code == 200
+
+    run = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate").json()
+    readable = _check(run, "Dates and numbers are readable")
+    assert readable["status"] == "Failed", readable
+    assert readable["findings"] == 1
+    assert any("not a date" in str(cell) for row in readable["sample"] for cell in row)
+
+
+def test_an_unreadable_number_is_still_reported_on_the_table_path(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    """The same for NUMBER: Decimal("abc") fails, and the text must survive."""
+    component = _component_named(app_db, "PersonName")
+    app_db.add(
+        ComponentAttribute(
+            component_id=component.id, name="Headcount", position=50, data_type="NUMBER"
+        )
+    )
+    app_db.commit()
+
+    analyst = login("user")
+    path = f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook"
+    rows = [[*PERSON_ROWS[0], "Headcount"], [*PERSON_ROWS[1], "abc"]]
+    assert upload(analyst, path, xlsx({"PersonName": rows}), "worker.xlsx").status_code == 201
+    while customer_data.land_one(maker):
+        pass
+    assert analyst.send("POST", f"{ctx.base}/components/{ctx.person}/transform").status_code == 200
+
+    run = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate").json()
+    readable = _check(run, "Dates and numbers are readable")
+    assert readable["status"] == "Failed", readable
+    assert any("abc" in str(cell) for row in readable["sample"] for cell in row)
+
+
+def test_a_readable_file_still_passes_on_the_table_path(
+    login: Callable[[str], Api], ctx: Ctx, maker: sessionmaker[Session]
+) -> None:
+    """The guard against over-correcting: clean data must still pass, and a
+    genuinely empty cell is readable, not unreadable."""
+    analyst = login("user")
+    rows = [list(PERSON_ROWS[0]), list(PERSON_ROWS[1]), list(PERSON_ROWS[2])]
+    rows[2][rows[0].index("First Name")] = ""  # blank, and not required
+    path = f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook"
+    assert upload(analyst, path, xlsx({"PersonName": rows}), "worker.xlsx").status_code == 201
+    while customer_data.land_one(maker):
+        pass
+    assert analyst.send("POST", f"{ctx.base}/components/{ctx.person}/transform").status_code == 200
+
+    run = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate").json()
+    assert _check(run, "Dates and numbers are readable")["status"] == "Passed"
+    assert run["records"] == 2
