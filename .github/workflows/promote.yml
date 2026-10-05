@@ -97,8 +97,10 @@ jobs:
             -e "s#^CHARLIE_IMAGE_PREFIX=.*#CHARLIE_IMAGE_PREFIX=$prefix#" \
             -e "s#^ENV=.*#ENV=test#" \
             -e "s#^AUTH_MODE=.*#AUTH_MODE=dev#" \
-            -e "s#^IDENTITY_DATABASE_URL=.*#IDENTITY_DATABASE_URL=postgresql+psycopg://identity:identity-ci@identity-db:5432/charlie_identity#" \
+            -e "s#^IDENTITY_DATABASE_URL=.*#IDENTITY_DATABASE_URL=#" \
             .env
+          # The E2E suite signs in ~150 times from one address in minutes.
+          echo 'LOGIN_ATTEMPTS_PER_WINDOW=100000' >> .env
           cp compose.ci.yaml compose.override.yaml
 
       - name: Deploy
@@ -137,11 +139,14 @@ jobs:
           test -s "backups/$stamp/charlie.dump"
           test -s "backups/$stamp/files.tar.gz"
           test -s "backups/$stamp/identity.dump"
-          # Damage the data, then restore.
+          # Damage the data (and lose a user from the identity database), then restore.
           compose exec -T postgres psql -U charlie -d charlie -c "UPDATE drill SET v='damaged';"
+          compose exec -T postgres psql -U charlie -d charlie_identity -c "DELETE FROM users WHERE username='user';"
           FORCE=1 CURL_INSECURE=1 ./deploy.sh restore "$stamp"
           value="$(compose exec -T postgres psql -U charlie -d charlie -tAc 'SELECT v FROM drill')"
           test "$value" = "before-backup" || { echo "restore did not bring the data back: $value"; exit 1; }
+          users="$(compose exec -T postgres psql -U charlie -d charlie_identity -tAc "SELECT count(*) FROM users WHERE username='user'")"
+          test "$users" = "1" || { echo "restore did not bring the users back"; exit 1; }
           curl -fsSk https://localhost/api/health/ready
 
       - name: Stack status and logs

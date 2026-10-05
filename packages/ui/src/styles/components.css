@@ -511,3 +511,10 @@
   background: var(--success);
   color: #fff;
 }
+
+/* A segmented control built from buttons (the mockup used divs). */
+button.seg-item {
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+}

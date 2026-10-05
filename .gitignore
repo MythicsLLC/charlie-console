@@ -42,3 +42,7 @@ Thumbs.db
 
 # Synthetic test workbooks (no real customer data) are allowed.
 !e2e/fixtures/*.xlsx
+
+# Server state written by infra/prod/deploy.sh
+infra/prod/.deployed-tag
+infra/prod/backups/

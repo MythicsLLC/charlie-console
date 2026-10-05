@@ -1,17 +1,21 @@
 /* Overview (admin): where things stand across every pod and workspace. */
 
-import { Button, PageHeader, Panel, PanelHeader, StatCard, TableWrap } from '@charlie/ui';
+import { Button, PageHeader, Panel, PanelHeader, StatCard } from '@charlie/ui';
 import { useState } from 'react';
 import { Link } from 'react-router';
 
 import { useOverview } from '../api/core';
+import { useRuns } from '../api/runs';
+import { RunModal, RunsTable } from '../features/runs/RunViews';
 import { WorkspaceWizard } from '../features/workspaces/WorkspaceWizard';
 import { plural } from '../lib/format';
 import { PageState } from '../lib/Loading';
 
 export function OverviewPage() {
   const overview = useOverview();
+  const runs = useRuns();
   const [creating, setCreating] = useState(false);
+  const [open, setOpen] = useState<number | null>(null);
 
   if (!overview.data) return <PageState error={overview.error} />;
   const o = overview.data;
@@ -61,29 +65,17 @@ export function OverviewPage() {
             </Link>
           }
         />
-        <TableWrap label="Recent runs">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Run</th>
-                <th>Workspace</th>
-                <th>Component</th>
-                <th>Result</th>
-                <th>When</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <td colSpan={5} className="empty-note">
-                  Nothing has been validated yet.
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </TableWrap>
+        <RunsTable
+          runs={(runs.data ?? []).slice(0, 5)}
+          label="Recent runs"
+          showBy={false}
+          empty={runs.isPending ? 'Loading…' : 'Nothing has been validated yet.'}
+          onOpen={(r) => setOpen(r.id)}
+        />
       </Panel>
 
       {creating && <WorkspaceWizard onClose={() => setCreating(false)} />}
+      {open !== null && <RunModal runId={open} onClose={() => setOpen(null)} />}
     </div>
   );
 }

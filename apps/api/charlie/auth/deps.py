@@ -12,7 +12,7 @@ from typing import Annotated
 from fastapi import Cookie, Depends, Header, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
-from charlie.auth.directory import Account, UserDirectory
+from charlie.auth.directory import Account, UserDirectory, revision_of
 from charlie.auth.sessions import COOKIE_NAME, load_session
 from charlie.db import get_db, get_identity_db
 from charlie.models import AuthSession, Role
@@ -51,7 +51,7 @@ def current_principal(
     session = load_session(db, token)
     if session is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to continue")
-    account = directory.get(identity_db, session.user_id)
+    account = directory.get(identity_db, session.user_id, revision_of(db, session.user_id))
     if account is None or not account.active:
         db.delete(session)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in to continue")

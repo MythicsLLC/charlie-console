@@ -5,11 +5,14 @@ description = "Charlie Console API: prepare, validate and load Oracle HCM data t
 requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.20.0",
+    "anthropic>=1.8.0",
     "authlib>=1.8.0",
+    "cryptography>=50.0.1",
     "defusedxml>=0.7.1",
     "fastapi>=0.141.1",
     "httpx2>=2.13.1",
     "itsdangerous>=2.2.0",
+    "joserfc>=1.7.5",
     "openpyxl>=3.1.5",
     "psycopg[binary]>=3.3.6",
     "pydantic-settings>=2.15.0",
@@ -60,4 +63,5 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q --cov=charlie --cov-report=term-missing:skip-covered --cov-fail-under=80"
+addopts = "-q -m 'not live_pod' --cov=charlie --cov-report=term-missing:skip-covered --cov-fail-under=80"
+markers = ["live_pod: calls a real Oracle HCM pod (opt-in; see tests/test_live_pod.py)"]

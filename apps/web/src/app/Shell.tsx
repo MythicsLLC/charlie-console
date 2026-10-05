@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useMatches, useNavigate } from 'react-router';
 
 import { useSetTheme, useSignOut, type Me } from '../api/auth';
+import { BrandLogo } from './BrandLogo';
 import { CrumbProvider, useCrumbOverride } from './crumbs';
 import { navSections, ROLE_NAMES, type PageDef } from './pages';
 import { applyTheme, effectiveTheme, toggled, useSystemDark } from './theme';
@@ -88,13 +89,7 @@ export function Shell({ me }: { me: Me }) {
       <div className={cx('shell', collapsed && 'nav-collapsed')}>
         <aside className="sidebar" aria-hidden={collapsed || undefined}>
           <div className="brand">
-            <div className="brandmark" aria-hidden="true">
-              C
-            </div>
-            <div>
-              <div className="brand-word">Charlie</div>
-              <small className="brand-sub">HDL Validation Console</small>
-            </div>
+            <BrandLogo />
           </div>
           <nav className="nav" aria-label="Main">
             {sections.map((section, i) => {

@@ -1,8 +1,8 @@
-/* The rule library. Anyone on staff writes rules; "Test" checks the SQL and
- * moves a draft to awaiting approval; an administrator approves or sends it
- * back. The guided builder and AI assistant arrive in Phase 3. */
+/* The rule library. Anyone on staff writes rules, by hand or by describing
+ * them to Claude; "Test" runs the SQL in the sandbox and moves a draft to
+ * awaiting approval; an administrator approves or sends it back. */
 
-import { Button, ConfirmModal, EmptyNote, Modal, PageHeader, Panel, StatePill, Tag, UserChip } from '@charlie/ui';
+import { Button, ConfirmModal, cx, EmptyNote, Modal, PageHeader, Panel, StatePill, Tag, UserChip } from '@charlie/ui';
 import { useState, type FormEvent } from 'react';
 
 import { useSignedIn, type Me } from '../api/auth';
@@ -20,7 +20,9 @@ import {
   type Rule,
   type RuleCheck,
 } from '../api/core';
-import { plural } from '../lib/format';
+import { useAiStatus, useRuleSchema, verifySql, writeRule, type NlpDraft, type SqlVerdict } from '../api/runs';
+import { duration, errorText, plural } from '../lib/format';
+import { useElapsed } from '../lib/useElapsed';
 import { PageState } from '../lib/Loading';
 import { quietly, useRun } from '../lib/useRun';
 
@@ -46,6 +48,40 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   const [sql, setSql] = useState(rule?.sql ?? '');
   const busy = create.isPending || update.isPending;
   const sqlChanged = !!rule && sql.trim() !== rule.sql;
+  const ai = useAiStatus();
+  // Describing a new rule to Claude is offered when the assistant is on.
+  const canDescribe = !rule && !!ai.data?.configured;
+  const [mode, setMode] = useState<'describe' | 'sql'>('describe');
+  const describing = canDescribe && mode === 'describe';
+  const [draft, setDraft] = useState<NlpDraft | null>(null);
+  const [writing, setWriting] = useState(false);
+  // How many times the model may be asked again with its own errors.
+  const [rounds, setRounds] = useState(4);
+  const [startedAt, setStartedAt] = useState<string | null>(null);
+  const waited = useElapsed(startedAt, writing);
+  const [verdict, setVerdict] = useState<SqlVerdict | null>(null);
+  const [showTables, setShowTables] = useState(false);
+  const schema = useRuleSchema(showTables ? componentId : null);
+
+  function write() {
+    setWriting(true);
+    setStartedAt(new Date().toISOString());
+    quietly(
+      run(() => writeRule(componentId, description, rounds))
+        .then((d) => {
+          setDraft(d);
+          setSql(d.sql);
+          setVerdict(d.verification);
+        })
+        .finally(() => setWriting(false)),
+    );
+  }
+
+  function check() {
+    verifySql(componentId, sql)
+      .then(setVerdict)
+      .catch((err: unknown) => setVerdict({ ok: false, errors: [errorText(err)], warnings: [], tables: [] }));
+  }
 
   function submit(event?: FormEvent) {
     event?.preventDefault();
@@ -54,7 +90,13 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
         () =>
           rule
             ? update.mutateAsync({ id: rule.id, name, description, ...(sqlChanged ? { sql } : {}) })
-            : create.mutateAsync({ name, description, componentId, sql }),
+            : create.mutateAsync({
+                name,
+                description,
+                componentId,
+                sql,
+                generatedBy: draft && sql.trim() === draft.sql.trim() ? 'claude' : 'manual',
+              }),
         rule ? `Saved "${name.trim()}"` : `Added "${name.trim()}" as a draft`,
       ).then(onClose),
     );
@@ -91,7 +133,10 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
           <select
             id="r_component"
             value={componentId}
-            onChange={(e) => setComponentId(Number(e.target.value))}
+            onChange={(e) => {
+              setComponentId(Number(e.target.value));
+              setVerdict(null);
+            }}
             disabled={!!rule}
           >
             {entries.map((e) => (
@@ -101,15 +146,139 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
             ))}
           </select>
         </div>
-        <div className="form-field full">
-          <label htmlFor="r_desc">What it checks</label>
-          <input
-            id="r_desc"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="Person number must always be present"
-          />
-        </div>
+        {canDescribe && (
+          <div className="form-field full">
+            <div className="segmented" role="group" aria-label="How to write the SQL">
+              {(
+                [
+                  ['describe', 'NLP'],
+                  ['sql', 'Write SQL'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={cx('seg-item', mode === id && 'active')}
+                  aria-pressed={mode === id}
+                  onClick={() => setMode(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {describing ? (
+          <div className="form-field full">
+            <div className="assist">
+              <div className="assist-head">
+                <span className="spark" aria-hidden="true">
+                  ✦
+                </span>
+                <b>Describe the rule in plain English</b>
+              </div>
+              <label htmlFor="r_desc" className="visually-hidden">
+                What it checks
+              </label>
+              <textarea
+                id="r_desc"
+                rows={2}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="e.g. Person number must always be present"
+              />
+              <span className="field-hint">
+                This is the rule&apos;s description too. The SQL is verified against this component&apos;s schema and
+                run against test rows before you see it; anything wrong goes back to the model, which tries again.
+              </span>
+              <div className="assist-row">
+                <label htmlFor="r_rounds" className="visually-hidden">
+                  Attempts allowed
+                </label>
+                <select
+                  id="r_rounds"
+                  className="nlp-rounds-pick"
+                  value={rounds}
+                  onChange={(e) => setRounds(Number(e.target.value))}
+                >
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <option key={n} value={n}>
+                      {n === 1 ? '1 attempt' : `up to ${n} attempts`}
+                    </option>
+                  ))}
+                </select>
+                <Button variant="primary" onClick={write} disabled={writing || description.trim().length < 3}>
+                  {writing ? 'Writing and testing…' : 'Write and test the SQL'}
+                </Button>
+              </div>
+
+              {writing && (
+                <div className="ref-batch is-running is-single nlp-progress">
+                  <div className="ref-batch-head">
+                    <span className="ref-dot" aria-hidden="true" />
+                    <span className="ref-batch-title">Writing, then running it against test rows</span>
+                    <span className="ref-batch-count">{duration(waited)}</span>
+                  </div>
+                  <div className="ref-batch-bar" role="progressbar" aria-label="Writing and testing the SQL">
+                    <div className="ref-batch-fill" style={{ width: '100%' }} />
+                  </div>
+                  <div className="ref-batch-note">
+                    Each attempt is a round trip to the model and a run in the sandbox, so up to {rounds}{' '}
+                    {rounds === 1 ? 'attempt' : 'attempts'} can take a minute or two.
+                  </div>
+                </div>
+              )}
+
+              {draft && (
+                <>
+                  <div className={cx('verdict', draft.ok ? 'ok' : 'err')}>
+                    {draft.ok
+                      ? `Verified and run against ${plural(draft.testRows, 'test row')} in ${plural(
+                          draft.rounds.length,
+                          'attempt',
+                        )}.`
+                      : `Still not right after ${plural(draft.rounds.length, 'attempt')}. Reword the description, or edit the SQL yourself.`}
+                  </div>
+                  {/* The trail, not just the winner: when nothing worked it is
+                      the only thing that says why, and when something did it
+                      shows what the model had to correct. */}
+                  {draft.rounds.length > 1 || !draft.ok ? (
+                    <ol className="nlp-rounds">
+                      {draft.rounds.map((r) => (
+                        <li key={r.attempt} className={cx('nlp-round', r.ok ? 'is-ok' : 'is-bad')}>
+                          <div className="nlp-round-head">
+                            <span className="nlp-round-n">Attempt {r.attempt}</span>
+                            <Tag mono>{r.model}</Tag>
+                            {r.ok ? (
+                              <span className="nlp-round-note">
+                                ran · flagged {r.findings ?? 0} of {draft.testRows}
+                              </span>
+                            ) : (
+                              <span className="nlp-round-note is-bad">{r.errors[0]}</span>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : null}
+                  <div className="assist-out">
+                    <Tag mono>{draft.model}</Tag> <span className="why">{draft.explanation}</span>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="form-field full">
+            <label htmlFor="r_desc">What it checks</label>
+            <input
+              id="r_desc"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="Person number must always be present"
+            />
+          </div>
+        )}
         <div className="form-field full">
           <label htmlFor="r_sql">SQL</label>
           <textarea
@@ -118,7 +287,10 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
             rows={9}
             spellCheck={false}
             value={sql}
-            onChange={(e) => setSql(e.target.value)}
+            onChange={(e) => {
+              setSql(e.target.value);
+              setVerdict(null);
+            }}
             placeholder={'SELECT line_number, person_number\nFROM stg_person_name\nWHERE person_number IS NULL'}
           />
           <span className="field-hint">
@@ -127,10 +299,57 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
               ? 'Changing the SQL sends the rule back to draft; it has to be tested and approved again.'
               : 'It is checked when you save.'}
           </span>
+          <div className="hdl-action-row">
+            <Button size="sm" onClick={check} disabled={!sql.trim()}>
+              Check SQL
+            </Button>
+            <Button size="sm" aria-expanded={showTables} onClick={() => setShowTables(!showTables)}>
+              {showTables ? 'Hide tables' : 'Show tables'}
+            </Button>
+          </div>
+          {verdict && <Verdict verdict={verdict} />}
+          {showTables && (
+            <div className="code-block hint-gap" role="region" aria-label="Tables a rule for this component can read">
+              {schema.data?.ddl ?? (schema.error ? schema.error.message : 'Loading…')}
+            </div>
+          )}
         </div>
         <button type="submit" hidden />
       </form>
     </Modal>
+  );
+}
+
+function Verdict({ verdict }: { verdict: SqlVerdict }) {
+  if (verdict.errors.length) {
+    return (
+      <div className="verdict err" role="status">
+        <b>Can&apos;t be saved</b>
+        <ul>
+          {verdict.errors.map((e) => (
+            <li key={e}>{e}</li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+  if (verdict.warnings.length) {
+    return (
+      <div className="verdict warn" role="status">
+        <b>Worth a look</b>
+        <ul>
+          {verdict.warnings.map((w) => (
+            <li key={w}>{w}</li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+  return (
+    <div className="verdict ok" role="status">
+      <b>Looks right</b>
+      Reads {verdict.tables.join(', ') || 'no table'}; every table and column exists.
+    </div>
   );
 }
 
@@ -150,7 +369,7 @@ function SqlView({ rule, path, onClose }: { rule: Rule; path?: ComponentPath; on
         <>
           <p className="pick-intro">
             {rule.description} — built in. Its SQL is generated for each component from that component&apos;s own
-            attributes, so it fits any component. The per-component preview arrives with attributes in Phase 2.
+            attributes when it runs, so it fits any component. A run&apos;s detail shows the SQL it used.
           </p>
           <div className="code-block">-- generated per component ({rule.kind || 'built-in'})</div>
         </>
@@ -184,11 +403,23 @@ function TestResult({ rule, result, onClose }: { rule: Rule; result: RuleCheck; 
       }
     >
       <div className={`verdict ${result.ok ? 'ok' : 'err'}`}>
-        <b>{result.ok ? 'Checked' : 'Did not pass'}</b>
+        <b>{result.ok ? 'It runs' : 'Did not pass'}</b>
         {result.ok
-          ? ` One read-only SELECT${result.tables.length ? ` over ${result.tables.join(', ')}` : ''}. Running it against staged rows arrives in Phase 3.`
-          : ` ${result.errors.join(' ')}`}
+          ? rule.scope === 'common'
+            ? 'Built in: its SQL is generated for each component when it runs.'
+            : `Ran in the sandbox against empty copies of ${result.tables.join(', ')}: every table and column it names exists.`
+          : result.errors.join(' ')}
       </div>
+      {result.ok && result.warnings.length > 0 && (
+        <div className="verdict warn">
+          <b>Worth a look</b>
+          <ul>
+            {result.warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {result.ok && result.status === 'configured' && (
         <p className="pick-intro">
           Now awaiting approval — an administrator has to approve it before a workspace can use it.

@@ -23,7 +23,58 @@ const USERS: Record<string, Me> = {
   },
 };
 
+const CALL = {
+  uploadId: 12,
+  latencyMs: 180,
+  fileName: 'Worker.dat',
+  podName: 'ACME-UAT',
+  businessObject: 'Worker',
+  workspaceName: 'ACME UAT Migration',
+};
+
+const PUSH = {
+  workspaceId: 1,
+  workspaceName: 'ACME UAT Migration',
+  businessObjectId: 1,
+  businessObject: 'Worker',
+  module: 'Core HR',
+  podId: 2,
+  podName: 'ACME-UAT',
+  fileName: 'Worker.dat',
+  phase: 'Load',
+  steps: [],
+  counts: { records: 5, imported: 5, loaded: 5, errors: 0 },
+  contentId: 'UCMFA00001',
+  requestId: '300101',
+  error: '',
+  startedBy: 'admin',
+  startedAt: '2026-09-29T09:00:00Z',
+  finishedAt: '2026-09-29T09:00:22Z',
+  durationSeconds: 22,
+  canCancel: false,
+};
+
 const FIXTURES: Record<string, unknown> = {
+  '/api/logs': [
+    {
+      ...CALL,
+      id: 2,
+      method: 'GET',
+      path: '/hcmRestApi/resources/11.13.18.05/dataLoadDataSets/300101',
+      status: 502,
+      summary: '502 from the pod',
+      at: '2026-09-29T09:00:10Z',
+    },
+    {
+      ...CALL,
+      id: 1,
+      method: 'POST',
+      path: '/hcmRestApi/resources/11.13.18.05/dataLoadDataSets/action/uploadFile',
+      status: 200,
+      summary: 'ContentId UCMFA00001',
+      at: '2026-09-29T09:00:00Z',
+    },
+  ],
   '/api/workspaces': [
     {
       id: 1,
@@ -45,8 +96,14 @@ const FIXTURES: Record<string, unknown> = {
       baseUrl: 'https://acme-uat.fa.oraclecloud.com',
       serviceAccount: 'SVC_HDL_UAT',
       secretSet: false,
+      secretSetAt: null,
+      secretSetBy: '',
       status: 'Connected',
       checkedAt: null,
+      checkDetail: '',
+      checkedBy: '',
+      miscSetup: null,
+      miscSummary: '',
       workspaceCount: 1,
       canLoad: true,
     },
@@ -75,6 +132,74 @@ const FIXTURES: Record<string, unknown> = {
     rulesUnused: 0,
     rulesAwaitingApproval: 0,
     runs: 0,
+  },
+  '/api/reports': [
+    {
+      id: 1,
+      name: 'Lookup Codes Extract',
+      catalogPath: '/Custom/Charlie/Lookups/Lookup Codes Extract.xdo',
+      category: 'lookup',
+      attributeFormat: 'csv',
+      tableName: 'ref_lookup',
+      columns: [
+        { name: 'lookup_type', type: 'varchar(60)', source: 'LOOKUP_TYPE' },
+        { name: 'lookup_code', type: 'varchar(60)', source: 'LOOKUP_CODE' },
+      ],
+      columnsAt: '2026-09-29T09:30:00Z',
+      params: { P_ACTIVE: 'Y', P_BG: 'Global' },
+      createdBy: 'admin',
+      createdAt: '2026-09-29T09:00:00Z',
+    },
+    {
+      id: 2,
+      name: 'Worker Delta Extract',
+      catalogPath: '/Custom/Charlie/HDL Validation/Worker Delta Extract.xdo',
+      category: 'validation',
+      attributeFormat: 'xlsx',
+      tableName: 'ref_legislation',
+      columns: [],
+      columnsAt: null,
+      params: {},
+      createdBy: 'admin',
+      createdAt: '2026-09-28T09:00:00Z',
+    },
+    {
+      id: 3,
+      name: 'HDL BO lookups against setups',
+      catalogPath: '/Custom/Human Capital Management/HDL_BO_LKP_VS_SETUPS.xdo',
+      category: 'validation',
+      attributeFormat: 'xlsx',
+      tableName: 'rpt_hdl_bo_lookups_against_setups',
+      columns: [{ name: 'business_object', type: 'varchar(30)', source: 'Business Object' }],
+      columnsAt: '2026-09-27T09:30:00Z',
+      params: {},
+      createdBy: 'admin',
+      createdAt: '2026-09-27T09:00:00Z',
+    },
+  ],
+  '/api/uploads': [
+    { ...PUSH, id: 12, status: 'Completed with errors', counts: { records: 5, imported: 5, loaded: 3, errors: 2 } },
+    { ...PUSH, id: 11, status: 'Succeeded', startedBy: 'john.doe', startedAt: '2026-09-28T09:00:00Z', requestId: '' },
+  ],
+  '/api/dashboard': {
+    pods: [
+      {
+        id: 2,
+        name: 'ACME-UAT',
+        customer: 'ACME Corporation',
+        env: 'UAT',
+        pushes: 2,
+        succeeded: 1,
+        withErrors: 1,
+        failed: 0,
+        running: 0,
+        lastPushAt: '2026-09-29T09:00:00Z',
+      },
+    ],
+    uploads: [
+      { ...PUSH, id: 12, status: 'Completed with errors', counts: { records: 5, imported: 5, loaded: 3, errors: 2 } },
+      { ...PUSH, id: 11, status: 'Succeeded', startedBy: 'john.doe', startedAt: '2026-09-28T09:00:00Z' },
+    ],
   },
 };
 
@@ -135,8 +260,9 @@ beforeEach(() => {
   calls = [];
   localStorage.clear();
   vi.stubGlobal('fetch', vi.fn(fakeApi));
+  // The OS asks for light, and for no motion: the dashboard's count-up holds still.
   vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: false,
+    matches: query.includes('reduced-motion'),
     media: query,
     addEventListener: () => {},
     removeEventListener: () => {},
@@ -197,9 +323,46 @@ describe('the shell', () => {
   it('gives a customer only the dashboard, without group labels', async () => {
     signInAs('customer');
     const router = renderAt('/');
-    await screen.findByRole('heading', { name: 'Dashboard' });
+    await screen.findByRole('link', { name: /Dashboard/ });
     expect(router.state.location.pathname).toBe('/dashboard');
-    expect(screen.queryByRole('group')).not.toBeInTheDocument();
+    expect(within(screen.getByRole('navigation', { name: 'Main' })).queryByRole('group')).not.toBeInTheDocument();
+  });
+
+  it('tells a customer how their loads went, in sentences', async () => {
+    signInAs('customer');
+    renderAt('/dashboard');
+    // The page's heading is the verdict, not a title.
+    await screen.findByRole('heading', {
+      level: 1,
+      name: '1 of your last 2 loads went in cleanly, and one needs a look.',
+    });
+    expect(screen.getByText(/^Good (morning|afternoon|evening), ACME Corporation$/)).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: '50% of finished loads went in cleanly' })).toBeInTheDocument();
+
+    const totals = within(screen.getByRole('region', { name: 'Totals' }));
+    expect(totals.getByText('Records loaded').parentElement).toHaveTextContent('8');
+    expect(totals.getByText('Records in error').parentElement).toHaveTextContent('2across 1 load');
+
+    const pod = within(screen.getByRole('region', { name: 'Your pods' })).getByRole('button', { name: /ACME-UAT/ });
+    expect(pod).toHaveTextContent('Needs attention');
+    expect(pod).toHaveTextContent('Last load had record errors');
+
+    const feed = within(screen.getByRole('list', { name: "What's been happening" }));
+    expect(feed.getByRole('button', { name: /Worker\.dat landed in ACME-UAT with record errors/ })).toHaveTextContent(
+      'Core HR › Worker · 3 loaded · 2 in error · by admin',
+    );
+    expect(screen.getByRole('list', { name: 'Your team' })).toHaveTextContent('john.doe1 load · 5 records');
+    expect(screen.getByRole('link', { name: 'Export CSV' })).toHaveAttribute('href', '/api/audit/uploads.csv');
+  });
+
+  it('shows one pod only when its card is chosen', async () => {
+    signInAs('customer');
+    renderAt('/dashboard');
+    const pod = within(await screen.findByRole('region', { name: 'Your pods' })).getByRole('button');
+    await userEvent.click(pod);
+    expect(pod).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Showing', { exact: false })).toHaveTextContent('Showing ACME-UAT only');
+    expect(screen.getByRole('link', { name: 'Export CSV' })).toHaveAttribute('href', '/api/audit/uploads.csv?podId=2');
   });
 
   it('stores the theme on the server with the CSRF token', async () => {
@@ -229,5 +392,116 @@ describe('the shell', () => {
     await screen.findByRole('button', { name: 'Sign in' });
     expect(router.state.location.pathname).toBe('/login');
     expect(calls.find((c) => c.path === '/api/auth/logout')?.headers['X-CSRF-Token']).toBe('csrf-a');
+  });
+});
+
+describe('the Logs page', () => {
+  it('lists every call with what the pod answered, and filters to errors', async () => {
+    signInAs('analyst');
+    renderAt('/logs');
+    const table = await screen.findByRole('region', { name: 'Calls made to pods' });
+    const rows = await within(table).findAllByRole('row');
+    expect(rows).toHaveLength(3); // the header and two calls, newest first
+    expect(rows[1]).toHaveTextContent('/dataLoadDataSets/300101');
+    expect(rows[1]).toHaveTextContent('502');
+    expect(rows[2]).toHaveTextContent('/dataLoadDataSets/action/uploadFile');
+    expect(rows[2]).toHaveTextContent('ContentId UCMFA00001');
+    expect(within(rows[2]!).getByText('200')).toHaveClass('is-ok');
+
+    const errors = screen.getByRole('button', { name: /^Errors only/ });
+    expect(errors).toHaveTextContent('1');
+    await userEvent.click(errors);
+    expect(within(table).getAllByRole('row')).toHaveLength(2);
+    expect(within(table).getByText('502')).toHaveClass('is-bad');
+  });
+});
+
+describe('the Report Library', () => {
+  it('lists each report with its type, and narrows by category and by text', async () => {
+    signInAs('analyst');
+    renderAt('/reports');
+    const table = await screen.findByRole('region', { name: 'Reports' });
+    const rows = await within(table).findAllByRole('row');
+    expect(rows).toHaveLength(4);
+    expect(rows[1]).toHaveTextContent('Lookup Codes Extract/Custom/Charlie/Lookups/Lookup Codes Extract.xdo');
+    expect(within(rows[1]!).getByText('Lookup')).toHaveClass('rl-type', 'is-lookup');
+    expect(rows[1]).toHaveTextContent('2P_ACTIVE=Y, P_BG=Global');
+    expect(rows[1]).toHaveTextContent('CSV');
+    expect(within(rows[2]!).getByText('Validation')).toHaveClass('rl-type', 'is-validation');
+    expect(rows[2]).toHaveTextContent('None');
+    // Analysts read: no Try, Edit or Delete.
+    expect(within(table).queryByRole('button')).not.toBeInTheDocument();
+
+    const categories = within(screen.getByRole('group', { name: 'Category' }));
+    expect(categories.getByRole('button', { name: 'All 3' })).toHaveAttribute('aria-pressed', 'true');
+    expect(categories.getByRole('button', { name: 'Mandatory fields 0' })).toBeInTheDocument();
+    await userEvent.click(categories.getByRole('button', { name: 'Validations 2' }));
+    expect(within(table).getAllByRole('row')).toHaveLength(3);
+    expect(within(table).getByText('Worker Delta Extract')).toBeInTheDocument();
+
+    await userEvent.type(screen.getByRole('textbox', { name: 'Filter the reports' }), 'zzz');
+    expect(within(table).getByText('No reports match that filter.')).toBeInTheDocument();
+  });
+
+  it('names the table each report fills, and how many columns it returned', async () => {
+    signInAs('analyst');
+    renderAt('/reports');
+    const table = await screen.findByRole('region', { name: 'Reports' });
+    // A report with columns of its own is given a table named after itself.
+    const custom = within(table).getByRole('row', { name: /HDL BO lookups against setups/ });
+    expect(within(custom).getByText('rpt_hdl_bo_lookups_against_setups')).toBeInTheDocument();
+    expect(within(custom).getByText('1 column')).toBeInTheDocument();
+    // One pointed at a built-in reference table fills that one instead.
+    const lookups = within(table).getByRole('row', { name: /Lookup Codes Extract/ });
+    expect(within(lookups).getByText('ref_lookup')).toBeInTheDocument();
+    expect(within(lookups).getByText('2 columns')).toBeInTheDocument();
+    // A report that has not run yet says so rather than showing a shape.
+    const delta = within(table).getByRole('row', { name: /Worker Delta Extract/ });
+    expect(within(delta).getByText('Not run yet')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 3, name: 'Tables filled' }).parentElement).toHaveTextContent(
+      'Tables filled3',
+    );
+  });
+});
+
+describe('the Audit page', () => {
+  it('counts the pushes and tells each one in a row', async () => {
+    signInAs('analyst');
+    renderAt('/audit');
+    const table = await screen.findByRole('region', { name: 'Pushes' });
+    const rows = await within(table).findAllByRole('row');
+    expect(rows).toHaveLength(3); // the header and two pushes, newest first
+    expect(rows[1]).toHaveTextContent('Worker.dat#12 · Request 300101');
+    expect(rows[1]).toHaveTextContent('WorkerCore HR');
+    expect(rows[1]).toHaveTextContent('22 s');
+    expect(rows[1]).toHaveTextContent('Completed with errors3 loaded · 2 in error');
+
+    for (const [title, value] of [
+      ['Pushes', '2'],
+      ['Succeeded', '1'],
+      ['With errors', '1'],
+      ['Failed', '0'],
+    ] as const) {
+      expect(screen.getByRole('heading', { level: 3, name: title }).parentElement).toHaveTextContent(title + value);
+    }
+    expect(screen.queryByRole('region', { name: 'Activity' })).not.toBeInTheDocument();
+  });
+
+  it('filters by status and by what is typed, and says when nothing is left', async () => {
+    signInAs('analyst');
+    renderAt('/audit');
+    const table = await screen.findByRole('region', { name: 'Pushes' });
+    await within(table).findByText('#12 · Request 300101');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Succeeded' }));
+    expect(within(table).getAllByRole('row')).toHaveLength(2);
+    expect(within(table).getByText('john.doe')).toBeInTheDocument();
+
+    await userEvent.type(screen.getByRole('textbox', { name: 'Filter the pushes' }), 'payroll');
+    expect(within(table).getByText('No uploads match that filter.')).toBeInTheDocument();
+
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Filter the pushes' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Failed' }));
+    expect(within(table).getByText('No uploads with that status.')).toBeInTheDocument();
   });
 });

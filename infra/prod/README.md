@@ -15,10 +15,11 @@ The design is in [ADR 0005](../../docs/adr/0005-identity-in-neon-data-on-the-ser
   points at the server.
 - **Firewall:**
   - inbound: **80 and 443** only, plus SSH for you;
-  - outbound: HTTPS to `ghcr.io`, Neon, your IdP and Let's Encrypt, and
+  - outbound: HTTPS to `ghcr.io`, your IdP and Let's Encrypt, and
     later to the customers' Oracle pods.
-- **A Neon project** with a database for identity (for example
-  `charlie_identity`). Copy its *direct* connection string.
+- **Nothing else for data:** users and customer data both live in the
+  stack's own PostgreSQL ([ADR 0009](../../docs/adr/0009-all-data-on-the-server.md)).
+  Moving from Neon: `./deploy.sh identity-from-neon` (once).
 - **An OIDC app** in your IdP (Entra ID or Okta), with the redirect URI
   `https://<your domain>/api/auth/callback`.
 - **A GitHub token** with `read:packages`, so the server can pull the private
@@ -47,6 +48,7 @@ your IdP account to the user you added, matched by email.
 | What's running, and is it healthy | `./deploy.sh status` |
 | Follow logs | `./deploy.sh logs api` (or `web`, `caddy`, `postgres`, `backup`, `migrate`) |
 | People | `./deploy.sh users list` / `add` / `role <u> analyst` / `deactivate <u>` |
+| Pod passwords: re-encrypt / verify | `./deploy.sh pod-secrets rotate` / `check` ([runbook](../../docs/runbooks/pod-credential-rotation.md)) |
 | Backup now | `./deploy.sh backup` |
 | List backups | `./deploy.sh backups` |
 | Roll back to an earlier build | `./deploy.sh rollback sha-<commit>` (the commit ids are in GitHub → Actions → Promote) |
@@ -56,13 +58,91 @@ your IdP account to the user you added, matched by email.
 application itself comes from the images. A deploy runs the migrations
 first; if they fail, the old containers keep serving.
 
+## Behind an existing web server (ai.smarterp.com)
+
+When the server already runs nginx on 80/443 and serves several tools,
+Charlie runs under a path instead, with no Caddy. On ai.smarterp.com it is
+`https://ai.smarterp.com/charlie/`.
+
+- In `.env`: `CHARLIE_BASE_PATH=/charlie` and `CHARLIE_WEB_PORT=8090`.
+  `deploy.sh` then adds [`compose.behind-proxy.yaml`](compose.behind-proxy.yaml).
+  It builds the API and web images here, together from this checkout, instead
+  of pulling them. Builds are tagged `local-<commit>`, so
+  `./deploy.sh rollback local-<commit>` works.
+- Host nginx: copy [`nginx-charlie.conf`](nginx-charlie.conf) to
+  `/etc/nginx/snippets/charlie.conf` and `include` it in the site's
+  `server { listen 443 ... }` block. Its `/__clerk/` route also needs
+  `/etc/nginx/snippets/clerk-secret.conf` (mode 600):
+  `proxy_set_header Clerk-Secret-Key "<CLERK_SECRET_KEY>";`
+
+### Clerk sign-in
+
+`AUTH_MODE=clerk` with `CLERK_PUBLISHABLE_KEY` and `CLERK_SECRET_KEY`.
+The same publishable key feeds the web build and the API.
+
+- **Environments:** production uses Clerk's production instance
+  (`pk_live_`) and Neon's production branch. Development uses `pk_test_`
+  and a Neon dev branch.
+- **New people:** a first sign-in creates an *inactive* user in Neon. To let
+  them in, activate them and set their role:
+  `./deploy.sh users activate <u>` and `./deploy.sh users role <u> analyst`.
+  People added beforehand by email (`./deploy.sh users add ...`) are linked
+  on their first sign-in and go straight in.
+- **No `clerk.<domain>` DNS?** Clerk can be reached through this site
+  instead: set `CLERK_PROXY_URL=https://<domain>/__clerk` in `.env` and run
+  `./clerk-proxy.sh on`. Undo with `./clerk-proxy.sh off` once Clerk's DNS
+  records exist.
+
+### Monitoring and alerts
+
+[`monitor.sh`](monitor.sh) checks, every 5 minutes, that the API answers,
+the push worker keeps up, last night's backup exists and the disks are
+under 85%. It alerts when that changes (and again when it recovers), to
+`ALERT_WEBHOOK_URL` (Teams or Slack) and the journal. Targets: [docs/slo.md](../../docs/slo.md).
+
+```bash
+cp /opt/charlie/infra/prod/systemd/charlie-monitor.* /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now charlie-monitor.timer
+/opt/charlie/infra/prod/monitor.sh status   # every check, now
+```
+
+### Automatic deploys from `prod`
+
+The server keeps its own clone at `/opt/charlie` on the `prod` branch.
+A systemd timer runs [`auto-deploy.sh`](auto-deploy.sh) every minute.
+When `prod` has moved, the script checks out that commit and runs
+`./deploy.sh up`.
+
+If the build or the health check fails:
+- the previous build is put back;
+- that commit is not retried until `prod` moves again.
+
+Install once:
+
+```bash
+git clone https://github.com/MythicsLLC/charlie-console.git /opt/charlie
+# copy .env (and backups/) into /opt/charlie/infra/prod, then:
+cp /opt/charlie/infra/prod/systemd/charlie-autodeploy.* /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now charlie-autodeploy.timer
+```
+
+| Task | Command |
+| --- | --- |
+| What is deployed vs `prod` | `/opt/charlie/infra/prod/auto-deploy.sh status` |
+| Follow deploys | `journalctl -u charlie-autodeploy -f` |
+| Try a failed commit again | `/opt/charlie/infra/prod/auto-deploy.sh retry` |
+| Pause automatic deploys | `systemctl stop charlie-autodeploy.timer` |
+
 ## Backups
 
 - **What:** every night after `BACKUP_HOUR` (UTC), `backups/<stamp>/` receives:
   - `charlie.dump`: the local database (sessions and all customer data);
   - `files.tar.gz`: uploaded workbooks and generated `.dat` files;
-  - `identity.dump`: a copy of the Neon identity data;
+  - `identity.dump`: the identity database (users, roles, preferences);
   - `SHA256SUMS`: checksums for the files above.
+- **Not included:** `.env`, and so `POD_SECRET_KEYS`. Pod passwords are in
+  the dump only encrypted: keep the keyring in the password manager, or
+  restored pods need their passwords entered again.
 - **Retention:** `BACKUP_KEEP_DAYS` (14) days.
 - **Off-site copies:** backups on the same disk don't survive losing the
   server. Copy the folder off the server every night, for example with a
@@ -72,8 +152,9 @@ first; if they fail, the old containers keep serving.
   - It checks the checksums, stops the app, restores the database and files,
     then starts the app again.
   - It asks you to type the stamp to confirm.
-  - Identity data lives in Neon: use Neon's point-in-time restore, or load
-    `identity.dump` into a Neon branch.
+  - It restores the identity database too (users, roles, preferences).
+    Only if `IDENTITY_DATABASE_URL` still points at Neon is identity left
+    alone: then use Neon's point-in-time restore.
 - **Drills:** every promotion to `prod` runs a backup, damage and restore
   drill in CI. Repeat one on the server each quarter.
 
@@ -88,6 +169,24 @@ first; if they fail, the old containers keep serving.
 | "Your account has not been given access" | Add them: `./deploy.sh users add …` with the email their IdP reports |
 | Disk filling up | `docker system df`; logs are capped at 100 MB per service; check `backups/` retention |
 
+### Rolling back across a migration
+
+Migrations stay backwards-compatible for one release, and `migrate` leaves a
+database that is newer than the build alone, so `./deploy.sh rollback` to the
+previous build just works.
+
+**One exception:** builds from before 2026-09-29 (`8f358f5` and earlier) do
+not know that rule. Rolling back from Phase 4.1 (`6b3c414` or later) to one
+of them first needs the schema taken back, **while the newer build is still
+running** — this deletes every stored pod password:
+
+```sh
+docker compose -f compose.yaml -f compose.behind-proxy.yaml exec -T api alembic -n app downgrade a0005
+./deploy.sh rollback <tag>
+```
+
+(Drop `-f compose.behind-proxy.yaml` when Caddy serves the site.)
+
 ## Changing secrets
 
 - **`SESSION_SECRET`:** edit `.env`, then `./deploy.sh up`. Only people
@@ -95,5 +194,8 @@ first; if they fail, the old containers keep serving.
 - **`POSTGRES_PASSWORD`:** change it inside PostgreSQL first, then edit
   `.env` and run `./deploy.sh up`:
   `docker compose exec postgres psql -U charlie -c "ALTER USER charlie PASSWORD '<new hex>'"`
+- **`POD_SECRET_KEYS`:** never just replace it — the stored pod passwords
+  would no longer open. Follow
+  [the rotation runbook](../../docs/runbooks/pod-credential-rotation.md).
 - **Neon password:** rotate it in the Neon console, update
   `IDENTITY_DATABASE_URL`, then run `./deploy.sh up`.

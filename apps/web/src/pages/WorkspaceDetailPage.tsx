@@ -54,7 +54,12 @@ export function WorkspaceDetailPage() {
 
   useCrumbs(
     workspace
-      ? [workspace.name, ...(boEntry ? [boEntry.bo.name] : []), ...(picked ? [picked.component.name] : [])]
+      ? [
+          workspace.name,
+          ...(boEntry && !picked ? [boEntry.module.name] : []),
+          ...(boEntry ? [boEntry.bo.name] : []),
+          ...(picked ? [picked.component.name] : []),
+        ]
       : null,
   );
 
@@ -105,12 +110,14 @@ export function WorkspaceDetailPage() {
                 workspaceId,
                 state: stateOf(journey.data, picked.component.id),
                 workbookFile: workbookOf(journey.data, picked.bo.id)?.fileName ?? null,
+                workbookStatus: workbookOf(journey.data, picked.bo.id)?.status ?? '',
                 me,
                 onUpload: () => setUploadFor(picked.bo.id),
               }}
             />
           ) : boEntry ? (
             <BoScreen
+              workspaceId={workspaceId}
               module={boEntry.module}
               bo={boEntry.bo}
               components={boEntry.components}

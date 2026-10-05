@@ -1,0 +1,11 @@
+# Health checks and alerts (docs/slo.md). Install: see infra/prod/README.md,
+# "Monitoring and alerts". Logs: journalctl -u charlie-monitor
+[Unit]
+Description=Mythics HDL Console: health checks and alerts
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/charlie/infra/prod/monitor.sh
+TimeoutStartSec=2min

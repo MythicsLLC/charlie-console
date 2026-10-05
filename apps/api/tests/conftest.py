@@ -6,15 +6,18 @@ TEST_IDENTITY_DATABASE_URL to run against PostgreSQL (CI does); otherwise
 two throwaway SQLite files are used.
 """
 
+import io
 import json
 import os
 from collections.abc import Callable, Iterator
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from openpyxl import Workbook
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -179,3 +182,75 @@ def login(
         return Api(client, sign_in(client, username))
 
     yield as_user
+
+
+@pytest.fixture
+def maker(engines: dict[migrate.Tree, Engine]) -> sessionmaker[Session]:
+    """A sessionmaker for code that opens its own sessions, as the worker does."""
+    return sessionmaker(bind=engines["app"], expire_on_commit=False)
+
+
+# ------------------------------------------- Customer Data workbooks and ids
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def xlsx(sheets: dict[str, list[list[Any]]]) -> bytes:
+    book = Workbook()
+    book.remove(book.active)  # type: ignore[arg-type]
+    for name, rows in sheets.items():
+        ws = book.create_sheet(name)
+        for row in rows:
+            ws.append(row)
+    out = io.BytesIO()
+    book.save(out)
+    return out.getvalue()
+
+
+PERSON_ROWS: list[list[Any]] = [
+    [
+        "Person Number",
+        "Last Name",
+        "First Name",
+        "Effective Start Date",
+        "Legislation Code",
+        "Name Type",
+    ],
+    ["100023", "Whitfield", "Marta", datetime(2024, 1, 15), "GB", "GLOBAL"],
+    ["100024", "Ndiaye", "Ibrahim", "2024/02/01", "GB", "GLOBAL"],
+]
+
+
+def worker_workbook() -> bytes:
+    return xlsx({"PersonName": PERSON_ROWS, "Assignment": [["Assignment Number"], ["E100023"]]})
+
+
+class Ctx:
+    """The ACME UAT Migration workspace and ids inside it."""
+
+    def __init__(self, admin: Api) -> None:
+        self.workspace = admin.get("/api/workspaces").json()[0]
+        catalog = admin.get("/api/catalog").json()
+        self.worker = catalog[0]["businessObjects"][0]
+        comps = {c["name"]: c for c in self.worker["components"]}
+        self.person = comps["PersonName"]["id"]
+        self.assignment = comps["Assignment"]["id"]
+        self.relationship = comps["Work Relationship"]["id"]
+        self.base = f"/api/workspaces/{self.workspace['id']}"
+
+
+@pytest.fixture
+def ctx(login: Callable[[str], Api]) -> Ctx:
+    return Ctx(login("admin"))
+
+
+def upload(api: Api, path: str, data: bytes, name: str) -> Any:
+    return api.client.request(
+        "POST" if path.endswith("workbook") else "PUT",
+        path,
+        files={"file": (name, data, XLSX)},
+        headers={"X-CSRF-Token": api.csrf},
+    )
+
+
+def state_of(journey: dict[str, Any], component_id: int) -> dict[str, Any]:
+    return next(c for c in journey["components"] if c["componentId"] == component_id)

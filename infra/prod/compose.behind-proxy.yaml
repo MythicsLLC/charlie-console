@@ -1,0 +1,51 @@
+# Overlay for a server that already runs a reverse proxy on 80/443 and serves
+# Charlie under a path, e.g. https://ai.smarterp.com/charlie/ (host nginx:
+# infra/prod/nginx-charlie.conf). deploy.sh adds this file whenever
+# CHARLIE_BASE_PATH is set in .env.
+#
+#   internet ─443─▶ host nginx (TLS) ─/charlie/─▶ 127.0.0.1:${CHARLIE_WEB_PORT} web ─▶ api
+#
+# Differences from compose.yaml alone:
+# - no Caddy: the host proxy terminates HTTPS;
+# - the API and web images are built here, together, from this checkout, so
+#   the SPA and the API always come from the same commit;
+# - the web container is published on loopback only.
+
+x-api-build: &api-build
+  image: charlie-local-api:${CHARLIE_TAG:-local}
+  pull_policy: never
+  environment:
+    WEB_ORIGIN: https://${CHARLIE_DOMAIN}${CHARLIE_BASE_PATH}
+    OIDC_REDIRECT_URL: https://${CHARLIE_DOMAIN}${CHARLIE_BASE_PATH}/api/auth/callback
+
+services:
+  caddy:
+    profiles: [caddy] # never started in this mode
+
+  web:
+    image: charlie-local-web:${CHARLIE_TAG:-local}
+    pull_policy: never
+    build:
+      context: ../..
+      dockerfile: infra/docker/web.Dockerfile
+      args:
+        CHARLIE_BASE_PATH: ${CHARLIE_BASE_PATH:?set in .env}/
+        # The same key the API reads from .env, so the two can't disagree.
+        VITE_CLERK_PUBLISHABLE_KEY: ${CLERK_PUBLISHABLE_KEY:-}
+        VITE_CLERK_PROXY_URL: ${CLERK_PROXY_URL:-}
+    ports: ['127.0.0.1:${CHARLIE_WEB_PORT:-8090}:8080']
+
+  api:
+    <<: *api-build
+    build:
+      context: ../..
+      dockerfile: infra/docker/api.Dockerfile
+
+  migrate:
+    <<: *api-build
+
+  maintenance:
+    <<: *api-build
+
+  worker:
+    <<: *api-build

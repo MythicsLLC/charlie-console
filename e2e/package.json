@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "e2e": "playwright test",
+    "mockup:outline": "node tools/mockup-outline.mjs",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

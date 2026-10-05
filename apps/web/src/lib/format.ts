@@ -23,3 +23,24 @@ export function relTime(iso: string | null | undefined, now: number = Date.now()
 export function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const pad = (n: number): string => String(n).padStart(2, '0');
+
+/** "21 Sep 2026, 10:42:07" in the viewer's local time. */
+export function formatStamp(iso: string): string {
+  const d = new Date(iso);
+  return (
+    `${pad(d.getDate())} ${MONTHS[d.getMonth()]} ${d.getFullYear()}, ` +
+    `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  );
+}
+
+/** How long something took, for a progress readout: "48s", "6m 12s", "1h 04m".
+ * Zero-padded past a minute so the number stops jumping width while it ticks. */
+export function duration(seconds: number): string {
+  if (seconds < 60) return `${seconds}s`;
+  const mins = Math.floor(seconds / 60);
+  if (mins < 60) return `${mins}m ${String(seconds % 60).padStart(2, '0')}s`;
+  return `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, '0')}m`;
+}

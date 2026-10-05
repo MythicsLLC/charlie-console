@@ -8,7 +8,7 @@ import { api } from './client';
 
 // ------------------------------------------------------------------- types
 export type PodEnv = 'Production' | 'UAT' | 'Test' | 'Development';
-export type PodStatus = 'Not tested' | 'Connected' | 'Unreachable';
+export type PodStatus = 'Not tested' | 'Connected' | 'Unreachable' | 'Rejected';
 
 export interface Pod {
   id: number;
@@ -17,11 +17,35 @@ export interface Pod {
   env: PodEnv;
   baseUrl: string;
   serviceAccount: string;
+  /** Whether a password is stored; the password itself is never sent. */
   secretSet: boolean;
+  secretSetAt: string | null;
+  secretSetBy: string;
   status: PodStatus;
   checkedAt: string | null;
+  /** What the last Test found, in a sentence. */
+  checkDetail: string;
+  checkedBy: string;
+  miscSetup: MiscSetup | null;
+  /** "2 of 4 action codes set · 1 rule · else → INACTIVE"; "" when not set up. */
+  miscSummary: string;
   workspaceCount: number;
   canLoad: boolean;
+}
+
+export const ACTION_GROUPS = [
+  { key: 'hire', label: 'Hire' },
+  { key: 'rehire', label: 'Rehire' },
+  { key: 'termination', label: 'Termination' },
+  { key: 'globalTransfer', label: 'Global transfer' },
+] as const;
+
+export interface MiscSetup {
+  version: 1;
+  actionCodes: Record<(typeof ACTION_GROUPS)[number]['key'], string[]>;
+  statusMapping: { rules: Array<{ ifActionCodes: string[]; then: string }>; else: string };
+  updatedBy?: string;
+  updatedAt?: string;
 }
 
 export interface PodInput {
@@ -32,6 +56,13 @@ export interface PodInput {
   serviceAccount: string;
 }
 
+/** The golden template a component's attributes came from. */
+export interface TemplateSummary {
+  fileName: string;
+  attributeCount: number;
+  uploadedAt: string;
+}
+
 export interface Component {
   id: number;
   name: string;
@@ -39,6 +70,20 @@ export interface Component {
   parentId: number | null;
   workspaceCount: number;
   ruleCount: number;
+  attributeCount: number;
+  template: TemplateSummary | null;
+}
+
+/** What uploading a golden template did, including the attributes it changed. */
+export interface TemplateSaved {
+  componentId: number;
+  fileName: string;
+  attributeCount: number;
+  recordCount: number;
+  uploadedBy: string;
+  uploadedAt: string;
+  added: string[];
+  removed: string[];
 }
 
 export interface BusinessObject {
@@ -128,11 +173,14 @@ export interface RuleInput {
   description: string;
   componentId: number;
   sql: string;
+  /** 'claude' when the SQL assistant wrote it. */
+  generatedBy?: 'manual' | 'claude';
 }
 
 export interface RuleCheck {
   ok: boolean;
   errors: string[];
+  warnings: string[];
   tables: string[];
   status: RuleStatus;
 }
@@ -191,10 +239,32 @@ export const useDeletePod = () =>
   useChange((id: number) => api<void>(`/api/pods/${id}`, { method: 'DELETE' }), podsChanged);
 export const useTestPod = () =>
   useChange((id: number) => api<Pod>(`/api/pods/${id}/test`, { method: 'POST' }), [keys.pods]);
+export const useSaveMiscSetup = () =>
+  useChange(
+    ({ id, setup }: { id: number; setup: MiscSetup }) =>
+      api<Pod>(`/api/pods/${id}/misc-setup`, { method: 'PUT', body: setup }),
+    [keys.pods],
+  );
+export const useSetPodSecret = () =>
+  useChange(
+    ({ id, password }: { id: number; password: string }) =>
+      api<Pod>(`/api/pods/${id}/secret`, { method: 'PUT', body: { password } }),
+    podsChanged,
+  );
+export const useClearPodSecret = () =>
+  useChange((id: number) => api<Pod>(`/api/pods/${id}/secret`, { method: 'DELETE' }), podsChanged);
 
 // ---------------------------------------------------------------- catalog
 const catalogChanged = [keys.catalog];
 const tree = (path: string, method: string, body?: unknown) => api<Module[]>(path, { method, body });
+
+/** Upload a component's golden .dat; its attributes become the catalog's. */
+export const useUploadTemplate = () =>
+  useChange(({ componentId, file }: { componentId: number; file: File }) => {
+    const body = new FormData();
+    body.append('file', file);
+    return api<TemplateSaved>(`/api/catalog/components/${componentId}/template`, { method: 'PUT', body });
+  }, catalogChanged);
 
 export const useCatalogChange = () =>
   useChange(

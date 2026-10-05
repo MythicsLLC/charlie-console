@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { plural, relTime } from './format';
+import { duration, formatStamp, plural, relTime } from './format';
 
 describe('format', () => {
   it('pluralises', () => {
@@ -17,5 +17,20 @@ describe('format', () => {
     expect(relTime('2026-09-27T10:00:00Z', now)).toBe('2 hrs ago');
     expect(relTime('2026-09-26T12:00:00Z', now)).toBe('1 day ago');
     expect(relTime('2026-06-01T00:00:00Z', now)).toBe('2026-06-01');
+  });
+
+  it('stamps a moment to the second, in the viewer’s own time', () => {
+    expect(formatStamp(new Date(2026, 8, 7, 9, 4, 5).toISOString())).toBe('07 Sep 2026, 09:04:05');
+  });
+
+  it('reads a long load back as a duration', () => {
+    expect(duration(0)).toBe('0s');
+    expect(duration(48)).toBe('48s');
+    expect(duration(372)).toBe('6m 12s');
+    // Zero-padded past a minute, so the readout stops changing width as it ticks.
+    expect(duration(305)).toBe('5m 05s');
+    // The fifteen minutes a report is allowed, and past the hour.
+    expect(duration(900)).toBe('15m 00s');
+    expect(duration(3_845)).toBe('1h 04m');
   });
 });

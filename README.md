@@ -13,6 +13,7 @@ HCM Data Loader (HDL).
 | [`docs/PRODUCTION_PLAN.md`](docs/PRODUCTION_PLAN.md) | The plan for the production app. Part B is the exact UI spec. |
 | [`docs/adr`](docs/adr) | Architecture decision records |
 | [`mockup/`](mockup/) | The clickable mockup: the frozen reference for behaviour and styling |
+| [`docs/mockup`](docs/mockup) | The mockup written down: each page's and dialog's elements, classes and labels, to read instead of running it |
 
 ## Status
 
@@ -29,8 +30,19 @@ HCM Data Loader (HDL).
   are real, and the Review step shows the .dat built from the customer's
   rows. Progress is saved on the server and shared by everyone in the
   workspace. Golden templates set component attributes in the HDL Library.
-- **Next, Phase 3 (Rules and validation):** run rules against staged rows,
-  Validate, run history, and the AI SQL assistant.
+- **Phase 3 (Rules and validation):** done. Approved rules run against the
+  staged rows in a sandbox; Validate, run history and the AI SQL assistant.
+- **Phase 4 (Oracle integration):** done. Pod credentials and the handshake,
+  BI Publisher reports and reference data, the business object's DAT file,
+  Push to cloud with live status, and Logs.
+- **Phase 5 (Audit and customer):** done. Audit with its exports, the
+  activity trail, and the customer dashboard.
+- **Phase 6 (Hardening):** monitoring, alerts, runbooks, the load test and
+  the accessibility pass are in. The pen test and the go-live sign-off
+  ([plan §11](docs/PRODUCTION_PLAN.md#11-go-live-checklist)) are still open.
+- **The clone (Part B):** every page follows the mockup's light theme. A test
+  (`apps/web/src/app/mockupParity.test.ts`) compares the ported CSS with the
+  mockup's, rule by rule, and lists the deliberate differences.
 
 See the [roadmap](docs/PRODUCTION_PLAN.md#10-roadmap).
 
@@ -44,7 +56,7 @@ pnpm install
 (cd apps/api && uv sync)
 
 # PostgreSQL, with both databases: charlie (this server's data) and
-# charlie_identity (standing in for Neon)
+# charlie_identity (users, roles, preferences)
 docker compose -f infra/compose.yaml up -d postgres
 
 # API on :8000: migrate both databases, load the demo accounts, run with reload
@@ -80,13 +92,12 @@ against PostgreSQL, as CI does.
 
 ## Where data lives
 
-- **Neon** holds identity only: users, roles, SSO links and preferences
-  (`IDENTITY_DATABASE_URL`).
-- **The server's own PostgreSQL** holds sessions and all customer data
-  (`DATABASE_URL`).
-- **Uploaded files** stay on the server's disk.
+Everything stays on the server ([ADR 0009](docs/adr/0009-all-data-on-the-server.md)):
 
-See [ADR 0005](docs/adr/0005-identity-in-neon-data-on-the-server.md).
+- **The server's own PostgreSQL** holds two databases: `charlie` (sessions and
+  all customer data, `DATABASE_URL`) and `charlie_identity` (users, roles, SSO
+  links and preferences, `IDENTITY_DATABASE_URL`).
+- **Uploaded files** stay on the server's disk.
 
 ## Deploying to the server
 

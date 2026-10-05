@@ -14,6 +14,13 @@ export class ApiError extends Error {
   }
 }
 
+/* Where the app is mounted: "" at a domain root, "/charlie" when served under
+ * a path (build with CHARLIE_BASE_PATH=/charlie/). Vite supplies BASE_URL. */
+export const BASE_PATH = import.meta.env.BASE_URL.replace(/\/$/, '');
+
+/** An app-relative URL ("/api/...") as the browser must request it. */
+export const withBase = (path: string): string => `${BASE_PATH}${path}`;
+
 let csrfToken: string | null = null;
 
 export function setCsrfToken(token: string | null): void {
@@ -22,15 +29,33 @@ export function setCsrfToken(token: string | null): void {
 
 const UNSAFE = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 
-export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+/** FastAPI's 422 body as a sentence, naming the fields it rejected and why:
+ * "catalogPath: String should have at most 500 characters". Without this a
+ * rejected field reads as "Unprocessable Content", which says nothing. */
+function fieldErrors(detail: unknown[]): string {
+  return detail
+    .map((item) => {
+      const { loc, msg } = (item ?? {}) as { loc?: unknown[]; msg?: unknown };
+      if (typeof msg !== 'string') return '';
+      const field = Array.isArray(loc) ? loc.filter((p) => p !== 'body').join('.') : '';
+      return field ? `${field}: ${msg}` : msg;
+    })
+    .filter(Boolean)
+    .join('; ');
+}
+
+export async function api<T>(
+  path: string,
+  init: { method?: string; body?: unknown; headers?: Record<string, string> } = {},
+): Promise<T> {
   const method = init.method ?? 'GET';
-  const headers: Record<string, string> = { Accept: 'application/json' };
+  const headers: Record<string, string> = { Accept: 'application/json', ...init.headers };
   // Files go as multipart (the browser sets the boundary); everything else as JSON.
   const isForm = init.body instanceof FormData;
   if (init.body !== undefined && !isForm) headers['Content-Type'] = 'application/json';
   if (UNSAFE.has(method) && csrfToken) headers['X-CSRF-Token'] = csrfToken;
 
-  const response = await fetch(path, {
+  const response = await fetch(withBase(path), {
     method,
     headers,
     credentials: 'same-origin',
@@ -42,6 +67,8 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
     try {
       const body = (await response.json()) as { detail?: unknown };
       if (typeof body.detail === 'string') message = body.detail;
+      // FastAPI answers a rejected body with one entry per field.
+      else if (Array.isArray(body.detail)) message = fieldErrors(body.detail) || message;
     } catch {
       /* not JSON: keep the status text */
     }

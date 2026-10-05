@@ -2,19 +2,16 @@
 them; an analyst sees the pods behind their workspaces plus any they were
 allowed to load from."""
 
-import ipaddress
-import socket
 from collections import Counter
-from datetime import UTC, datetime
 from typing import Annotated
-from urllib.parse import quote, urlparse
+from urllib.parse import quote
 
-import httpx2 as httpx
-from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
 from sqlalchemy import func, select
 
 from charlie.auth.deps import AdminUser, Db, StaffUser
 from charlie.auth.directory import Account
+from charlie.config import Settings, get_settings
 from charlie.models import (
     Pod,
     PodStatus,
@@ -25,17 +22,32 @@ from charlie.models import (
     WorkspaceMember,
 )
 from charlie.models.base import utcnow
-from charlie.schemas.core import FileSummary, PodIn, PodOut, PodPatch
-from charlie.services import audit, files
+from charlie.oracle.client import Handshake, OracleClient, handshake
+from charlie.oracle.net import UnsafeTarget
+from charlie.schemas.core import (
+    FileSummary,
+    MiscSetupIn,
+    PodIn,
+    PodOut,
+    PodPatch,
+    PodSecretIn,
+    misc_summary,
+)
+from charlie.services import audit, files, secrets
 from charlie.services.queries import count_by
 
 router = APIRouter(prefix="/api/pods", tags=["pods"])
+
+SettingsDep = Annotated[Settings, Depends(get_settings)]
 
 
 def _out(pod: Pod, workspace_count: int, can_load: bool = True) -> PodOut:
     out = PodOut.model_validate(pod)
     out.workspace_count = workspace_count
     out.can_load = can_load
+    if pod.secret is not None:
+        out.secret_set_at, out.secret_set_by = pod.secret.set_at, pod.secret.set_by
+    out.misc_summary = misc_summary(pod.misc_setup)
     file = pod.transformation_file
     if file is not None:
         out.transformation_file = FileSummary(
@@ -118,8 +130,11 @@ def update_pod(pod_id: int, body: PodPatch, db: Db, user: AdminUser, request: Re
     pod = _get(db, pod_id)
     before = _snapshot(pod)
     changes = body.model_dump(exclude_unset=True, by_alias=False)
-    if "base_url" in changes and changes["base_url"] != pod.base_url:
-        pod.status, pod.checked_at = PodStatus.not_tested, None
+    if any(
+        field in changes and changes[field] != getattr(pod, field)
+        for field in ("base_url", "service_account")
+    ):
+        _untested(pod)
     for field, value in changes.items():
         setattr(pod, field, value)
     db.flush()
@@ -141,50 +156,104 @@ def delete_pod(pod_id: int, db: Db, user: AdminUser, request: Request) -> None:
     db.delete(pod)
 
 
-def _public_https_host(url: str) -> str:
-    """The pod URL's host, if it is HTTPS and resolves only to public addresses.
-
-    The test button must not become a way to probe the server's own network.
-    """
-    parsed = urlparse(url)
-    if parsed.scheme != "https" or not parsed.hostname:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "The pod URL must start with https://")
-    try:
-        infos = socket.getaddrinfo(parsed.hostname, parsed.port or 443)
-    except socket.gaierror as err:
-        raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, f"{parsed.hostname} does not resolve"
-        ) from err
-    for info in infos:
-        address = ipaddress.ip_address(info[4][0])
-        if not address.is_global:
-            raise HTTPException(
-                status.HTTP_400_BAD_REQUEST, f"{parsed.hostname} is not a public address"
-            )
-    return parsed.hostname
+def _untested(pod: Pod) -> None:
+    """What the last check proved no longer holds."""
+    pod.status, pod.checked_at, pod.check_detail, pod.checked_by = (
+        PodStatus.not_tested,
+        None,
+        "",
+        "",
+    )
 
 
-def probe(url: str) -> bool:
-    """True when the pod answers HTTPS at all. The authenticated handshake with
-    the service account arrives with the vault in Phase 4."""
-    _public_https_host(url)
-    try:
-        httpx.get(url, timeout=8.0, follow_redirects=False)
-    except httpx.HTTPError:
-        return False
-    return True
+# ------------------------------------------------------------- the password
+@router.put("/{pod_id}/secret")
+def set_secret(
+    pod_id: int,
+    body: PodSecretIn,
+    db: Db,
+    user: AdminUser,
+    request: Request,
+    settings: SettingsDep,
+) -> PodOut:
+    """Stores the service account's password, encrypted (ADR 0007). Write-only."""
+    pod = _get(db, pod_id)
+    replacing = pod.secret is not None
+    secrets.store(
+        db, secrets.get_keyring(settings), pod, body.password.get_secret_value(), user.username
+    )
+    _untested(pod)
+    action = "replace password" if replacing else "set password"
+    audit.record(db, user, action, "pod", pod.id, request=request)
+    db.flush()
+    return _out(pod, _counts(db).get(pod.id, 0))
+
+
+@router.delete("/{pod_id}/secret")
+def clear_secret(pod_id: int, db: Db, user: AdminUser, request: Request) -> PodOut:
+    pod = _get(db, pod_id)
+    if not secrets.clear(pod):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No password is stored for this pod")
+    _untested(pod)
+    audit.record(db, user, "clear password", "pod", pod.id, request=request)
+    db.flush()
+    return _out(pod, _counts(db).get(pod.id, 0))
+
+
+# -------------------------------------------------- miscellaneous setup
+@router.put("/{pod_id}/misc-setup")
+def save_misc_setup(
+    pod_id: int, body: MiscSetupIn, db: Db, user: AdminUser, request: Request
+) -> PodOut:
+    """Action codes and the status mapping for loads into this pod."""
+    pod = _get(db, pod_id)
+    setup = body.model_dump(mode="json", by_alias=True)
+    pod.misc_setup = {**setup, "updatedBy": user.username, "updatedAt": utcnow().isoformat()}
+    audit.record(db, user, "misc setup", "pod", pod.id, after=setup, request=request)
+    db.flush()
+    return _out(pod, _counts(db).get(pod.id, 0))
+
+
+# ----------------------------------------------------------------- the test
+def handshake_pod(pod: Pod, password: str) -> Handshake:
+    """The real handshake with the pod's Oracle HCM (charlie.oracle)."""
+    with OracleClient(pod.base_url, pod.service_account, password) as client:
+        return handshake(client)
 
 
 @router.post("/{pod_id}/test")
-def test_pod(pod_id: int, db: Db, user: AdminUser, request: Request) -> PodOut:
+def test_pod(
+    pod_id: int, db: Db, user: AdminUser, request: Request, settings: SettingsDep
+) -> PodOut:
     pod = _get(db, pod_id)
     if not pod.base_url:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Add the pod URL first")
-    reachable = probe(pod.base_url)
-    pod.status = PodStatus.connected if reachable else PodStatus.unreachable
-    pod.checked_at = datetime.now(UTC)
+    try:
+        password = secrets.reveal(secrets.get_keyring(settings), pod)
+    except secrets.SecretError as err:
+        result = Handshake(
+            PodStatus.unreachable,
+            f"This server cannot decrypt the stored password ({err}). Enter the password again.",
+        )
+    else:
+        if not pod.service_account or password is None:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST, "Set the service account and its password first"
+            )
+        try:
+            result = handshake_pod(pod, password)
+        except UnsafeTarget as err:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(err)) from err
+    pod.status, pod.check_detail = result.status, result.detail
+    pod.checked_at, pod.checked_by = utcnow(), user.username
     audit.record(
-        db, user, "test", "pod", pod.id, after={"status": pod.status.value}, request=request
+        db,
+        user,
+        "test",
+        "pod",
+        pod.id,
+        after={"status": pod.status.value, "detail": pod.check_detail},
+        request=request,
     )
     return _out(pod, _counts(db).get(pod.id, 0))
 

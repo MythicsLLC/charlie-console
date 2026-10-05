@@ -3,19 +3,28 @@
 from collections.abc import Awaitable, Callable
 
 from fastapi import FastAPI, Request, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from starlette.middleware.sessions import SessionMiddleware
 
 from charlie.auth.directory import UserDirectory
 from charlie.config import Settings, get_settings
 from charlie.routers import (
+    ai,
+    audit,
     auth,
     catalog,
+    dat,
     health,
     journey,
     overview,
     pods,
+    reports,
     rules,
+    runs,
     templates,
+    uploads,
     users,
     workspaces,
 )
@@ -32,7 +41,7 @@ SECURITY_HEADERS = {
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     app = FastAPI(
-        title="Charlie Console API",
+        title="Mythics HDL Console API",
         version="0.1.0",
         docs_url="/api/docs" if settings.is_local else None,
         # The schema is published for local tooling only; production hides it.
@@ -40,6 +49,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.dependency_overrides[get_settings] = lambda: settings
     app.state.directory = UserDirectory(settings.user_cache_seconds)
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
+        """FastAPI's 422, without echoing what was sent: a refused value may be
+        a password (pydantic reports even a SecretStr's input verbatim)."""
+        errors = [{k: v for k, v in e.items() if k != "input"} for e in exc.errors()]
+        return JSONResponse({"detail": jsonable_encoder(errors)}, status_code=422)
 
     # Only holds the OIDC state/nonce/PKCE verifier during the login round trip.
     app.add_middleware(
@@ -71,8 +87,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         templates,
         workspaces,
         journey,
+        dat,
+        uploads,
+        reports,
+        audit,
         users,
         rules,
+        runs,
+        ai,
     ):
         app.include_router(module.router)
     return app

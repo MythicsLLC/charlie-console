@@ -130,7 +130,7 @@ export function CustomerDataModal({
         })}
       </div>
       <p className="field-hint hint-gap">
-        Customer workbooks contain personal data. They are kept only on the Charlie server, used only to prepare this
+        Customer workbooks contain personal data. They are kept only on the Mythics server, used only to prepare this
         load, and never written to logs.
       </p>
     </Modal>

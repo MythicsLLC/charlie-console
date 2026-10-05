@@ -3,7 +3,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { api } from './client';
+import { api, withBase } from './client';
 import { keys as coreKeys } from './core';
 
 export interface Sheet {
@@ -19,6 +19,7 @@ export interface WorkbookInfo {
   sheets: Sheet[];
   uploadedBy: string;
   uploadedAt: string;
+  status: string;
 }
 
 export interface SourceKey {
@@ -36,6 +37,9 @@ export interface ComponentState {
   transformedBy: string;
   transformedRows: number;
   transformNotes: string[];
+  landedRows: number;
+  landedAt: string | null;
+  landNotes: string[];
   oracleFetchedAt: string | null;
   validatedAt: string | null;
   datReviewedBy: string;
@@ -208,7 +212,41 @@ export function useJourneyActions(ws: number) {
   };
 }
 
-/** Download a file the API serves (the browser keeps the session cookie). */
+/** Download a file the API serves (the browser keeps the session cookie).
+ *  A link, not fetch, so it needs the path the app is served under. */
 export function downloadUrl(ws: number, path: string): string {
-  return `${base(ws)}${path}`;
+  return withBase(`${base(ws)}${path}`);
+}
+
+// ---------------------------------------------- the business-object .dat
+export interface DatFile {
+  id: number;
+  fileName: string;
+  size: number;
+  sha256: string;
+  records: number;
+  components: Array<{ id: number; name: string; rows: number }>;
+  skipped: Array<{ id: number; name: string; reason: string }>;
+  createdBy: string;
+  createdAt: string;
+  /** A component it was built from was transformed or validated again since. */
+  outOfDate: boolean;
+  staleComponents: string[];
+}
+
+const datKey = (ws: number, bo: number) => ['bo-dat', ws, bo] as const;
+
+/** The newest .dat of a business object; null until one is generated. */
+export const useLatestDat = (ws: number, bo: number) =>
+  useQuery({
+    queryKey: datKey(ws, bo),
+    queryFn: () => api<DatFile | null>(`${base(ws)}/business-objects/${bo}/dat`),
+  });
+
+export function useGenerateDat(ws: number, bo: number) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<DatFile>(`${base(ws)}/business-objects/${bo}/dat`, { method: 'POST' }),
+    onSuccess: (dat) => client.setQueryData(datKey(ws, bo), dat),
+  });
 }

@@ -24,7 +24,38 @@ FORBIDDEN = (
     exp.Command,
     exp.Into,
     exp.Grant,
+    exp.Lock,  # SELECT ... FOR UPDATE
 )
+
+# Functions that change settings, sleep, signal other sessions, or read and
+# write outside the query's own tables. Matched by name, and by prefix for
+# the families (lo_*, pg_read_*, dblink*, ...).
+FORBIDDEN_FUNCTIONS = frozenset(
+    {
+        "set_config",
+        "pg_sleep",
+        "pg_sleep_for",
+        "pg_sleep_until",
+        "pg_terminate_backend",
+        "pg_cancel_backend",
+        "pg_reload_conf",
+        "pg_rotate_logfile",
+        "pg_notify",
+        "pg_stat_file",
+        "pg_ls_dir",
+        "nextval",
+        "setval",
+        "query_to_xml",
+        "query_to_xml_and_xmlschema",
+        "query_to_xmlschema",
+        "cursor_to_xml",
+        "table_to_xml",
+        "table_to_xml_and_xmlschema",
+        "database_to_xml",
+        "schema_to_xml",
+    }
+)
+FORBIDDEN_PREFIXES = ("lo_", "pg_read_", "pg_ls_", "pg_advisory", "pg_try_advisory", "dblink")
 
 MAX_SQL_LENGTH = 20_000
 
@@ -56,5 +87,9 @@ def check(sql: str) -> Verdict:
     for node in tree.walk():
         if isinstance(node, FORBIDDEN):
             return Verdict(False, [f"{type(node).__name__.upper()} is not allowed in a rule."])
+        if isinstance(node, exp.Anonymous):
+            name = str(node.name).lower()
+            if name in FORBIDDEN_FUNCTIONS or name.startswith(FORBIDDEN_PREFIXES):
+                return Verdict(False, [f"{name}() is not allowed in a rule."])
     tables = sorted({t.name for t in tree.find_all(exp.Table) if t.name})
     return Verdict(True, tables=tables)

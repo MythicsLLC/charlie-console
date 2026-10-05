@@ -1,0 +1,322 @@
+"""The SQL schema a validation rule is written against, and checks against it.
+
+Every HDL component becomes a staging table, `stg_<component>`, whose columns
+come from the attributes the workspace loads, so the schema a rule author (or
+Claude) sees is derived from the same source as the journey: it can't drift.
+Reference tables stand in for live HCM data a rule may join against. The
+well-known ones below are always offered; every report in the Report Library
+also brings its own table, shaped by the columns that report returns, so a
+rule can read data no built-in table describes.
+"""
+
+import re
+from dataclasses import dataclass, field
+
+import sqlglot
+from sqlglot import exp
+
+from charlie.services import banks, sql_check
+
+
+@dataclass(frozen=True)
+class Column:
+    name: str
+    type: str  # PostgreSQL type as shown to authors, e.g. varchar(240)
+    note: str = ""
+    attribute: str = ""  # the HDL attribute it holds; "" for bookkeeping columns
+    data_type: str = ""  # one of charlie.services.banks.BANKS, for attribute columns
+    required: bool = False
+    key: bool = False
+
+
+@dataclass(frozen=True)
+class Table:
+    name: str
+    description: str
+    columns: tuple[Column, ...]
+    reference: bool = False
+
+    def column_names(self) -> set[str]:
+        return {c.name for c in self.columns}
+
+
+@dataclass(frozen=True)
+class AttrShape:
+    """What the schema needs to know about one loaded attribute."""
+
+    name: str
+    data_type: str
+    required: bool
+    key: bool
+
+
+# Derived from the banks, so the type a rule author sees is the type the
+# column in customer_data_rows really has.
+TYPE_MAP = {name: bank.sql_type for name, bank in banks.BANKS.items()}
+
+LOAD_COLUMNS = (
+    Column("line_number", "integer", "1-based line in the HDL file"),
+    Column("load_id", "varchar(40)", "identifies one run"),
+)
+
+
+def _ref(name: str, description: str, *columns: tuple[str, str]) -> Table:
+    return Table(name, description, tuple(Column(n, t) for n, t in columns), reference=True)
+
+
+def reference_table(name: str, description: str, columns: tuple[Column, ...]) -> Table:
+    """A reference table whose columns are not known ahead of time: what a
+    report in the library returned, named after the report."""
+    return Table(name, description, columns, reference=True)
+
+
+# (modules it serves, table); "*" serves every module.
+REFERENCE_TABLES: tuple[tuple[frozenset[str], Table], ...] = (
+    (
+        frozenset({"*"}),
+        _ref(
+            "ref_lookup",
+            "Shared HCM lookup values (lookup_type + lookup_code).",
+            ("lookup_type", "varchar(60)"),
+            ("lookup_code", "varchar(60)"),
+            ("meaning", "varchar(240)"),
+            ("enabled_flag", "boolean"),
+        ),
+    ),
+    (
+        frozenset({"Core HR", "Absence", "Payroll"}),
+        _ref(
+            "ref_legislation",
+            "Valid legislation (country) codes.",
+            ("legislation_code", "varchar(10)"),
+            ("name", "varchar(120)"),
+            ("active", "boolean"),
+        ),
+    ),
+    (
+        frozenset({"Core HR", "Absence", "Payroll"}),
+        _ref(
+            "hcm_worker",
+            "Workers already live in the target pod.",
+            ("person_number", "varchar(30)"),
+            ("full_name", "varchar(240)"),
+            ("hire_date", "date"),
+            ("termination_date", "date"),
+            ("status", "varchar(30)"),
+        ),
+    ),
+    (
+        frozenset({"Core HR", "Payroll"}),
+        _ref(
+            "hcm_assignment",
+            "Assignments already live in the target pod.",
+            ("assignment_number", "varchar(30)"),
+            ("person_number", "varchar(30)"),
+            ("job_code", "varchar(30)"),
+            ("department_name", "varchar(240)"),
+            ("effective_start_date", "date"),
+        ),
+    ),
+    (
+        frozenset({"Core HR"}),
+        _ref(
+            "hcm_department",
+            "Departments already live in the target pod.",
+            ("name", "varchar(240)"),
+            ("classification_code", "varchar(30)"),
+            ("effective_start_date", "date"),
+            ("status", "varchar(30)"),
+        ),
+    ),
+    (
+        frozenset({"Payroll"}),
+        _ref(
+            "ref_element",
+            "Payroll elements defined in the target pod.",
+            ("element_name", "varchar(120)"),
+            ("element_type", "varchar(60)"),
+            ("effective_start_date", "date"),
+            ("active", "boolean"),
+        ),
+    ),
+    (
+        frozenset({"Absence"}),
+        _ref(
+            "ref_absence_plan",
+            "Absence plans defined in the target pod.",
+            ("plan_name", "varchar(120)"),
+            ("plan_type", "varchar(60)"),
+            ("active", "boolean"),
+        ),
+    ),
+)
+
+
+REFERENCE_BY_NAME: dict[str, Table] = {t.name: t for _, t in REFERENCE_TABLES}
+
+
+def snake(label: str) -> str:
+    """PersonName -> person_name, 'National Identifier' -> national_identifier."""
+    text = re.sub(r"[^A-Za-z0-9]+", "_", label)
+    text = re.sub(r"(.)([A-Z][a-z]+)", r"\1_\2", text)
+    text = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", text)
+    return re.sub(r"_+", "_", text).strip("_").lower()
+
+
+def staging_name(component: str) -> str:
+    return "stg_" + snake(component)
+
+
+def staging_table(component: str, attributes: list[AttrShape]) -> Table:
+    columns = list(LOAD_COLUMNS)
+    seen = {c.name for c in columns}
+    for attr in attributes:
+        name = snake(attr.name)
+        if not name or name in seen:
+            continue  # two attributes that snake to the same name: keep the first
+        seen.add(name)
+        notes = [n for n, on in (("user key", attr.key), ("required by HDL", attr.required)) if on]
+        columns.append(
+            Column(
+                name,
+                TYPE_MAP.get(attr.data_type, "varchar(240)"),
+                ", ".join(notes),
+                attribute=attr.name,
+                data_type=attr.data_type,
+                required=attr.required,
+                key=attr.key,
+            )
+        )
+    return Table(
+        staging_name(component),
+        f"Rows from the transformed {component} file. One row per record.",
+        tuple(columns),
+    )
+
+
+@dataclass(frozen=True)
+class RuleSchema:
+    component: str
+    staging: Table
+    references: tuple[Table, ...]
+
+    @property
+    def tables(self) -> tuple[Table, ...]:
+        return (self.staging, *self.references)
+
+
+def build(
+    component: str,
+    module: str,
+    attributes: list[AttrShape],
+    references: tuple[Table, ...] = (),
+) -> RuleSchema:
+    """The schema for one component: its staging table, the built-in reference
+    tables this module uses, and `references` - the library's report tables.
+    A report table wins over a built-in of the same name: it is the shape the
+    pod actually returned."""
+    named = {t.name: t for modules, t in REFERENCE_TABLES if "*" in modules or module in modules}
+    named.update({t.name: t for t in references})
+    refs = tuple(named[name] for name in sorted(named))
+    return RuleSchema(component, staging_table(component, attributes), refs)
+
+
+def render_ddl(schema: RuleSchema) -> str:
+    """The schema as CREATE TABLE text: what the author, and Claude, reads."""
+    lines: list[str] = []
+    for table in schema.tables:
+        lines.append(f"-- {table.description}")
+        lines.append(f"CREATE TABLE {table.name} (")
+        name_width = max(len(c.name) for c in table.columns)
+        type_width = max(len(c.type) for c in table.columns)
+        last = len(table.columns) - 1
+        for index, column in enumerate(table.columns):
+            decl = f"    {column.name:<{name_width}} {column.type}{'' if index == last else ','}"
+            if column.note:
+                decl = f"{decl:<{name_width + type_width + 6}} -- {column.note}"
+            lines.append(decl)
+        lines.append(");")
+        lines.append("")
+    return "\n".join(lines).strip()
+
+
+# ----------------------------------------------------------------- checking
+@dataclass
+class Verification:
+    ok: bool
+    errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+    tables: list[str] = field(default_factory=list)
+
+    @property
+    def references(self) -> list[str]:
+        """Reference tables the SQL reads (their data comes from the pod)."""
+        return [t for t in self.tables if not t.startswith("stg_")]
+
+
+def _listing(names: set[str]) -> str:
+    return ", ".join(sorted(names))
+
+
+def verify(sql: str, schema: RuleSchema) -> Verification:
+    """The static gate, then the SQL against this component's schema.
+
+    Unknown tables block saving. Unknown columns are warnings: a name can be
+    an output alias or come from a subquery, which only running it settles
+    (the library's Test runs it against empty tables and reports for sure).
+    """
+    gate = sql_check.check(sql)
+    if not gate.ok:
+        return Verification(False, errors=gate.errors)
+    tree = sqlglot.parse_one(sql, read="postgres")
+    known = {t.name: t for t in schema.tables}
+    ctes = {str(c.alias) for c in tree.find_all(exp.CTE)}
+
+    errors: list[str] = []
+    warnings: list[str] = []
+    aliases: dict[str, str] = {}
+    read: list[str] = []
+    for table in tree.find_all(exp.Table):
+        name = table.name
+        if name in ctes:
+            continue
+        if table.args.get("db") or name not in known:
+            shown = table.sql(dialect="postgres")
+            errors.append(f"Table {shown} does not exist here. Available: {_listing(set(known))}.")
+            continue
+        read.append(name)
+        aliases[table.alias_or_name] = name
+
+    if not errors:
+        if not read:
+            warnings.append("The SQL reads no table.")
+        elif schema.staging.name not in read:
+            warnings.append(
+                f"The SQL never reads {schema.staging.name}, so it can't flag any loaded record."
+            )
+        output = {str(a.alias) for a in tree.find_all(exp.Alias)}
+        only = set(read) if len(set(read)) == 1 and not ctes else set()
+        flagged: set[str] = set()
+        for column in tree.find_all(exp.Column):
+            name, prefix = column.name, column.table
+            if not name or name in flagged:
+                continue
+            if prefix:
+                target = aliases.get(prefix)
+                if target is None:
+                    continue  # a subquery's alias: its columns are its own
+                if name not in known[target].column_names():
+                    flagged.add(name)
+                    warnings.append(
+                        f"{prefix}.{name} is not a column of {target}. "
+                        f"Columns: {_listing(known[target].column_names())}."
+                    )
+            elif only:
+                target = next(iter(only))
+                if name not in known[target].column_names() and name not in output:
+                    flagged.add(name)
+                    warnings.append(
+                        f"{name} is not a column of {target}. "
+                        f"Columns: {_listing(known[target].column_names())}."
+                    )
+    return Verification(not errors, errors, warnings, sorted(set(read)))

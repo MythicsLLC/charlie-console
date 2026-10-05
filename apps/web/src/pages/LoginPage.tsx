@@ -1,28 +1,27 @@
 /* Sign-in. With SSO configured it is a single button that goes to the IdP;
- * in local development it offers the seeded demo accounts instead. */
+ * with Clerk it is Clerk's sign-in form; in local development it offers the
+ * seeded demo accounts instead. */
 
 import { Button, Panel } from '@charlie/ui';
-import { useState, type FormEvent } from 'react';
+import { ClerkFailed, ClerkLoading, SignIn, useAuth } from '@clerk/react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 
-import { useAuthConfig, useDevLogin, useMe } from '../api/auth';
+import { useAuthConfig, useClerkLogin, useDevLogin, useMe } from '../api/auth';
+import { ApiError, withBase } from '../api/client';
+import { BrandLogo } from '../app/BrandLogo';
+import { CLERK_KEY, useClerkSignOut } from '../app/clerkSession';
 import { homeFor, ROLE_NAMES } from '../app/pages';
 
 const ERRORS: Record<string, string> = {
-  not_provisioned: 'Your account has not been given access to Charlie. Ask an administrator.',
+  not_provisioned: 'Your account has not been given access to Mythics. Ask an administrator.',
 };
 
 function Brand() {
   return (
-    <div className="brand">
-      <div className="brandmark" aria-hidden="true">
-        C
-      </div>
-      <div>
-        <h1 className="brand-word">Charlie</h1>
-        <small className="brand-sub">HDL Validation Console</small>
-      </div>
-    </div>
+    <h1 className="brand">
+      <BrandLogo />
+    </h1>
   );
 }
 
@@ -65,6 +64,57 @@ function DevSignIn({
   );
 }
 
+// Clerk's form sits inside our panel: take its width, drop its own card chrome.
+const FIT_PANEL = {
+  elements: {
+    rootBox: { width: '100%' },
+    cardBox: { width: '100%', maxWidth: '100%', boxShadow: 'none', border: 'none' },
+  },
+};
+
+/* Clerk's own sign-in form; once Clerk says who this is, trade its token for a
+ * Charlie session. The API records the person in Neon either way; a new person
+ * waits there until an administrator activates them. */
+function ClerkSignIn() {
+  const { isLoaded, isSignedIn, getToken } = useAuth();
+  const login = useClerkLogin();
+  const signOut = useClerkSignOut();
+  const navigate = useNavigate();
+  const tried = useRef(false);
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn || tried.current) return;
+    tried.current = true;
+    void getToken().then((token) => {
+      if (!token) return;
+      login.mutate(token, { onSuccess: (me) => navigate(homeFor(me.role), { replace: true }) });
+    });
+  }, [isLoaded, isSignedIn, getToken, login, navigate]);
+
+  if (!isLoaded)
+    return (
+      <ClerkLoading>
+        <div className="loading">Loading…</div>
+      </ClerkLoading>
+    );
+  if (!isSignedIn) return <SignIn routing="hash" appearance={FIT_PANEL} />;
+  if (login.error) {
+    const pending = login.error instanceof ApiError && login.error.status === 403;
+    return (
+      <>
+        <p className="signin-error" role="alert">
+          {login.error.message}
+        </p>
+        {pending && <p className="field-hint">You can close this page; an administrator has your request.</p>}
+        <Button block onClick={() => void signOut()}>
+          Use a different account
+        </Button>
+      </>
+    );
+  }
+  return <div className="loading">Signing in…</div>;
+}
+
 export function LoginPage() {
   const me = useMe();
   const config = useAuthConfig();
@@ -90,11 +140,28 @@ export function LoginPage() {
             </p>
           )}
           {config.data?.mode === 'oidc' && (
-            <a className="btn btn-primary btn-block" href="/api/auth/login">
+            <a className="btn btn-primary btn-block" href={withBase('/api/auth/login')}>
               Sign in with SSO
             </a>
           )}
           {config.data?.mode === 'dev' && <DevSignIn users={config.data.devUsers} />}
+          {config.data?.mode === 'clerk' &&
+            (CLERK_KEY && CLERK_KEY === config.data.clerkPublishableKey ? (
+              <>
+                <ClerkSignIn />
+                <ClerkFailed>
+                  <p className="signin-error" role="alert">
+                    The sign-in service could not be reached. Try again in a few minutes; if it keeps happening, tell an
+                    administrator.
+                  </p>
+                </ClerkFailed>
+              </>
+            ) : (
+              <p className="signin-error" role="alert">
+                This web app and the API are set up for different Clerk instances. Rebuild the web app with the
+                API&apos;s CLERK_PUBLISHABLE_KEY.
+              </p>
+            ))}
         </Panel>
       </div>
     </div>

@@ -17,7 +17,8 @@ The transform:
 import io
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, time
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from openpyxl import Workbook
@@ -25,7 +26,24 @@ from openpyxl import Workbook
 from charlie.services.workbook import SheetData, normalize
 
 TOKEN = re.compile(r"\{([^{}]+)\}")
-DATE_FORMATS = ("%Y-%m-%d", "%Y/%m/%d", "%d-%b-%Y", "%d/%m/%Y", "%Y%m%d")
+# The last three read a date that arrived carrying a time: an Excel date
+# cell lands in a varchar bank as "2024-01-15 00:00:00", and a DATE
+# attribute has to read it back after that round trip.
+DATE_FORMATS = (
+    "%Y-%m-%d",
+    "%Y/%m/%d",
+    "%d-%b-%Y",
+    "%d/%m/%Y",
+    "%Y%m%d",
+    "%Y-%m-%d %H:%M:%S",
+    "%Y-%m-%dT%H:%M:%S",
+    "%Y-%m-%d %H:%M",
+)
+TIME_FORMATS = ("%H:%M:%S", "%H:%M", "%I:%M %p")
+STAMP_FORMATS = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d")
+# Fusion has no boolean: HDL ships Y/N, so that is what is stored and sent.
+TRUE = {"y", "yes", "true", "t", "1"}
+FALSE = {"n", "no", "false", "f", "0"}
 
 
 @dataclass(frozen=True)
@@ -64,6 +82,49 @@ def format_value(value: Any, data_type: str) -> tuple[str, bool]:
             except ValueError:
                 continue
         return text, False
+    if data_type == "TIMESTAMP":
+        if isinstance(value, datetime):
+            return value.isoformat(sep=" "), True
+        text = str(value).strip()
+        if not text:
+            return "", True
+        for fmt in STAMP_FORMATS:
+            try:
+                return datetime.strptime(text, fmt).isoformat(sep=" "), True
+            except ValueError:
+                continue
+        return text, False
+    if data_type == "TIME":
+        if isinstance(value, datetime):
+            return value.time().isoformat(), True
+        if isinstance(value, time):
+            return value.isoformat(), True
+        text = str(value).strip()
+        if not text:
+            return "", True
+        for fmt in TIME_FORMATS:
+            try:
+                return datetime.strptime(text, fmt).time().isoformat(), True
+            except ValueError:
+                continue
+        return text, False
+    if data_type == "NUMBER":
+        text = str(value).strip().replace(",", "")
+        if not text:
+            return "", True
+        try:
+            return format(Decimal(text), "f"), True
+        except InvalidOperation:
+            return str(value).strip(), False
+    if data_type == "FLAG":
+        text = str(value).strip().lower()
+        if not text:
+            return "", True
+        if text in TRUE:
+            return "Y", True
+        if text in FALSE:
+            return "N", True
+        return str(value).strip(), False
     if isinstance(value, float) and value.is_integer():
         return str(int(value)), True
     if isinstance(value, datetime):

@@ -4,6 +4,8 @@
     python -m charlie.migrate down       # downgrade both to base (CI only)
 
 Identity (Neon) is migrated first: the app database refers to its user ids.
+After the app tree, the rule sandbox's database role is created or brought in
+line with SANDBOX_PASSWORD (PostgreSQL only; see charlie.services.sandbox).
 Each tree's env.py calls run_environment(); a caller may pin the URL with
 `-x url=...` or config.set_main_option("sqlalchemy.url", ...), which the tests do.
 """
@@ -14,10 +16,15 @@ from typing import Literal
 
 from alembic import command, context
 from alembic.config import Config
-from sqlalchemy import MetaData, engine_from_config, pool
+from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
+from alembic.script.revision import ResolutionError
+from alembic.util.exc import CommandError
+from sqlalchemy import MetaData, create_engine, engine_from_config, pool
 
 from charlie.config import get_settings
 from charlie.models import AppBase, IdentityBase
+from charlie.services import sandbox
 
 Tree = Literal["app", "identity"]
 TREES: tuple[Tree, ...] = ("identity", "app")
@@ -74,9 +81,43 @@ def config_for(tree: Tree, url: str | None = None) -> Config:
     return config
 
 
+def _newer_than_build(tree: Tree, config: Config) -> str | None:
+    """The database's revision if this build's scripts do not know it: a newer
+    build migrated it, and this one is a rollback."""
+    url = config.get_main_option("sqlalchemy.url") or _default_url(tree)
+    engine = create_engine(url, poolclass=pool.NullPool)
+    try:
+        with engine.connect() as connection:
+            migration = MigrationContext.configure(
+                connection, opts={"version_table": f"alembic_version_{tree}"}
+            )
+            current = migration.get_current_heads()
+    finally:
+        engine.dispose()
+    known = ScriptDirectory.from_config(config)
+    for revision in current:
+        try:
+            known.get_revision(revision)
+        except (ResolutionError, CommandError):
+            return revision
+    return None
+
+
 def upgrade(urls: dict[Tree, str] | None = None) -> None:
     for tree in TREES:
-        command.upgrade(config_for(tree, (urls or {}).get(tree)), "head")
+        config = config_for(tree, (urls or {}).get(tree))
+        newer = _newer_than_build(tree, config)
+        if newer:
+            # Migrations stay backwards-compatible for one release (plan §9),
+            # so this build runs on that schema; downgrading is not its call.
+            print(f"The {tree} database is at {newer}, newer than this build: leaving it as is.")
+            continue
+        command.upgrade(config, "head")
+    engine = create_engine((urls or {}).get("app") or _default_url("app"), poolclass=pool.NullPool)
+    try:
+        sandbox.ensure_role(engine, get_settings().sandbox_password)
+    finally:
+        engine.dispose()
 
 
 def downgrade(urls: dict[Tree, str] | None = None) -> None:

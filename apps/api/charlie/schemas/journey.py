@@ -21,6 +21,9 @@ class WorkbookOut(ApiModel):
     sheets: list[SheetOut]
     uploaded_by: str
     uploaded_at: datetime
+    # Where the rows of this workbook stand: "" for one uploaded before
+    # a0017, whose rows were never landed.
+    status: str = ""
 
 
 class SourceKey(ApiModel):
@@ -38,6 +41,9 @@ class ComponentState(ApiModel):
     transformed_by: str
     transformed_rows: int
     transform_notes: list[str]
+    landed_rows: int = 0
+    landed_at: datetime | None = None
+    land_notes: list[str] = Field(default_factory=list)
     oracle_fetched_at: datetime | None
     validated_at: datetime | None
     dat_reviewed_by: str
@@ -120,3 +126,32 @@ class FileOut(ApiModel):
 
 
 JsonDict = dict[str, Any]
+
+
+# ------------------------------------------------- the business-object .dat
+class DatComponent(ApiModel):
+    id: int
+    name: str
+    rows: int
+
+
+class DatSkipped(ApiModel):
+    id: int
+    name: str
+    reason: str
+
+
+class DatFileOut(ApiModel):
+    id: int
+    file_name: str
+    size: int
+    sha256: str
+    records: int
+    components: list[DatComponent]
+    skipped: list[DatSkipped]
+    created_by: str
+    created_at: datetime
+    # Something it was built from changed since: a component was transformed
+    # or validated again, or lost its validation.
+    out_of_date: bool = False
+    stale_components: list[str] = Field(default_factory=list)

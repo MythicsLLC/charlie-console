@@ -1,0 +1,170 @@
+// @vitest-environment node
+/* The clone stays exact (PRODUCTION_PLAN.md §B6): every rule in the mockup's
+ * light stylesheets that styles a class this app uses must be in the ported
+ * CSS with the same values. The port once lost the mockup's late overrides
+ * (the workspace grid's 10px gap, the phone stepper); this is what notices.
+ *
+ * Deliberate deviations are listed below, each with its reason. Anything
+ * else is a finding: port the rule, or add it here and say why. */
+
+import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, it } from 'vitest';
+
+const ROOT = fileURLToPath(new URL('../../../../', import.meta.url));
+const read = (path: string): string => readFileSync(ROOT + path, 'utf8');
+
+/** `media|selector` → what the port does instead, and why. */
+const DEVIATIONS: Record<string, string> = {
+  '|.btn[disabled]': 'ADR 0003: a blocked button keeps pointer events, so its tooltip can say why',
+  '|.tree-node.active .tree-bo-progress': 'the count chip on the highlighted business object failed contrast',
+  '|.segmented': 'margin-top: the mockup zeroes it inline at every use; the port never sets it',
+  '|.dash': 'max-width: none undoes a cap the port never adds',
+  '|.dash-kpi b i': 'a unit beside a KPI: no KPI shows one',
+  // Overridden further down the mockup's own stylesheet by its container queries.
+  '@media(max-width:1100px)|.dash-kpis': 'dead in the mockup',
+  '@media(max-width:1100px)|.dash-grid': 'dead in the mockup',
+  '@media(max-width:1100px)|.dash-grid-even': 'dead in the mockup',
+  '@media(max-width:560px)|.dash-kpis': 'dead in the mockup',
+};
+
+type Rules = Map<string, Map<string, string>>;
+
+const squash = (s: string): string => s.toLowerCase().replace(/\s+/g, '');
+
+function selector(s: string): string {
+  return s
+    .trim()
+    .replace(/\s+/g, ' ')
+    .replace(/\s*([>+~])\s*/g, '$1')
+    .replace(/"/g, "'");
+}
+
+/** One spelling per value: prettier and the mockup's author format differently. */
+function value(v: string): string {
+  return v
+    .trim()
+    .toLowerCase()
+    .replace(/"/g, "'")
+    .replace(/\s+/g, ' ')
+    .replace(/\s*,\s*/g, ',')
+    .replace(/\s*\/\s*/g, '/')
+    .replace(/(?<![\d.])0\.(\d)/g, '.$1')
+    .replace(/(\.\d*?[1-9])0+(?!\d)/g, '$1')
+    .replace('!important', '')
+    .replace(/\(\s+/g, '(')
+    .replace(/\s+\)/g, ')')
+    .trim();
+}
+
+function splitSelectors(head: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let current = '';
+  for (const ch of head) {
+    if (ch === '(') depth++;
+    if (ch === ')') depth--;
+    if (ch === ',' && depth === 0) {
+      parts.push(current);
+      current = '';
+    } else current += ch;
+  }
+  parts.push(current);
+  return parts.filter((p) => p.trim());
+}
+
+function parse(css: string, into: Rules, media = ''): void {
+  let i = 0;
+  while (i < css.length) {
+    const open = css.indexOf('{', i);
+    if (open < 0) break;
+    const head = css.slice(i, open).trim();
+    let depth = 1;
+    let close = open + 1;
+    while (close < css.length && depth) {
+      if (css[close] === '{') depth++;
+      if (css[close] === '}') depth--;
+      close++;
+    }
+    const body = css.slice(open + 1, close - 1);
+    if (/^@(media|container|supports)/.test(head)) parse(body, into, squash(head));
+    else if (!head.startsWith('@')) {
+      for (const sel of splitSelectors(head)) {
+        const key = `${media}|${selector(sel)}`;
+        const declarations = into.get(key) ?? new Map<string, string>();
+        for (const declaration of body.split(';')) {
+          const colon = declaration.indexOf(':');
+          if (colon > 0) {
+            declarations.set(declaration.slice(0, colon).trim().toLowerCase(), value(declaration.slice(colon + 1)));
+          }
+        }
+        into.set(key, declarations);
+      }
+    }
+    i = close;
+  }
+}
+
+function load(paths: string[], until?: string): Rules {
+  const rules: Rules = new Map();
+  for (const path of paths) {
+    let css = read(path);
+    // The mockup's dark-only layout is not carried over (§B1).
+    const cut = until && path.endsWith('layout.css') ? css.indexOf(until) : -1;
+    if (cut > 0) css = css.slice(0, cut);
+    parse(css.replace(/\/\*[\s\S]*?\*\//g, ''), rules);
+  }
+  return rules;
+}
+
+/** Every word in the app's and the UI package's components: a class is in use if it appears. */
+function wordsInUse(): Set<string> {
+  const words = new Set<string>();
+  for (const dir of ['apps/web/src', 'packages/ui/src']) {
+    for (const file of readdirSync(ROOT + dir, { recursive: true, encoding: 'utf8' })) {
+      if (!file.endsWith('.tsx') || file.endsWith('.test.tsx')) continue;
+      for (const word of read(`${dir}/${file}`).match(/[a-zA-Z][\w-]+/g) ?? []) words.add(word);
+    }
+  }
+  return words;
+}
+
+/** §B2.2: where the mockup colours text with --accent, the port uses --accent-text. */
+const same = (theirs: string, ours: string): boolean =>
+  theirs === ours || theirs.replaceAll('var(--accent)', 'var(--accent-text)') === ours;
+
+describe('the ported CSS against the mockup', () => {
+  const mockup = load(
+    ['mockup/web/css/base.css', 'mockup/web/css/layout.css', 'mockup/web/css/components.css'],
+    'Dark theme: global top bar',
+  );
+  const port = load(['base', 'layout', 'components', 'features'].map((name) => `packages/ui/src/styles/${name}.css`));
+  const used = wordsInUse();
+
+  it('has every mockup rule for the classes in use, with the same values', () => {
+    expect(mockup.size).toBeGreaterThan(900); // the parser is reading the real thing
+    const findings: string[] = [];
+    for (const [key, declarations] of mockup) {
+      const classes = [...key.matchAll(/\.([a-zA-Z][\w-]*)/g)].map((m) => m[1]!);
+      if (key.includes('data-theme') || classes.some((c) => c.startsWith('dk-'))) continue;
+      if (classes.some((c) => !used.has(c)) || key in DEVIATIONS) continue;
+      const ours = port.get(key);
+      if (!ours) {
+        findings.push(`missing: ${key}`);
+        continue;
+      }
+      for (const [property, theirs] of declarations) {
+        const mine = ours.get(property);
+        if (mine === undefined) findings.push(`${key} lacks ${property}: ${theirs}`);
+        else if (!same(theirs, mine)) findings.push(`${key} ${property}: mockup ${theirs}, port ${mine}`);
+      }
+    }
+    expect(findings).toEqual([]);
+  });
+
+  it('lists only deviations that still exist', () => {
+    const stale = Object.keys(DEVIATIONS).filter((key) => !mockup.has(key));
+    expect(stale).toEqual([]);
+  });
+});

@@ -1,34 +1,56 @@
-/* Pods: one per customer environment. Administrators register, test, edit
- * and delete them; analysts see the pods they may load reference data from.
- * Loading lookups, mandatory fields and misc setup needs the Oracle
- * integration (Phase 4); the tiles are shown, with that reason, until then. */
+/* Pods: one per customer environment. Administrators register, edit and
+ * delete them, store the service account's password (write-only, encrypted on
+ * the server) and Test them against Oracle; analysts see the pods they may
+ * load reference data from.
+ *
+ * Lookups and mandatory fields are loaded as one batch, so the tables a pod
+ * holds are one set taken at one moment. Each report takes ten to fifteen
+ * minutes and runs in the worker, so the page watches the batch rather than
+ * waiting on a request (ADR 0008). */
 
 import { Badge, Button, ConfirmModal, EmptyNote, Modal, PageHeader, StatePill } from '@charlie/ui';
 import { useState, type FormEvent } from 'react';
 
 import { useSignedIn } from '../api/auth';
 import {
+  useClearPodSecret,
   useCreatePod,
   useDeletePod,
   usePods,
+  useSetPodSecret,
   useTestPod,
   useUpdatePod,
   type Pod,
   type PodEnv,
   type PodInput,
 } from '../api/core';
-import { plural, relTime } from '../lib/format';
+import { duration, plural, relTime } from '../lib/format';
+import { spanSeconds, useElapsed } from '../lib/useElapsed';
+import {
+  useLatestLoad,
+  useLoad,
+  useLoadActions,
+  usePodReference,
+  useReports,
+  type ItemStatus,
+  type Load,
+} from '../api/reports';
+import { MiscSetupDialog } from '../features/pods/MiscSetupDialog';
 import { PageState } from '../lib/Loading';
 import { quietly, useRun } from '../lib/useRun';
 
 const ENVIRONMENTS: PodEnv[] = ['Production', 'UAT', 'Development', 'Test'];
-const PHASE_4 = 'Loading from a pod arrives with the Oracle integration (Phase 4)';
 const PHASE_2 = 'Transformation files arrive with Customer Data uploads (Phase 2)';
 
 function PodForm({ pod, onClose }: { pod?: Pod; onClose: () => void }) {
   const create = useCreatePod();
   const update = useUpdatePod();
+  const setSecret = useSetPodSecret();
+  const clearSecret = useClearPodSecret();
   const run = useRun();
+  // Write-only: empty means "keep what is stored". Never pre-filled.
+  const [password, setPassword] = useState('');
+  const [stored, setStored] = useState(pod?.secretSet ? { by: pod.secretSetBy, at: pod.secretSetAt } : null);
   const [form, setForm] = useState<PodInput & { name: string }>({
     name: pod?.name ?? '',
     customer: pod?.customer ?? '',
@@ -38,16 +60,28 @@ function PodForm({ pod, onClose }: { pod?: Pod; onClose: () => void }) {
   });
   const set = (field: keyof typeof form) => (e: { target: { value: string } }) =>
     setForm({ ...form, [field]: e.target.value });
-  const busy = create.isPending || update.isPending;
+  const busy = create.isPending || update.isPending || setSecret.isPending || clearSecret.isPending;
 
   function submit(event?: FormEvent) {
     event?.preventDefault();
     const { name, ...rest } = form;
     quietly(
       run(
-        () => (pod ? update.mutateAsync({ id: pod.id, ...rest }) : create.mutateAsync({ name, ...rest })),
+        async () => {
+          const saved = pod
+            ? await update.mutateAsync({ id: pod.id, ...rest })
+            : await create.mutateAsync({ name, ...rest });
+          return password ? setSecret.mutateAsync({ id: saved.id, password }) : saved;
+        },
         pod ? `Saved ${pod.name}` : `Added ${name.trim().toUpperCase()}`,
       ).then(onClose),
+    );
+  }
+
+  function clearStored() {
+    if (!pod) return;
+    quietly(
+      run(() => clearSecret.mutateAsync(pod.id), `Cleared the password for ${pod.name}`).then(() => setStored(null)),
     );
   }
 
@@ -104,11 +138,28 @@ function PodForm({ pod, onClose }: { pod?: Pod; onClose: () => void }) {
         </div>
         <div className="form-field full">
           <label htmlFor="pod_pass">Password</label>
-          <input id="pod_pass" type="password" disabled placeholder="stored in the vault — arrives in Phase 4" />
-          <span className="field-hint">
-            Service-account passwords are kept only in the vault, never in the database. Until the vault is connected,
-            no password is taken here.
+          <input
+            id="pod_pass"
+            type="password"
+            autoComplete="new-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder={stored ? 'Leave empty to keep the stored password' : "The service account's password"}
+            maxLength={200}
+          />
+          <span className="field-hint secret-state">
+            {stored ? (
+              <>
+                Stored · set by {stored.by} {relTime(stored.at)}
+                <Button size="sm" variant="ghost" onClick={clearStored} disabled={busy}>
+                  Clear stored password
+                </Button>
+              </>
+            ) : (
+              'No password stored'
+            )}
           </span>
+          <span className="field-hint">Stored encrypted on this server. Never shown again.</span>
         </div>
         <button type="submit" hidden />
       </form>
@@ -116,17 +167,229 @@ function PodForm({ pod, onClose }: { pod?: Pod; onClose: () => void }) {
   );
 }
 
-function RefTile({ label, pod, reason }: { label: string; pod: Pod; reason: string }) {
+function testBlocked(pod: Pod): string | undefined {
+  if (!pod.baseUrl) return 'Add the HCM endpoint first';
+  if (!pod.serviceAccount || !pod.secretSet) return 'Set the service account and its password first';
+  return undefined;
+}
+
+const PHASE: Record<ItemStatus, string> = {
+  Queued: 'Waiting its turn',
+  Running: 'Running on the pod',
+  Succeeded: 'Loaded',
+  Failed: 'Failed',
+  Cancelled: 'Cancelled',
+};
+
+/** The batch panel: one progress bar for the whole load, so lookups and
+ * mandatory fields read as one thing being fetched rather than several. */
+function LoadPanel({ pod, load }: { pod: Pod; load: Load }) {
+  const actions = useLoadActions(pod.id);
+  const run = useRun();
+  const running = !load.finished;
+  const elapsed = useElapsed(load.startedAt, running);
+  const held = spanSeconds(load.startedAt, load.finishedAt) ?? elapsed;
+  const failed = load.status === 'Failed';
+  // Some arrived and some did not: kept rows are still usable, so this is
+  // warned about rather than shown as a failure.
+  const partial = load.status === 'Completed with errors';
+  const current = load.items.find((i) => i.status === 'Running');
+  const retryable = load.items.some((i) => i.status === 'Failed' || i.status === 'Cancelled');
+  // With one report there is nothing to count, so the bar runs indeterminate.
+  const single = load.total <= 1;
+  const percent = load.total ? Math.round((load.done / load.total) * 100) : 0;
+
   return (
-    <div className="ref-tile">
-      <div className="ref-head">
-        <span className="ref-label">{label}</span>
+    <div
+      className={[
+        'ref-batch',
+        running ? 'is-running' : '',
+        single ? 'is-single' : '',
+        failed ? 'is-failed' : '',
+        partial ? 'is-partial' : '',
+        load.status === 'Succeeded' ? 'is-done' : '',
+      ]
+        .filter(Boolean)
+        .join(' ')}
+    >
+      <div className="ref-batch-head">
+        {running && <span className="ref-dot" aria-hidden="true" />}
+        <span className="ref-batch-title">
+          {running ? 'Loading reference data' : `Reference data ${load.status.toLowerCase()}`}
+        </span>
+        <span className="ref-batch-count">
+          {load.done} of {plural(load.total, 'report')} · {duration(held)}
+        </span>
       </div>
-      <div className="ref-meta">{pod.serviceAccount ? 'Not loaded yet' : 'Needs a service account'}</div>
-      <Button size="sm" variant="primary" blockedReason={reason}>
-        Load {label.toLowerCase()}
-      </Button>
+      <div
+        className="ref-batch-bar"
+        role="progressbar"
+        aria-valuenow={single ? undefined : load.done}
+        aria-valuemin={0}
+        aria-valuemax={load.total}
+        aria-label={`${load.done} of ${load.total} reports loaded`}
+      >
+        <div className="ref-batch-fill" style={{ width: `${single && running ? 100 : percent}%` }} />
+      </div>
+      <div className="ref-batch-note">
+        {load.error ||
+          (current
+            ? `Running ${current.reportName}. A report can take ten to fifteen minutes; you can leave this page.`
+            : running
+              ? 'Queued. The worker will pick this up in a moment.'
+              : `${plural(load.rows, 'row')} loaded by ${load.startedBy}.`)}
+      </div>
+      {(running || retryable) && (
+        <div className="ref-batch-actions">
+          {retryable && (
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() =>
+                quietly(
+                  run(
+                    () => actions.retry.mutateAsync(load.id),
+                    () => 'Retrying the reports that failed',
+                  ),
+                )
+              }
+            >
+              Retry the failed
+            </Button>
+          )}
+          {running && (
+            <Button
+              size="sm"
+              onClick={() =>
+                quietly(
+                  run(
+                    () => actions.cancel.mutateAsync(load.id),
+                    () => 'Stopped. A report already running will finish.',
+                  ),
+                )
+              }
+            >
+              Stop
+            </Button>
+          )}
+        </div>
+      )}
     </div>
+  );
+}
+
+/** One library report's tile: what this pod returned for it, and Load. */
+function ReferenceTiles({ pod }: { pod: Pod }) {
+  const reports = useReports();
+  const loaded = usePodReference(pod.id);
+  const latest = useLatestLoad(pod.id);
+  const [watching, setWatching] = useState<number | null>(null);
+  // Whichever batch is in hand: one just started here, or the one already
+  // running when the page was opened.
+  const id = watching ?? latest.data?.id ?? null;
+  const live = useLoad(pod.id, id);
+  const load = live.data ?? latest.data ?? null;
+  const actions = useLoadActions(pod.id);
+  const run = useRun();
+  const ready = pod.serviceAccount && pod.secretSet && pod.status === 'Connected';
+  const reason = !pod.canLoad
+    ? "You haven't been allowed to load from this pod"
+    : ready
+      ? undefined
+      : 'Set the service account and password, and Test, first';
+  const busy = Boolean(load && !load.finished);
+  // Every report fills a table of its own, so every one of them can be loaded.
+  const fillers = reports.data;
+  const started = (promise: Promise<Load>) =>
+    quietly(
+      run<Load>(
+        async () => {
+          const next = await promise;
+          setWatching(next.id);
+          return next;
+        },
+        (next) => `Loading ${plural(next.total, 'report')} from ${pod.name}`,
+      ),
+    );
+
+  if (!fillers?.length) {
+    return (
+      <div className="ref-tile">
+        <div className="ref-head">
+          <span className="ref-label">Reference data</span>
+        </div>
+        <div className="ref-meta">No reports in the Report Library yet</div>
+      </div>
+    );
+  }
+
+  // The batch's stamp, so tables fetched together can say they are in step.
+  const together = load?.status === 'Succeeded' ? load.id : null;
+  const inStep = (table: string) =>
+    together !== null && loaded.data?.find((r) => r.table === table)?.loadId === together;
+
+  return (
+    <>
+      <div className="ref-batch-actions ref-batch-start">
+        <Button
+          size="sm"
+          variant="primary"
+          blockedReason={reason}
+          disabled={busy}
+          onClick={() => started(actions.start.mutateAsync(undefined))}
+        >
+          {busy ? 'Loading…' : 'Load lookups and mandatory fields'}
+        </Button>
+      </div>
+      {load && <LoadPanel pod={pod} load={load} />}
+      {fillers.map((report) => {
+        const have = loaded.data?.find((r) => r.table === report.tableName);
+        const item = load?.items.find((i) => i.reportId === report.id);
+        const state = busy ? item?.status : undefined;
+        return (
+          <div
+            className={[
+              'ref-tile',
+              state === 'Running' ? 'is-running' : '',
+              state === 'Queued' ? 'is-waiting' : '',
+              item?.status === 'Failed' ? 'is-failed' : '',
+              !busy && inStep(report.tableName) ? 'is-fresh' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            key={report.id}
+          >
+            <div className="ref-head">
+              <span className="ref-label">{report.name}</span>
+              <span className="mono dim">{report.tableName}</span>
+            </div>
+            <div className="ref-meta">
+              {have
+                ? `${plural(have.rows, 'row')} · loaded by ${have.loadedBy} ${relTime(have.loadedAt)}`
+                : 'Not loaded yet'}
+            </div>
+            {item && (state || item.status === 'Failed') ? (
+              <div className={`ref-phase ${item.status === 'Failed' ? 'is-failed' : ''}`.trim()}>
+                {state === 'Running' && <span className="ref-dot" aria-hidden="true" />}
+                {item.error || PHASE[item.status]}
+              </div>
+            ) : (
+              inStep(report.tableName) && <span className="ref-insync">In step with this load</span>
+            )}
+            <Button
+              size="sm"
+              variant="primary"
+              blockedReason={reason}
+              disabled={busy}
+              aria-label={`Load ${report.name}`}
+              onClick={() => started(actions.start.mutateAsync([report.id]))}
+            >
+              {have ? 'Load again' : 'Load'}
+            </Button>
+          </div>
+        );
+      })}
+    </>
   );
 }
 
@@ -143,6 +406,7 @@ function PodCard({
 }) {
   const test = useTestPod();
   const run = useRun();
+  const [misc, setMisc] = useState(false);
   return (
     <article className="pod-card">
       <header className="pod-head">
@@ -157,12 +421,12 @@ function PodCard({
             <Button
               size="sm"
               disabled={test.isPending}
-              blockedReason={pod.baseUrl ? undefined : 'Add the HCM endpoint first'}
+              blockedReason={testBlocked(pod)}
               onClick={() =>
                 quietly(
                   run(
                     () => test.mutateAsync(pod.id),
-                    (p) => (p.status === 'Connected' ? `${p.name} answered` : `${p.name} did not answer`),
+                    (p) => `${p.name}: ${p.checkDetail}`,
                   ),
                 )
               }
@@ -188,7 +452,16 @@ function PodCard({
             </span>
           )}
           <span>{plural(pod.workspaceCount, 'workspace')}</span>
-          <span>{pod.checkedAt ? `Checked ${relTime(pod.checkedAt)}` : 'Never tested'}</span>
+          <span>
+            {pod.checkedAt
+              ? `Checked ${relTime(pod.checkedAt)}${pod.checkedBy ? ` by ${pod.checkedBy}` : ''}`
+              : 'Never tested'}
+          </span>
+        </div>
+      )}
+      {admin && pod.checkDetail && (
+        <div className="pod-check" role="status">
+          {pod.checkDetail}
         </div>
       )}
       {!pod.serviceAccount && (
@@ -199,17 +472,21 @@ function PodCard({
         </div>
       )}
       <div className="ref-grid">
-        <RefTile label="Lookups" pod={pod} reason={PHASE_4} />
-        <RefTile label="Mandatory fields" pod={pod} reason={PHASE_4} />
+        <ReferenceTiles pod={pod} />
         {admin && (
           <>
             <div className="ref-tile">
               <div className="ref-head">
                 <span className="ref-label">Miscellaneous setup</span>
               </div>
-              <div className="ref-meta">Action codes and status mapping are not set up yet</div>
-              <Button size="sm" variant="primary" blockedReason={PHASE_4}>
-                Miscellaneous setup
+              <div className="ref-meta">{pod.miscSummary || 'Not set up yet'}</div>
+              <Button
+                size="sm"
+                variant={pod.miscSetup ? 'default' : 'primary'}
+                aria-label="Miscellaneous setup"
+                onClick={() => setMisc(true)}
+              >
+                {pod.miscSetup ? 'Edit setup' : 'Miscellaneous setup'}
               </Button>
             </div>
             <div className="ref-tile">
@@ -224,6 +501,7 @@ function PodCard({
           </>
         )}
       </div>
+      {misc && <MiscSetupDialog pod={pod} onClose={() => setMisc(false)} />}
     </article>
   );
 }

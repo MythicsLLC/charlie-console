@@ -188,7 +188,7 @@ def update_user(
         )
     if not user.active:
         end_all_sessions(db, user.id)
-    directory.invalidate(user.id)
+    directory.changed(db, identity_db, user.id)
     audit.record(
         db, admin, "update", "user", user.id, before=before, after=_snapshot(user), request=request
     )
@@ -214,4 +214,4 @@ def delete_user(
     db.execute(delete(CustomerPod).where(CustomerPod.user_id == user.id))
     end_all_sessions(db, user.id)
     identity_db.delete(user)
-    directory.invalidate(user.id)
+    directory.changed(db, identity_db, user.id)

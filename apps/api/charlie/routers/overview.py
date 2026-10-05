@@ -1,10 +1,10 @@
 """The administrator's Overview: where things stand across every pod and workspace."""
 
 from fastapi import APIRouter
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 
 from charlie.auth.deps import AdminUser, Db
-from charlie.models import Pod, Rule, RuleStatus, Workspace, WorkspaceRule
+from charlie.models import Pod, PodSecret, Rule, RuleStatus, Run, Workspace, WorkspaceRule
 from charlie.schemas.core import OverviewOut
 
 router = APIRouter(prefix="/api/overview", tags=["overview"])
@@ -20,12 +20,19 @@ def overview(db: Db, admin: AdminUser) -> OverviewOut:
         workspaces=count(select(func.count()).select_from(Workspace)),
         pods=count(select(func.count()).select_from(Pod)),
         pods_without_credentials=count(
-            select(func.count()).select_from(Pod).where(Pod.service_account == "")
+            select(func.count())
+            .select_from(Pod)
+            .where(
+                or_(
+                    Pod.service_account == "",
+                    ~select(PodSecret.pod_id).where(PodSecret.pod_id == Pod.id).exists(),
+                )
+            )
         ),
         rules=count(select(func.count()).select_from(Rule)),
         rules_unused=count(select(func.count()).select_from(Rule).where(Rule.id.not_in(used))),
         rules_awaiting_approval=count(
             select(func.count()).select_from(Rule).where(Rule.status == RuleStatus.configured)
         ),
-        runs=0,  # validation runs arrive in Phase 3
+        runs=count(select(func.count()).select_from(Run)),
     )

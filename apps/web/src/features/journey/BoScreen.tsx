@@ -2,18 +2,19 @@
  * opens this in place of a component's steps. Three cards — Upload Customer
  * Data, Create DAT file, Push to cloud — then the components with progress. */
 
-import { Button, cx, EmptyNote, Panel, PanelHeader, Pill } from '@charlie/ui';
-import type { ReactNode } from 'react';
+import { Button, cx, EmptyNote, Panel, PanelHeader, Pill, StatePill } from '@charlie/ui';
+import { useState, type ReactNode } from 'react';
 
 import type { BusinessObject, Component, Module, Pod } from '../../api/core';
-import type { Journey } from '../../api/journey';
+import { downloadUrl, useGenerateDat, useLatestDat, type DatFile, type Journey } from '../../api/journey';
 import { cssVar, widthPct } from '../../lib/css';
 import { plural, relTime } from '../../lib/format';
+import { quietly, useRun } from '../../lib/useRun';
+import { useUploads } from '../../api/uploads';
+import { PushDialog } from './PushDialog';
+import { resultLine } from './pushText';
 import { factsFor, stateOf, treeOrder, workbookOf } from './model';
 import { progress } from './status';
-
-const PHASE_4_DAT = 'Building the business-object .dat arrives with the Oracle push (Phase 4)';
-const PHASE_4_PUSH = 'Pushing to the pod arrives with the Oracle integration (Phase 4)';
 
 function Card({
   icon,
@@ -50,7 +51,41 @@ function Card({
   );
 }
 
+/** Why Generate HDL can't run yet, or undefined when it can. */
+function generateBlocked(bo: BusinessObject, components: Component[], journey: Journey | undefined) {
+  const ok = (c: Component) => !!stateOf(journey, c.id)?.validatedAt;
+  const missing = components.filter((c) => c.mandatory && !ok(c)).map((c) => c.name);
+  if (missing.length) return `Validate the mandatory components first: ${missing.join(', ')}`;
+  if (!components.some(ok)) return `Validate a component of ${bo.name} first`;
+  return undefined;
+}
+
+function DatStatus({ dat }: { dat: DatFile }) {
+  return (
+    <>
+      <span className="mono">{dat.fileName}</span> · {plural(dat.components.length, 'component')} ·{' '}
+      {plural(dat.records, 'record')} · {Math.max(1, Math.round(dat.size / 1024))} KB · by {dat.createdBy}{' '}
+      {relTime(dat.createdAt)}
+      <div className="bo-dat-meta">
+        <span className="mono" title={`SHA-256 ${dat.sha256}`}>
+          sha256 {dat.sha256.slice(0, 12)}
+        </span>
+        {dat.outOfDate ? (
+          <Pill tone="warning" dot>
+            Out of date: {dat.staleComponents.join(', ')} changed
+          </Pill>
+        ) : (
+          <Pill tone="success" dot>
+            Current
+          </Pill>
+        )}
+      </div>
+    </>
+  );
+}
+
 export function BoScreen({
+  workspaceId,
   module,
   bo,
   components,
@@ -59,6 +94,7 @@ export function BoScreen({
   onUpload,
   onPickComponent,
 }: {
+  workspaceId: number;
   module: Module;
   bo: BusinessObject;
   components: Component[];
@@ -73,6 +109,14 @@ export function BoScreen({
   const mandatory = components.filter((c) => c.mandatory);
   const mandatoryDone = mandatory.filter((c) => stateOf(journey, c.id)?.validatedAt).length;
   const file = `${bo.name.replace(/\s+/g, '')}.dat`;
+  const latest = useLatestDat(workspaceId, bo.id);
+  const generate = useGenerateDat(workspaceId, bo.id);
+  const run = useRun();
+  const dat = latest.data ?? null;
+  const blocked = generateBlocked(bo, components, journey);
+  const pushes = useUploads(workspaceId, bo.id);
+  const lastPush = pushes.data?.[0];
+  const [pushing, setPushing] = useState(false);
 
   return (
     <div className="bo-screen">
@@ -127,9 +171,19 @@ export function BoScreen({
           tone="is-accent"
           featured
           corner={
-            <Button size="sm" blockedReason={validated ? PHASE_4_DAT : `Validate a component of ${bo.name} first`}>
-              Download HDL file
-            </Button>
+            dat ? (
+              <a
+                className="btn btn-sm"
+                href={downloadUrl(workspaceId, `/business-objects/${bo.id}/dat/${dat.id}/download`)}
+                download={dat.fileName}
+              >
+                Download HDL file
+              </a>
+            ) : (
+              <Button size="sm" blockedReason="Generate the file first">
+                Download HDL file
+              </Button>
+            )
           }
           title="Create DAT file"
           body={
@@ -138,27 +192,60 @@ export function BoScreen({
             </>
           }
           status={
-            <>
-              <span className="bo-meter">
-                <i style={widthPct(validated, components.length)} />
-              </span>
-              {validated} of {plural(components.length, 'component')} validated
-            </>
+            dat ? (
+              <DatStatus dat={dat} />
+            ) : (
+              <>
+                <span className="bo-meter">
+                  <i style={widthPct(validated, components.length)} />
+                </span>
+                {validated} of {plural(components.length, 'component')} validated
+              </>
+            )
           }
           actions={
-            <Button variant="primary" blockedReason={PHASE_4_DAT}>
-              Generate HDL
+            <Button
+              variant="primary"
+              blockedReason={blocked}
+              disabled={generate.isPending}
+              onClick={() =>
+                quietly(
+                  run(
+                    () => generate.mutateAsync(),
+                    (d) => `Generated ${d.fileName}`,
+                  ),
+                )
+              }
+            >
+              {generate.isPending ? 'Generating…' : dat ? 'Generate again' : 'Generate HDL'}
             </Button>
           }
         />
         <Card
           icon="☁"
           title="Push to cloud"
-          body={`Nothing pushed to ${pod?.name ?? 'the pod'} yet. Create a DAT file first.`}
-          status={<Pill>Not pushed</Pill>}
-          actions={<Button blockedReason={PHASE_4_PUSH}>Open Upload to Cloud</Button>}
+          body={
+            lastPush
+              ? `Last push to ${lastPush.podName}: ${resultLine(lastPush)}.`
+              : `Nothing pushed to ${pod?.name ?? 'the pod'} yet. Create a DAT file first.`
+          }
+          status={
+            lastPush ? (
+              <>
+                <StatePill label={lastPush.status} /> <span className="mono">{lastPush.fileName}</span> · by{' '}
+                {lastPush.startedBy} {relTime(lastPush.startedAt)}
+              </>
+            ) : (
+              <Pill>Not pushed</Pill>
+            )
+          }
+          actions={<Button onClick={() => setPushing(true)}>Open Upload to Cloud</Button>}
         />
       </section>
+
+      {pushing && (
+        <PushDialog workspaceId={workspaceId} bo={bo} pod={pod} dat={dat} onClose={() => setPushing(false)} />
+      )}
 
       <Panel className="bo-comps">
         <PanelHeader title="Components" intro="Open one to see its steps." />

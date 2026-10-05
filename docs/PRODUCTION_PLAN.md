@@ -148,9 +148,9 @@ simulated.
 | `customer_workbooks` | workspace_id, business_object_id, file_key, sheet map, uploaded_by, uploaded_at |
 | `rules` | id, name, component_id / generic, sql, mode (`build`/`describe`/`sql`), state, author_id, approved_by, rejection_note |
 | `workspace_rules` | workspace_id, rule_id, active |
-| `reports` | id, name, catalog_path, category (`validation`/`lookup`/`mandatory`), params (jsonb), columns (jsonb) |
+| `reports` | id, name, catalog_path, category (`validation`/`lookup`/`mandatory`), table_name (the table it fills, and the name rules read it by), params (jsonb), columns (jsonb — the shape its last run returned) |
 | `report_mappings` | workspace_id, component_id, report_id, edges (jsonb) |
-| `pod_reference_data` | pod_id, kind (`lookups`/`mandatory`), payload (jsonb), loaded_at |
+| `pod_reference_data` | pod_id, table_name, report_id, columns (jsonb), rows (jsonb), row_count, loaded_by, loaded_at |
 | `pod_misc_setup` | pod_id, action codes, status mapping (jsonb) |
 | `runs` / `run_results` | per-rule findings, record counts, status |
 | `dat_files` | workspace_id, business_object_id, components, file_key, checksum, created_by |

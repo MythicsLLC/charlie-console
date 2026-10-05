@@ -26,9 +26,12 @@ class DevUser(ApiModel):
 
 
 class AuthConfig(ApiModel):
-    mode: Literal["dev", "oidc"]
+    mode: Literal["dev", "oidc", "clerk"]
     # Only filled in dev mode: the seeded accounts the login page offers.
     dev_users: list[DevUser] = Field(default_factory=list)
+    # Only in clerk mode: the instance the API trusts. The web app checks it
+    # matches the key it was built with.
+    clerk_publishable_key: str | None = None
 
 
 class DevLogin(ApiModel):

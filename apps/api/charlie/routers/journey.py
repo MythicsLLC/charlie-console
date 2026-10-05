@@ -26,6 +26,7 @@ from charlie.models import (
     Workspace,
     WorkspaceRule,
 )
+from charlie.models.base import utcnow
 from charlie.schemas.journey import (
     AttachedRule,
     AttachRules,
@@ -41,7 +42,7 @@ from charlie.schemas.journey import (
     TransformOut,
     WorkbookOut,
 )
-from charlie.services import audit, files, workbook
+from charlie.services import audit, customer_data, files, workbook
 from charlie.services import transform as tx
 from charlie.services.access import require_workspace
 
@@ -154,6 +155,7 @@ def _workbook_out(book: CustomerWorkbook) -> WorkbookOut:
         sheets=[SheetOut.model_validate(s) for s in book.sheets],
         uploaded_by=book.uploaded_by,
         uploaded_at=book.created_at,
+        status=book.status,
     )
 
 
@@ -204,6 +206,9 @@ def journey(workspace_id: int, db: Db, user: StaffUser) -> JourneyOut:
                 transformed_by=p.transformed_by if p else "",
                 transformed_rows=p.transformed_rows if p else 0,
                 transform_notes=list(p.transform_notes) if p else [],
+                landed_rows=p.landed_rows if p else 0,
+                landed_at=p.landed_at if p else None,
+                land_notes=[str(n) for n in (p.land_notes if p else [])],
                 oracle_fetched_at=p.oracle_fetched_at if p else None,
                 validated_at=p.validated_at if p else None,
                 dat_reviewed_by=p.dat_reviewed_by if p else "",
@@ -259,6 +264,7 @@ def _clear_transform(row: ComponentProgress) -> None:
     row.transformed_key, row.transformed_rows, row.transformed_by = "", 0, ""
     row.transformed_at, row.transform_notes = None, []
     # Later steps were confirmed against data that no longer exists.
+    row.validated_at = None
     row.dat_reviewed_at, row.dat_reviewed_by = None, ""
 
 
@@ -341,24 +347,28 @@ def upload_workbook(
         )
         .values(current=False)
     )
-    db.add(
-        CustomerWorkbook(
-            workspace_id=workspace.id,
-            business_object_id=bo.id,
-            file_name=name,
-            file_key=stored.key,
-            size=stored.size,
-            sha256=stored.sha256,
-            sheets=[s.as_json() for s in sheets],
-            uploaded_by=user.username,
-        )
+    book = CustomerWorkbook(
+        workspace_id=workspace.id,
+        business_object_id=bo.id,
+        file_name=name,
+        file_key=stored.key,
+        size=stored.size,
+        sha256=stored.sha256,
+        sheets=[s.as_json() for s in sheets],
+        uploaded_by=user.username,
     )
-    # A new workbook means every transformed file in the BO is out of date.
+    customer_data.enqueue(book, utcnow())
+    db.add(book)
+    # A new workbook means every transformed file in the BO is out of date,
+    # and so is everything the previous one landed.
+    landed = [c.id for c in bo.components if c.id in in_workspace]
     for component in bo.components:
         if component.id in in_workspace:
             existing = db.get(ComponentProgress, (workspace.id, component.id))
             if existing is not None:
                 _clear_transform(existing)
+    db.flush()  # the progress rows exist before their landing is cleared
+    customer_data.clear_landing(db, workspace.id, landed)
     audit.record(
         db,
         user,
@@ -410,8 +420,13 @@ def run_transform(
     if not attrs:
         raise HTTPException(status.HTTP_409_CONFLICT, f"{component.name} has no attributes to load")
     row = _progress(db, workspace.id, component.id)
-    content = workbook.read_sheet(files.path_of(book.file_key).read_bytes(), sheet["name"])
+    # The landed raw rows. A second transform, run after the first overwrote
+    # them with mapped values, falls back to the stored workbook.
+    content = customer_data.raw_sheet(db, workspace.id, component)
+    if content is None:
+        content = workbook.read_sheet(files.path_of(book.file_key).read_bytes(), sheet["name"])
     result = tx.transform(component.name, attrs, content, list(row.source_keys))
+    customer_data.write_mapped(db, workspace.id, component, result)
 
     files.delete(row.transformed_key)
     stored = files.save_bytes(
@@ -420,6 +435,7 @@ def run_transform(
     row.transformed_key, row.transformed_rows = stored.key, len(result.rows)
     row.transformed_by, row.transformed_at = user.username, datetime.now(UTC)
     row.transform_notes = result.notes
+    row.validated_at = None  # validated rows were the old ones
     row.dat_reviewed_at, row.dat_reviewed_by = None, ""
     audit.record(
         db,
