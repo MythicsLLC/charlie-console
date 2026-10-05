@@ -65,9 +65,7 @@ customer_data_rows = Table(
     AppBase.metadata,
     Column("id", Integer, primary_key=True),
     Column("workspace_id", ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False),
-    Column(
-        "component_id", ForeignKey("catalog_components.id", ondelete="CASCADE"), nullable=False
-    ),
+    Column("component_id", ForeignKey("catalog_components.id", ondelete="CASCADE"), nullable=False),
     Column(
         "workbook_id",
         ForeignKey("customer_workbooks.id", ondelete="CASCADE"),

@@ -150,9 +150,7 @@ def test_a_row_round_trips_every_fusion_type(app_db: Session, seeded: None) -> N
     assert row.attribute_blob1 == bytes([0, 1])
 
 
-def test_slots_are_assigned_from_the_bank_matching_the_type(
-    app_db: Session, seeded: None
-) -> None:
+def test_slots_are_assigned_from_the_bank_matching_the_type(app_db: Session, seeded: None) -> None:
     component = _component_named(app_db, "PersonName")
     slots = customer_data.ensure_slots(app_db, component.id)
     attrs = app_db.scalars(
@@ -211,9 +209,7 @@ def test_an_unknown_data_type_lands_in_the_varchar_bank(app_db: Session, seeded:
             ComponentAttribute(
                 component_id=component.id, name="Odd", position=200, data_type="XMLTYPE"
             ),
-            ComponentAttribute(
-                component_id=component.id, name="Blank", position=201, data_type=""
-            ),
+            ComponentAttribute(component_id=component.id, name="Blank", position=201, data_type=""),
         ]
     )
     app_db.flush()
