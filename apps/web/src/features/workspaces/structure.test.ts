@@ -10,6 +10,8 @@ const c = (id: number, name: string) => ({
   parentId: null,
   workspaceCount: 0,
   ruleCount: 0,
+  attributeCount: 0,
+  template: null,
 });
 const CATALOG: Module[] = [
   {

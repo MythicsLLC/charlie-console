@@ -56,6 +56,13 @@ export interface PodInput {
   serviceAccount: string;
 }
 
+/** The golden template a component's attributes came from. */
+export interface TemplateSummary {
+  fileName: string;
+  attributeCount: number;
+  uploadedAt: string;
+}
+
 export interface Component {
   id: number;
   name: string;
@@ -63,6 +70,20 @@ export interface Component {
   parentId: number | null;
   workspaceCount: number;
   ruleCount: number;
+  attributeCount: number;
+  template: TemplateSummary | null;
+}
+
+/** What uploading a golden template did, including the attributes it changed. */
+export interface TemplateSaved {
+  componentId: number;
+  fileName: string;
+  attributeCount: number;
+  recordCount: number;
+  uploadedBy: string;
+  uploadedAt: string;
+  added: string[];
+  removed: string[];
 }
 
 export interface BusinessObject {
@@ -236,6 +257,14 @@ export const useClearPodSecret = () =>
 // ---------------------------------------------------------------- catalog
 const catalogChanged = [keys.catalog];
 const tree = (path: string, method: string, body?: unknown) => api<Module[]>(path, { method, body });
+
+/** Upload a component's golden .dat; its attributes become the catalog's. */
+export const useUploadTemplate = () =>
+  useChange(({ componentId, file }: { componentId: number; file: File }) => {
+    const body = new FormData();
+    body.append('file', file);
+    return api<TemplateSaved>(`/api/catalog/components/${componentId}/template`, { method: 'PUT', body });
+  }, catalogChanged);
 
 export const useCatalogChange = () =>
   useChange(

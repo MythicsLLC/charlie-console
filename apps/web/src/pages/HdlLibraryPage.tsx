@@ -5,12 +5,17 @@
 import { Button, ConfirmModal, cx, EmptyNote, IconButton, Modal, PageHeader, Pill, Switch } from '@charlie/ui';
 import { useRef, useState, type DragEvent, type FormEvent } from 'react';
 
-import { useCatalog, useCatalogChange, type BusinessObject, type Component, type Module } from '../api/core';
-import { plural } from '../lib/format';
+import {
+  useCatalog,
+  useCatalogChange,
+  useUploadTemplate,
+  type BusinessObject,
+  type Component,
+  type Module,
+} from '../api/core';
+import { plural, relTime } from '../lib/format';
 import { PageState } from '../lib/Loading';
 import { quietly, useRun } from '../lib/useRun';
-
-const TEMPLATES_LATER = 'Golden template files arrive with component attributes (Phase 2)';
 
 // ------------------------------------------------------------------ dialogs
 type Edit =
@@ -20,6 +25,73 @@ type Edit =
 
 type Removal =
   { kind: 'module'; module: Module } | { kind: 'bo'; bo: BusinessObject } | { kind: 'component'; component: Component };
+
+function TemplateModal({ component, onClose }: { component: Component; onClose: () => void }) {
+  const upload = useUploadTemplate();
+  const run = useRun();
+  const [file, setFile] = useState<File | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const replacing = component.template !== null;
+
+  function save() {
+    if (!file) return;
+    quietly(
+      run(
+        () => upload.mutateAsync({ componentId: component.id, file }),
+        // Attributes missing from the file are deleted, so say what changed
+        // rather than only how many there now are.
+        (saved) => {
+          const changed = [
+            saved.added.length ? `${saved.added.length} new` : '',
+            saved.removed.length ? `${saved.removed.length} removed` : '',
+          ].filter(Boolean);
+          const detail = changed.length ? ` (${changed.join(', ')})` : '';
+          return `${component.name}: ${plural(saved.attributeCount, 'attribute')}${detail}.`;
+        },
+      ).then(onClose),
+    );
+  }
+
+  return (
+    <Modal
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={`Upload .dat template — ${component.name}`}
+      foot={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" onClick={save} disabled={!file || upload.isPending}>
+            {replacing ? 'Replace template' : 'Save template'}
+          </Button>
+        </>
+      }
+    >
+      <p className="pick-intro">
+        Its attributes become the golden template for <b>{component.name}</b>. A whole business-object file works too.
+      </p>
+      <div className="excel-strip">
+        <span className="excel-icon" aria-hidden="true">
+          &#128196;
+        </span>
+        <div>
+          <b>.dat file</b>
+          <div className="dim">{file ? <span className="mono">{file.name}</span> : 'No file selected'}</div>
+        </div>
+        <Button size="sm" className="push-right" onClick={() => picker.current?.click()}>
+          Choose file
+        </Button>
+      </div>
+      <input
+        ref={picker}
+        type="file"
+        accept=".dat,text/plain"
+        hidden
+        aria-label={`Choose a .dat template for ${component.name}`}
+        onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+      />
+    </Modal>
+  );
+}
 
 function EntityModal({ edit, onClose }: { edit: Edit; onClose: () => void }) {
   const change = useCatalogChange();
@@ -171,6 +243,7 @@ export function HdlLibraryPage() {
   const [filter, setFilter] = useState('');
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
   const [edit, setEdit] = useState<Edit | null>(null);
+  const [template, setTemplate] = useState<Component | null>(null);
   const [removal, setRemoval] = useState<Removal | null>(null);
   const drag = useRef<DragItem | null>(null);
   const [dropMark, setDropMark] = useState<{ key: string; zone: Zone | 'out' } | null>(null);
@@ -248,11 +321,22 @@ export function HdlLibraryPage() {
     </span>
   );
 
-  function templateLine() {
+  function templateLine(c: Component) {
+    if (!c.template) {
+      return (
+        <>
+          <span className="template-dot" />
+          <span className="dim">No template yet</span>
+        </>
+      );
+    }
     return (
       <>
-        <span className="template-dot" />
-        <span className="dim">No template yet</span>
+        <span className="template-dot is-set" />
+        <span className="dim">
+          <span className="mono">{c.template.fileName}</span> · {plural(c.template.attributeCount, 'attribute')} ·{' '}
+          {relTime(c.template.uploadedAt)}
+        </span>
       </>
     );
   }
@@ -295,13 +379,13 @@ export function HdlLibraryPage() {
           </div>
         </div>
         <div className="catalog-subrow-body">
-          <div className="catalog-subrow-meta">{templateLine()}</div>
+          <div className="catalog-subrow-meta">{templateLine(c)}</div>
           <div className={cx('catalog-card-usage', !usage(c) && 'dim')}>
             {usage(c) ? `Used in ${usage(c)}` : 'Not used anywhere yet'}
           </div>
           <div className="catalog-subrow-actions">
-            <Button size="sm" variant="tint" blockedReason={TEMPLATES_LATER}>
-              + Add Template File
+            <Button size="sm" variant="tint" onClick={() => setTemplate(c)}>
+              {c.template ? 'Replace Template File' : '+ Add Template File'}
             </Button>
             <Button size="sm" onClick={() => setEdit({ kind: 'component', bo, parentId: c.id })}>
               + Add Component
@@ -360,13 +444,13 @@ export function HdlLibraryPage() {
             </IconButton>
           </div>
         </div>
-        <div className="catalog-card-template">{templateLine()}</div>
+        <div className="catalog-card-template">{templateLine(c)}</div>
         <div className={cx('catalog-card-usage', !usage(c) && 'dim')}>
           {usage(c) ? `Used in ${usage(c)}` : 'Not used anywhere yet'}
         </div>
         <div className="catalog-card-foot">
-          <Button size="sm" variant="tint" blockedReason={TEMPLATES_LATER}>
-            + Add Template File
+          <Button size="sm" variant="tint" onClick={() => setTemplate(c)}>
+            {c.template ? 'Replace Template File' : '+ Add Template File'}
           </Button>
         </div>
         <Button
@@ -549,6 +633,7 @@ export function HdlLibraryPage() {
       )}
 
       {edit && <EntityModal edit={edit} onClose={() => setEdit(null)} />}
+      {template && <TemplateModal component={template} onClose={() => setTemplate(null)} />}
       {removal && (
         <ConfirmModal
           open
