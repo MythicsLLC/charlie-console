@@ -110,6 +110,7 @@ export function WorkspaceDetailPage() {
                 workspaceId,
                 state: stateOf(journey.data, picked.component.id),
                 workbookFile: workbookOf(journey.data, picked.bo.id)?.fileName ?? null,
+                workbookStatus: workbookOf(journey.data, picked.bo.id)?.status ?? '',
                 me,
                 onUpload: () => setUploadFor(picked.bo.id),
               }}

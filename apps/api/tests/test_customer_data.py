@@ -339,24 +339,35 @@ def test_the_worker_lands_a_tab_into_the_varchar_banks(
     assert progress.landed_at is not None
 
 
-def test_a_blank_header_cell_does_not_shift_the_columns(
+def test_a_blank_header_cell_survives_the_round_trip(
     login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
 ) -> None:
-    """read_shapes drops blank headers and read_sheet keeps them, so landing
-    must use read_sheet's own header list, not sheets[].columns."""
+    """A column with no header cannot be named, so it takes no slot. What
+    matters is that landing and raw_sheet agree: read_shapes drops blank
+    headers and read_sheet keeps them, and pairing values with the wrong
+    header is the bug this pins."""
     _upload(
         ctx,
         login("user"),
-        {"PersonName": [["LegislationCode", "", "LastName"], ["US", "", "Smith"]]},
+        {"PersonName": [["LegislationCode", "", "LastName"], ["US", "ignored", "Smith"]]},
     )
-    customer_data.land_one(maker)
+    while customer_data.land_one(maker):
+        pass
     component = _component_named(app_db, "PersonName")
     row = app_db.execute(
         select(customer_data_rows).where(customer_data_rows.c.component_id == component.id)
     ).one()
-    # The third column is attribute3, not attribute2: positions follow the tab.
     assert row.attribute1 == "US"
-    assert row.attribute3 == "Smith"
+    assert row.attribute2 == "Smith"  # the unnamed column took no slot
+    assert row.attribute3 is None
+
+    # And the read side pairs each header with its own value.
+    sheet = customer_data.raw_sheet(app_db, ctx.workspace["id"], component)
+    assert sheet is not None
+    assert list(zip(sheet.headers, sheet.rows[0], strict=True)) == [
+        ("LegislationCode", "US"),
+        ("LastName", "Smith"),
+    ]
 
 
 def test_a_cell_longer_than_the_bank_is_shortened_not_rejected(
@@ -576,3 +587,32 @@ def test_the_journey_reports_what_landed(
     missing = state_of(journey, ctx.assignment)
     assert missing["landedRows"] == 0
     assert any("no tab named Assignment" in n for n in missing["landNotes"])
+
+
+def test_a_re_upload_clears_the_previous_landing_at_once(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    """Between a re-upload and the worker reaching that tab, the old
+    workbook's rows must not be readable and its count must not be shown:
+    a validate run in that window would otherwise check superseded data and
+    report it as current."""
+    analyst = login("user")
+    _upload(ctx, analyst, {"PersonName": [["LastName"], ["Old"]]}, "a.xlsx")
+    while customer_data.land_one(maker):
+        pass
+    component = _component_named(app_db, "PersonName")
+
+    _upload(ctx, analyst, {"PersonName": [["LastName"], ["New"]]}, "b.xlsx")
+    app_db.expire_all()
+
+    # Before the worker runs at all:
+    assert app_db.scalar(select(func.count()).select_from(customer_data_rows)) == 0
+    progress = app_db.get(ComponentProgress, (ctx.workspace["id"], component.id))
+    assert progress is not None
+    assert progress.landed_rows == 0
+    assert progress.landed_at is None
+    assert progress.landed_workbook_id is None
+    assert progress.land_notes == []
+
+    journey = analyst.get(f"{ctx.base}/journey").json()
+    assert state_of(journey, ctx.person)["landedRows"] == 0

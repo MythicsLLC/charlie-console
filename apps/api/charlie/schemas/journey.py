@@ -43,7 +43,7 @@ class ComponentState(ApiModel):
     transform_notes: list[str]
     landed_rows: int = 0
     landed_at: datetime | None = None
-    land_notes: list[str] = []
+    land_notes: list[str] = Field(default_factory=list)
     oracle_fetched_at: datetime | None
     validated_at: datetime | None
     dat_reviewed_by: str

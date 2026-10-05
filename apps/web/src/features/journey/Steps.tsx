@@ -31,6 +31,7 @@ export interface StepProps {
   component: Component;
   state: ComponentState | undefined;
   workbookFile: string | null;
+  workbookStatus: string;
   me: Me;
   onUpload: () => void;
   goStep: (step: number) => void;
@@ -40,11 +41,21 @@ export interface StepProps {
 const PHASE_4_ORACLE = 'Fetching from Oracle arrives with the Oracle integration (Phase 4)';
 
 // ------------------------------------------------------------ Customer Data
-export function CustomerDataStep({ state, workbookFile, onUpload, workspaceId, bo, component }: StepProps) {
+export function CustomerDataStep({
+  state,
+  workbookFile,
+  workbookStatus,
+  onUpload,
+  workspaceId,
+  bo,
+  component,
+}: StepProps) {
   const sheet = state?.sheet;
   // The rows land on the worker, a tab at a time, so a freshly uploaded
-  // workbook has a file but no landing yet.
-  const landing = Boolean(workbookFile) && !state?.landedAt;
+  // workbook has a file but no landing yet. A workbook the worker gave up on
+  // says so: without this it would read as loading for ever.
+  const failed = workbookStatus === 'Failed';
+  const landing = Boolean(workbookFile) && !state?.landedAt && !failed;
   return (
     <div className="panel-pad">
       <div className="excel-strip">
@@ -58,7 +69,11 @@ export function CustomerDataStep({ state, workbookFile, onUpload, workspaceId, b
           </div>
           {workbookFile && (
             <div className="dim">
-              {landing ? 'Loading the records…' : `${plural(state?.landedRows ?? 0, 'record')} loaded`}
+              {failed
+                ? 'The records could not be loaded. Upload the workbook again.'
+                : landing
+                  ? 'Loading the records…'
+                  : `${plural(state?.landedRows ?? 0, 'record')} loaded`}
             </div>
           )}
         </div>

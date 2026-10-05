@@ -359,12 +359,16 @@ def upload_workbook(
     )
     customer_data.enqueue(book, utcnow())
     db.add(book)
-    # A new workbook means every transformed file in the BO is out of date.
+    # A new workbook means every transformed file in the BO is out of date,
+    # and so is everything the previous one landed.
+    landed = [c.id for c in bo.components if c.id in in_workspace]
     for component in bo.components:
         if component.id in in_workspace:
             existing = db.get(ComponentProgress, (workspace.id, component.id))
             if existing is not None:
                 _clear_transform(existing)
+    db.flush()  # the progress rows exist before their landing is cleared
+    customer_data.clear_landing(db, workspace.id, landed)
     audit.record(
         db,
         user,

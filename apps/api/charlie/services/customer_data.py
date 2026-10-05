@@ -150,13 +150,17 @@ def land_tab(db: Session, book: CustomerWorkbook, component: CatalogComponent) -
     )
     name = str(sheet["name"])
     data = workbook.read_sheet(files.path_of(book.file_key).read_bytes(), name)
-    # read_shapes drops blank header cells and read_sheet keeps them, so the
-    # positions here follow read_sheet's own header list, never sheets[].columns.
+    # read_sheet keeps blank header cells and read_shapes drops them. A column
+    # with no header cannot be named, so transform could never match it and it
+    # takes no slot: slots follow the named columns, in order, which is the
+    # list raw_sheet reads back from sheets[].columns. The two must agree, or
+    # every header after a gap is paired with the wrong value.
+    named = [i for i, header in enumerate(data.headers) if header]
     notes: list[str] = []
     long_cells = 0
     payload: list[dict[str, Any]] = []
     moment = utcnow()
-    width = min(len(data.headers), banks.BANKS["VARCHAR"].count)
+    keep = named[: banks.BANKS["VARCHAR"].count]
     for index, raw in enumerate(data.rows, start=1):
         record: dict[str, Any] = {
             "workspace_id": book.workspace_id,
@@ -167,7 +171,8 @@ def land_tab(db: Session, book: CustomerWorkbook, component: CatalogComponent) -
             "stage": RAW,
             "loaded_at": moment,
         }
-        for position, value in enumerate(raw[:width], start=1):
+        for position, at in enumerate(keep, start=1):
+            value = raw[at] if at < len(raw) else None
             text, _ = transform.format_value(value, "VARCHAR")
             if len(text) > banks.VARCHAR_LIMIT:
                 long_cells += 1
@@ -182,7 +187,7 @@ def land_tab(db: Session, book: CustomerWorkbook, component: CatalogComponent) -
             f"{long_cells} value{'' if long_cells == 1 else 's'} were longer than "
             f"{banks.VARCHAR_LIMIT} characters and were shortened."
         )
-    if len(data.headers) > banks.BANKS["VARCHAR"].count:
+    if len(named) > banks.BANKS["VARCHAR"].count:
         notes.append(
             f"Only the first {banks.BANKS['VARCHAR'].count} columns of this tab were landed."
         )
@@ -359,3 +364,29 @@ def mapped_rows(
         for row in found
     ]
     return [a.name for a in attributes], rows
+
+
+def clear_landing(db: Session, workspace_id: int, component_ids: list[int]) -> None:
+    """Forget what a previous workbook landed for these components, rows and
+    all. Called when a new workbook is uploaded: until the worker reaches a
+    tab, the rows still in the table belong to the workbook that was just
+    superseded, and a validate run would check them and report them as
+    current."""
+    if not component_ids:
+        return
+    db.execute(
+        delete(customer_data_rows).where(
+            customer_data_rows.c.workspace_id == workspace_id,
+            customer_data_rows.c.component_id.in_(component_ids),
+        )
+    )
+    for progress in db.scalars(
+        select(ComponentProgress).where(
+            ComponentProgress.workspace_id == workspace_id,
+            ComponentProgress.component_id.in_(component_ids),
+        )
+    ).all():
+        progress.landed_workbook_id = None
+        progress.landed_rows = 0
+        progress.landed_at = None
+        progress.land_notes = []
