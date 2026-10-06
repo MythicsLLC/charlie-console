@@ -2,7 +2,12 @@
 
 import hashlib
 
+import pytest
+from fastapi import HTTPException
+
 from charlie.services.dat import Part, build, ordered
+from charlie.services.transform import Attr, DatShape, dat_shape, transform
+from charlie.services.workbook import SheetData
 
 
 def part(cid: int, name: str, parent: int | None = None, position: int = 0, rows: int = 1) -> Part:
@@ -68,3 +73,52 @@ def test_the_checksum_is_of_the_stored_bytes() -> None:
 def test_a_catalog_cycle_keeps_every_component() -> None:
     parts = [part(1, "A", parent=2, position=1), part(2, "B", parent=1, position=0)]
     assert sorted(names(ordered(parts))) == ["A", "B"]
+
+
+# ------------------------------------------------- the entity and the action
+# METADATA|<entity>|<attrs…> and <action>|<values…>: the two fields of an HDL
+# block that are not attributes. Both come from reserved source-key entries.
+def test_the_shape_defaults_to_the_component_and_merge() -> None:
+    shape = dat_shape("Worker", [])
+    assert (shape.entity, shape.action) == ("Worker", "MERGE")
+
+
+def test_the_metadata_entry_sets_the_action() -> None:
+    assert dat_shape("Worker", [{"key": "METADATA", "value": "DELETE"}]).action == "DELETE"
+
+
+def test_the_metadata_entry_keeps_resolving_the_merge_token() -> None:
+    """Workspaces mapped {METADATA} = {MERGE} before it did anything."""
+    assert dat_shape("Worker", [{"key": "METADATA", "value": "{MERGE}"}]).action == "MERGE"
+
+
+def test_the_component_entry_sets_the_entity() -> None:
+    keys = [{"key": "Worker", "value": "ContingentWorker"}]
+    assert dat_shape("Worker", keys).entity == "ContingentWorker"
+
+
+def test_a_blank_value_falls_back_to_the_default() -> None:
+    keys = [{"key": "METADATA", "value": "  "}, {"key": "Worker", "value": ""}]
+    shape = dat_shape("Worker", keys)
+    assert (shape.entity, shape.action) == ("Worker", "MERGE")
+
+
+def test_a_delimiter_in_either_value_is_refused() -> None:
+    for keys in ([{"key": "METADATA", "value": "MERGE|X"}], [{"key": "Worker", "value": "A|B"}]):
+        with pytest.raises(HTTPException) as err:
+            dat_shape("Worker", keys)
+        assert err.value.status_code == 400
+
+
+def test_the_block_uses_the_chosen_entity_and_action() -> None:
+    chosen = DatShape(entity="ContingentWorker", action="DELETE")
+    built = build([Part(1, "Worker", None, 0, ["Id"], [["1"], ["2"]], chosen)])
+    assert built.text == "METADATA|ContingentWorker|Id\nDELETE|1\nDELETE|2\n"
+
+
+def test_the_entity_entry_does_not_fill_an_attribute_of_the_same_name() -> None:
+    """Department the entity is not Department the attribute."""
+    attrs = [Attr("Department", "VARCHAR", False), Attr("Name", "VARCHAR", False)]
+    sheet = SheetData(headers=["Department", "Name"], rows=[["Sales", "HQ"]])
+    keys = [{"key": "Department", "value": "DeptTree"}]
+    assert transform("Department", attrs, sheet, keys).rows == [["Sales", "HQ"]]

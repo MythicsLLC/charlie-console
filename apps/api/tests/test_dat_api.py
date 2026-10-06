@@ -175,3 +175,20 @@ def test_a_file_from_another_business_object_is_not_served(
     dat: dict[str, Any] = analyst.send("POST", space.dat).json()
     elsewhere = space.dat.replace(f"/business-objects/{space.worker}/", "/business-objects/999999/")
     assert analyst.client.get(f"{elsewhere}/{dat['id']}/download").status_code == 404
+
+
+def test_the_generated_dat_uses_each_components_chosen_entity_and_action(
+    login: Callable[[str], Api], space: Space
+) -> None:
+    analyst = login("user")
+    keys = [
+        {"key": "METADATA", "value": "DELETE"},
+        {"key": "PersonName", "value": "ContingentName"},
+    ]
+    analyst.send("PATCH", f"{space.base}/components/{space.person}/progress", {"sourceKeys": keys})
+    validated(analyst, space)
+    dat: dict[str, Any] = analyst.send("POST", space.dat).json()
+
+    got = analyst.client.get(f"{space.dat}/{dat['id']}/download")
+    assert got.content.startswith(b"METADATA|ContingentName|")
+    assert b"DELETE|" in got.content and b"MERGE|" not in got.content

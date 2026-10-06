@@ -23,7 +23,7 @@ from typing import Any
 
 from openpyxl import Workbook
 
-from charlie.services.workbook import SheetData, normalize
+from charlie.services.workbook import SheetData, bad, normalize
 
 TOKEN = re.compile(r"\{([^{}]+)\}")
 # The last three read a date that arrived carrying a time: an Excel date
@@ -153,7 +153,14 @@ def transform(
     source_keys: list[dict[str, str]],
 ) -> Result:
     column = {normalize(h): i for i, h in enumerate(sheet.headers) if h}
-    templates = {normalize(k["key"]): k["value"] for k in source_keys if k.get("key") != "METADATA"}
+    # METADATA and the component's own name address the block itself
+    # (see DatShape), so neither fills an attribute of that name.
+    reserved = {"metadata", normalize(component)}
+    templates = {
+        normalize(k["key"]): k["value"]
+        for k in source_keys
+        if normalize(k.get("key", "")) not in reserved
+    }
     notes: list[str] = []
 
     for attr in attributes:
@@ -213,9 +220,44 @@ def escape(value: str) -> str:
     return value.replace("\\", "\\\\").replace("|", "\\|")
 
 
-def dat_lines(component: str, headers: list[str], rows: list[list[str]]) -> list[str]:
-    lines = [f"METADATA|{component}|{'|'.join(headers)}"]
-    lines.extend("MERGE|" + "|".join(escape(v) for v in row) for row in rows)
+@dataclass(frozen=True)
+class DatShape:
+    """The two fields of an HDL block that are not attributes: the entity in
+    METADATA|<entity>|<attrs…> and the action starting each <action>|<values…>
+    line. Both are chosen in the Source Keys editor under reserved names — the
+    component's own name for the entity, METADATA for the action — and both
+    fall back to what HDL loads by default."""
+
+    entity: str
+    action: str
+
+
+def dat_shape(component: str, source_keys: list[dict[str, str]]) -> DatShape:
+    chosen = {normalize(k.get("key", "")): k.get("value", "") for k in source_keys}
+
+    def resolve(key: str, default: str) -> str:
+        # Through fill_template so {Worker} and {MERGE} keep meaning what they
+        # mean everywhere else in the editor; there is no row to read, so an
+        # attribute token resolves empty and falls back.
+        value = fill_template(chosen.get(normalize(key), ""), {}, 1, component).strip()
+        if not value:
+            return default
+        if "|" in value:
+            raise bad(f"{key} cannot contain | — it would add a column to the .dat.")
+        return value
+
+    return DatShape(entity=resolve(component, component), action=resolve("METADATA", "MERGE"))
+
+
+def dat_lines(
+    component: str,
+    headers: list[str],
+    rows: list[list[str]],
+    shape: DatShape | None = None,
+) -> list[str]:
+    shape = shape or DatShape(component, "MERGE")
+    lines = [f"METADATA|{shape.entity}|{'|'.join(headers)}"]
+    lines.extend(f"{shape.action}|" + "|".join(escape(v) for v in row) for row in rows)
     return lines
 
 

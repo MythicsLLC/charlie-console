@@ -73,7 +73,8 @@ def generate(
         headers, rows = tx.rows_from_xlsx(
             files.path_of(progress[c.id].transformed_key).read_bytes()
         )
-        parts.append(builder.Part(c.id, c.name, c.parent_id, c.position, headers, rows))
+        shape = tx.dat_shape(c.name, list(progress[c.id].source_keys))
+        parts.append(builder.Part(c.id, c.name, c.parent_id, c.position, headers, rows, shape))
     built = builder.build(parts)
     stored = files.save_bytes(built.data, f"workspaces/{workspace.id}/dat", ".dat")
 

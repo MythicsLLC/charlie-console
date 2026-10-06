@@ -95,7 +95,11 @@ export function SourceKeysEditor({
             value={selected}
             onChange={(e) => setSelected(e.target.value)}
           >
+            {/* The METADATA line in order: the action, the entity, then its
+             * attributes. METADATA sets the action each data line starts with,
+             * the component's own name the entity the line names. */}
             <option value="METADATA">METADATA</option>
+            <option value={component}>{component}</option>
             {attributes.map((a) => (
               <option key={a.id} value={a.name}>
                 {a.name}

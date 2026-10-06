@@ -10,7 +10,7 @@ preview shows them), with one blank line between components.
 import hashlib
 from dataclasses import dataclass
 
-from charlie.services.transform import dat_lines
+from charlie.services.transform import DatShape, dat_lines
 
 
 @dataclass(frozen=True)
@@ -21,6 +21,8 @@ class Part:
     position: int
     headers: list[str]
     rows: list[list[str]]
+    # None keeps HDL's defaults: the component's name, and MERGE.
+    shape: DatShape | None = None
 
 
 @dataclass(frozen=True)
@@ -63,7 +65,7 @@ def ordered(parts: list[Part]) -> list[Part]:
 
 def build(parts: list[Part]) -> Built:
     order = ordered(parts)
-    blocks = ["\n".join(dat_lines(p.name, p.headers, p.rows)) + "\n" for p in order]
+    blocks = ["\n".join(dat_lines(p.name, p.headers, p.rows, p.shape)) + "\n" for p in order]
     text = "\n".join(blocks)
     data = text.encode("utf-8")
     return Built(

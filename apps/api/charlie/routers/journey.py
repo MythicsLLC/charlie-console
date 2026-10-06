@@ -454,6 +454,12 @@ def run_transform(
     )
 
 
+def _shape(db: Session, workspace: Workspace, component: CatalogComponent) -> tx.DatShape:
+    """The entity and action this workspace chose for the component's block."""
+    row = db.get(ComponentProgress, (workspace.id, component.id))
+    return tx.dat_shape(component.name, list(row.source_keys) if row else [])
+
+
 def _transformed(db: Session, workspace: Workspace, component: CatalogComponent) -> bytes:
     row = db.get(ComponentProgress, (workspace.id, component.id))
     if row is None or not row.transformed_key:
@@ -475,7 +481,7 @@ def dat_preview(workspace_id: int, component_id: int, db: Db, user: StaffUser) -
     workspace = require_workspace(db, user, workspace_id)
     component = _component(db, workspace, component_id)
     headers, rows = tx.rows_from_xlsx(_transformed(db, workspace, component))
-    lines = tx.dat_lines(component.name, headers, rows)
+    lines = tx.dat_lines(component.name, headers, rows, _shape(db, workspace, component))
     return DatPreview(
         lines=lines[: DAT_PREVIEW_LINES + 1],
         total_records=len(rows),
@@ -488,7 +494,8 @@ def dat_download(workspace_id: int, component_id: int, db: Db, user: StaffUser) 
     workspace = require_workspace(db, user, workspace_id)
     component = _component(db, workspace, component_id)
     headers, rows = tx.rows_from_xlsx(_transformed(db, workspace, component))
-    text = "\n".join(tx.dat_lines(component.name, headers, rows)) + "\n"
+    shape = _shape(db, workspace, component)
+    text = "\n".join(tx.dat_lines(component.name, headers, rows, shape)) + "\n"
     return _download(text.encode("utf-8"), f"{component.name}.dat", "text/plain; charset=utf-8")
 
 

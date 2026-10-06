@@ -196,6 +196,32 @@ def test_transform_and_dat(login: Callable[[str], Api], ctx: Ctx, app_db: Sessio
     assert "transform" in events
 
 
+def test_the_dat_takes_its_entity_and_action_from_the_source_keys(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    analyst = login("user")
+    path = f"{ctx.base}/components/{ctx.person}"
+    upload(
+        analyst,
+        f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook",
+        worker_workbook(),
+        "w.xlsx",
+    )
+    keys = [
+        {"key": "METADATA", "value": "DELETE"},
+        {"key": "PersonName", "value": "ContingentName"},
+    ]
+    analyst.send("PATCH", f"{path}/progress", {"sourceKeys": keys})
+    assert analyst.send("POST", f"{path}/transform").json()["rows"] == 2
+
+    preview = analyst.get(f"{path}/dat").json()
+    assert preview["lines"][0].startswith("METADATA|ContingentName|LegislationCode")
+    assert preview["lines"][1].startswith("DELETE|")
+    dat = analyst.get(f"{path}/dat/download")
+    assert dat.text.count("\nDELETE|") == 2
+    assert "MERGE|" not in dat.text
+
+
 def test_transform_reports_what_it_could_not_do(login: Callable[[str], Api], ctx: Ctx) -> None:
     analyst = login("user")
     sheets = {"PersonName": [["Person Number", "Effective Start Date"], ["1", "someday"]]}
