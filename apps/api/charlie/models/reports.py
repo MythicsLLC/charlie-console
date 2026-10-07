@@ -5,7 +5,7 @@ import enum
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from charlie.models.base import AppBase, utcnow
@@ -190,3 +190,77 @@ class ReferenceLoadItem(AppBase):
     # A try keeps its first rows here to show, and stores nothing else:
     # {"columns": [...], "rows": [[...]], "total": n}.
     preview: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
+
+
+class PodAttributeLookup(AppBase):
+    """One permitted value the pod returned for one lookup.
+
+    The lookup report holds two populations. `Manage Common Lookup` and
+    `Manage Independent ValueSets` name the business object and component the
+    attribute belongs to; the other fifteen `LOV_Type`s name neither and
+    attach to an attribute by name alone, pod-wide (every component with a
+    `Country` attribute takes the instance's country list). A blank `bo_name`
+    is what tells the second kind from the first.
+
+    Rows are also kept in `pod_reference_data` as the report returned them,
+    which is what rules read. These are the same load, queryable: one lookup
+    can hold 40 000 values and the popup searches and pages them in SQL.
+    """
+
+    __tablename__ = "pod_attribute_lookups"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    pod_id: Mapped[int] = mapped_column(ForeignKey("pods.id", ondelete="CASCADE"))
+    # The report's table, as `pod_reference_data` is keyed: loading a report
+    # again replaces its own rows and leaves another report's alone.
+    table_name: Mapped[str] = mapped_column(String(60), default="")
+    lov_type: Mapped[str] = mapped_column(String(60), default="")
+    bo_name: Mapped[str] = mapped_column(String(120), default="")
+    component_name: Mapped[str] = mapped_column(String(120), default="")
+    attribute_name: Mapped[str] = mapped_column(String(120), default="")
+    code_name: Mapped[str] = mapped_column(String(120), default="")
+    value: Mapped[str] = mapped_column(String(240), default="")
+    meaning: Mapped[str] = mapped_column(String(240), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    # Y/N/A, blank on most rows; varchar not boolean, as a0017 recorded.
+    enabled_flag: Mapped[str] = mapped_column(String(1), default="")
+    # As returned: the report emits 0001/01/01, which is not a date.
+    effective_date: Mapped[str] = mapped_column(String(20), default="")
+    # Multi-valued in the data ("+AE,+KW"), so not a code.
+    country: Mapped[str] = mapped_column(String(120), default="")
+    dff_name: Mapped[str] = mapped_column(String(60), default="")
+    # The batch that loaded it, so freshness reads the same as
+    # pod_reference_data's: reports in one batch finish minutes apart.
+    batch_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PodAttributeMetadata(AppBase):
+    """What the pod says about one attribute: whether it is required, its data
+    type, and the user keys it takes.
+
+    The mandatory-fields report's grain is one row per attribute *per user
+    key* — up to 25 rows for one attribute — so it is collapsed to one row per
+    business object, component and attribute here, which is what the workspace
+    reads. An instance may disagree with itself across those rows: 123 triples
+    in one customer's report disagree on `Required` and 29 on `Data Type`.
+    Required wins on any Yes, because a false mandatory costs an analyst a
+    glance and a missed one costs a failed load; the data type keeps the whole
+    set so the disagreement can be shown rather than silently resolved.
+    """
+
+    __tablename__ = "pod_attribute_metadata"
+
+    pod_id: Mapped[int] = mapped_column(ForeignKey("pods.id", ondelete="CASCADE"), primary_key=True)
+    # In the key: two reports of this shape may both be loaded, and one must
+    # not silently overwrite the other's view. Resolution takes the newest.
+    table_name: Mapped[str] = mapped_column(String(60), primary_key=True)
+    bo_name: Mapped[str] = mapped_column(String(120), primary_key=True)
+    component_name: Mapped[str] = mapped_column(String(120), primary_key=True)
+    attribute_name: Mapped[str] = mapped_column(String(120), primary_key=True)
+    required: Mapped[bool] = mapped_column(Boolean, default=False)
+    data_type: Mapped[str] = mapped_column(String(20), default="")
+    data_types: Mapped[list[Any]] = mapped_column(Json, default=list)
+    data_type_ambiguous: Mapped[bool] = mapped_column(Boolean, default=False)
+    user_key_names: Mapped[list[Any]] = mapped_column(Json, default=list)
+    helper_text: Mapped[str] = mapped_column(String(240), default="")
+    batch_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

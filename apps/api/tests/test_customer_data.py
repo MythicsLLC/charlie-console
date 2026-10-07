@@ -685,3 +685,51 @@ def test_a_readable_file_still_passes_on_the_table_path(
     run = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate").json()
     assert _check(run, "Dates and numbers are readable")["status"] == "Passed"
     assert run["records"] == 2
+
+
+# --------------------------------------------------- the Transform cell's text
+def test_every_type_format_value_handles_has_words_for_it() -> None:
+    """The guard that keeps the workspace's Transform cell honest.
+
+    The cell is generated from `transform.DESCRIPTIONS`, so a type that
+    `format_value` starts treating specially without gaining a description
+    would show an empty cell while the loader quietly reshaped the value, and
+    a description for a type `format_value` ignores would promise a
+    transformation that never happens. This reads the branches out of
+    `format_value` itself so neither can pass review.
+    """
+    import inspect
+    import re
+
+    branches = set(
+        re.findall(r'data_type == "([A-Z]+)"', inspect.getsource(transform.format_value))
+    )
+    assert branches, "format_value no longer compares data_type to literals; update this test"
+    assert branches == set(transform.DESCRIPTIONS)
+
+
+@pytest.mark.parametrize("data_type", sorted(transform.DESCRIPTIONS))
+def test_a_described_type_really_does_reshape_a_value(data_type: str) -> None:
+    """A description is only honest if the type changes something."""
+    sample = {
+        "DATE": "2024/01/15",
+        "TIMESTAMP": "2024-01-15 09:30",
+        "TIME": "09:30",
+        "NUMBER": "1,234.50",
+        "FLAG": "true",
+    }[data_type]
+    formatted, ok = transform.format_value(sample, data_type)
+    assert ok
+    assert formatted != sample
+
+
+@pytest.mark.parametrize("data_type", ["VARCHAR", "CLOB", "BLOB", "", "varchar"])
+def test_a_type_without_a_description_passes_values_through(data_type: str) -> None:
+    assert transform.describe(data_type) == ""
+    assert transform.format_value("  Ada Lovelace  ", data_type) == ("Ada Lovelace", True)
+
+
+def test_describe_reads_the_instances_own_spelling() -> None:
+    """The pod's report spells types in upper case, but not always."""
+    assert transform.describe("date") == transform.describe("DATE") != ""
+    assert transform.describe(" NUMBER ") == transform.DESCRIPTIONS["NUMBER"]

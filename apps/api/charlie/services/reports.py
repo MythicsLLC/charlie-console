@@ -32,7 +32,7 @@ from charlie.models import Pod, PodReferenceData, PodStatus, Report
 from charlie.models.base import utcnow
 from charlie.oracle import bip
 from charlie.oracle.client import OracleClient
-from charlie.services import rule_schema, sandbox, secrets
+from charlie.services import pod_attributes, rule_schema, sandbox, secrets
 from charlie.services.rule_schema import REFERENCE_BY_NAME, Column, RuleSchema, Table
 
 MAX_ROWS = 200_000
@@ -465,6 +465,11 @@ def store(
     row.columns, row.loaded_by, row.loaded_at = fitted.stored(), by, utcnow()
     row.load_id, row.batch_at = load_id, batch_at
     remember(report, fitted)
+    # A report whose columns say it carries what the pod knows about its
+    # attributes is also projected into tables the workspace can search
+    # (`services/pod_attributes`). Same transaction, so the rules' view and
+    # the workspace's cannot drift. Any other report just stores its rows.
+    pod_attributes.project(db, pod_id, table_name, row.columns, fitted.rows, batch_at)
     db.flush()
     return row
 

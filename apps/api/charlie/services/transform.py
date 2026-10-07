@@ -132,6 +132,26 @@ def format_value(value: Any, data_type: str) -> tuple[str, bool]:
     return str(value).strip(), True
 
 
+# What `format_value` above does to a value, in words, per data type. The
+# workspace's Transform cell is generated from this rather than stored, so a
+# cell can never describe a transformation the loader does not perform: the
+# seeded text it replaces claimed values were trimmed, and nothing trims them.
+# A type absent here is one `format_value` passes through unchanged (VARCHAR,
+# CLOB, BLOB and a blank type), and its cell stays empty.
+DESCRIPTIONS: dict[str, str] = {
+    "DATE": "Formatted as a date, YYYY-MM-DD",
+    "TIMESTAMP": "Formatted as a timestamp, YYYY-MM-DD HH:MM:SS",
+    "TIME": "Formatted as a time, HH:MM:SS",
+    "NUMBER": "Written as a plain number: thousands separators removed, no trailing .0",
+    "FLAG": "Written as Y or N",
+}
+
+
+def describe(data_type: str) -> str:
+    """The transformation this data type gets, in words, or "" for none."""
+    return DESCRIPTIONS.get((data_type or "").strip().upper(), "")
+
+
 def fill_template(template: str, row: dict[str, str], index: int, component: str) -> str:
     def swap(match: re.Match[str]) -> str:
         name = match.group(1)
