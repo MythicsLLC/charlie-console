@@ -5,7 +5,7 @@ import enum
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from charlie.models.base import AppBase, utcnow
@@ -208,6 +208,13 @@ class PodAttributeLookup(AppBase):
     """
 
     __tablename__ = "pod_attribute_lookups"
+    __table_args__ = (
+        # The popup reads by lookup; resolving a cell reads by attribute name;
+        # a reload replaces one report's rows.
+        Index("ix_pod_attribute_lookups_pod_id_code_name", "pod_id", "code_name"),
+        Index("ix_pod_attribute_lookups_pod_id_attribute_name", "pod_id", "attribute_name"),
+        Index("ix_pod_attribute_lookups_pod_id_table_name", "pod_id", "table_name"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     pod_id: Mapped[int] = mapped_column(ForeignKey("pods.id", ondelete="CASCADE"))
@@ -249,6 +256,9 @@ class PodAttributeMetadata(AppBase):
     """
 
     __tablename__ = "pod_attribute_metadata"
+    __table_args__ = (
+        Index("ix_pod_attribute_metadata_pod_id_attribute_name", "pod_id", "attribute_name"),
+    )
 
     pod_id: Mapped[int] = mapped_column(ForeignKey("pods.id", ondelete="CASCADE"), primary_key=True)
     # In the key: two reports of this shape may both be loaded, and one must
