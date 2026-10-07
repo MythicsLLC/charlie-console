@@ -56,13 +56,48 @@ export interface Journey {
 export interface Attribute {
   id: number;
   name: string;
+  /* The catalog's type and load decisions, with this workspace's overrides on
+   * top. A report never moves these: they are what a validation run stages. */
   dataType: string;
   required: boolean;
   key: boolean;
   included: boolean;
+  /* The pod's lookup where it has one, else the catalog's. A few attributes
+   * are bound to two, and `lookup` is the first of `lookups`. */
   lookup: string;
+  lookups: string[];
+  lookupSource: 'component' | 'setup' | 'catalog';
   transformation: string;
+  /* What the instance itself says, shown beside the catalog's view. */
+  instanceDataType: string;
+  instanceDataTypes: string[];
+  dataTypeAmbiguous: boolean;
+  instanceRequired: boolean | null;
+  userKeyNames: string[];
+  helperText: string;
+  instanceLoadedAt: string | null;
   overridden: boolean;
+}
+
+export interface LookupValue {
+  codeName: string;
+  value: string;
+  meaning: string;
+  enabledFlag: string;
+  effectiveDate: string;
+}
+
+export interface LookupValues {
+  values: LookupValue[];
+  /* Every value matching, not the page: one lookup can hold 40 000. */
+  total: number;
+  page: number;
+  pageSize: number;
+  lookups: string[];
+  podName: string;
+  /* Null when the pod has loaded no report — which the popup says
+   * differently from a lookup that came back with no values. */
+  loadedAt: string | null;
 }
 
 export interface TransformResult {
@@ -87,6 +122,8 @@ export interface AttachedRule {
 export const journeyKeys = {
   journey: (ws: number) => ['journey', ws] as const,
   attributes: (ws: number, c: number) => ['attributes', ws, c] as const,
+  lookupValues: (ws: number, c: number, a: number, code: string, q: string, page: number) =>
+    ['lookup-values', ws, c, a, code, q, page] as const,
   rules: (ws: number, c: number) => ['component-rules', ws, c] as const,
   available: (ws: number, c: number) => ['component-rules-available', ws, c] as const,
   dat: (ws: number, c: number) => ['dat', ws, c] as const,
@@ -101,6 +138,30 @@ export const useAttributes = (ws: number, c: number) =>
   useQuery({
     queryKey: journeyKeys.attributes(ws, c),
     queryFn: () => api<Attribute[]>(`${base(ws)}/components/${c}/attributes`),
+  });
+
+export const LOOKUP_PAGE_SIZE = 25;
+
+/* The values behind an attribute's lookup, searched and paged on the server:
+ * one lookup in a real instance holds 40 629 values, so the popup never asks
+ * for all of them. `enabled` keeps it from firing until the popup opens. */
+export const useLookupValues = (
+  ws: number,
+  c: number,
+  attributeId: number | null,
+  codeName: string,
+  q: string,
+  page: number,
+) =>
+  useQuery({
+    queryKey: journeyKeys.lookupValues(ws, c, attributeId ?? 0, codeName, q, page),
+    enabled: attributeId !== null,
+    queryFn: () => {
+      const search = new URLSearchParams({ page: String(page), pageSize: String(LOOKUP_PAGE_SIZE) });
+      if (codeName) search.set('codeName', codeName);
+      if (q) search.set('q', q);
+      return api<LookupValues>(`${base(ws)}/components/${c}/attributes/${attributeId}/lookup-values?${search}`);
+    },
   });
 
 export const useAttachedRules = (ws: number, c: number) =>

@@ -66,18 +66,68 @@ class ProgressPatch(ApiModel):
 class AttributeOut(ApiModel):
     id: int
     name: str
+    # The catalog's type and load decisions, with the workspace's overrides on
+    # top. These are what a validation run stages, so a report never changes
+    # them; what the pod says is reported beside them, below.
     data_type: str
     required: bool
     key: bool
     included: bool
+    # The pod's lookup where it has one, else the catalog's. `lookups` holds
+    # every lookup the pod binds to the attribute — a few attributes have two
+    # — ordered, with `lookup` the first of them.
     lookup: str
+    lookups: list[str] = Field(default_factory=list)
+    # "component" when the pod's lookup named this component, "setup" when it
+    # is one of the pod-wide ones matched on the attribute's name alone,
+    # "catalog" when the pod has none and the catalog's value is showing.
+    lookup_source: str = "catalog"
+    # Generated from the pod's data type where it has one, so the cell never
+    # describes a transformation the loader does not perform.
     transformation: str
+    # What the instance itself says, shown beside the catalog's view so a
+    # disagreement is visible rather than silently resolved either way.
+    instance_data_type: str = ""
+    instance_data_types: list[str] = Field(default_factory=list)
+    data_type_ambiguous: bool = False
+    instance_required: bool | None = None
+    user_key_names: list[str] = Field(default_factory=list)
+    helper_text: str = ""
+    # The batch that loaded the pod's facts; null when it has loaded none.
+    instance_loaded_at: datetime | None = None
     overridden: bool = False
 
 
 class AttributePatch(ApiModel):
     field: Literal["required", "key", "included"]
     value: bool
+
+
+class LookupValue(ApiModel):
+    code_name: str
+    value: str
+    meaning: str
+    enabled_flag: str
+    effective_date: str
+
+
+class LookupValuesOut(ApiModel):
+    """A page of one attribute's permitted values, as the pod returned them.
+
+    `total` is every value matching, not the page: one lookup in a real
+    instance holds 40 629, so the popup pages and searches rather than
+    listing them. `loaded_at` is null when the pod has loaded no report,
+    which is a different thing from a lookup with no values and reads
+    differently in the popup.
+    """
+
+    values: list[LookupValue]
+    total: int
+    page: int
+    page_size: int
+    lookups: list[str]
+    pod_name: str
+    loaded_at: datetime | None = None
 
 
 class TransformOut(ApiModel):

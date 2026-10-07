@@ -22,6 +22,7 @@ import { useComponentRuns, useRunActions, type Run } from '../../api/runs';
 import { plural, relTime } from '../../lib/format';
 import { quietly, useRun } from '../../lib/useRun';
 import { RunModal, RunsTable } from '../runs/RunViews';
+import { LookupDialog, TransformDialog } from './LookupDialog';
 import { SourceKeysEditor } from './SourceKeysEditor';
 import { oracleApplies, type Blocker } from './status';
 
@@ -184,9 +185,16 @@ function AttributesTable({
                         <button
                           type="button"
                           className="tag tag-btn"
+                          title={
+                            attr.lookupSource === 'catalog'
+                              ? 'From the catalog; this pod has not loaded the lookup report'
+                              : `From ${attr.lookupSource === 'setup' ? 'a pod-wide setup' : 'this component'} on the pod`
+                          }
                           onClick={() => setInspect({ attr, kind: 'lookup' })}
                         >
                           {attr.lookup}
+                          {/* A few attributes are bound to two lookups. */}
+                          {attr.lookups.length > 1 && <span className="dim"> +{attr.lookups.length - 1}</span>}
                         </button>
                       ) : (
                         <span className="dim">–</span>
@@ -260,36 +268,16 @@ function AttributesTable({
         How {workspaceName ? <b>{workspaceName}</b> : 'this workspace'} loads this component, saved per workspace.
         {admin ? '' : ' Only an administrator can change these.'}
       </div>
-      {inspect && (
-        <Modal
-          open
-          onOpenChange={(open) => !open && setInspect(null)}
-          title={
-            inspect.kind === 'lookup'
-              ? `Lookup values for ${inspect.attr.name}`
-              : `Transformation for ${inspect.attr.name}`
-          }
-          foot={
-            <Button variant="primary" onClick={() => setInspect(null)}>
-              Close
-            </Button>
-          }
-        >
-          {inspect.kind === 'lookup' ? (
-            <p className="pick-intro">
-              <b>{inspect.attr.name}</b> must hold a value from the <span className="mono">{inspect.attr.lookup}</span>{' '}
-              lookup. Its values load from the pod with the Oracle integration (Phase 4), and Validate checks against
-              them.
-            </p>
-          ) : (
-            <>
-              <p className="pick-intro">{inspect.attr.transformation}</p>
-              <p className="pick-intro dim">
-                Applied while transforming <b>{component.name}</b>, before the record is written to the .dat.
-              </p>
-            </>
-          )}
-        </Modal>
+      {inspect?.kind === 'lookup' && (
+        <LookupDialog
+          workspaceId={workspaceId}
+          componentId={component.id}
+          attr={inspect.attr}
+          onClose={() => setInspect(null)}
+        />
+      )}
+      {inspect?.kind === 'transform' && (
+        <TransformDialog attr={inspect.attr} component={component.name} onClose={() => setInspect(null)} />
       )}
     </>
   );

@@ -15,7 +15,16 @@ const attribute = (id: number, name: string): Attribute => ({
   key: false,
   included: true,
   lookup: '',
+  lookups: [],
+  lookupSource: 'catalog',
   transformation: '',
+  instanceDataType: '',
+  instanceDataTypes: [],
+  dataTypeAmbiguous: false,
+  instanceRequired: null,
+  userKeyNames: [],
+  helperText: '',
+  instanceLoadedAt: null,
   overridden: false,
 });
 

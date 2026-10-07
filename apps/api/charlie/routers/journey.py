@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFile, status
+from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile, status
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
@@ -20,6 +20,7 @@ from charlie.models import (
     ComponentAttribute,
     ComponentProgress,
     CustomerWorkbook,
+    Pod,
     Rule,
     RuleScope,
     RuleStatus,
@@ -35,6 +36,8 @@ from charlie.schemas.journey import (
     ComponentState,
     DatPreview,
     JourneyOut,
+    LookupValue,
+    LookupValuesOut,
     ProgressPatch,
     RuleToggle,
     SheetOut,
@@ -42,7 +45,7 @@ from charlie.schemas.journey import (
     TransformOut,
     WorkbookOut,
 )
-from charlie.services import audit, customer_data, files, workbook
+from charlie.services import audit, customer_data, files, pod_attributes, workbook
 from charlie.services import transform as tx
 from charlie.services.access import require_workspace
 
@@ -89,13 +92,41 @@ def _pick(own: bool | None, base: bool) -> bool:
     return base if own is None else own
 
 
+def _pod_facts(
+    db: Session, workspace_id: int, component_id: int, names: list[str]
+) -> dict[str, pod_attributes.Resolved]:
+    """What the workspace's pod says about these attributes, or nothing.
+
+    The pod is reached through the workspace, and the business object through
+    the component, because that is how the two reports name an attribute:
+    business object, component, attribute.
+    """
+    workspace = db.get(Workspace, workspace_id)
+    component = db.get(CatalogComponent, component_id)
+    if workspace is None or component is None:
+        return {}
+    bo = db.get(CatalogBusinessObject, component.business_object_id)
+    return pod_attributes.resolve(
+        db, workspace.pod_id, bo.name if bo else "", component.name, names
+    )
+
+
 def effective_attributes(db: Session, workspace_id: int, component_id: int) -> list[AttributeOut]:
-    """The catalog's attributes with this workspace's overrides on top."""
+    """The catalog's attributes with this workspace's overrides on top, and
+    what the workspace's pod says about each one over that.
+
+    The pod's view never moves `data_type`, `required`, `key` or `included`:
+    those are what a validation run stages (`routers/runs.py` builds its
+    shapes from them), and a report must not quietly change how a load
+    behaves. It fills the lookup and the transformation, which nothing but the
+    grid reads, and is reported separately where it disagrees.
+    """
     attrs = db.scalars(
         select(ComponentAttribute)
         .where(ComponentAttribute.component_id == component_id)
         .order_by(ComponentAttribute.position, ComponentAttribute.id)
     ).all()
+    facts = _pod_facts(db, workspace_id, component_id, [a.name for a in attrs])
     overrides = {
         o.attribute_id: o
         for o in db.scalars(
@@ -108,6 +139,10 @@ def effective_attributes(db: Session, workspace_id: int, component_id: int) -> l
     out: list[AttributeOut] = []
     for a in attrs:
         o = overrides.get(a.id)
+        pod = facts.get(a.name)
+        # The pod's lookups where it has any, else the catalog's one value.
+        lookups = pod.lookups if pod and pod.lookups else ([a.lookup] if a.lookup else [])
+        source = pod.source if pod and pod.lookups else "catalog"
         out.append(
             AttributeOut(
                 id=a.id,
@@ -116,8 +151,19 @@ def effective_attributes(db: Session, workspace_id: int, component_id: int) -> l
                 required=_pick(o.required if o else None, a.required),
                 key=_pick(o.key if o else None, a.key),
                 included=_pick(o.included if o else None, a.included),
-                lookup=a.lookup,
-                transformation=a.transformation,
+                lookup=lookups[0] if lookups else "",
+                lookups=lookups,
+                lookup_source=source,
+                # Generated from the instance's type where it knows one; the
+                # catalog's stored text only while it does not.
+                transformation=(pod.transformation if pod and pod.data_type else a.transformation),
+                instance_data_type=pod.data_type if pod else "",
+                instance_data_types=pod.data_types if pod else [],
+                data_type_ambiguous=pod.data_type_ambiguous if pod else False,
+                instance_required=pod.required if pod else None,
+                user_key_names=pod.user_key_names if pod else [],
+                helper_text=pod.helper_text if pod else "",
+                instance_loaded_at=pod.loaded_at if pod else None,
                 overridden=o is not None,
             )
         )
@@ -274,6 +320,45 @@ def attributes(workspace_id: int, component_id: int, db: Db, user: StaffUser) ->
     workspace = require_workspace(db, user, workspace_id)
     _component(db, workspace, component_id)
     return effective_attributes(db, workspace.id, component_id)
+
+
+@router.get("/components/{component_id}/attributes/{attribute_id}/lookup-values")
+def lookup_values(
+    workspace_id: int,
+    component_id: int,
+    attribute_id: int,
+    db: Db,
+    user: StaffUser,
+    code_name: Annotated[str, Query(alias="codeName", max_length=120)] = "",
+    q: Annotated[str, Query(max_length=120)] = "",
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(alias="pageSize", ge=1, le=200)] = 50,
+) -> LookupValuesOut:
+    """The values behind an attribute's lookup, for the grid's popup.
+
+    Reached through the workspace rather than the pod: the workspace knows
+    which pod it loads, and an analyst who may open it should not also need
+    permission on the pod to read a lookup.
+    """
+    workspace = require_workspace(db, user, workspace_id)
+    _component(db, workspace, component_id)
+    attribute = db.get(ComponentAttribute, attribute_id)
+    if attribute is None or attribute.component_id != component_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "That attribute is not in this component")
+    found = pod_attributes.values(
+        db, workspace.pod_id, attribute.name, code_name, q, page, page_size
+    )
+    facts = _pod_facts(db, workspace_id, component_id, [attribute.name]).get(attribute.name)
+    pod = db.get(Pod, workspace.pod_id)
+    return LookupValuesOut(
+        values=[LookupValue(**row) for row in found.rows],
+        total=found.total,
+        page=page,
+        page_size=page_size,
+        lookups=facts.lookups if facts else ([attribute.lookup] if attribute.lookup else []),
+        pod_name=pod.name if pod else "",
+        loaded_at=found.loaded_at,
+    )
 
 
 @router.patch("/components/{component_id}/attributes/{attribute_id}")
