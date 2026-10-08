@@ -21,6 +21,7 @@ from charlie.models import (
     ComponentProgress,
     CustomerWorkbook,
     Pod,
+    PodTransformationFile,
     Rule,
     RuleScope,
     RuleStatus,
@@ -42,12 +43,14 @@ from charlie.schemas.journey import (
     RuleToggle,
     SheetOut,
     SourceKey,
+    TransformationFileOut,
     TransformOut,
     WorkbookOut,
 )
-from charlie.services import audit, customer_data, files, pod_attributes, workbook
+from charlie.services import audit, customer_data, files, pod_attributes, value_maps, workbook
 from charlie.services import transform as tx
 from charlie.services.access import require_workspace
+from charlie.services.workbook import SheetData
 
 router = APIRouter(prefix="/api/workspaces/{workspace_id}", tags=["journey"])
 
@@ -510,7 +513,10 @@ def run_transform(
     content = customer_data.raw_sheet(db, workspace.id, component)
     if content is None:
         content = workbook.read_sheet(files.path_of(book.file_key).read_bytes(), sheet["name"])
-    result = tx.transform(component.name, attrs, content, list(row.source_keys))
+    # What the pod's transformation file says these values become, applied to
+    # each raw cell before it is formatted for its type (`services/value_maps`).
+    maps = value_maps.lookup(db, workspace.pod_id, component.name)
+    result = tx.transform(component.name, attrs, content, list(row.source_keys), maps)
     customer_data.write_mapped(db, workspace.id, component, result)
 
     files.delete(row.transformed_key)
@@ -550,6 +556,115 @@ def _transformed(db: Session, workspace: Workspace, component: CatalogComponent)
     if row is None or not row.transformed_key:
         raise HTTPException(status.HTTP_409_CONFLICT, "Transform the customer Excel first")
     return files.path_of(row.transformed_key).read_bytes()
+
+
+def _customer_sheet(db: Session, workspace: Workspace, component: CatalogComponent) -> SheetData:
+    """The component's tab as the customer wrote it.
+
+    Read from the stored workbook, not the landed rows: a transform overwrites
+    those with mapped values (`customer_data.write_mapped`), so the table stops
+    being a record of what the customer wrote, while the file never does.
+    """
+    book = _current_workbook(db, workspace.id, component.business_object_id)
+    if book is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Upload the Customer Data workbook first")
+    sheet = workbook.match_sheet(component.name, list(book.sheets))
+    if sheet is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"{book.file_name} has no sheet named {component.name}. Add one and upload it again.",
+        )
+    return workbook.read_sheet(files.path_of(book.file_key).read_bytes(), str(sheet["name"]))
+
+
+@router.get("/components/{component_id}/transformation-template")
+def transformation_template(
+    workspace_id: int, component_id: int, db: Db, user: StaffUser
+) -> Response:
+    """Step 4's first sub-step: the values this component holds, to be mapped.
+
+    One row per distinct value rather than one per attribute - those are what
+    need mapping, and a sheet that already names them is filled in rather than
+    inventoried by hand first.
+    """
+    workspace = require_workspace(db, user, workspace_id)
+    component = _component(db, workspace, component_id)
+    bo = db.get(CatalogBusinessObject, component.business_object_id)
+    attrs = _loaded(effective_attributes(db, workspace.id, component.id))
+    data = value_maps.template(
+        bo.name if bo else "",
+        component.name,
+        _customer_sheet(db, workspace, component),
+        [a.name for a in attrs],
+        value_maps.lookup(db, workspace.pod_id, component.name),
+    )
+    return _download(data, f"transformations_{component.name}.xlsx", XLSX)
+
+
+@router.put("/components/{component_id}/transformation-file")
+def upload_transformation_file(
+    workspace_id: int,
+    component_id: int,
+    db: Db,
+    user: StaffUser,
+    request: Request,
+    file: Annotated[UploadFile, File()],
+) -> TransformationFileOut:
+    """Step 4's second sub-step: the filled template.
+
+    Kept on the pod, which is what `PodTransformationFile` always claimed, and
+    replacing the mappings of every component the file names and no others, so
+    each component's step 4 stands alone without one master spreadsheet.
+    """
+    workspace = require_workspace(db, user, workspace_id)
+    component = _component(db, workspace, component_id)
+    name = files.safe_name(file.filename, f"transformations_{component.name}.xlsx")
+    if not name.lower().endswith((".xlsx", ".xlsm")):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Upload an .xlsx workbook")
+    data = files.read_upload(file, workbook.MAX_UPLOAD_BYTES)
+    sheets = workbook.read_shapes(data)
+    pick = workbook.match_sheet(value_maps.SHEET, [s.as_json() for s in sheets])
+    chosen = str(pick["name"]) if pick else (sheets[0].name if sheets else "")
+    if not chosen:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "That workbook has no sheets")
+    try:
+        parsed = value_maps.parse(workbook.read_sheet(data, chosen))
+    except value_maps.FileError as err:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(err)) from err
+
+    if workspace.pod_id is None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This workspace has no pod to keep the mappings on"
+        )
+    value_maps.store(db, workspace.pod_id, parsed, user.username)
+    stored = files.save_bytes(data, f"transformations/{workspace.pod_id}", ".xlsx")
+    pod = db.get(Pod, workspace.pod_id)
+    current = pod.transformation_file if pod else None
+    if current is None and pod is not None:
+        current = PodTransformationFile(pod_id=pod.id)
+        pod.transformation_file = current
+    if current is not None:
+        files.delete(current.file_key)
+        current.file_name, current.file_key, current.size = name, stored.key, stored.size
+        current.uploaded_by, current.uploaded_at = user.username, utcnow()
+    audit.record(
+        db,
+        user,
+        "upload transformation file",
+        "component",
+        f"{workspace.id}/{component.id}",
+        after={"file": name, "components": parsed.components, "mappings": parsed.stored},
+        request=request,
+    )
+    db.flush()
+    return TransformationFileOut(
+        file_name=name,
+        components=parsed.components,
+        stored=parsed.stored,
+        skipped=parsed.skipped,
+        duplicates=parsed.duplicates,
+        mappings=value_maps.mapped_values(db, workspace.pod_id, component.name),
+    )
 
 
 @router.get("/components/{component_id}/transformed")

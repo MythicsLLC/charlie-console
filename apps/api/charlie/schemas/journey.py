@@ -103,6 +103,23 @@ class AttributePatch(ApiModel):
     value: bool
 
 
+class TransformationFileOut(ApiModel):
+    """What an uploaded transformation file did.
+
+    `stored` counts the mappings kept; `skipped` the rows left with nothing to
+    map to, which load unchanged; `duplicates` the rows that named a value an
+    earlier row had already named, where the last one won.
+    """
+
+    file_name: str
+    components: list[str]
+    stored: int
+    skipped: int
+    duplicates: int
+    # How many this component has now, which is what step 4 shows.
+    mappings: int
+
+
 class LookupValue(ApiModel):
     code_name: str
     value: str

@@ -60,6 +60,17 @@ class Result:
     notes: list[str] = field(default_factory=list)
 
 
+def _trimmed(value: Any) -> str:
+    """A cell as the transformation file spells it: text, surrounding spaces
+    gone. Not case-folded - HDL codes are case-sensitive, and `hire` is not
+    `HIRE`."""
+    if value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return str(value).strip()
+
+
 def _plural(count: int, word: str) -> str:
     return f"{count} {word}{'' if count == 1 else 's'}"
 
@@ -171,7 +182,15 @@ def transform(
     attributes: list[Attr],
     sheet: SheetData,
     source_keys: list[dict[str, str]],
+    mapping: dict[tuple[str, str], str] | None = None,
 ) -> Result:
+    """`mapping` is what the pod's transformation file says a value becomes,
+    keyed by the attribute's name and the customer's text
+    (`services/value_maps`). It is applied to the raw cell, before the value
+    is formatted for its type: a mapping is what the value should have been,
+    so `15/01/2024` mapped to `2024-01-15` must then be read as a date.
+    Defaulting to none leaves every other caller transforming as before.
+    """
     column = {normalize(h): i for i, h in enumerate(sheet.headers) if h}
     # METADATA and the component's own name address the block itself
     # (see DatShape), so neither fills an attribute of that name.
@@ -182,6 +201,11 @@ def transform(
         if normalize(k.get("key", "")) not in reserved
     }
     notes: list[str] = []
+    # The attribute's real name by its normalised one: the sheet's headers are
+    # matched loosely, but a mapping names the attribute as the catalog spells
+    # it, which is what the template wrote in its Attribute column.
+    names = {normalize(a.name): a.name for a in attributes}
+    maps = mapping or {}
 
     for attr in attributes:
         key = normalize(attr.name)
@@ -197,7 +221,13 @@ def transform(
         types = {normalize(a.name): a.data_type for a in attributes}
         for header, position in column.items():
             value = raw[position] if position < len(raw) else None
-            text, ok = format_value(value, types.get(header, "VARCHAR"))
+            # What the pod says this value should have been. A value the file
+            # does not name, or names with nothing to map to, is loaded
+            # unchanged rather than blanked: a half-filled sheet must not
+            # destroy data.
+            mapped = maps.get((names.get(header, header), _trimmed(value)))
+            source = mapped if mapped is not None else value
+            text, ok = format_value(source, types.get(header, "VARCHAR"))
             if not ok:
                 unreadable[header] = unreadable.get(header, 0) + 1
             by_name[header] = text
@@ -213,7 +243,6 @@ def transform(
             out.append(value)
         rows.append(out)
 
-    names = {normalize(a.name): a.name for a in attributes}
     for header, count in unreadable.items():
         label = names.get(header, header)
         notes.append(f"{_plural(count, 'value')} in {label} could not be read as a date.")

@@ -29,6 +29,7 @@ from charlie.models.journey import (
     ComponentTemplate,
     CustomerWorkbook,
     DatFile,
+    PodTransformation,
     PodTransformationFile,
 )
 from charlie.models.reports import (
@@ -91,6 +92,7 @@ __all__ = [
     "PodReferenceData",
     "PodSecret",
     "PodStatus",
+    "PodTransformation",
     "PodTransformationFile",
     "ReferenceLoad",
     "ReferenceLoadItem",

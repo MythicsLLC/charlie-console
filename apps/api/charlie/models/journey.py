@@ -11,6 +11,7 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -187,3 +188,45 @@ class DatFile(AppBase):
     skipped: Mapped[list[Any]] = mapped_column(Json, default=list)
     created_by: Mapped[str] = mapped_column(String(120))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class PodTransformation(AppBase):
+    """What one legacy value becomes, as the pod's transformation file says.
+
+    The parsed form of `PodTransformationFile`, which has described this since
+    it shipped and which nothing ever opened. Kept on the pod, so one sheet
+    serves every workspace on it, and carrying its business object, component
+    and attribute so an upload replaces the components it names and leaves the
+    rest standing.
+
+    `transformed_value` is never blank. A template row left unfilled says
+    nothing about that value, so it is skipped on upload rather than stored:
+    an unmapped value loads unchanged instead of being blanked.
+    """
+
+    __tablename__ = "pod_transformations"
+    __table_args__ = (
+        # How a transform reads them, and how an upload replaces them.
+        Index(
+            "ix_pod_transformations_pod_id_component_name_attribute_name",
+            "pod_id",
+            "component_name",
+            "attribute_name",
+        ),
+        Index(
+            "ix_pod_transformations_pod_id_bo_name_component_name",
+            "pod_id",
+            "bo_name",
+            "component_name",
+        ),
+    )
+
+    pod_id: Mapped[int] = mapped_column(ForeignKey("pods.id", ondelete="CASCADE"), primary_key=True)
+    bo_name: Mapped[str] = mapped_column(String(120), primary_key=True)
+    component_name: Mapped[str] = mapped_column(String(120), primary_key=True)
+    attribute_name: Mapped[str] = mapped_column(String(120), primary_key=True)
+    # The customer's own text, trimmed: what a value is matched by.
+    legacy_value: Mapped[str] = mapped_column(String(240), primary_key=True)
+    transformed_value: Mapped[str] = mapped_column(String(240), default="")
+    uploaded_by: Mapped[str] = mapped_column(String(120), default="")
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
