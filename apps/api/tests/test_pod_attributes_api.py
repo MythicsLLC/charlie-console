@@ -138,18 +138,41 @@ def test_a_component_scoped_lookup_beats_a_pod_wide_setup(
     assert attr["lookups"] == ["PER_NAME_TYPE"]
 
 
-def test_the_transform_cell_is_generated_from_the_instances_type(
+def test_the_transform_cell_is_filled_from_the_type_with_nothing_loaded(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """The column stood empty on a real pod because the wording was generated
+    only where the pod knew a type. The loader formats by the attribute's own
+    type (`transform.transform` reads the data_type carried by
+    `effective_attributes`), so the cell says what it does either way.
+    """
+    attrs = attrs_of(login("user"), ctx)
+    start = attrs["EffectiveStartDate"]
+    assert start["instanceLoadedAt"] is None, "no report is loaded in this workspace"
+    assert start["dataType"] == "DATE"
+    assert start["transformation"] == transform.DESCRIPTIONS["DATE"]
+    # A varchar loads as written, so the cell claims nothing - the catalog
+    # was seeded saying this one is trimmed, and nothing trims it.
+    assert attrs["LastName"]["dataType"] == "VARCHAR"
+    assert attrs["LastName"]["transformation"] == ""
+
+
+def test_the_wording_follows_the_loader_even_when_the_pod_disagrees(
     login: Callable[[str], Api], ctx: Ctx, maker: sessionmaker[Session]
 ) -> None:
-    """So it says only what `transform.format_value` really does."""
+    """The pod's type is reported beside the cell, never in place of it: the
+    load will format by the catalog's type, so that is what the cell says."""
     seed_pod(
         maker,
         ctx.workspace["podId"],
-        metadata=[{"attribute_name": "EffectiveStartDate", "data_type": "DATE", "required": True}],
+        metadata=[
+            {"attribute_name": "EffectiveStartDate", "data_type": "VARCHAR", "required": True}
+        ],
     )
     attr = attrs_of(login("user"), ctx)["EffectiveStartDate"]
+    assert attr["dataType"] == "DATE"
     assert attr["transformation"] == transform.DESCRIPTIONS["DATE"]
-    assert attr["instanceDataType"] == "DATE"
+    assert attr["instanceDataType"] == "VARCHAR"
 
 
 def test_the_instances_view_is_reported_without_moving_the_catalogs(

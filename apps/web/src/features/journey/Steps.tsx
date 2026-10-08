@@ -206,9 +206,9 @@ function AttributesTable({
                           type="button"
                           className="tag tag-btn"
                           title={
-                            attr.instanceDataType
-                              ? `What loading a ${attr.instanceDataType} value does, from this pod`
-                              : 'From the catalog; this pod has not loaded the mandatory-fields report'
+                            attr.instanceDataType && attr.instanceDataType !== attr.dataType
+                              ? `What loading a ${attr.dataType} value does — though this pod calls it ${attr.instanceDataType}`
+                              : `What loading a ${attr.dataType} value does`
                           }
                           onClick={() => setInspect({ attr, kind: 'transform' })}
                         >

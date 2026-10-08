@@ -149,9 +149,14 @@ def effective_attributes(db: Session, workspace_id: int, component_id: int) -> l
                 lookup=lookups[0] if lookups else "",
                 lookups=lookups,
                 lookup_source=source,
-                # Generated from the instance's type where it knows one; the
-                # catalog's stored text only while it does not.
-                transformation=(pod.transformation if pod and pod.data_type else a.transformation),
+                # Generated from the type the loader will actually use, which
+                # is this attribute's own: `services/transform` formats by the
+                # data_type carried here (`transform.transform`, via
+                # `run_transform` below), and the pod's view is reported
+                # beside it rather than moving it. Generated and not stored,
+                # so the cell cannot claim a transformation that never runs -
+                # the catalog's text claims trimming that nothing does.
+                transformation=tx.describe(a.data_type),
                 instance_data_type=pod.data_type if pod else "",
                 instance_data_types=pod.data_types if pod else [],
                 data_type_ambiguous=pod.data_type_ambiguous if pod else False,

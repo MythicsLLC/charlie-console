@@ -348,7 +348,9 @@ def test_template_upload_sets_attributes(login: Callable[[str], Api], ctx: Ctx) 
     ]
     assert attrs["SourceSystemId"]["key"] is True
     assert attrs["EffectiveStartDate"]["dataType"] == "DATE"
-    # Existing attributes keep their settings.
+    # Existing attributes keep their settings. This is the catalog's own
+    # record of the attribute, so it shows the text stored on it; the
+    # workspace grid generates its wording from the type instead.
     assert attrs["EffectiveStartDate"]["transformation"].startswith("Format to ISO 8601")
 
     card = next(
