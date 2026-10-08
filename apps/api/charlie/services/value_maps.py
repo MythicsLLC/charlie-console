@@ -5,13 +5,11 @@ change a value. A customer writing `HIRE_OLD` where Oracle wants `HIRE`, or
 `15/01/2024` where a DATE attribute needs a date it can read, gets a .dat
 that fails on the pod. This is the mapping between the two.
 
-The template lists the values a component actually holds rather than its
-attributes, because those are what need mapping: a sheet that already names
-every value is filled in, where a sheet of attribute names has to be
-inventoried by hand first. Its values are read from the uploaded workbook
-and not from `customer_data_rows`, because a transform overwrites the landed
-raw values with mapped ones (`customer_data.write_mapped`) and the table
-stops being a record of what the customer wrote.
+The template names the business object, the component and each attribute,
+and leaves the values to the analyst. Those names are what an uploaded file
+is matched by, so filling them in is what stops a sheet mapping nothing; the
+values themselves are knowledge of the customer's data rather than something
+to be read off it.
 
 Mappings are kept on the pod, which is what `PodTransformationFile` always
 claimed, so one sheet serves every workspace on it. Every row carries its
@@ -35,10 +33,6 @@ from charlie.services.workbook import SheetData
 
 SHEET = "Transformations"
 HEADERS = ("BO Name", "Component", "Attribute", "Legacy Value", "Transformed Value")
-# One lookup in a real instance holds 40 629 distinct values. An attribute
-# with more than a few thousand is not one anybody maps by hand, and a sheet
-# that large helps no one; a truncated attribute says so in the sheet.
-MAX_PER_ATTRIBUTE = 5000
 VALUE_LIMIT = 240
 
 
@@ -85,58 +79,23 @@ def mapped_values(db: Session, pod_id: int | None, component_name: str) -> int:
 
 
 # -------------------------------------------------------------- the template
-def distinct_values(sheet: SheetData, attributes: Sequence[str]) -> list[tuple[str, list[str]]]:
-    """Each attribute with the distinct non-blank values its column holds.
+def template(bo_name: str, component_name: str, attributes: Sequence[str]) -> bytes:
+    """The sheet an analyst fills in: one row per attribute, named.
 
-    An attribute with no column in the sheet contributes nothing: there is no
-    value of it to map yet.
-    """
-    where = {_key(header): index for index, header in enumerate(sheet.headers) if header}
-    out: list[tuple[str, list[str]]] = []
-    for name in attributes:
-        index = where.get(_key(name))
-        if index is None:
-            continue
-        seen: dict[str, None] = {}
-        for row in sheet.rows:
-            text = _cut(row[index] if index < len(row) else None)
-            if text:
-                seen.setdefault(text, None)
-        if seen:
-            out.append((name, sorted(seen)))
-    return out
+    The names are filled in because they are what the file is matched by -
+    getting one wrong silently maps nothing. The values are not: which legacy
+    values matter is the analyst's knowledge of the customer's data, not
+    something read off a sample of it, and a row is added per value they mean
+    to map.
 
-
-def template(
-    bo_name: str,
-    component_name: str,
-    sheet: SheetData,
-    attributes: Sequence[str],
-    known: dict[tuple[str, str], str],
-) -> bytes:
-    """The sheet an analyst fills in.
-
-    `Transformed Value` carries what the pod already maps, so downloading
-    again returns the work already done plus whatever values have appeared
-    since, rather than a blank sheet to redo.
+    It needs nothing but the catalog, so it can be downloaded before the
+    Customer Data workbook is.
     """
     book = Workbook(write_only=True)
     out = book.create_sheet(title=SHEET)
     out.append(list(HEADERS))
-    for name, values in distinct_values(sheet, attributes):
-        for value in values[:MAX_PER_ATTRIBUTE]:
-            out.append([bo_name, component_name, name, value, known.get((name, value), "")])
-        left = len(values) - MAX_PER_ATTRIBUTE
-        if left > 0:
-            out.append(
-                [
-                    bo_name,
-                    component_name,
-                    name,
-                    "",
-                    f"{left} more values were left out; this attribute holds {len(values)}.",
-                ]
-            )
+    for name in attributes:
+        out.append([bo_name, component_name, name, "", ""])
     buffer = io.BytesIO()
     book.save(buffer)
     return buffer.getvalue()

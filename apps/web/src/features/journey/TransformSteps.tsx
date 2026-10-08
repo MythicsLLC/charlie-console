@@ -1,129 +1,73 @@
-/* Step 4's four sub-steps: get a sheet of the values this component holds,
- * say what each becomes, transform, and take the result away.
+/* Step 4's four sub-steps: take the template, say what each legacy value
+ * becomes, transform, take the result away.
+ *
+ * Drawn as the workspace's own stepper (`jr-stepper`), one train inside
+ * another, so the two read the same way: a dot per step, a tick when it is
+ * done, a line between, and the selected one's panel underneath.
  *
  * Sub-steps 1 and 2 are optional. A component whose values need no mapping
  * goes straight to 3, which is what the step did before this existed. */
 
-import { Button, Tag } from '@charlie/ui';
-import { useRef, useState, type ReactNode } from 'react';
+import { cx } from '@charlie/ui';
+import { Fragment, type ReactNode } from 'react';
 
-import { downloadUrl, type TransformationFile } from '../../api/journey';
-
-export function SubStep({
-  index,
-  title,
-  intro,
-  done,
-  optional,
-  action,
-  note,
-}: {
-  index: number;
+export interface SubStepDef {
+  id: string;
+  label: string;
   title: string;
   intro: ReactNode;
   done?: boolean;
   optional?: boolean;
   action: ReactNode;
   note?: ReactNode;
-}) {
-  return (
-    <div className={`sub-step${done ? ' is-done' : ''}`}>
-      <span className="sub-step-dot" aria-hidden="true">
-        {done ? '✓' : index}
-      </span>
-      <div className="sub-step-body">
-        <div className="sub-step-head">
-          <b>{title}</b>
-          {optional && <span className="dim"> · optional</span>}
-        </div>
-        <div className="dim">{intro}</div>
-        {note && <div className="sub-step-note">{note}</div>}
-      </div>
-      <div className="sub-step-action">{action}</div>
-    </div>
-  );
 }
 
-/** Sub-steps 1 and 2: the template, and the filled file that comes back. */
-export function MappingSubSteps({
-  workspaceId,
-  componentId,
-  componentName,
-  canMap,
-  onUpload,
-  uploading,
+export function SubStepper({
+  steps,
+  at,
+  onPick,
+  label,
 }: {
-  workspaceId: number;
-  componentId: number;
-  componentName: string;
-  canMap: boolean;
-  onUpload: (file: File) => Promise<TransformationFile | undefined>;
-  uploading: boolean;
+  steps: SubStepDef[];
+  at: number;
+  onPick: (index: number) => void;
+  label: string;
 }) {
-  const picker = useRef<HTMLInputElement>(null);
-  const [loaded, setLoaded] = useState<TransformationFile | null>(null);
-  const blocked = canMap ? undefined : `Upload a workbook with a ${componentName} sheet first`;
-
+  const current = steps[at] ?? steps[0];
   return (
-    <>
-      <SubStep
-        index={1}
-        title="Download the transformation template"
-        intro={`Every value ${componentName} holds, ready for what each should become.`}
-        optional
-        action={
-          canMap ? (
-            <a
-              className="btn btn-sm"
-              href={downloadUrl(workspaceId, `/components/${componentId}/transformation-template`)}
-            >
-              Download template
-            </a>
-          ) : (
-            <Button size="sm" disabled blockedReason={blocked}>
-              Download template
-            </Button>
-          )
-        }
-      />
-      <SubStep
-        index={2}
-        title="Upload the filled transformation file"
-        intro="What each legacy value becomes. A value you leave blank loads unchanged."
-        optional
-        done={!!loaded}
-        note={
-          loaded && (
-            <>
-              <Tag>{loaded.fileName}</Tag> {loaded.mappings} mapping
-              {loaded.mappings === 1 ? '' : 's'} for {componentName}
-              {loaded.skipped > 0 && <span className="dim"> · {loaded.skipped} row(s) left unmapped</span>}
-              {loaded.duplicates > 0 && (
-                <span className="dim"> · {loaded.duplicates} duplicate row(s), the last of each won</span>
+    <div className="sub-stepper">
+      <nav className="jr-stepper jr-sub" aria-label={label}>
+        {steps.map((step, i) => (
+          <Fragment key={step.id}>
+            {i > 0 && <span className={cx('jr-line', steps[i - 1]?.done && 'done')} aria-hidden="true" />}
+            <button
+              type="button"
+              className={cx(
+                'jr-step',
+                step.done ? 'is-done' : step.optional ? 'is-optional' : 'is-todo',
+                i === at && 'is-current',
               )}
-            </>
-          )
-        }
-        action={
-          <>
-            <input
-              ref={picker}
-              type="file"
-              className="visually-hidden"
-              accept=".xlsx,.xlsm"
-              aria-label="Transformation file"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                e.target.value = '';
-                if (file) void onUpload(file).then((r) => r && setLoaded(r));
-              }}
-            />
-            <Button size="sm" disabled={uploading} blockedReason={blocked} onClick={() => picker.current?.click()}>
-              {uploading ? 'Reading…' : loaded ? 'Upload again' : 'Upload file'}
-            </Button>
-          </>
-        }
-      />
-    </>
+              aria-current={i === at ? 'step' : undefined}
+              title={`${step.title}${step.optional ? ' — optional' : ''}`}
+              onClick={() => onPick(i)}
+            >
+              <span className="jr-dot">{step.done ? '✓' : i + 1}</span>
+              <span className="jr-label">{step.label}</span>
+            </button>
+          </Fragment>
+        ))}
+      </nav>
+      {current && (
+        <div className="sub-panel">
+          <div className="sub-panel-body">
+            <b>{current.title}</b>
+            {current.optional && <span className="dim"> · optional</span>}
+            <div className="dim">{current.intro}</div>
+            {current.note && <div className="sub-step-note">{current.note}</div>}
+          </div>
+          <div className="sub-panel-action">{current.action}</div>
+        </div>
+      )}
+    </div>
   );
 }

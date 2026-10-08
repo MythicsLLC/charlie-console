@@ -50,7 +50,6 @@ from charlie.schemas.journey import (
 from charlie.services import audit, customer_data, files, pod_attributes, value_maps, workbook
 from charlie.services import transform as tx
 from charlie.services.access import require_workspace
-from charlie.services.workbook import SheetData
 
 router = APIRouter(prefix="/api/workspaces/{workspace_id}", tags=["journey"])
 
@@ -558,46 +557,21 @@ def _transformed(db: Session, workspace: Workspace, component: CatalogComponent)
     return files.path_of(row.transformed_key).read_bytes()
 
 
-def _customer_sheet(db: Session, workspace: Workspace, component: CatalogComponent) -> SheetData:
-    """The component's tab as the customer wrote it.
-
-    Read from the stored workbook, not the landed rows: a transform overwrites
-    those with mapped values (`customer_data.write_mapped`), so the table stops
-    being a record of what the customer wrote, while the file never does.
-    """
-    book = _current_workbook(db, workspace.id, component.business_object_id)
-    if book is None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Upload the Customer Data workbook first")
-    sheet = workbook.match_sheet(component.name, list(book.sheets))
-    if sheet is None:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            f"{book.file_name} has no sheet named {component.name}. Add one and upload it again.",
-        )
-    return workbook.read_sheet(files.path_of(book.file_key).read_bytes(), str(sheet["name"]))
-
-
 @router.get("/components/{component_id}/transformation-template")
 def transformation_template(
     workspace_id: int, component_id: int, db: Db, user: StaffUser
 ) -> Response:
-    """Step 4's first sub-step: the values this component holds, to be mapped.
+    """Step 4's first sub-step: a row per attribute, for the analyst to fill.
 
-    One row per distinct value rather than one per attribute - those are what
-    need mapping, and a sheet that already names them is filled in rather than
-    inventoried by hand first.
+    The names are filled in because an uploaded file is matched by them. The
+    values are not, so this needs nothing but the catalog and can be taken
+    before the Customer Data workbook is uploaded.
     """
     workspace = require_workspace(db, user, workspace_id)
     component = _component(db, workspace, component_id)
     bo = db.get(CatalogBusinessObject, component.business_object_id)
     attrs = _loaded(effective_attributes(db, workspace.id, component.id))
-    data = value_maps.template(
-        bo.name if bo else "",
-        component.name,
-        _customer_sheet(db, workspace, component),
-        [a.name for a in attrs],
-        value_maps.lookup(db, workspace.pod_id, component.name),
-    )
+    data = value_maps.template(bo.name if bo else "", component.name, [a.name for a in attrs])
     return _download(data, f"transformations_{component.name}.xlsx", XLSX)
 
 

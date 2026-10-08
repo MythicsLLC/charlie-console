@@ -3,7 +3,7 @@
  * in .panel-pad so it lines up with the panel edge. */
 
 import { Button, Checkbox, EmptyNote, Modal, PanelHeader, StatePill, Switch, TableWrap, Tag } from '@charlie/ui';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import type { Me } from '../../api/auth';
 import { useRules, type BusinessObject, type Component, type Rule } from '../../api/core';
@@ -16,6 +16,7 @@ import {
   useJourneyActions,
   type Attribute,
   type ComponentState,
+  type TransformationFile,
   type TransformResult,
 } from '../../api/journey';
 import { useComponentRuns, useRunActions, type Run } from '../../api/runs';
@@ -23,7 +24,7 @@ import { plural, relTime } from '../../lib/format';
 import { quietly, useRun } from '../../lib/useRun';
 import { RunModal, RunsTable } from '../runs/RunViews';
 import { LookupDialog, TransformDialog } from './LookupDialog';
-import { MappingSubSteps, SubStep } from './TransformSteps';
+import { SubStepper } from './TransformSteps';
 import { SourceKeysEditor } from './SourceKeysEditor';
 import { oracleApplies, type Blocker } from './status';
 
@@ -378,6 +379,11 @@ export function TransformStep({ workspaceId, component, state, workbookFile, onU
   const actions = useJourneyActions(workspaceId);
   const run = useRun();
   const [result, setResult] = useState<TransformResult | null>(null);
+  const [loaded, setLoaded] = useState<TransformationFile | null>(null);
+  // Which sub-step's panel is showing. Starts on the transform itself: the
+  // two before it are optional and a component needing no mapping skips them.
+  const [subStep, setSubStep] = useState(2);
+  const picker = useRef<HTMLInputElement>(null);
   const done = !!state?.transformedAt;
   const notes = result?.notes ?? state?.transformNotes ?? [];
   const canRun = !!state?.sheet;
@@ -410,59 +416,108 @@ export function TransformStep({ workspaceId, component, state, workbookFile, onU
           </Button>
         )}
       </div>
-      <div className="sub-steps">
-        <MappingSubSteps
-          workspaceId={workspaceId}
-          componentId={component.id}
-          componentName={component.name}
-          canMap={canRun}
-          uploading={actions.uploadTransformations.isPending}
-          onUpload={(file) =>
-            run(
-              () => actions.uploadTransformations.mutateAsync({ componentId: component.id, file }),
-              (r) => `${plural(r.stored, 'mapping')} loaded`,
-            )
-          }
-        />
-        <SubStep
-          index={3}
-          title="Transform the customer Excel"
-          intro="Reshape the file to this component, mapping the values first."
-          done={done}
-          note={
-            done && (
+      <SubStepper
+        label={`${component.name} transform steps`}
+        at={subStep}
+        onPick={setSubStep}
+        steps={[
+          {
+            id: 'template',
+            label: 'Template',
+            title: 'Download the transformation template',
+            intro: `A row for each ${component.name} attribute. Add a row per legacy value you mean to map.`,
+            optional: true,
+            action: (
+              <a
+                className="btn btn-sm"
+                href={downloadUrl(workspaceId, `/components/${component.id}/transformation-template`)}
+              >
+                Download template
+              </a>
+            ),
+          },
+          {
+            id: 'file',
+            label: 'Rule file',
+            title: 'Upload the filled transformation file',
+            intro: 'What each legacy value becomes. A value you leave blank loads unchanged.',
+            optional: true,
+            done: !!loaded,
+            note: loaded && (
+              <>
+                <Tag>{loaded.fileName}</Tag> {plural(loaded.mappings, 'mapping')} for {component.name}
+                {loaded.skipped > 0 && <span className="dim"> · {loaded.skipped} row(s) left unmapped</span>}
+                {loaded.duplicates > 0 && (
+                  <span className="dim"> · {loaded.duplicates} duplicate row(s), the last of each won</span>
+                )}
+              </>
+            ),
+            action: (
+              <>
+                <input
+                  ref={picker}
+                  type="file"
+                  className="visually-hidden"
+                  accept=".xlsx,.xlsm"
+                  aria-label="Transformation file"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file)
+                      void run(
+                        () => actions.uploadTransformations.mutateAsync({ componentId: component.id, file }),
+                        (r) => `${plural(r.stored, 'mapping')} loaded`,
+                      ).then((r) => r && setLoaded(r));
+                  }}
+                />
+                <Button
+                  size="sm"
+                  disabled={actions.uploadTransformations.isPending}
+                  onClick={() => picker.current?.click()}
+                >
+                  {actions.uploadTransformations.isPending ? 'Reading…' : loaded ? 'Upload again' : 'Upload file'}
+                </Button>
+              </>
+            ),
+          },
+          {
+            id: 'transform',
+            label: 'Transform',
+            title: 'Transform the customer Excel',
+            intro: 'Reshape the file to this component, mapping the values first.',
+            done,
+            note: done && (
               <span className="step-done-tag">
                 ✓ transformed_{component.name}.xlsx · {plural(state?.transformedRows ?? 0, 'row')} by{' '}
                 {state?.transformedBy} {relTime(state?.transformedAt)}
               </span>
-            )
-          }
-          action={
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={actions.transform.isPending}
-              blockedReason={canRun ? undefined : `Upload a workbook with a ${component.name} sheet first`}
-              onClick={() =>
-                quietly(
-                  run(
-                    () => actions.transform.mutateAsync(component.id),
-                    (r) => `Transformed ${plural(r.rows, 'row')}`,
-                  ).then(setResult),
-                )
-              }
-            >
-              {actions.transform.isPending ? 'Transforming…' : done ? 'Transform again' : 'Transform'}
-            </Button>
-          }
-        />
-        <SubStep
-          index={4}
-          title="Download the transformed Excel"
-          intro="What will be written to the .dat for this component."
-          done={done}
-          action={
-            done ? (
+            ),
+            action: (
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={actions.transform.isPending}
+                blockedReason={canRun ? undefined : `Upload a workbook with a ${component.name} sheet first`}
+                onClick={() =>
+                  quietly(
+                    run(
+                      () => actions.transform.mutateAsync(component.id),
+                      (r) => `Transformed ${plural(r.rows, 'row')}`,
+                    ).then(setResult),
+                  )
+                }
+              >
+                {actions.transform.isPending ? 'Transforming…' : done ? 'Transform again' : 'Transform'}
+              </Button>
+            ),
+          },
+          {
+            id: 'download',
+            label: 'Download',
+            title: 'Download the transformed Excel',
+            intro: 'What will be written to the .dat for this component.',
+            done,
+            action: done ? (
               <a className="btn btn-sm" href={downloadUrl(workspaceId, `/components/${component.id}/transformed`)}>
                 Download
               </a>
@@ -470,10 +525,10 @@ export function TransformStep({ workspaceId, component, state, workbookFile, onU
               <Button size="sm" disabled blockedReason="Transform first">
                 Download
               </Button>
-            )
-          }
-        />
-      </div>
+            ),
+          },
+        ]}
+      />
       {done && notes.length > 0 && (
         <div className="verdict warn">
           <b>Check before validating</b>

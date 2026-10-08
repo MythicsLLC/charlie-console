@@ -65,40 +65,20 @@ def test_surrounding_spaces_do_not_hide_a_mapping() -> None:
 
 
 # --------------------------------------------------------------- the template
-def test_the_template_lists_the_values_an_attribute_holds() -> None:
-    data = sheet([["1001", "15/01/2024", "HIRE_OLD"], ["1002", "15/01/2024", "TERM_OLD"]])
-    found = value_maps.distinct_values(data, ["StartDate", "ActionCode"])
-    assert found == [("StartDate", ["15/01/2024"]), ("ActionCode", ["HIRE_OLD", "TERM_OLD"])]
-
-
-def test_the_template_skips_blanks_and_attributes_with_no_column() -> None:
-    data = sheet([["1001", "", "HIRE_OLD"], ["1002", None, "HIRE_OLD"]])
-    found = dict(value_maps.distinct_values(data, ["StartDate", "ActionCode", "Nowhere"]))
-    assert "StartDate" not in found, "an attribute whose values are all blank lists nothing"
-    assert "Nowhere" not in found, "an attribute with no column has no values yet"
-    assert found["ActionCode"] == ["HIRE_OLD"]
-
-
-def test_the_template_carries_the_mappings_already_stored() -> None:
-    """Downloading again returns the work already done, not a blank sheet."""
-    data = sheet([["1001", "2024-01-15", "HIRE_OLD"], ["1002", "2024-01-16", "TERM_OLD"]])
-    built = value_maps.template(
-        "Worker", "Worker", data, ["ActionCode"], {("ActionCode", "HIRE_OLD"): "HIRE"}
-    )
-    rows = _read(built)
+def test_the_template_is_a_row_per_attribute_with_the_names_filled_in() -> None:
+    """The names are what an uploaded file is matched by, so they are given.
+    The values are the analyst's to write."""
+    rows = _read(value_maps.template("Worker", "PersonName", ["LastName", "StartDate"]))
     assert rows[0] == list(value_maps.HEADERS)
-    assert ["Worker", "Worker", "ActionCode", "HIRE_OLD", "HIRE"] in rows
-    assert ["Worker", "Worker", "ActionCode", "TERM_OLD", ""] in rows
-
-
-def test_an_attribute_past_the_cap_says_so() -> None:
-    many = [
-        [str(n), "2024-01-15", f"CODE{n:05d}"] for n in range(value_maps.MAX_PER_ATTRIBUTE + 25)
+    assert rows[1:] == [
+        ["Worker", "PersonName", "LastName", "", ""],
+        ["Worker", "PersonName", "StartDate", "", ""],
     ]
-    rows = _read(value_maps.template("Worker", "Worker", sheet(many), ["ActionCode"], {}))
-    body = [r for r in rows[1:] if r[3]]
-    assert len(body) == value_maps.MAX_PER_ATTRIBUTE
-    assert any("25 more values were left out" in str(r[4]) for r in rows)
+
+
+def test_the_template_needs_nothing_but_the_catalog() -> None:
+    """So it can be taken before the Customer Data workbook is uploaded."""
+    assert _read(value_maps.template("Worker", "PersonName", []))[1:] == []
 
 
 # ------------------------------------------------------------------ the file

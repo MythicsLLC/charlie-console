@@ -38,21 +38,17 @@ def _template(api: Api, ctx: Ctx) -> Any:
     return api.get(f"{ctx.base}/components/{ctx.person}/transformation-template")
 
 
-def test_the_template_needs_a_workbook_first(login: Callable[[str], Api], ctx: Ctx) -> None:
-    """There are no values to map until the customer's data is here."""
-    assert _template(login("user"), ctx).status_code == 409
-
-
-def test_the_template_lists_what_the_component_holds(login: Callable[[str], Api], ctx: Ctx) -> None:
-    analyst = login("user")
-    _upload_workbook(ctx, analyst)
-    answer = _template(analyst, ctx)
+def test_the_template_comes_before_the_workbook_does(login: Callable[[str], Api], ctx: Ctx) -> None:
+    """It names the attributes and nothing else, so there is nothing to wait
+    for: it can be taken and filled in before the customer's data arrives."""
+    answer = _template(login("user"), ctx)
     assert answer.status_code == 200
     rows = _rows(answer.content)
     assert rows[0] == list(value_maps.HEADERS)
-    body = [r for r in rows[1:]]
-    assert ["Worker", "PersonName", "EffectiveStartDate", "01/15/2024", ""] in body
-    assert ["Worker", "PersonName", "LastName", "Ayers", ""] in body
+    body = list(rows[1:])
+    assert ["Worker", "PersonName", "EffectiveStartDate", "", ""] in body
+    assert ["Worker", "PersonName", "LastName", "", ""] in body
+    assert all(row[3] == "" and row[4] == "" for row in body), "the values are the analyst's"
 
 
 def test_the_four_sub_steps_in_order(
