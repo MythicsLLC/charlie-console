@@ -185,13 +185,22 @@ test('the lookup and transform cells open what is behind them', async ({ page, b
     await values.getByRole('button', { name: 'Close' }).last().click();
     await expect(values).toBeHidden();
 
-    // The transform cell opens what will be done to the value, and names the
-    // component it happens for.
-    await page.getByRole('button', { name: 'Format to ISO 8601 (YYYY-MM-DD)' }).click();
+    // The transform cell says where its wording came from, as the lookup cell
+    // does: generated from the type this pod gives the attribute, or the
+    // catalog's own text while no report has been loaded.
+    const chip = page.getByRole('button', { name: 'Format to ISO 8601 (YYYY-MM-DD)' });
+    await expect(chip).toHaveAttribute('title', /has not loaded the mandatory-fields report/);
+    await chip.click();
+
     const transform = page.getByRole('dialog', { name: 'Transformation for EffectiveStartDate' });
     await expect(transform).toBeVisible();
+    await expect(transform).toContainText('Format to ISO 8601 (YYYY-MM-DD)');
+    // It names the component the transform runs for, and when.
     await expect(transform).toContainText('Applied while transforming');
     await expect(transform).toContainText('PersonName');
+    // With no report loaded there is nothing of the pod's to report beside it.
+    await expect(transform).not.toContainText('Its type on the pod is');
+    await expect(transform).not.toContainText('User key');
     await transform.getByRole('button', { name: 'Close' }).last().click();
     await expect(transform).toBeHidden();
 
