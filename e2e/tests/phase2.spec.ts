@@ -158,3 +158,49 @@ test('someone who is not a member cannot open the workspace', async ({ page, bro
     await admin.close();
   }
 });
+
+test('the lookup and transform cells open what is behind them', async ({ page, browser }) => {
+  const admin = await browser.newPage();
+  await signIn(admin, 'admin');
+  const ws = await makeWorkspace(admin);
+  try {
+    await signIn(page, 'analyst');
+    await page.goto(`/workspaces/${ws.id}?c=${ws.personName}&step=2`);
+    await expect(page.getByRole('heading', { name: 'Check the attributes' })).toBeVisible();
+
+    // This pod has loaded no report, so the catalog's lookup is showing and
+    // the cell says so rather than passing it off as the instance's.
+    const lookup = page.getByRole('button', { name: 'legislation_code' });
+    await expect(lookup).toHaveAttribute('title', /has not loaded the lookup report/);
+    await lookup.click();
+
+    const values = page.getByRole('dialog', { name: 'Lookup values for LegislationCode' });
+    await expect(values).toBeVisible();
+    // Nothing loaded reads differently from a lookup that came back with no
+    // values, and only this one is the analyst's to fix.
+    await expect(values).toContainText('has not loaded the lookup report yet');
+    // Nothing to search or page through until a report has run.
+    await expect(values.getByRole('table')).toHaveCount(0);
+    await expect(values.getByLabel('Search the values of LegislationCode')).toHaveCount(0);
+    await values.getByRole('button', { name: 'Close' }).last().click();
+    await expect(values).toBeHidden();
+
+    // The transform cell opens what will be done to the value, and names the
+    // component it happens for.
+    await page.getByRole('button', { name: 'Format to ISO 8601 (YYYY-MM-DD)' }).click();
+    const transform = page.getByRole('dialog', { name: 'Transformation for EffectiveStartDate' });
+    await expect(transform).toBeVisible();
+    await expect(transform).toContainText('Applied while transforming');
+    await expect(transform).toContainText('PersonName');
+    await transform.getByRole('button', { name: 'Close' }).last().click();
+    await expect(transform).toBeHidden();
+
+    // An attribute with neither a lookup nor a transformation offers nothing
+    // to open, and says so in both cells rather than leaving them blank.
+    const row = page.getByRole('row').filter({ has: page.getByText('MiddleNames', { exact: true }) });
+    await expect(row.getByText('–', { exact: true })).toHaveCount(2);
+  } finally {
+    await dropWorkspace(admin, ws.id);
+    await admin.close();
+  }
+});
