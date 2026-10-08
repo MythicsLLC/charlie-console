@@ -150,9 +150,15 @@ def _execute(
     workspace = require_workspace(db, user, workspace_id)
     component = _component(db, workspace, component_id)
     headers, rows = customer_data.mapped_rows(db, workspace.id, component.id)
-    if not rows:
-        # Nothing landed yet, or a build before a0017 transformed this
-        # component: the transformed file is still there to read.
+    progress = db.get(ComponentProgress, (workspace.id, component.id))
+    expected = progress.transformed_rows if progress else 0
+    # Empty: nothing landed yet, or a build before a0017 transformed this
+    # component. Short of what the transform wrote: the mapped set is not the
+    # whole of it, and staging it would report a run over fewer records than
+    # the analyst transformed — which is what a0017's update-in-place write
+    # did until `customer_data.write_mapped` replaced the set instead. Either
+    # way the transformed file is still there and is the whole of it.
+    if not rows or (expected and len(rows) != expected):
         headers, rows = tx.rows_from_xlsx(_transformed(db, workspace, component))
     schema = workspace_schema(db, workspace.id, component)
     started = datetime.now(UTC)

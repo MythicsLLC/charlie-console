@@ -9,9 +9,9 @@ component later never renumbers the rows already landed.
 import logging
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
-from typing import Any, cast
+from typing import Any
 
-from sqlalchemy import CursorResult, delete, insert, select, update
+from sqlalchemy import delete, insert, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from charlie.models import (
@@ -309,7 +309,19 @@ def write_mapped(
     result: transform.Result,
 ) -> int:
     """The transformed rows into the bank each attribute's type belongs to,
-    overwriting the raw values in place."""
+    replacing whatever this component had.
+
+    Replacing, rather than updating each landed row in place: landing is
+    queued to the worker (`enqueue`, `land_one`) while the transform endpoint
+    runs in the request, so the two happen in either order. An UPDATE by
+    `record_no` matched nothing for a row that had not landed yet and the
+    zero rowcount was discarded, which left the mapped set short — and the
+    worker committing partway through this loop left it short by a different
+    number each time. `routers/runs.validate` fell back to the transformed
+    file only when the mapped set was empty, so a partial one was staged as
+    though it were whole: one CI run reported 2 of 6 records, its retry 4.
+    It now also falls back on a set shorter than the transform wrote.
+    """
     slots = ensure_slots(db, component.id)
     attributes = {
         a.name: a
@@ -317,8 +329,20 @@ def write_mapped(
             select(ComponentAttribute).where(ComponentAttribute.component_id == component.id)
         ).all()
     }
+    book = db.scalar(
+        select(CustomerWorkbook).where(
+            CustomerWorkbook.workspace_id == workspace_id,
+            CustomerWorkbook.business_object_id == component.business_object_id,
+            CustomerWorkbook.current,
+        )
+    )
+    if book is None:  # nothing to attribute the rows to; the caller has one
+        return 0
+    sheet = workbook.match_sheet(component.name, list(book.sheets))
+    sheet_name = str(sheet["name"]) if sheet else component.name
     blank: dict[str, Any] = dict.fromkeys(_all_slot_names())
-    written = 0
+    moment = utcnow()
+    payload: list[dict[str, Any]] = []
     for index, row in enumerate(result.rows, start=1):
         values = dict(blank)
         # The text of each cell its bank could not hold, by slot, so
@@ -332,20 +356,29 @@ def write_mapped(
             values[slot], ok = _as_type(cell, attribute.data_type)
             if not ok:
                 unreadable[slot] = cell
-        done = cast(
-            "CursorResult[Any]",
-            db.execute(
-                update(customer_data_rows)
-                .where(
-                    customer_data_rows.c.workspace_id == workspace_id,
-                    customer_data_rows.c.component_id == component.id,
-                    customer_data_rows.c.record_no == index,
-                )
-                .values(stage=MAPPED, unreadable=unreadable, **values)
-            ),
+        payload.append(
+            {
+                "workspace_id": workspace_id,
+                "component_id": component.id,
+                "workbook_id": book.id,
+                "sheet_name": sheet_name,
+                "record_no": index,
+                "stage": MAPPED,
+                "loaded_at": moment,
+                "unreadable": unreadable,
+                **values,
+            }
         )
-        written += done.rowcount or 0
-    return written
+
+    db.execute(
+        delete(customer_data_rows).where(
+            customer_data_rows.c.workspace_id == workspace_id,
+            customer_data_rows.c.component_id == component.id,
+        )
+    )
+    if payload:
+        db.execute(insert(customer_data_rows), payload)
+    return len(payload)
 
 
 def mapped_rows(

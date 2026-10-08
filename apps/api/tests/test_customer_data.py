@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import func, insert, select
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from charlie import workers
@@ -733,3 +733,99 @@ def test_describe_reads_the_instances_own_spelling() -> None:
     """The pod's report spells types in upper case, but not always."""
     assert transform.describe("date") == transform.describe("DATE") != ""
     assert transform.describe(" NUMBER ") == transform.DESCRIPTIONS["NUMBER"]
+
+
+# ------------------------------------------- landing and transform, out of step
+def test_a_transform_before_landing_still_writes_every_mapped_row(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
+) -> None:
+    """Landing is queued to the worker and the transform endpoint is not: the
+    two can run in either order.
+
+    write_mapped overwrote landed rows by record_no and ignored a rowcount of
+    zero, so a record that had not landed was silently dropped. With nothing
+    landed at all the whole mapped set went missing, and
+    `routers/runs.validate` only falls back to the transformed file when the
+    mapped set is empty, so a partial one was staged as if it were complete.
+    """
+    _upload(ctx, login("user"), {"PersonName": [["LastName"], ["Ayers"], ["Bello"], ["Cruz"]]})
+    # The worker has not run: nothing has landed.
+    component = _component_named(app_db, "PersonName")
+    assert (
+        app_db.scalar(
+            select(func.count())
+            .select_from(customer_data_rows)
+            .where(customer_data_rows.c.component_id == component.id)
+        )
+        == 0
+    )
+
+    result = transform.Result(headers=["LastName"], rows=[["Ayers"], ["Bello"], ["Cruz"]], notes=[])
+    written = customer_data.write_mapped(app_db, ctx.workspace["id"], component, result)
+    app_db.commit()
+
+    assert written == 3
+    _, rows = customer_data.mapped_rows(app_db, ctx.workspace["id"], component.id)
+    assert len(rows) == 3
+
+
+def test_a_transform_racing_a_half_landed_tab_writes_every_mapped_row(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    """The shape the CI failure took: the worker committed its landing partway
+    through write_mapped's loop, so some record numbers matched and some did
+    not, and the run reported 2 of 6 records one attempt and 4 of 6 the next.
+    """
+    _upload(ctx, login("user"), {"PersonName": [["LastName"], ["Ayers"], ["Bello"], ["Cruz"]]})
+    while customer_data.land_one(maker):
+        pass
+    component = _component_named(app_db, "PersonName")
+    # As if the worker had only reached the third row when the transform read.
+    app_db.execute(
+        delete(customer_data_rows).where(
+            customer_data_rows.c.component_id == component.id,
+            customer_data_rows.c.record_no < 3,
+        )
+    )
+    app_db.commit()
+
+    result = transform.Result(headers=["LastName"], rows=[["Ayers"], ["Bello"], ["Cruz"]], notes=[])
+    written = customer_data.write_mapped(app_db, ctx.workspace["id"], component, result)
+    app_db.commit()
+
+    assert written == 3, "every transformed row is mapped, not only the landed ones"
+    # mapped_rows gives a column per attribute, in catalog order, so the
+    # values are read back by the header rather than by position.
+    headers, rows = customer_data.mapped_rows(app_db, ctx.workspace["id"], component.id)
+    at = headers.index("LastName")
+    assert [r[at] for r in rows] == ["Ayers", "Bello", "Cruz"]
+
+
+def test_validate_reads_the_file_when_the_mapped_set_is_short(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    """The guard behind the a0017 race: a mapped set shorter than what the
+    transform wrote is not the whole of it, so the run reads the transformed
+    file rather than reporting fewer records than the analyst transformed.
+    """
+    analyst = login("user")
+    _upload(ctx, analyst, {"PersonName": [["LastName"], ["Ayers"], ["Bello"], ["Cruz"]]})
+    while customer_data.land_one(maker):
+        pass
+    assert analyst.send("POST", f"{ctx.base}/components/{ctx.person}/transform").status_code == 200
+    component = _component_named(app_db, "PersonName")
+
+    # As if a partial write had left only the first row mapped.
+    app_db.execute(
+        delete(customer_data_rows).where(
+            customer_data_rows.c.component_id == component.id,
+            customer_data_rows.c.record_no > 1,
+        )
+    )
+    app_db.commit()
+    _, short = customer_data.mapped_rows(app_db, ctx.workspace["id"], component.id)
+    assert len(short) == 1, "the mapped set really is short now"
+
+    run = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate")
+    assert run.status_code == 201, run.text
+    assert run.json()["records"] == 3, "every transformed row was checked, not only the mapped one"
