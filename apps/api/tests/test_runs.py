@@ -17,8 +17,8 @@ from sqlalchemy.orm import Session
 
 from charlie.config import Settings, get_settings
 from charlie.models import AiModel, AuditEvent
-from charlie.routers.ai import get_client
-from charlie.services import assistant, rule_schema, sandbox, sql_check
+from charlie.routers.ai import get_key
+from charlie.services import assistant, llm, rule_schema, sandbox, sql_check
 from charlie.services.rule_schema import AttrShape
 from tests.conftest import SEED, Api
 from tests.test_journey import PERSON_ROWS, Ctx, state_of, upload, xlsx
@@ -443,11 +443,34 @@ def models(app_db: Session) -> list[AiModel]:
     return rows
 
 
+@pytest.fixture(autouse=True)
+def _restore_anthropic_client() -> Iterator[None]:
+    """`llm.anthropic_client` is the seam a model's SDK client is built
+    through, so a test that replaces it has to put it back."""
+    original = llm.anthropic_client
+    yield
+    llm.anthropic_client = original
+
+
 def with_claude(api: Api, replies: list[Any]) -> FakeMessages:
+    """A stand-in for the SDK, and a key for whichever model asks.
+
+    The key belongs to the model now rather than the server, so turning the
+    assistant on in a test means answering for one.
+    """
     messages = FakeMessages(replies)
     fake = SimpleNamespace(beta=SimpleNamespace(messages=messages))
-    api.client.app.dependency_overrides[get_client] = lambda: fake  # type: ignore[attr-defined]
+    llm.anthropic_client = lambda key, base: fake  # type: ignore[assignment]
+    api.client.app.dependency_overrides[get_key] = lambda: (  # type: ignore[attr-defined]
+        lambda model: "test-key"
+    )
     return messages
+
+
+def without_a_key(api: Api) -> None:
+    api.client.app.dependency_overrides[get_key] = lambda: (  # type: ignore[attr-defined]
+        lambda model: ""
+    )
 
 
 def ask(api: Api, ctx: Ctx, request: str = "Last name must be present") -> Any:
@@ -552,9 +575,13 @@ def test_assistant_is_rate_limited_per_person(
 def test_assistant_is_off_without_a_key(
     login: Callable[[str], Api], ctx: Ctx, models: list[AiModel]
 ) -> None:
+    """The key belongs to the model now, so the note names the model rather
+    than a variable in the server's environment."""
     analyst = login("user")
+    without_a_key(analyst)
     status = analyst.get("/api/ai/status").json()
-    assert not status["configured"] and "ANTHROPIC_API_KEY" in status["note"]
+    assert not status["configured"]
+    assert "has no API key" in status["note"] and models[0].name in status["note"]
     assert ask(analyst, ctx).status_code == 503
 
 
@@ -707,10 +734,11 @@ def test_a_model_that_claude_does_not_know_says_so_against_the_row(
 
 
 def test_trying_a_model_needs_a_key(login: Callable[[str], Api], models: list[AiModel]) -> None:
+    """The key is the model's now, so the message names the model."""
     admin = login("admin")
-    admin.client.app.dependency_overrides[get_client] = lambda: None  # type: ignore[attr-defined]
+    without_a_key(admin)
     off = admin.send("POST", f"/api/ai/models/{models[0].id}/try")
-    assert off.status_code == 503 and "ANTHROPIC_API_KEY" in off.json()["detail"]
+    assert off.status_code == 400 and "has no API key" in off.json()["detail"]
 
 
 # ---------------------------------------------- the Rules library's NLP tab
@@ -821,7 +849,7 @@ def test_the_nlp_tab_needs_the_assistant_turned_on(
     login: Callable[[str], Api], ctx: Ctx, models: list[AiModel]
 ) -> None:
     analyst = login("user")
-    analyst.client.app.dependency_overrides[get_client] = lambda: None  # type: ignore[attr-defined]
+    without_a_key(analyst)
     assert nlp(analyst, ctx).status_code == 503
 
 
@@ -872,3 +900,25 @@ def test_the_loop_stops_before_the_proxy_would_drop_it(
     # Two rounds: the first leaves 60s spent (under budget), the second 120s.
     assert len(calls.calls) == 2 and len(draft["rounds"]) == 2
     assert "Charlie stopped after 2 of 4 attempts" in " ".join(draft["verification"]["errors"])
+
+
+def test_the_servers_key_does_not_follow_a_model_to_another_endpoint(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, models: list[AiModel]
+) -> None:
+    """ANTHROPIC_API_KEY is the fallback for a model still pointed at
+    Anthropic. A model carrying a base_url points wherever an administrator
+    chose, and handing the server's key to that address would turn
+    "configure a model" into "read the server's key".
+    """
+    from charlie.config import Settings
+    from charlie.routers.ai import get_key
+
+    settings = Settings(env="test", anthropic_api_key="sk-the-servers-key")
+    key_for = get_key(settings)
+
+    author = models[0]
+    assert key_for(author) == "sk-the-servers-key", "its own endpoint, so the fallback applies"
+
+    author.base_url = "https://somewhere-else.example/v1"
+    app_db.commit()
+    assert key_for(author) == "", "the fallback does not follow it"

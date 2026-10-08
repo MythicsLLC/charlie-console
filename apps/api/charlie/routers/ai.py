@@ -6,11 +6,10 @@ AI_REQUESTS_PER_HOUR of them. Without ANTHROPIC_API_KEY the assistant is off:
 the endpoints answer 503 and the rule editor hides "Describe it".
 """
 
-from collections.abc import Iterator
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
-import anthropic
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -27,12 +26,14 @@ from charlie.schemas.runs import (
     AiModelPatch,
     AiStatus,
     AiTryOut,
+    CurlIn,
+    CurlOut,
     NlpDraft,
     NlpIn,
     NlpRound,
     SqlVerdict,
 )
-from charlie.services import assistant, audit, nlp_rules
+from charlie.services import assistant, audit, curl, llm, nlp_rules, secrets
 from charlie.services.rule_schema import Verification
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])
@@ -43,31 +44,47 @@ AUDIT_ACTION = "ai sql"
 _last_error = ""
 
 
-def get_client(
+def get_key(
     settings: Annotated[Settings, Depends(get_settings)],
-) -> Iterator[anthropic.Anthropic | None]:
-    """The Anthropic client, or None when no key is configured. Tests
-    override this dependency with a stand-in."""
-    if not settings.anthropic_api_key:
-        yield None
-        return
-    client = anthropic.Anthropic(
-        api_key=settings.anthropic_api_key,
-        timeout=settings.ai_timeout_seconds,
-        max_retries=2,
-    )
-    try:
-        yield client
-    finally:
-        client.close()
+) -> Callable[[AiModel], str]:
+    """A model's API key, revealed from its sealed row.
+
+    ANTHROPIC_API_KEY stays a fallback for an Anthropic model that has none
+    of its own, so an install working before this release keeps working.
+    Every other provider must carry its own: a Gemini model reaching for an
+    Anthropic key would be absurd, and two places to look for a credential is
+    one too many.
+
+    Tests override this dependency, as they overrode the client before.
+    """
+
+    keyring = secrets.get_keyring(settings)
+
+    def key_for(model: AiModel) -> str:
+        try:
+            own = secrets.reveal_model_key(keyring, model)
+        except secrets.SecretError:
+            return ""
+        if own:
+            return own
+        # Only for a model still pointed at Anthropic's own endpoint. A model
+        # carrying a base_url is pointed somewhere an administrator chose, and
+        # handing the server's key to that address would turn "configure a
+        # model" into "read ANTHROPIC_API_KEY".
+        if model.provider == llm.ANTHROPIC and not model.base_url:
+            return settings.anthropic_api_key
+        return ""
+
+    return key_for
 
 
-Client = Annotated[anthropic.Anthropic | None, Depends(get_client)]
+KeyFor = Annotated[Callable[[AiModel], str], Depends(get_key)]
 
 
 def _out(model: AiModel) -> AiModelOut:
     out = AiModelOut.model_validate(model)
     out.supports_effort = assistant.supports_effort(model.model_id)
+    out.key_set = model.key_set
     return out
 
 
@@ -77,18 +94,21 @@ def _active(db: Session) -> AiModel | None:
 
 @router.get("/status")
 def ai_status(
-    db: Db, user: StaffUser, client: Client, settings: Annotated[Settings, Depends(get_settings)]
+    db: Db, user: StaffUser, key_for: KeyFor, settings: Annotated[Settings, Depends(get_settings)]
 ) -> AiStatus:
     active = _active(db)
-    if client is None:
-        note = "Off: set ANTHROPIC_API_KEY in the server's .env to turn it on."
-    elif active is None:
-        note = "Pick a model below to turn it on."
+    # The key belongs to the model now, so the assistant is on or off per
+    # model rather than per server.
+    keyed = bool(active and key_for(active))
+    if active is None:
+        note = "Add a model and make it active to turn the assistant on."
+    elif not keyed:
+        note = f"Off: {active.name} has no API key. Set one on the model."
     else:
         note = f"On: {active.name} writes the SQL."
     return AiStatus(
-        configured=client is not None and active is not None,
-        api_key_set=client is not None,
+        configured=keyed,
+        api_key_set=keyed,
         note=note,
         last_error=_last_error,
         active_model=active.model_id if active else "",
@@ -120,22 +140,33 @@ def _free_model_id(db: Session, value: str, besides: int | None = None) -> str:
 
 
 @router.post("/models", status_code=status.HTTP_201_CREATED)
-def create_model(body: AiModelIn, db: Db, admin: AdminUser, request: Request) -> list[AiModelOut]:
+def create_model(
+    body: AiModelIn,
+    db: Db,
+    admin: AdminUser,
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> list[AiModelOut]:
     """Adds a model. Anthropic releases them faster than Charlie ships, so
     this must not need a new build - the id is sent to Claude as given, and
     Try is how you find out whether it was right."""
     fields = body.model_dump()
+    key = fields.pop("api_key", None)
     _free_model_id(db, fields["model_id"])
     model = AiModel(**fields, created_by=admin.username)
     db.add(model)
-    db.flush()
+    db.flush()  # the model has an id, which its key is sealed against
+    if key is not None:
+        secrets.store_model_key(
+            db, secrets.get_keyring(settings), model, key.get_secret_value(), admin.username
+        )
     audit.record(
         db,
         admin,
         "create",
         "ai model",
         model.id,
-        after=body.model_dump(mode="json"),
+        after=body.model_dump(mode="json", exclude={"api_key"}),
         request=request,
     )
     # The whole library comes back, as it does from a patch: one shape for
@@ -145,12 +176,22 @@ def create_model(body: AiModelIn, db: Db, admin: AdminUser, request: Request) ->
 
 @router.patch("/models/{model_id}")
 def update_model(
-    model_id: int, body: AiModelPatch, db: Db, admin: AdminUser, request: Request
+    model_id: int,
+    body: AiModelPatch,
+    db: Db,
+    admin: AdminUser,
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> list[AiModelOut]:
     model = _model(db, model_id)
     before = {"effort": model.effort, "active": model.active, "modelId": model.model_id}
     changes = body.model_dump(exclude_unset=True)
     active = changes.pop("active", None)
+    key = changes.pop("api_key", None)
+    if key is not None:
+        secrets.store_model_key(
+            db, secrets.get_keyring(settings), model, key.get_secret_value(), admin.username
+        )
     if "model_id" in changes:
         _free_model_id(db, changes["model_id"], model.id)
     if changes.get("effort") is not None:
@@ -173,11 +214,38 @@ def update_model(
         "ai model",
         model.id,
         before=before,
-        after=body.model_dump(mode="json", exclude_unset=True),
+        after=body.model_dump(mode="json", exclude_unset=True, exclude={"api_key"}),
         request=request,
     )
     db.flush()
     return models(db, admin)
+
+
+@router.post("/models/parse-curl")
+def parse_curl(body: CurlIn, admin: AdminUser) -> CurlOut:
+    """A pasted curl read into the model form.
+
+    Every provider's documentation opens with one, so this saves taking it
+    apart by hand. Nothing is saved: what comes back fills the form, and the
+    administrator presses Save as usual.
+    """
+    try:
+        out = curl.parse(body.command)
+    except curl.CurlError as err:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(err)) from err
+    try:
+        base = llm.check_base_url(out.url)
+    except ValueError as err:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(err)) from err
+    return CurlOut(
+        provider=out.provider or "anthropic",
+        base_url=base,
+        model_id=out.model_id,
+        max_tokens=out.max_tokens,
+        api_key=out.api_key,
+        headers=out.headers,
+        found=out.found,
+    )
 
 
 @router.delete("/models/{model_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -204,25 +272,21 @@ def delete_model(model_id: int, db: Db, admin: AdminUser, request: Request) -> N
 
 @router.post("/models/{model_id}/try")
 def try_model(
-    model_id: int, db: Db, admin: AdminUser, client: Client, request: Request
+    model_id: int, db: Db, admin: AdminUser, key_for: KeyFor, request: Request
 ) -> AiTryOut:
     """Asks the model for one trivial rule, with the settings the real call
     sends. Nothing is saved; this is how a newly added model id is proved."""
     global _last_error
     model = _model(db, model_id)
-    if client is None:
+    if not key_for(model):
         raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "Set ANTHROPIC_API_KEY in the server's .env before trying a model.",
+            status.HTTP_400_BAD_REQUEST,
+            f"{model.name} has no API key. Set one on the model before trying it.",
         )
     try:
-        attempt = assistant.try_model(client, model)
-    except (assistant.AssistantError, anthropic.APIError) as err:
-        _, message = (
-            (err.status_code, err.message)
-            if isinstance(err, assistant.AssistantError)
-            else assistant.describe_error(err)
-        )
+        attempt = assistant.try_model(key_for(model), model)
+    except (assistant.AssistantError, llm.LlmError) as err:
+        message = err.message
         _last_error = message
         audit.record(
             db,
@@ -279,13 +343,13 @@ def write_sql(
     body: AiIn,
     db: Db,
     user: StaffUser,
-    client: Client,
+    key_for: KeyFor,
     request: Request,
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> AiDraft:
     global _last_error
     model = _active(db)
-    if client is None or model is None:
+    if model is None or not key_for(model):
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "The SQL assistant isn't turned on."
         )
@@ -300,13 +364,11 @@ def write_sql(
 
     trail = {"model": model.model_id, "component": component.name, "request": body.request}
     try:
-        draft = assistant.generate(client, model, catalog_schema(db, component), body.request)
-    except (assistant.AssistantError, anthropic.APIError) as err:
-        code, message = (
-            (err.status_code, err.message)
-            if isinstance(err, assistant.AssistantError)
-            else assistant.describe_error(err)
+        draft = assistant.generate(
+            key_for(model), model, catalog_schema(db, component), body.request
         )
+    except (assistant.AssistantError, llm.LlmError) as err:
+        code, message = err.status_code, err.message
         _last_error = message
         # The attempt counts against the hour, and is kept, even though it failed.
         audit.record(
@@ -359,7 +421,7 @@ def write_rule(
     body: NlpIn,
     db: Db,
     user: StaffUser,
-    client: Client,
+    key_for: KeyFor,
     request: Request,
     limits: SandboxLimits,
     settings: Annotated[Settings, Depends(get_settings)],
@@ -377,7 +439,7 @@ def write_rule(
     """
     global _last_error
     model = _active(db)
-    if client is None or model is None:
+    if model is None or not key_for(model):
         raise HTTPException(
             status.HTTP_503_SERVICE_UNAVAILABLE, "The SQL assistant isn't turned on."
         )
@@ -414,7 +476,7 @@ def write_rule(
     trail = {"model": model.model_id, "component": component.name, "request": body.request}
     try:
         draft = assistant.generate(
-            client,
+            key_for(model),
             model,
             schema,
             body.request,
@@ -423,12 +485,8 @@ def write_rule(
             seen=seen,
             budget_seconds=settings.ai_rule_budget_seconds,
         )
-    except (assistant.AssistantError, anthropic.APIError) as err:
-        code, message = (
-            (err.status_code, err.message)
-            if isinstance(err, assistant.AssistantError)
-            else assistant.describe_error(err)
-        )
+    except (assistant.AssistantError, llm.LlmError) as err:
+        code, message = err.status_code, err.message
         _last_error = message
         audit.record(
             db,

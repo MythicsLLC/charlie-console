@@ -14,11 +14,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-import anthropic
-from anthropic.types.beta import BetaMessage
-
 from charlie.models import AiModel
-from charlie.services import rule_schema
+from charlie.services import llm, rule_schema
 from charlie.services.rule_schema import RuleSchema, Verification
 
 # What decides whether a candidate query is acceptable. The default only
@@ -36,8 +33,6 @@ def _now() -> float:
 
 # Models with server-side refusal fallbacks: a declined request is re-run on
 # Anthropic's recommended fallback model inside the same call.
-FALLBACK_MODELS = ("claude-opus-5", "claude-fable-5")
-FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 SYSTEM_PROMPT = """You write PostgreSQL validation queries for Oracle HCM Data Loader (HDL) data.
 
@@ -89,40 +84,27 @@ class Draft:
     usage: dict[str, int] = field(default_factory=dict)
 
 
-def supports_effort(model_id: str) -> bool:
-    # Haiku 4.5 takes neither adaptive thinking nor an effort level.
-    return not model_id.startswith("claude-haiku")
+# Re-exported: the console asks whether a model takes an effort level,
+# and which models do is the provider's business, not the prompt's.
+supports_effort = llm.supports_effort
 
 
-def _request(model: AiModel, ddl: str, messages: list[Any]) -> dict[str, Any]:
+def _ask(key: str, model: AiModel, ddl: str, messages: list[Any]) -> llm.Reply:
     """The call as it is really made. Takes rendered DDL rather than a schema
     so trying a model sends exactly these settings: the effort, the adaptive
     thinking and the fallback beta are the parts a newly added model is most
     likely to reject, so a try that skipped them would pass for a model that
     then failed on the first real request."""
-    output_config: dict[str, Any] = {"format": {"type": "json_schema", "schema": OUTPUT_SCHEMA}}
-    kwargs: dict[str, Any] = {
-        "model": model.model_id,
-        "max_tokens": model.max_tokens,
-        "system": f"{SYSTEM_PROMPT}\n\nSCHEMA\n------\n{ddl}",
-        "messages": messages,
-        "output_config": output_config,
-    }
-    if supports_effort(model.model_id):
-        kwargs["thinking"] = {"type": "adaptive"}
-        output_config["effort"] = model.effort
-    if model.model_id.startswith(FALLBACK_MODELS):
-        kwargs["betas"] = [FALLBACK_BETA]
-        kwargs["fallbacks"] = "default"
-    return kwargs
+    system = f"{SYSTEM_PROMPT}\n\nSCHEMA\n------\n{ddl}"
+    return llm.ask(model, key, system, messages, OUTPUT_SCHEMA)
 
 
-def _answer(response: BetaMessage) -> dict[str, str]:
+def _answer(response: llm.Reply) -> dict[str, str]:
     if response.stop_reason == "refusal":
         raise AssistantError(422, "Claude declined to write this rule. Try rewording it.")
     if response.stop_reason == "max_tokens":
         raise AssistantError(502, "Claude's answer was cut off. Try a shorter request.")
-    text = next((b.text for b in response.content if b.type == "text"), "")
+    text = llm.unwrap(response.text)
     try:
         payload = json.loads(text)
     except json.JSONDecodeError as err:
@@ -133,14 +115,13 @@ def _answer(response: BetaMessage) -> dict[str, str]:
     }
 
 
-def _add_usage(total: dict[str, int], response: BetaMessage) -> None:
-    usage = response.usage
-    total["input_tokens"] = total.get("input_tokens", 0) + usage.input_tokens
-    total["output_tokens"] = total.get("output_tokens", 0) + usage.output_tokens
+def _add_usage(total: dict[str, int], response: llm.Reply) -> None:
+    for name, count in response.usage.items():
+        total[name] = total.get(name, 0) + count
 
 
 def generate(
-    client: anthropic.Anthropic,
+    key: str,
     model: AiModel,
     schema: RuleSchema,
     request: str,
@@ -182,7 +163,7 @@ def generate(
     started = _now()
     last = max(rounds, 1)
     for attempt in range(1, last + 1):
-        response = client.beta.messages.create(**_request(model, ddl, messages))
+        response = _ask(key, model, ddl, messages)
         _add_usage(usage, response)
         answer = _answer(response)
         verdict = verify(answer["sql"])
@@ -202,7 +183,7 @@ def generate(
         # Hand the failures back for another pass. The whole reply goes back,
         # thinking included, as the API expects on the same model.
         messages += [
-            {"role": "assistant", "content": response.content},
+            {"role": "assistant", "content": response.text},
             {
                 "role": "user",
                 "content": "That query was rejected:\n- "
@@ -211,24 +192,6 @@ def generate(
             },
         ]
     raise AssertionError("unreachable")  # pragma: no cover
-
-
-def describe_error(err: anthropic.APIError) -> tuple[int, str]:
-    """An SDK error as (HTTP status for our client, message for a person)."""
-    if isinstance(err, anthropic.AuthenticationError | anthropic.PermissionDeniedError):
-        return 503, "Claude rejected the configured API key."
-    if isinstance(err, anthropic.RateLimitError):
-        return 429, "Claude is busy right now. Try again in a minute."
-    if isinstance(err, anthropic.NotFoundError):
-        return (
-            503,
-            "Claude doesn't recognise the active model. Pick another on the AI assistant page.",
-        )
-    if isinstance(err, anthropic.APITimeoutError | anthropic.APIConnectionError):
-        return 503, "Couldn't reach Claude. Try again shortly."
-    if isinstance(err, anthropic.APIStatusError) and err.status_code >= 500:
-        return 502, "Claude had a problem answering. Try again shortly."
-    return 502, "Claude couldn't answer that request."
 
 
 # --------------------------------------------------------- trying a model
@@ -256,13 +219,11 @@ class Attempt:
     usage: dict[str, int] = field(default_factory=dict)
 
 
-def try_model(client: anthropic.Anthropic, model: AiModel) -> Attempt:
+def try_model(key: str, model: AiModel) -> Attempt:
     """Asks the model for one trivial rule, with the settings the real call
     uses. Saves nothing; the answer is only shown."""
     started = time.monotonic()
-    response = client.beta.messages.create(
-        **_request(model, TRY_DDL, [{"role": "user", "content": TRY_REQUEST}])
-    )
+    response = _ask(key, model, TRY_DDL, [{"role": "user", "content": TRY_REQUEST}])
     usage: dict[str, int] = {}
     _add_usage(usage, response)
     answer = _answer(response)

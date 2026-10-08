@@ -4,10 +4,11 @@ and the Claude SQL assistant."""
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import Field, StringConstraints
+from pydantic import Field, SecretStr, StringConstraints, field_validator
 
 from charlie.models import AiModelCategory, CheckStatus, RunKind, RunStatus
 from charlie.schemas import ApiModel
+from charlie.services import llm
 
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 # A model id as Anthropic writes them: `claude-opus-5`, `claude-haiku-4-5`.
@@ -81,8 +82,33 @@ class AiModelOut(ApiModel):
     active: bool
     created_by: str
     created_at: datetime
+    # Where its requests go. Empty base_url means the provider's own.
+    provider: str = "anthropic"
+    base_url: str = ""
+    headers: dict[str, str] = Field(default_factory=dict)
+    # Whether a key is stored, never the key.
+    key_set: bool = False
     # Haiku takes no effort setting (and no adaptive thinking).
     supports_effort: bool = True
+
+
+Provider = Literal["anthropic", "openai", "gemini"]
+
+
+def _headers(value: dict[str, str] | None) -> dict[str, str] | None:
+    """Refused here, so a model carrying a metadata service's header is never
+    saved. `llm.check_headers` says why."""
+    if value is None:
+        return None
+    return llm.check_headers(value)
+
+
+def _base_url(value: str | None) -> str | None:
+    """Refused here rather than at the request, so a model that cannot work
+    is never saved. `llm.check_base_url` says why."""
+    if value is None:
+        return None
+    return llm.check_base_url(value)
 
 
 class AiModelIn(ApiModel):
@@ -95,6 +121,37 @@ class AiModelIn(ApiModel):
     effort: Effort = "medium"
     # Room to answer in. Thinking models need far more than a reply's worth.
     max_tokens: Annotated[int, Field(ge=256, le=64_000)] = 8_000
+    provider: Provider = "anthropic"
+    base_url: Annotated[str, Field(max_length=300)] = ""
+    headers: dict[str, str] = Field(default_factory=dict)
+    # SecretStr: a refused value is shown as ********** in validation errors,
+    # and a dump for the audit trail carries the mask rather than the key.
+    api_key: SecretStr | None = None
+
+    _check_base_url = field_validator("base_url")(_base_url)
+    _check_headers = field_validator("headers")(_headers)
+
+
+class CurlIn(ApiModel):
+    command: Annotated[str, Field(min_length=1, max_length=20_000)]
+
+
+class CurlOut(ApiModel):
+    """A pasted curl, as the model form takes it.
+
+    `api_key` comes back once, to be put straight into the form's key box and
+    sent on with the model; it is never stored by this call.
+    """
+
+    provider: str
+    base_url: str
+    model_id: str
+    max_tokens: int
+    api_key: str
+    headers: dict[str, str]
+    # What it filled in, so the console can say so rather than leaving an
+    # administrator to guess which boxes it touched.
+    found: list[str]
 
 
 class AiModelPatch(ApiModel):
@@ -104,6 +161,14 @@ class AiModelPatch(ApiModel):
     category: AiModelCategory | None = None
     effort: Effort | None = None
     max_tokens: Annotated[int, Field(ge=256, le=64_000)] | None = None
+    provider: Provider | None = None
+    base_url: Annotated[str, Field(max_length=300)] | None = None
+    headers: dict[str, str] | None = None
+    # Sent to set or replace the key; never sent back.
+    api_key: SecretStr | None = None
+
+    _check_base_url = field_validator("base_url")(_base_url)
+    _check_headers = field_validator("headers")(_headers)
     # Only ever set: a model is deactivated by making another one active, so
     # the assistant cannot be switched off by accident.
     active: Literal[True] | None = None
