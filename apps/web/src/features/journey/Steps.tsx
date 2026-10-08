@@ -23,6 +23,7 @@ import { plural, relTime } from '../../lib/format';
 import { quietly, useRun } from '../../lib/useRun';
 import { RunModal, RunsTable } from '../runs/RunViews';
 import { LookupDialog, TransformDialog } from './LookupDialog';
+import { MappingSubSteps, SubStep } from './TransformSteps';
 import { SourceKeysEditor } from './SourceKeysEditor';
 import { oracleApplies, type Blocker } from './status';
 
@@ -409,28 +410,69 @@ export function TransformStep({ workspaceId, component, state, workbookFile, onU
           </Button>
         )}
       </div>
-      <div className="hdl-action-row">
-        <Button
-          variant="primary"
-          disabled={actions.transform.isPending}
-          blockedReason={canRun ? undefined : `Upload a workbook with a ${component.name} sheet first`}
-          onClick={() =>
-            quietly(
-              run(
-                () => actions.transform.mutateAsync(component.id),
-                (r) => `Transformed ${plural(r.rows, 'row')}`,
-              ).then(setResult),
+      <div className="sub-steps">
+        <MappingSubSteps
+          workspaceId={workspaceId}
+          componentId={component.id}
+          componentName={component.name}
+          canMap={canRun}
+          uploading={actions.uploadTransformations.isPending}
+          onUpload={(file) =>
+            run(
+              () => actions.uploadTransformations.mutateAsync({ componentId: component.id, file }),
+              (r) => `${plural(r.stored, 'mapping')} loaded`,
             )
           }
-        >
-          {actions.transform.isPending ? 'Transforming…' : done ? 'Transform again' : 'Transform customer Excel'}
-        </Button>
-        {done && (
-          <span className="step-done-tag">
-            ✓ transformed_{component.name}.xlsx · {plural(state?.transformedRows ?? 0, 'row')} by {state?.transformedBy}{' '}
-            {relTime(state?.transformedAt)}
-          </span>
-        )}
+        />
+        <SubStep
+          index={3}
+          title="Transform the customer Excel"
+          intro="Reshape the file to this component, mapping the values first."
+          done={done}
+          note={
+            done && (
+              <span className="step-done-tag">
+                ✓ transformed_{component.name}.xlsx · {plural(state?.transformedRows ?? 0, 'row')} by{' '}
+                {state?.transformedBy} {relTime(state?.transformedAt)}
+              </span>
+            )
+          }
+          action={
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={actions.transform.isPending}
+              blockedReason={canRun ? undefined : `Upload a workbook with a ${component.name} sheet first`}
+              onClick={() =>
+                quietly(
+                  run(
+                    () => actions.transform.mutateAsync(component.id),
+                    (r) => `Transformed ${plural(r.rows, 'row')}`,
+                  ).then(setResult),
+                )
+              }
+            >
+              {actions.transform.isPending ? 'Transforming…' : done ? 'Transform again' : 'Transform'}
+            </Button>
+          }
+        />
+        <SubStep
+          index={4}
+          title="Download the transformed Excel"
+          intro="What will be written to the .dat for this component."
+          done={done}
+          action={
+            done ? (
+              <a className="btn btn-sm" href={downloadUrl(workspaceId, `/components/${component.id}/transformed`)}>
+                Download
+              </a>
+            ) : (
+              <Button size="sm" disabled blockedReason="Transform first">
+                Download
+              </Button>
+            )
+          }
+        />
       </div>
       {done && notes.length > 0 && (
         <div className="verdict warn">

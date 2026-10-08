@@ -79,6 +79,18 @@ export interface Attribute {
   overridden: boolean;
 }
 
+/** What an uploaded transformation file did. `skipped` counts rows left with
+ *  nothing to map to, which load unchanged; `mappings` is how many this
+ *  component has now. */
+export interface TransformationFile {
+  fileName: string;
+  components: string[];
+  stored: number;
+  skipped: number;
+  duplicates: number;
+  mappings: number;
+}
+
 export interface LookupValue {
   codeName: string;
   value: string;
@@ -201,6 +213,17 @@ export function useJourneyActions(ws: number) {
         return api<Journey>(`${base(ws)}/business-objects/${boId}/workbook`, { method: 'POST', body });
       },
       onSuccess: () => refresh(['dat', ws]),
+    }),
+    uploadTransformations: useMutation({
+      mutationFn: ({ componentId, file }: { componentId: number; file: File }) => {
+        const body = new FormData();
+        body.append('file', file);
+        return api<TransformationFile>(`${base(ws)}/components/${componentId}/transformation-file`, {
+          method: 'PUT',
+          body,
+        });
+      },
+      onSuccess: () => refresh(),
     }),
     progress: useMutation({
       mutationFn: ({
