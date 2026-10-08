@@ -67,14 +67,9 @@ def _component(db: Session, workspace: Workspace, component_id: int) -> CatalogC
 
 
 def _progress(db: Session, workspace_id: int, component_id: int) -> ComponentProgress:
-    row = db.get(ComponentProgress, (workspace_id, component_id))
-    if row is None:
-        row = ComponentProgress(
-            workspace_id=workspace_id, component_id=component_id, source_keys=[], transform_notes=[]
-        )
-        db.add(row)
-        db.flush()
-    return row
+    """One definition, shared with the worker: the two create the same row and
+    used to race each other into a duplicate key (`customer_data`)."""
+    return customer_data.ensure_progress(db, workspace_id, component_id)
 
 
 def _current_workbook(db: Session, workspace_id: int, bo_id: int) -> CustomerWorkbook | None:

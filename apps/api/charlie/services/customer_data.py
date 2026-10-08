@@ -12,6 +12,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from sqlalchemy import delete, insert, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from charlie.models import (
@@ -117,19 +118,42 @@ def _next_component(db: Session, book: CustomerWorkbook) -> CatalogComponent | N
     return None
 
 
-def _progress(db: Session, workspace_id: int, component_id: int) -> ComponentProgress:
+def ensure_progress(db: Session, workspace_id: int, component_id: int) -> ComponentProgress:
+    """The component's progress row, created if nothing has touched it yet.
+
+    Two writers create it. The worker lands a tab (`land_tab`) while a request
+    saves source keys or transforms (`routers/journey`), and both checked and
+    then inserted, so for one component the loser of that race violated
+    `pk_component_progress` and the request answered 500. The insert is tried
+    inside a savepoint instead, and the loser takes the row the winner wrote.
+    """
     progress = db.get(ComponentProgress, (workspace_id, component_id))
-    if progress is None:
-        progress = ComponentProgress(workspace_id=workspace_id, component_id=component_id)
-        db.add(progress)
-        db.flush()
+    if progress is not None:
+        return progress
+    try:
+        with db.begin_nested():
+            progress = ComponentProgress(
+                workspace_id=workspace_id,
+                component_id=component_id,
+                source_keys=[],
+                transform_notes=[],
+            )
+            db.add(progress)
+            db.flush()
+    except IntegrityError:
+        # The other writer committed between the read above and this insert.
+        # Only the savepoint is rolled back, so the caller's work survives.
+        existing = db.get(ComponentProgress, (workspace_id, component_id), populate_existing=True)
+        if existing is None:  # not the collision this expects
+            raise
+        return existing
     return progress
 
 
 def land_tab(db: Session, book: CustomerWorkbook, component: CatalogComponent) -> int:
     """One tab's rows into the varchar banks, as the customer wrote them.
     Returns how many rows landed."""
-    progress = _progress(db, book.workspace_id, component.id)
+    progress = ensure_progress(db, book.workspace_id, component.id)
     # Written before the rows, so a tab that lands nothing is still done and
     # is not claimed again on the next pass.
     progress.landed_workbook_id = book.id

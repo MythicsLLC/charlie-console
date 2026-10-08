@@ -829,3 +829,68 @@ def test_validate_reads_the_file_when_the_mapped_set_is_short(
     run = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate")
     assert run.status_code == 201, run.text
     assert run.json()["records"] == 3, "every transformed row was checked, not only the mapped one"
+
+
+def test_a_progress_row_written_between_the_read_and_the_insert_is_taken(
+    app_db: Session, seeded: None, maker: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The worker lands a tab (`land_tab`) while a request saves source keys
+    or transforms (`routers/journey`), and both create this row if it is
+    missing. Both checked and then inserted, so when the other writer
+    committed in between, the loser violated pk_component_progress and the
+    request answered 500.
+
+    In CI that failed `a passing validation marks the component, and
+    transforming again clears it`, and because the 500 landed inside
+    readyToValidate the test never reached its own cleanup: the workspace it
+    made leaked, and the analyst in phase1 then counted three workspaces
+    where it expects two.
+
+    The race is reproduced by holding the loser's read at None over the
+    winner's commit, which is exactly the window the two writers had.
+    """
+    component = _component_named(app_db, "PersonName")
+    workspace_id = app_db.scalars(select(Workspace.id).order_by(Workspace.id)).first()
+    assert workspace_id is not None
+    app_db.execute(
+        delete(ComponentProgress).where(
+            ComponentProgress.workspace_id == workspace_id,
+            ComponentProgress.component_id == component.id,
+        )
+    )
+    app_db.commit()
+
+    with maker() as winner:  # the other writer gets there first
+        customer_data.ensure_progress(winner, workspace_id, component.id)
+        winner.commit()
+
+    real_get = Session.get
+    missed = {"once": False}
+
+    def reads_nothing_the_first_time(self: Session, entity: Any, ident: Any, **kw: Any) -> Any:
+        """The loser's own read, taken before the winner committed."""
+        if entity is ComponentProgress and not missed["once"] and not kw.get("populate_existing"):
+            missed["once"] = True
+            return None
+        return real_get(self, entity, ident, **kw)
+
+    monkeypatch.setattr(Session, "get", reads_nothing_the_first_time)
+
+    with maker() as loser:
+        row = customer_data.ensure_progress(loser, workspace_id, component.id)
+        loser.commit()
+        assert missed["once"], "the read was held at None, so the insert was attempted"
+        assert row.workspace_id == workspace_id
+        assert row.component_id == component.id
+
+    assert (
+        app_db.scalar(
+            select(func.count())
+            .select_from(ComponentProgress)
+            .where(
+                ComponentProgress.workspace_id == workspace_id,
+                ComponentProgress.component_id == component.id,
+            )
+        )
+        == 1
+    )
