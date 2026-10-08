@@ -20,12 +20,12 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from sqlalchemy.orm import Session
 
-from charlie.models import PodSecret
+from charlie.models import AiModelSecret, PodSecret
 from charlie.models.base import utcnow
 
 if TYPE_CHECKING:
     from charlie.config import Settings
-    from charlie.models import Pod
+    from charlie.models import AiModel, Pod
 
 # Public, fixed, for ENV=local and test only; every other ENV refuses it.
 DEV_KEYRING = "dev:" + base64.b64encode(b"mythics-hdl-console-local-dev-k!").decode()
@@ -124,4 +124,38 @@ def clear(pod: "Pod") -> bool:
     if pod.secret is None:
         return False
     pod.secret = None  # delete-orphan removes the row, flushed or not
+    return True
+
+
+# -------------------------------------------------- stored on an AI model
+def _model_aad(model: "AiModel") -> str:
+    return f"model:{model.id}"
+
+
+def store_model_key(db: Session, keyring: Keyring, model: "AiModel", key: str, by: str) -> None:
+    """Seals `key` for `model`, replacing any stored one."""
+    sealed = keyring.encrypt(key, _model_aad(model))
+    row = model.secret
+    if row is None:
+        row = AiModelSecret(model_id=model.id)
+        db.add(row)
+        model.secret = row
+    row.key_version, row.nonce, row.ciphertext = sealed.key_version, sealed.nonce, sealed.ciphertext
+    row.set_by, row.set_at = by, utcnow()
+
+
+def reveal_model_key(keyring: Keyring, model: "AiModel") -> str | None:
+    """The model's key, or None if none is stored. Raises SecretError if it
+    cannot be opened (a key missing from the ring, or a damaged row)."""
+    row = model.secret
+    if row is None:
+        return None
+    return keyring.decrypt(Sealed(row.key_version, row.nonce, row.ciphertext), _model_aad(model))
+
+
+def clear_model_key(model: "AiModel") -> bool:
+    """Removes the stored key. False if there was none."""
+    if model.secret is None:
+        return False
+    model.secret = None  # delete-orphan removes the row, flushed or not
     return True

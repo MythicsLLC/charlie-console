@@ -5,7 +5,7 @@ import enum
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, LargeBinary, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from charlie.models.base import AppBase, utcnow
@@ -110,7 +110,44 @@ class AiModel(AppBase):
     effort: Mapped[str] = mapped_column(String(10), default="medium")
     max_tokens: Mapped[int] = mapped_column(Integer, default=8000)
     active: Mapped[bool] = mapped_column(Boolean, default=False)
-    # Who added it and when, for the library's "Added" column. Rows the
-    # a0004 migration seeded carry the build's own name.
+    # Where the request goes and how it is shaped. Not an enum: a provider is
+    # added by a release that can talk to it, and an enum would make that a
+    # migration on every install.
+    provider: Mapped[str] = mapped_column(
+        String(20), default="anthropic", server_default="anthropic"
+    )
+    # Empty means the provider's own, so a gateway or a self-hosted endpoint
+    # needs no code change.
+    base_url: Mapped[str] = mapped_column(String(300), default="", server_default="")
+    # Whatever a pasted curl carried besides the key.
+    headers: Mapped[dict[str, Any]] = mapped_column(Json, default=dict, server_default="{}")
     created_by: Mapped[str] = mapped_column(String(120), default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    secret: Mapped["AiModelSecret | None"] = relationship(
+        cascade="all, delete-orphan", uselist=False, lazy="select"
+    )
+
+    @property
+    def key_set(self) -> bool:
+        return self.secret is not None
+
+
+class AiModelSecret(AppBase):
+    """A model's API key, sealed (charlie.services.secrets, ADR 0007).
+
+    Its own table for the reason `PodSecret` carries: so that model rows, API
+    models and audit snapshots never hold it. Written from the console and
+    never read back to the browser.
+    """
+
+    __tablename__ = "ai_model_secrets"
+
+    model_id: Mapped[int] = mapped_column(
+        ForeignKey("ai_models.id", ondelete="CASCADE"), primary_key=True, autoincrement=False
+    )
+    key_version: Mapped[str] = mapped_column(String(20))
+    nonce: Mapped[bytes] = mapped_column(LargeBinary(12))
+    ciphertext: Mapped[bytes] = mapped_column(LargeBinary)
+    set_by: Mapped[str] = mapped_column(String(120), default="")
+    set_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

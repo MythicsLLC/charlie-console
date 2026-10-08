@@ -48,6 +48,7 @@ from charlie.models.reports import (
 from charlie.models.runs import (
     AiModel,
     AiModelCategory,
+    AiModelSecret,
     CheckStatus,
     Run,
     RunKind,
@@ -65,6 +66,7 @@ __all__ = [
     "RAW",
     "AiModel",
     "AiModelCategory",
+    "AiModelSecret",
     "ApiCall",
     "AppBase",
     "AttributeOverride",
