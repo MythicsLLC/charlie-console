@@ -76,6 +76,35 @@ def validated(api: Api, space: Space) -> None:
     assert run.status_code == 201 and run.json()["status"] == "Passed", run.text
 
 
+def rejecting_rule(api: Api, space: Space, person_number: str) -> int:
+    """An approved rule, attached to this workspace, that flags one record and
+    keeps it out of the file (a0024). A warning, so the run still passes and
+    there is a file to look at."""
+    created = api.send(
+        "POST",
+        "/api/rules",
+        {
+            "name": f"Not {person_number}",
+            "componentId": space.person,
+            "sql": (
+                "SELECT line_number, person_number\n"
+                f"FROM stg_person_name\nWHERE person_number = '{person_number}'"
+            ),
+            "severity": "warning",
+            "includeInDat": False,
+        },
+    )
+    assert created.status_code == 201, created.text
+    rule_id = created.json()["id"]
+    assert api.send("POST", f"/api/rules/{rule_id}/test").json()["ok"]
+    assert api.send("POST", f"/api/rules/{rule_id}/approve", {"note": ""}).status_code == 200
+    attached = api.send(
+        "POST", f"{space.base}/components/{space.person}/rules", {"ruleIds": [rule_id]}
+    )
+    assert attached.status_code == 201, attached.text
+    return rule_id
+
+
 # -------------------------------------------------------------------- tests
 def test_generate_then_download_the_same_bytes(
     login: Callable[[str], Api], space: Space, app_db: Session
@@ -158,6 +187,27 @@ def test_each_generate_is_kept(login: Callable[[str], Api], space: Space) -> Non
     assert analyst.get(space.dat).json()["id"] == second["id"]
     old = analyst.client.get(f"{space.dat}/{first['id']}/download")
     assert hashlib.sha256(old.content).hexdigest() == first["sha256"]
+
+
+def test_the_records_a_rule_rejects_are_not_in_the_file(
+    login: Callable[[str], Api], space: Space
+) -> None:
+    """A rule that keeps its failures out of the .dat changes what the pod is
+    given, record by record: the file holds the records that passed and the
+    entry says how many it left out."""
+    admin, analyst = login("admin"), login("user")
+    rejecting_rule(admin, space, "100024")
+    validated(analyst, space)
+
+    generated = analyst.send("POST", space.dat)
+    assert generated.status_code == 201, generated.text
+    row = generated.json()
+    person = next(c for c in row["components"] if c["name"] == "PersonName")
+    assert person["rows"] == 1 and person["excluded"] == 1
+    assert row["records"] == 1
+
+    download = analyst.client.get(f"{space.dat}/{row['id']}/download")
+    assert "100023" in download.text and "100024" not in download.text
 
 
 def test_only_members_see_or_make_files(login: Callable[[str], Api], space: Space) -> None:

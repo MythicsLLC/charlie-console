@@ -5,8 +5,9 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BeforeValidator, Field, SecretStr, StringConstraints, model_validator
 
-from charlie.models import PodEnv, PodStatus, Role, RuleScope, RuleStatus
+from charlie.models import PodEnv, PodStatus, Role, RuleScope, RuleSeverity, RuleStatus
 from charlie.schemas import ApiModel
+from charlie.services import reasons
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
@@ -225,6 +226,9 @@ class RuleOut(ApiModel):
     kind: str
     component_id: int | None
     sql: str
+    severity: RuleSeverity
+    include_in_dat: bool
+    reason: str
     generated_by: str
     status: RuleStatus
     author_id: int | None
@@ -235,6 +239,11 @@ class RuleOut(ApiModel):
     updated_at: datetime
 
 
+# Free text in which `{AttributeName}` stands for that attribute's value in
+# the flagged record (`charlie.services.reasons`).
+Reason = Annotated[str, StringConstraints(strip_whitespace=True, max_length=reasons.LIMIT)]
+
+
 class RuleIn(ApiModel):
     name: Name
     description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ""
@@ -242,6 +251,12 @@ class RuleIn(ApiModel):
     sql: Annotated[str, StringConstraints(max_length=20_000)]
     # "claude" when the SQL assistant wrote it (the library shows which).
     generated_by: Literal["manual", "claude"] = "manual"
+    # What a finding means, what happens to the record, and what to tell the
+    # analyst about it. An error that keeps nothing out of the file is the
+    # default, which is what every rule written before this did.
+    severity: RuleSeverity = RuleSeverity.error
+    include_in_dat: bool = True
+    reason: Reason = ""
 
 
 class RulePatch(ApiModel):
@@ -250,6 +265,9 @@ class RulePatch(ApiModel):
         Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] | None
     ) = None
     sql: Annotated[str, StringConstraints(max_length=20_000)] | None = None
+    severity: RuleSeverity | None = None
+    include_in_dat: bool | None = None
+    reason: Reason | None = None
 
 
 class RuleCheck(ApiModel):

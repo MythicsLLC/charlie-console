@@ -8,7 +8,7 @@ import { keys as coreKeys } from './core';
 import { journeyKeys } from './journey';
 
 export type RunStatus = 'Passed' | 'Failed';
-export type CheckStatus = 'Passed' | 'Failed' | 'Error' | 'Skipped';
+export type CheckStatus = 'Passed' | 'Failed' | 'Warning' | 'Error' | 'Skipped';
 
 export interface Check {
   name: string;
@@ -19,6 +19,12 @@ export interface Check {
   sql: string;
   columns: string[];
   sample: string[][];
+  severity: string;
+  includeInDat: boolean;
+  /** One rendered reason per row of `sample`; empty when the rule has none. */
+  reasons: string[];
+  /** How many records this check keeps out of the .dat. */
+  excluded: number;
 }
 
 export interface RunSummary {
@@ -38,6 +44,10 @@ export interface RunSummary {
 
 export interface Run extends RunSummary {
   results: Check[];
+  /** Findings from rules that do not stop the load. */
+  warnings: number;
+  /** Records the validation keeps out of the .dat. */
+  excluded: number;
 }
 
 export interface SqlVerdict {
@@ -51,6 +61,8 @@ export interface RuleSchema {
   componentId: number;
   stagingTable: string;
   ddl: string;
+  /** The component's attributes, as a rule's reason names them. */
+  attributes: string[];
 }
 
 export type AiModelCategory = 'writing' | 'drafting' | 'review';

@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, LargeBinary, String, Text
+from sqlalchemy import true as sa_true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from charlie.models.base import AppBase, utcnow
@@ -25,6 +26,7 @@ class RunStatus(enum.StrEnum):
 class CheckStatus(enum.StrEnum):
     passed = "Passed"
     failed = "Failed"
+    warned = "Warning"  # flagged records, but the rule does not stop the load
     error = "Error"  # the SQL could not run
     skipped = "Skipped"  # e.g. needs reference data from the pod
 
@@ -74,6 +76,16 @@ class RunResult(AppBase):
     # Up to SANDBOX_ROW_CAP flagged rows, as text: the evidence behind a failure.
     columns: Mapped[list[Any]] = mapped_column(Json, default=list)
     sample: Mapped[list[Any]] = mapped_column(Json, default=list)
+    # The rule's own three settings as they stood when it ran, so history
+    # reads the same after someone edits the rule, and so the .dat is built
+    # from what the run decided rather than from the library as it is now.
+    severity: Mapped[str] = mapped_column(String(10), default="error", server_default="error")
+    include_in_dat: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa_true())
+    # One rendered reason per row in `sample`, same order.
+    reasons: Mapped[list[Any]] = mapped_column(Json, default=list)
+    # Every line_number this check flagged - not a sample - when its records
+    # are kept out of the .dat. Empty otherwise: nothing reads it.
+    excluded: Mapped[list[Any]] = mapped_column(Json, default=list)
 
 
 class AiModelCategory(enum.StrEnum):

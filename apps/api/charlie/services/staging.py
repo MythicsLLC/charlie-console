@@ -36,7 +36,7 @@ in-memory database. Only the PostgreSQL path reads in place.
 
 import logging
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Any
 
 from sqlalchemy import (
@@ -316,10 +316,16 @@ def completeness(db: Session, workspace_id: int, component: CatalogComponent) ->
 
 
 def read(
-    db: Session, workspace_id: int, component: CatalogComponent
+    db: Session, workspace_id: int, component: CatalogComponent, skip: Collection[int] = ()
 ) -> tuple[list[str], list[list[str]]]:
     """The staged rows as HDL text, in the shape `transform.rows_from_xlsx`
-    returns, so the .dat builder and validation take them unchanged."""
+    returns, so the .dat builder and validation take them unchanged.
+
+    `skip` holds line numbers to leave out: the records a rule rejected and
+    keeps out of the .dat (`charlie.services.dat_files.excluded_lines`). The
+    filtering is here rather than in SQL because the set can run to thousands
+    of lines, which is no shape for an IN list.
+    """
     link = _link(db, workspace_id, component.id)
     # What the last write filled, in its order - not every live attribute: a
     # column an attribute no longer loaded left behind holds nothing, and the
@@ -333,8 +339,11 @@ def read(
         return [], []
     found = db.connection().execute(select(table).order_by(table.c.line_number)).mappings().all()
     headers = [row.name for row in rows]
+    left_out = set(skip)
     out: list[list[str]] = []
     for record in found:
+        if record["line_number"] in left_out:
+            continue
         unreadable = record[UNREADABLE] or {}
         out.append(
             [

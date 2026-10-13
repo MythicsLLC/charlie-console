@@ -130,6 +130,8 @@ const TONES: Record<string, Tone> = {
   Succeeded: 'success',
   Approved: 'success',
   'Completed with errors': 'warning',
+  // A rule that flagged records but does not stop the load.
+  Warning: 'warning',
   'In progress': 'accent',
   Queued: 'accent',
   Configured: 'accent',

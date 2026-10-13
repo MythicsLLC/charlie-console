@@ -17,6 +17,7 @@ from charlie.auth.deps import Db, StaffUser
 from charlie.config import Settings, get_settings
 from charlie.models import (
     CatalogComponent,
+    CheckStatus,
     ComponentAttribute,
     ComponentProgress,
     Rule,
@@ -121,9 +122,15 @@ def _rules(
         .order_by(Rule.id)
     )
     return [
-        validation.RuleToRun(r.id, r.name, r.sql)
-        if r.scope is RuleScope.component
-        else validation.RuleToRun(r.id, r.name, common_rules.sql_for(r.kind, staging), r.kind)
+        validation.RuleToRun(
+            r.id,
+            r.name,
+            r.sql if r.scope is RuleScope.component else common_rules.sql_for(r.kind, staging),
+            "" if r.scope is RuleScope.component else r.kind,
+            r.severity,
+            r.include_in_dat,
+            r.reason,
+        )
         for r in rules
     ]
 
@@ -154,7 +161,18 @@ def _summary(run: Run, workspaces: dict[int, str], components: dict[int, str]) -
 def run_out(db: Session, run: Run) -> RunOut:
     workspaces, components = _names(db, [run])
     summary = _summary(run, workspaces, components)
-    return RunOut(**summary.model_dump(), results=[CheckOut.model_validate(r) for r in run.results])
+    # `CheckOut.excluded` counts the lines rather than listing them: the
+    # browser shows how many records the file leaves out, and the .dat is
+    # built from the run itself, not from the page.
+    results = [CheckOut.model_validate(r) for r in run.results]
+    return RunOut(
+        **summary.model_dump(),
+        results=results,
+        warnings=sum(r.findings for r in run.results if r.status is CheckStatus.warned),
+        excluded=len(
+            {int(line) for r in run.results if not r.include_in_dat for line in r.excluded or []}
+        ),
+    )
 
 
 def _staging(
@@ -239,6 +257,13 @@ def _execute(
             sql=c.sql,
             columns=c.columns,
             sample=c.sample,
+            # What the rule said at the moment it ran. The .dat is built from
+            # this, so a rule edited afterwards does not change what a run
+            # already decided about these records.
+            severity=c.severity.value,
+            include_in_dat=c.include_in_dat,
+            reasons=c.reasons,
+            excluded=c.excluded,
         )
         for i, c in enumerate(outcome.checks)
     ]
@@ -258,6 +283,8 @@ def _execute(
             "status": outcome.status.value,
             "records": outcome.records,
             "findings": outcome.findings,
+            "warnings": outcome.warnings,
+            "excluded": len(outcome.excluded),
         },
         request=request,
     )

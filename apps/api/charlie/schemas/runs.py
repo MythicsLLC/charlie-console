@@ -31,6 +31,20 @@ class CheckOut(ApiModel):
     sql: str
     columns: list[str]
     sample: list[list[str]]
+    severity: str
+    include_in_dat: bool
+    # One per row of `sample`, in the same order; empty when the rule carries
+    # no reason.
+    reasons: list[str]
+    # How many records this check keeps out of the .dat. The line numbers
+    # themselves are the run's own business and are not sent to the browser,
+    # so the stored list arrives here as its length.
+    excluded: int = 0
+
+    @field_validator("excluded", mode="before")
+    @classmethod
+    def _how_many(cls, value: object) -> object:
+        return len(value) if isinstance(value, list) else value
 
 
 class RunSummary(ApiModel):
@@ -50,6 +64,11 @@ class RunSummary(ApiModel):
 
 class RunOut(RunSummary):
     results: list[CheckOut]
+    # Findings from rules that do not stop the load, and records the
+    # validation keeps out of the .dat: both are counted over the whole run,
+    # because that is how the Validate step reports them.
+    warnings: int = 0
+    excluded: int = 0
 
 
 class SqlIn(ApiModel):
@@ -68,6 +87,10 @@ class RuleSchemaOut(ApiModel):
     component_id: int
     staging_table: str
     ddl: str
+    # The component's attributes, as a reason names them: the editor offers
+    # these to insert, and the library refuses a reason that names anything
+    # else (`charlie.services.reasons`).
+    attributes: list[str] = Field(default_factory=list)
 
 
 # ------------------------------------------------------------ the assistant

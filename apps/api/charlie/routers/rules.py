@@ -10,6 +10,24 @@ A component rule's SQL is verified against its component's schema when it is
 saved (unknown tables and anything that writes are refused), and "Test" runs
 it in the sandbox against empty copies of every table it may read, so a
 wrong column or type fails there rather than in someone's validation run.
+
+Besides the SQL, a rule says what its findings mean: whether they are an
+error or a warning, whether the records it flags still go into the .dat, and
+the reason to show for each one - free text in which `{AttributeName}` stands
+for that attribute's value in the flagged record. The last two are checked
+against the component's schema here, so a reason that names an attribute the
+component does not have, or a rule that excludes records without returning
+the line numbers to exclude, is refused at the library rather than discovered
+in a run.
+
+A built-in common rule fits many components and has no one schema to check a
+reason against, so its reason is not checked here: a name no component has
+renders as `?` in the run, where it is seen at once.
+
+Changing one of the three does not send the rule back to draft, as changing
+the SQL does. What was approved is the logic, and that is untouched; the three
+are policy over it, they are checked against that same approved SQL on the way
+in, and on an approved rule only an administrator can change them at all.
 """
 
 from collections import Counter
@@ -21,11 +39,18 @@ from sqlalchemy.orm import Session
 
 from charlie.auth.deps import AdminUser, Db, StaffUser
 from charlie.auth.directory import Account
-from charlie.models import CatalogComponent, Role, Rule, RuleScope, RuleStatus, WorkspaceRule
+from charlie.models import (
+    CatalogComponent,
+    Role,
+    Rule,
+    RuleScope,
+    RuleStatus,
+    WorkspaceRule,
+)
 from charlie.routers.runs import SandboxLimits, catalog_schema
 from charlie.schemas.core import ReviewIn, RuleCheck, RuleIn, RuleOut, RulePatch
 from charlie.schemas.runs import RuleSchemaOut, SqlIn, SqlVerdict
-from charlie.services import audit, rule_schema, validation
+from charlie.services import audit, reasons, rule_schema, sandbox, validation
 from charlie.services.queries import count_by
 
 router = APIRouter(prefix="/api/rules", tags=["rules"])
@@ -70,17 +95,68 @@ def _catalog_component(db: Session, component_id: int | None) -> CatalogComponen
     return component
 
 
-def _require_sql(db: Session, component_id: int | None, sql: str) -> None:
+def _require_sql(
+    db: Session,
+    component_id: int | None,
+    sql: str,
+    *,
+    reason: str = "",
+    include_in_dat: bool = True,
+) -> None:
+    """The SQL against its component's schema, and the settings against the SQL.
+
+    The three go together: a reason can only name attributes the component
+    has, and can only fill in the ones the query returns, and a rule that
+    keeps its records out of the .dat has to return the `line_number` of each
+    one. All of that is knowable here, so none of it has to wait for a run.
+    """
     schema = catalog_schema(db, _catalog_component(db, component_id))
     verdict = rule_schema.verify(sql, schema)
     if not verdict.ok:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, f"SQL rejected: {' '.join(verdict.errors)}"
         )
+    output = rule_schema.output_names(sql)
+    if unknown := reasons.unknown(reason, schema.staging):
+        attributes = sorted({c.attribute or c.name for c in schema.staging.columns})
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"The reason names {_braced(unknown)}, which {_is_are(unknown)} not an attribute of "
+            f"{schema.component}. Available: {', '.join(attributes)}.",
+        )
+    if absent := reasons.absent(reason, schema.staging, output):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"The reason names {_braced(absent)}, which the SQL does not return. "
+            "Add it to the SELECT, or take it out of the reason.",
+        )
+    # None means the query does not say what it returns (a `SELECT *`, which
+    # does return line_number): no opinion, and the run settles it.
+    if not include_in_dat and output is not None and sandbox.LINE not in output:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"This rule keeps the records it flags out of the .dat, so it has to return "
+            f"{sandbox.LINE}. Add it to the SELECT.",
+        )
+
+
+def _braced(names: list[str]) -> str:
+    return ", ".join(f"{{{name}}}" for name in names)
+
+
+def _is_are(names: list[str]) -> str:
+    return "is" if len(names) == 1 else "are"
 
 
 def _snapshot(rule: Rule) -> dict[str, object]:
-    return {"name": rule.name, "status": rule.status.value, "sql": rule.sql}
+    return {
+        "name": rule.name,
+        "status": rule.status.value,
+        "sql": rule.sql,
+        "severity": rule.severity.value,
+        "includeInDat": rule.include_in_dat,
+        "reason": rule.reason,
+    }
 
 
 @router.get("")
@@ -91,7 +167,13 @@ def list_rules(db: Db, user: StaffUser) -> list[RuleOut]:
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_rule(body: RuleIn, db: Db, user: StaffUser, request: Request) -> RuleOut:
-    _require_sql(db, body.component_id, body.sql)
+    _require_sql(
+        db,
+        body.component_id,
+        body.sql,
+        reason=body.reason,
+        include_in_dat=body.include_in_dat,
+    )
     rule = Rule(
         name=body.name,
         description=body.description,
@@ -100,6 +182,9 @@ def create_rule(body: RuleIn, db: Db, user: StaffUser, request: Request) -> Rule
         sql=body.sql.strip(),
         generated_by=body.generated_by,
         status=RuleStatus.draft,
+        severity=body.severity,
+        include_in_dat=body.include_in_dat,
+        reason=body.reason,
         author_id=user.id,
         author_name=user.username,
     )
@@ -120,13 +205,32 @@ def update_rule(
         rule.name = body.name
     if body.description is not None:
         rule.description = body.description
-    if body.sql is not None and body.sql.strip() != rule.sql:
-        if rule.scope is RuleScope.common:
+    severity = rule.severity if body.severity is None else body.severity
+    include_in_dat = rule.include_in_dat if body.include_in_dat is None else body.include_in_dat
+    reason = rule.reason if body.reason is None else body.reason
+    sql_changed = body.sql is not None and body.sql.strip() != rule.sql
+    # The settings are checked against whichever SQL will be in force, which
+    # is the new one when it is changing in the same request.
+    if sql_changed or (severity, include_in_dat, reason) != (
+        rule.severity,
+        rule.include_in_dat,
+        rule.reason,
+    ):
+        if rule.scope is RuleScope.common and sql_changed:
             raise HTTPException(
                 status.HTTP_409_CONFLICT,
                 "Built-in rules are edited through their conditions (Phase 3).",
             )
-        _require_sql(db, rule.component_id, body.sql)
+        if rule.scope is RuleScope.component:
+            _require_sql(
+                db,
+                rule.component_id,
+                body.sql if sql_changed and body.sql is not None else rule.sql,
+                reason=reason,
+                include_in_dat=include_in_dat,
+            )
+    rule.severity, rule.include_in_dat, rule.reason = severity, include_in_dat, reason
+    if sql_changed and body.sql is not None:
         rule.sql = body.sql.strip()
         # The tested version is gone, so testing starts again.
         rule.status = RuleStatus.draft
@@ -160,6 +264,7 @@ def schema(
         component_id=component_id,
         staging_table=built.staging.name,
         ddl=rule_schema.render_ddl(built),
+        attributes=[c.attribute for c in built.staging.columns if c.attribute],
     )
 
 

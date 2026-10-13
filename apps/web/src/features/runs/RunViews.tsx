@@ -1,6 +1,8 @@
 /* Runs, as a table and in detail. Shared by the Validate step, Run history
  * and the Overview. A run's detail lists every check with what it found;
- * a failed check opens to the flagged records (up to the row cap). */
+ * a failed check opens to the flagged records (up to the row cap), with the
+ * reason its rule gives for each one. A warning is a finding that does not
+ * stop the load, so a run can pass with warnings against it. */
 
 import { Button, EmptyNote, Modal, StatePill, TableWrap, UserChip } from '@charlie/ui';
 import { useState } from 'react';
@@ -93,6 +95,9 @@ export function RunsTable({
 
 function Findings({ check }: { check: Check }) {
   const shown = check.sample.length;
+  // The rule's reason, rendered for this record. Only when the rule carries
+  // one, so a check without one keeps the columns it returned and nothing else.
+  const reasons = check.reasons.length > 0;
   return (
     <div className="run-findings">
       <TableWrap label={`Records flagged by ${check.name}`}>
@@ -104,6 +109,7 @@ function Findings({ check }: { check: Check }) {
                   {c}
                 </th>
               ))}
+              {reasons && <th>Reason</th>}
             </tr>
           </thead>
           <tbody>
@@ -114,6 +120,7 @@ function Findings({ check }: { check: Check }) {
                     {cell || <span className="dim">(blank)</span>}
                   </td>
                 ))}
+                {reasons && <td>{check.reasons[i]}</td>}
               </tr>
             ))}
           </tbody>
@@ -122,6 +129,11 @@ function Findings({ check }: { check: Check }) {
       {check.findings > shown && (
         <p className="field-hint">
           Showing the first {shown} of {check.findings}.
+        </p>
+      )}
+      {check.excluded > 0 && (
+        <p className="field-hint">
+          {plural(check.excluded, 'record')} left out of the .dat: this rule says they must not load.
         </p>
       )}
     </div>
@@ -163,12 +175,18 @@ function CheckRow({ check }: { check: Check }) {
 export function RunDetail({ run }: { run: Run }) {
   const passed = run.status === 'Passed';
   const skipped = run.results.filter((c) => c.status === 'Skipped').length;
+  // A run that passed can still have findings against it: warnings are
+  // reported and do not stop the load, so saying "nothing flagged" would
+  // be wrong.
+  const clean = passed && run.findings === 0;
   return (
     <>
-      <div className={`verdict ${passed ? 'ok' : 'err'}`} role="status">
+      <div className={`verdict ${passed ? (run.warnings > 0 ? 'warn' : 'ok') : 'err'}`} role="status">
         <b>{passed ? (run.kind === 'validate' ? 'Validation successful' : 'Rules passed') : 'Needs attention'}</b>
         {plural(run.records, 'record')} checked by {run.executedBy} {relTime(run.startedAt)}
-        {passed ? ', nothing flagged.' : `: ${plural(run.findings, 'finding')}.`}
+        {clean ? ', nothing flagged.' : `: ${plural(run.findings, 'finding')}.`}
+        {passed && run.warnings > 0 && ` ${plural(run.warnings, 'warning')}, which do not stop the load.`}
+        {run.excluded > 0 && ` ${plural(run.excluded, 'record')} left out of the .dat.`}
         {skipped > 0 && ` ${plural(skipped, 'check')} skipped.`}
       </div>
       <div className="row-list run-checks">

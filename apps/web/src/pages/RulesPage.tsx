@@ -1,6 +1,11 @@
 /* The rule library. Anyone on staff writes rules, by hand or by describing
  * them to Claude; "Test" runs the SQL in the sandbox and moves a draft to
- * awaiting approval; an administrator approves or sends it back. */
+ * awaiting approval; an administrator approves or sends it back.
+ *
+ * Besides the SQL, a rule says what its findings mean: an error stops the
+ * load and a warning does not, the records it flags either go into the .dat
+ * or are left out of it, and the reason shown for each one is free text in
+ * which {AttributeName} stands for that attribute's value in the record. */
 
 import { Button, ConfirmModal, cx, EmptyNote, Modal, PageHeader, Panel, StatePill, Tag, UserChip } from '@charlie/ui';
 import { useState, type FormEvent } from 'react';
@@ -19,6 +24,7 @@ import {
   type ComponentPath,
   type Rule,
   type RuleCheck,
+  type RuleSeverity,
 } from '../api/core';
 import { useAiStatus, useRuleSchema, verifySql, writeRule, type NlpDraft, type SqlVerdict } from '../api/runs';
 import { duration, errorText, plural } from '../lib/format';
@@ -46,6 +52,9 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   const [description, setDescription] = useState(rule?.description ?? '');
   const [componentId, setComponentId] = useState<number>(rule?.componentId ?? entries[0]?.component.id ?? 0);
   const [sql, setSql] = useState(rule?.sql ?? '');
+  const [severity, setSeverity] = useState<RuleSeverity>(rule?.severity ?? 'error');
+  const [includeInDat, setIncludeInDat] = useState(rule?.includeInDat ?? true);
+  const [reason, setReason] = useState(rule?.reason ?? '');
   const busy = create.isPending || update.isPending;
   const sqlChanged = !!rule && sql.trim() !== rule.sql;
   const ai = useAiStatus();
@@ -61,7 +70,9 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   const waited = useElapsed(startedAt, writing);
   const [verdict, setVerdict] = useState<SqlVerdict | null>(null);
   const [showTables, setShowTables] = useState(false);
-  const schema = useRuleSchema(showTables ? componentId : null);
+  // Always fetched, not only when the tables are shown: the reason offers the
+  // component's attribute names to insert, and refuses any other.
+  const schema = useRuleSchema(componentId || null);
 
   function write() {
     setWriting(true);
@@ -89,12 +100,23 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
       run(
         () =>
           rule
-            ? update.mutateAsync({ id: rule.id, name, description, ...(sqlChanged ? { sql } : {}) })
+            ? update.mutateAsync({
+                id: rule.id,
+                name,
+                description,
+                severity,
+                includeInDat,
+                reason,
+                ...(sqlChanged ? { sql } : {}),
+              })
             : create.mutateAsync({
                 name,
                 description,
                 componentId,
                 sql,
+                severity,
+                includeInDat,
+                reason,
                 generatedBy: draft && sql.trim() === draft.sql.trim() ? 'claude' : 'manual',
               }),
         rule ? `Saved "${name.trim()}"` : `Added "${name.trim()}" as a draft`,
@@ -311,6 +333,57 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
           {showTables && (
             <div className="code-block hint-gap" role="region" aria-label="Tables a rule for this component can read">
               {schema.data?.ddl ?? (schema.error ? schema.error.message : 'Loading…')}
+            </div>
+          )}
+        </div>
+        <div className="form-field">
+          <label htmlFor="r_severity">Validation type</label>
+          <select id="r_severity" value={severity} onChange={(e) => setSeverity(e.target.value as RuleSeverity)}>
+            <option value="error">Error — stops the load</option>
+            <option value="warning">Warning — reported, load goes ahead</option>
+          </select>
+          <span className="field-hint">
+            {severity === 'error'
+              ? 'The component cannot be validated while this rule flags anything, so no .dat is built from it.'
+              : 'Flagged records are reported and counted, and validation still passes.'}
+          </span>
+        </div>
+        <div className="form-field">
+          <label htmlFor="r_in_dat">Records that fail this rule</label>
+          <select
+            id="r_in_dat"
+            value={includeInDat ? 'yes' : 'no'}
+            onChange={(e) => setIncludeInDat(e.target.value === 'yes')}
+          >
+            <option value="yes">Go into the .dat</option>
+            <option value="no">Are left out of the .dat</option>
+          </select>
+          <span className="field-hint">
+            {includeInDat
+              ? 'Every record loads, which is what every rule does unless you change this.'
+              : `The rest of the file loads without them. The SQL has to return line_number, which is how
+                 they are identified.`}
+          </span>
+        </div>
+        <div className="form-field full">
+          <label htmlFor="r_reason">Reason for failure</label>
+          <input
+            id="r_reason"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="{PersonNumber} has no last name"
+          />
+          <span className="field-hint">
+            Shown against each flagged record. Put an attribute in braces and that record&apos;s value is filled in; the
+            SQL has to return the attributes you name. Optional.
+          </span>
+          {schema.data && schema.data.attributes.length > 0 && (
+            <div className="hdl-action-row" role="group" aria-label="Attributes to put in the reason">
+              {schema.data.attributes.map((attribute) => (
+                <Button key={attribute} size="sm" onClick={() => setReason(`${reason}{${attribute}}`)}>
+                  {`{${attribute}}`}
+                </Button>
+              ))}
             </div>
           )}
         </div>
@@ -547,9 +620,12 @@ export function RulesPage() {
                     <div>
                       <div className="row-title">
                         {rule.name} {rule.scope === 'common' && <Tag>common</Tag>}
+                        {rule.severity === 'warning' && <Tag>warning</Tag>}
+                        {!rule.includeInDat && <Tag>not in .dat</Tag>}
                         <StatePill label={STATE_LABEL[rule.status]} />
                       </div>
                       <div className="row-meta">{rule.description || 'No description'}</div>
+                      {rule.reason && <div className="row-meta mono">{rule.reason}</div>}
                       <div className="row-meta">
                         {rule.scope === 'common' || !path ? (
                           'any component'

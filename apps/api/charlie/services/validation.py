@@ -9,6 +9,14 @@ they stand rather than staging a copy of them. It runs a list of checks:
   readable. Then come the rules attached to the component.
 * **Run rules** runs only the attached rules.
 
+Each rule says what its findings mean. An **error** stops the component: the
+run fails and nothing is built from it. A **warning** is reported and counted
+and stops nothing. Either kind may keep the records it flags **out of the
+.dat**, in which case the run reads back every line it flagged rather than a
+sample of them, and the file is built from what is left. A rule may also carry
+a **reason**, which is rendered per flagged record
+(`charlie.services.reasons`).
+
 Rules are the approved ones attached and switched on in the workspace. A
 common rule's SQL is generated for this component; a rule that reads
 reference data (the built-in ref_* and hcm_* tables, and the rpt_* table each
@@ -20,8 +28,9 @@ from dataclasses import dataclass, field
 
 from sqlalchemy import Engine
 
-from charlie.models import CheckStatus, RunStatus
+from charlie.models import CheckStatus, RuleSeverity, RunStatus
 from charlie.services import common_rules, rule_schema, sandbox
+from charlie.services import reasons as reason_text
 from charlie.services.rule_schema import RuleSchema
 
 
@@ -31,6 +40,11 @@ class RuleToRun:
     name: str
     sql: str | None  # None: a common rule with nothing to check here
     kind: str = ""
+    # The library's three settings for it. A built-in HDL check is an error
+    # that keeps nothing out of the file, which is these defaults.
+    severity: RuleSeverity = RuleSeverity.error
+    include_in_dat: bool = True
+    reason: str = ""
 
 
 @dataclass
@@ -43,6 +57,13 @@ class Check:
     sql: str = ""
     columns: list[str] = field(default_factory=list)
     sample: list[list[str]] = field(default_factory=list)
+    severity: RuleSeverity = RuleSeverity.error
+    include_in_dat: bool = True
+    # One rendered reason per row of `sample`, in the same order.
+    reasons: list[str] = field(default_factory=list)
+    # Every line this check flagged, when its records are kept out of the
+    # .dat. The whole set, not the sample: the file is built from it.
+    excluded: list[int] = field(default_factory=list)
 
 
 @dataclass
@@ -54,6 +75,16 @@ class Outcome:
     @property
     def findings(self) -> int:
         return sum(c.findings for c in self.checks)
+
+    @property
+    def warnings(self) -> int:
+        """Findings that do not stop the load."""
+        return sum(c.findings for c in self.checks if c.status is CheckStatus.warned)
+
+    @property
+    def excluded(self) -> set[int]:
+        """Lines this run keeps out of the .dat, from every check that does."""
+        return {line for c in self.checks if not c.include_in_dat for line in c.excluded}
 
 
 @dataclass
@@ -122,12 +153,19 @@ def execute(
     queries: dict[str, str] = {}
     pending: dict[str, Check] = {}
 
+    # The checks whose every flagged line the run needs, because their
+    # records are kept out of the .dat and the file is built from what is
+    # left. The rest are sampled, as they always were.
+    want_lines: set[str] = set()
+
     def queue(check: Check, sql: str) -> None:
         key = f"q{len(queries)}"
         check.sql = sql
         queries[key] = sql
         pending[key] = check
         checks.append(check)
+        if not check.include_in_dat:
+            want_lines.add(key)
 
     if built_in:
         attached_kinds = {r.kind for r in rules if r.kind}
@@ -173,22 +211,71 @@ def execute(
                 )
             )
         else:
-            queue(Check(rule.name, CheckStatus.passed, rule.rule_id), rule.sql)
+            queue(
+                Check(
+                    rule.name,
+                    CheckStatus.passed,
+                    rule.rule_id,
+                    severity=rule.severity,
+                    include_in_dat=rule.include_in_dat,
+                ),
+                rule.sql,
+            )
 
     staged = [*staging.staged, *references]
-    for key, result in sandbox.run(engine, staged, queries, limits).items():
+    wording = {r.rule_id: r.reason for r in rules if r.reason and r.rule_id is not None}
+    for key, result in sandbox.run(engine, staged, queries, limits, want_lines).items():
         check = pending[key]
         if not result.ok:
             check.status, check.message = CheckStatus.error, result.error
         elif result.total:
-            check.status, check.findings = CheckStatus.failed, result.total
+            check.findings = result.total
             check.columns, check.sample = result.columns, result.sample
+            check.status = (
+                CheckStatus.warned if check.severity is RuleSeverity.warning else CheckStatus.failed
+            )
             check.message = f"{_plural(result.total, 'record')} flagged."
+            if check.rule_id is not None and (template := wording.get(check.rule_id)):
+                check.reasons = [
+                    reason_text.render(template, check.columns, row, schema.staging)
+                    for row in check.sample
+                ]
+            if not check.include_in_dat:
+                _exclusion(check, result)
         else:
             check.message = "Nothing flagged."
 
     failed = any(c.status in (CheckStatus.failed, CheckStatus.error) for c in checks)
     return Outcome(RunStatus.failed if failed else RunStatus.passed, staging.records, checks)
+
+
+def _exclusion(check: Check, result: sandbox.Outcome) -> None:
+    """The lines this check keeps out of the .dat, or why it cannot say.
+
+    A rule that excludes its failures has to name the records it failed, and
+    `line_number` is how the .dat is built: a run that could not read them
+    would leave records in the file that the rule rejected, which is worse
+    than refusing the rule. So the check errors instead, and says what to fix.
+    """
+    if sandbox.LINE not in result.columns:
+        check.status = CheckStatus.error
+        check.message = (
+            f"This rule keeps the records it flags out of the .dat, so it has to return "
+            f"{sandbox.LINE}. Add it to the SELECT."
+        )
+        check.columns, check.sample, check.reasons = [], [], []
+        return
+    if result.lines_capped:
+        check.status = CheckStatus.error
+        check.message = (
+            f"{_plural(result.total, 'record')} flagged: more than "
+            f"{sandbox.LINES_CAP:,} cannot be kept out of the .dat one by one. "
+            "Fix the data at source."
+        )
+        return
+    check.excluded = result.lines
+    kept = _plural(len(result.lines), "record")
+    check.message = f"{_plural(result.total, 'record')} flagged; {kept} left out of the .dat."
 
 
 def test_rule(

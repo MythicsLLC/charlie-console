@@ -2,6 +2,10 @@
 components, keep it, and serve exactly those bytes. Anyone who can work in
 the workspace may generate; a push (4.3) sends a stored file, never a rebuilt
 one, so what was reviewed is what loads.
+
+A record a rule rejected is left out of the file when that rule says so
+(`charlie.services.dat_files.excluded_lines`), and each component's entry
+records how many its validation left out.
 """
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
@@ -69,10 +73,14 @@ def generate(
         raise HTTPException(status.HTTP_409_CONFLICT, f"Validate a component of {bo.name} first")
 
     parts = []
+    left_out: dict[int, int] = {}
     for c in included:
         # The rows that were validated, from the workspace's own table, so the
-        # file the pod is given holds the records the console checked.
-        headers, rows = staging.read(db, workspace.id, c)
+        # file the pod is given holds the records the console checked - less
+        # the ones a rule rejected and keeps out of the file.
+        skip = dat_files.excluded_lines(db, workspace.id, c.id)
+        left_out[c.id] = len(skip)
+        headers, rows = staging.read(db, workspace.id, c, skip=skip)
         shape = tx.dat_shape(c.name, list(progress[c.id].source_keys))
         parts.append(builder.Part(c.id, c.name, c.parent_id, c.position, headers, rows, shape))
     built = builder.build(parts)
@@ -87,7 +95,13 @@ def generate(
         sha256=built.sha256,
         records=built.records,
         components=[
-            {"id": p.component_id, "name": p.name, "rows": len(p.rows)} for p in built.order
+            {
+                "id": p.component_id,
+                "name": p.name,
+                "rows": len(p.rows),
+                "excluded": left_out.get(p.component_id, 0),
+            }
+            for p in built.order
         ],
         skipped=[
             {"id": c.id, "name": c.name, "reason": "not validated"}
@@ -107,6 +121,7 @@ def generate(
         after={
             "file": row.file_name,
             "records": row.records,
+            "excluded": sum(left_out.values()),
             "sha256": row.sha256,
             "components": [c["name"] for c in row.components],
         },

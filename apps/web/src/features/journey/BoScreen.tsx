@@ -61,11 +61,15 @@ function generateBlocked(bo: BusinessObject, components: Component[], journey: J
 }
 
 function DatStatus({ dat }: { dat: DatFile }) {
+  // Records a rule rejected are not in the file, and the record count alone
+  // would not say that any were meant to be.
+  const excluded = dat.components.reduce((sum, c) => sum + c.excluded, 0);
   return (
     <>
       <span className="mono">{dat.fileName}</span> · {plural(dat.components.length, 'component')} ·{' '}
-      {plural(dat.records, 'record')} · {Math.max(1, Math.round(dat.size / 1024))} KB · by {dat.createdBy}{' '}
-      {relTime(dat.createdAt)}
+      {plural(dat.records, 'record')}
+      {excluded > 0 && ` (${plural(excluded, 'record')} left out by a rule)`} ·{' '}
+      {Math.max(1, Math.round(dat.size / 1024))} KB · by {dat.createdBy} {relTime(dat.createdAt)}
       <div className="bo-dat-meta">
         <span className="mono" title={`SHA-256 ${dat.sha256}`}>
           sha256 {dat.sha256.slice(0, 12)}

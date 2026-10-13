@@ -1,0 +1,98 @@
+"""Why a record was flagged, in the words the rule's author wrote.
+
+A rule's SQL says which records are wrong. It does not say why in a sentence
+an analyst can hand to the customer, and "12 records flagged" is not something
+anyone can act on. The reason is that sentence: free text in which
+`{AttributeName}` stands for that attribute's value in the flagged record, so
+one template written once renders one line per record.
+
+The names a template may use are the component's attributes, as the rule
+schema knows them, and the staging table's own columns - `line_number` among
+them. Anything else is refused when the rule is saved, rather than rendering
+as a puzzle in a run three weeks later.
+"""
+
+import re
+
+from charlie.services.rule_schema import Table
+
+# `{AttributeName}`. Nothing nests, and a brace left on its own is left alone:
+# a reason is a sentence, not an expression.
+TOKEN = re.compile(r"\{([^{}]*)\}")
+BLANK = "(blank)"  # an attribute the record leaves empty, as the UI shows it
+UNKNOWN = "?"  # the rule's SQL does not return it, so the run cannot say
+
+LIMIT = 500
+
+
+def names(template: str) -> list[str]:
+    """The attribute names the template asks for, in the order they appear."""
+    out: list[str] = []
+    for raw in TOKEN.findall(template):
+        name = raw.strip()
+        if name and name not in out:
+            out.append(name)
+    return out
+
+
+def _index(table: Table) -> dict[str, str]:
+    """Every name a template may use, lowered, to the column that holds it.
+
+    Both spellings are accepted: `{PersonNumber}`, which is how the attribute
+    is written everywhere an analyst sees it, and `{person_number}`, which is
+    how the author's own SQL names it.
+    """
+    found: dict[str, str] = {}
+    for column in table.columns:
+        found[column.name.lower()] = column.name
+        if column.attribute:
+            found[column.attribute.lower()] = column.name
+    return found
+
+
+def column_for(name: str, table: Table) -> str:
+    """The column a template's name refers to, or "" if there is no such thing."""
+    return _index(table).get(name.strip().lower(), "")
+
+
+def unknown(template: str, table: Table) -> list[str]:
+    """Names in the template that are not attributes of this component."""
+    return [name for name in names(template) if not column_for(name, table)]
+
+
+def absent(template: str, table: Table, output: set[str] | None) -> list[str]:
+    """Names the component has but the rule's SQL does not return.
+
+    `output` is what the SQL selects, or None when that cannot be read off the
+    query (a `SELECT *`, or a column built in a subquery). None means no
+    opinion: a run renders what it got and the rest reads as `?`.
+    """
+    if output is None:
+        return []
+    lowered = {name.lower() for name in output}
+    return [
+        name
+        for name in names(template)
+        if (column := column_for(name, table)) and column.lower() not in lowered
+    ]
+
+
+def render(template: str, columns: list[str], row: list[str], table: Table) -> str:
+    """The reason for one flagged record.
+
+    `columns` and `row` are what the rule's SQL returned for it, so a name the
+    query does not select cannot be filled in and renders as `?` - visible,
+    and not mistaken for a value the customer gave.
+    """
+    if not template:
+        return ""
+    values = {name.lower(): value for name, value in zip(columns, row, strict=False)}
+
+    def fill(match: re.Match[str]) -> str:
+        name = match.group(1).strip()
+        column = column_for(name, table) or name
+        if column.lower() not in values:
+            return UNKNOWN
+        return values[column.lower()] or BLANK
+
+    return TOKEN.sub(fill, template)

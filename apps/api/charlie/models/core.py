@@ -18,6 +18,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    true,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -258,6 +259,19 @@ class RuleStatus(enum.StrEnum):
     approved = "approved"
 
 
+class RuleSeverity(enum.StrEnum):
+    """What a rule's findings mean for the load.
+
+    An error stops the component: it cannot be validated, so no .dat is built
+    from it. A warning is reported and counted but does not stop anything -
+    the business accepts the records as they are, or the rule excludes them
+    from the file and lets the rest load.
+    """
+
+    error = "error"
+    warning = "warning"
+
+
 class Rule(Timestamped, AppBase):
     """A validation rule in the library.
 
@@ -277,6 +291,20 @@ class Rule(Timestamped, AppBase):
     )
     sql: Mapped[str] = mapped_column(Text, default="")
     conditions: Mapped[list[Any]] = mapped_column(Json, default=list)
+    # What a finding means, and what happens to the record that caused it.
+    severity: Mapped[RuleSeverity] = mapped_column(
+        Enum(RuleSeverity, name="rule_severity", values_callable=lambda e: [m.value for m in e]),
+        default=RuleSeverity.error,
+        server_default="error",
+    )
+    # Whether a record this rule flags still goes into the .dat. Every record
+    # does by default; a rule turns it off to keep its own failures out of the
+    # file while the rest of the load goes ahead.
+    include_in_dat: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    # Why the record failed, in the analyst's words, with {AttributeName}
+    # standing for that attribute's value in the flagged record
+    # (`charlie.services.reasons`).
+    reason: Mapped[str] = mapped_column(Text, default="", server_default="")
     # For a built-in common rule: which generator builds its SQL per component.
     kind: Mapped[str] = mapped_column(String(60), default="")
     generated_by: Mapped[str] = mapped_column(String(40), default="manual")

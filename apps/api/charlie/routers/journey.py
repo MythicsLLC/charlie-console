@@ -51,6 +51,7 @@ from charlie.schemas.journey import (
 from charlie.services import (
     audit,
     customer_data,
+    dat_files,
     files,
     pod_attributes,
     registry,
@@ -691,32 +692,38 @@ def download_transformed(workspace_id: int, component_id: int, db: Db, user: Sta
 
 def _staged_rows(
     db: Session, workspace: Workspace, component: CatalogComponent
-) -> tuple[list[str], list[list[str]]]:
+) -> tuple[list[str], list[list[str]], int]:
     """The rows the .dat is built from: the ones that were validated.
 
     They come from the workspace's staging table, which is what a rule run
     reads, so the file pushed to the pod holds the records the console
     checked. The transformed .xlsx is the analyst's download, not a source of
     data.
+
+    Records a rule rejected and keeps out of the file are left out here too,
+    and how many is the third value: the preview an analyst reads has to be
+    the file that loads, down to the record count.
     """
-    headers, rows = staging.read(db, workspace.id, component)
+    skip = dat_files.excluded_lines(db, workspace.id, component.id)
+    headers, rows = staging.read(db, workspace.id, component, skip=skip)
     if not headers:
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             f"{component.name} has not been transformed yet. Run the transform first.",
         )
-    return headers, rows
+    return headers, rows, len(skip)
 
 
 @router.get("/components/{component_id}/dat")
 def dat_preview(workspace_id: int, component_id: int, db: Db, user: StaffUser) -> DatPreview:
     workspace = require_workspace(db, user, workspace_id)
     component = _component(db, workspace, component_id)
-    headers, rows = _staged_rows(db, workspace, component)
+    headers, rows, excluded = _staged_rows(db, workspace, component)
     lines = tx.dat_lines(component.name, headers, rows, _shape(db, workspace, component))
     return DatPreview(
         lines=lines[: DAT_PREVIEW_LINES + 1],
         total_records=len(rows),
+        excluded=excluded,
         file_name=f"{component.name}.dat",
     )
 
@@ -725,7 +732,7 @@ def dat_preview(workspace_id: int, component_id: int, db: Db, user: StaffUser) -
 def dat_download(workspace_id: int, component_id: int, db: Db, user: StaffUser) -> Response:
     workspace = require_workspace(db, user, workspace_id)
     component = _component(db, workspace, component_id)
-    headers, rows = _staged_rows(db, workspace, component)
+    headers, rows, _ = _staged_rows(db, workspace, component)
     shape = _shape(db, workspace, component)
     text = "\n".join(tx.dat_lines(component.name, headers, rows, shape)) + "\n"
     return _download(text.encode("utf-8"), f"{component.name}.dat", "text/plain; charset=utf-8")

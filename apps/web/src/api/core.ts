@@ -163,6 +163,9 @@ export type UserPatch = Partial<Omit<UserInput, 'username' | 'email'>> & { activ
 
 export type RuleStatus = 'draft' | 'configured' | 'approved';
 
+/** What a rule's findings mean: an error stops the load, a warning does not. */
+export type RuleSeverity = 'error' | 'warning';
+
 export interface Rule {
   id: number;
   name: string;
@@ -171,6 +174,11 @@ export interface Rule {
   kind: string;
   componentId: number | null;
   sql: string;
+  severity: RuleSeverity;
+  /** Whether a record this rule flags still goes into the .dat. */
+  includeInDat: boolean;
+  /** Why it failed, with `{AttributeName}` filled in per flagged record. */
+  reason: string;
   generatedBy: string;
   status: RuleStatus;
   authorId: number | null;
@@ -188,6 +196,9 @@ export interface RuleInput {
   sql: string;
   /** 'claude' when the SQL assistant wrote it. */
   generatedBy?: 'manual' | 'claude';
+  severity?: RuleSeverity;
+  includeInDat?: boolean;
+  reason?: string;
 }
 
 export interface RuleCheck {

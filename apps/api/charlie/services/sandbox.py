@@ -21,7 +21,7 @@ import re
 import secrets
 import sqlite3
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -60,6 +60,13 @@ IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
 SOURCE = re.compile(r'^"[a-z_][a-z0-9_]{0,62}"\."[a-z_][a-z0-9_]{0,62}"$')
 TOTAL = "__charlie_total"
 MAX_CELL = 200  # characters kept per finding cell
+# The staging column every rule can return, and the one a run needs by name
+# when the records a rule flags have to be left out of the .dat.
+LINE = "line_number"
+# How many flagged lines a run will carry back for that. A load of more than
+# this is not a load with some bad records in it, so the cap is a refusal
+# rather than a silent truncation (`charlie.services.validation`).
+LINES_CAP = 200_000
 
 
 @dataclass
@@ -86,6 +93,12 @@ class Outcome:
     columns: list[str] = field(default_factory=list)
     sample: list[list[str]] = field(default_factory=list)
     error: str = ""
+    # Every `line_number` the query flagged, for the queries named in `lines`.
+    # Empty for the rest: nothing asks them for it. Also empty when the query
+    # does not return `line_number` at all, which `columns` says.
+    lines: list[int] = field(default_factory=list)
+    # There were more than LINES_CAP of them, so `lines` is not the whole set.
+    lines_capped: bool = False
 
 
 @dataclass(frozen=True)
@@ -124,6 +137,20 @@ def _cell(value: Any) -> str:
     return shown if len(shown) <= MAX_CELL else shown[: MAX_CELL - 1] + "…"
 
 
+def _lines_sql(sql: str, cap: int) -> str:
+    """The flagged `line_number`s alone, all of them up to `cap`.
+
+    A second pass over the same query rather than a wider first one: the
+    sample is capped at a few rows on purpose, and the records to keep out of
+    the .dat are however many there are.
+    """
+    body = sql.strip().rstrip(";")
+    return (
+        f"SELECT DISTINCT {LINE}\nFROM (\n{body}\n) AS finding\n"
+        f"WHERE {LINE} IS NOT NULL\nORDER BY 1\nLIMIT {cap}"
+    )
+
+
 def _wrap(sql: str, cap: int) -> str:
     """The rule as a subquery: total count alongside, and capped.
 
@@ -144,8 +171,20 @@ def _outcome(names: list[str], rows: list[tuple[Any, ...]]) -> Outcome:
     )
 
 
+def _flagged(outcome: Outcome, found: list[int]) -> None:
+    """The flagged lines onto the outcome, or the fact that there were too many."""
+    if len(found) > LINES_CAP:
+        outcome.lines_capped = True
+        return
+    outcome.lines = found
+
+
 def run(
-    engine: Engine, staged: list[Staged], queries: dict[str, str], limits: Limits
+    engine: Engine,
+    staged: list[Staged],
+    queries: dict[str, str],
+    limits: Limits,
+    lines: Collection[str] = (),
 ) -> dict[str, Outcome]:
     """Each query's outcome, by key. A failing query never stops the others.
 
@@ -153,12 +192,16 @@ def run(
     than a copy of its rows, which is how a workspace's staged rows are read
     without moving them. SQLite has neither schemas nor such a view: the
     stand-in takes the rows in `Staged.rows`, as it always has.
+
+    `lines` names the queries whose every flagged `line_number` is wanted,
+    rather than only the sample: the records a rule keeps out of the .dat. It
+    costs a second pass over those queries, so only the rules that need it ask.
     """
     if not queries:
         return {}
     if engine.dialect.name == "postgresql":
-        return _run_postgres(engine, staged, queries, limits)
-    return _run_sqlite(staged, queries, limits)
+        return _run_postgres(engine, staged, queries, limits, set(lines))
+    return _run_sqlite(staged, queries, limits, set(lines))
 
 
 # ------------------------------------------------------------------ PostgreSQL
@@ -255,7 +298,11 @@ def _run_schema(engine: Engine, staged: list[Staged]) -> Iterator[str]:
 
 
 def _run_postgres(
-    engine: Engine, staged: list[Staged], queries: dict[str, str], limits: Limits
+    engine: Engine,
+    staged: list[Staged],
+    queries: dict[str, str],
+    limits: Limits,
+    lines: set[str],
 ) -> dict[str, Outcome]:
     out: dict[str, Outcome] = {}
     with (
@@ -271,7 +318,11 @@ def _run_postgres(
                     # No parameters: psycopg leaves any % in the rule alone.
                     cur.execute(_wrap(sql, limits.row_cap).encode())
                     names = [d.name for d in cur.description or []]
-                    out[key] = _outcome(names, cur.fetchall())
+                    outcome = _outcome(names, cur.fetchall())
+                    if key in lines and outcome.total and LINE in outcome.columns:
+                        cur.execute(_lines_sql(sql, LINES_CAP + 1).encode())
+                        _flagged(outcome, [int(row[0]) for row in cur.fetchall()])
+                    out[key] = outcome
             except psycopg.errors.QueryCanceled:
                 out[key] = Outcome(False, error=f"Stopped after {limits.timeout_ms / 1000:g}s.")
             except psycopg.Error as err:
@@ -330,7 +381,7 @@ def _sqlite_value(value: Any) -> Any:
 
 
 def _run_sqlite(
-    staged: list[Staged], queries: dict[str, str], limits: Limits
+    staged: list[Staged], queries: dict[str, str], limits: Limits, lines: set[str]
 ) -> dict[str, Outcome]:
     conn = sqlite3.connect(":memory:")
     try:
@@ -357,7 +408,11 @@ def _run_sqlite(
                 translated = sqlglot.transpile(sql, read="postgres", write="sqlite")[0]
                 cursor = conn.execute(_wrap(translated, limits.row_cap))
                 names = [d[0] for d in cursor.description or []]
-                out[key] = _outcome(names, cursor.fetchall())
+                outcome = _outcome(names, cursor.fetchall())
+                if key in lines and outcome.total and LINE in outcome.columns:
+                    found = conn.execute(_lines_sql(translated, LINES_CAP + 1)).fetchall()
+                    _flagged(outcome, [int(row[0]) for row in found])
+                out[key] = outcome
             except (sqlite3.Error, sqlglot.errors.SqlglotError) as err:
                 message = str(err)
                 if "interrupted" in message:

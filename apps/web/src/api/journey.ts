@@ -122,6 +122,8 @@ export interface TransformResult {
 export interface DatPreview {
   lines: string[];
   totalRecords: number;
+  /** Records a rule rejected, which this file does not carry. */
+  excluded: number;
   fileName: string;
 }
 
@@ -309,7 +311,7 @@ export interface DatFile {
   size: number;
   sha256: string;
   records: number;
-  components: Array<{ id: number; name: string; rows: number }>;
+  components: Array<{ id: number; name: string; rows: number; excluded: number }>;
   skipped: Array<{ id: number; name: string; reason: string }>;
   createdBy: string;
   createdAt: string;

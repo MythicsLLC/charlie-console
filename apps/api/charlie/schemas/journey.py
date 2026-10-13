@@ -157,6 +157,9 @@ class TransformOut(ApiModel):
 class DatPreview(ApiModel):
     lines: list[str]
     total_records: int
+    # Records the validation keeps out of the file, so the preview and the
+    # file agree on how many records load.
+    excluded: int = 0
     file_name: str
 
 
@@ -200,6 +203,9 @@ class DatComponent(ApiModel):
     id: int
     name: str
     rows: int
+    # Records a rule rejected, which this file does not carry. Older files
+    # were built before any rule could say that, so they do not record it.
+    excluded: int = 0
 
 
 class DatSkipped(ApiModel):

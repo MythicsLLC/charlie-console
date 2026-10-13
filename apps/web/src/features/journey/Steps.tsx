@@ -602,6 +602,18 @@ export function ReportMapStep({ component }: StepProps) {
 }
 
 // ----------------------------------------------------------------- Rules
+/* What a rule does to the load, beside its name: whether its findings stop
+ * the component, and whether the records it flags reach the .dat. An error
+ * that keeps every record is the default, and says nothing. */
+function RuleEffect({ rule }: { rule: Rule }) {
+  return (
+    <>
+      {rule.severity === 'warning' && <Tag>warning</Tag>}
+      {!rule.includeInDat && <Tag>not in .dat</Tag>}
+    </>
+  );
+}
+
 function AddRules({
   workspaceId,
   component,
@@ -660,6 +672,7 @@ function AddRules({
                 <div>
                   <div className="row-title">
                     {rule.name} {rule.scope === 'common' && <Tag>common</Tag>}
+                    <RuleEffect rule={rule} />
                   </div>
                   <div className="row-meta">{rule.description || 'No description'}</div>
                 </div>
@@ -722,6 +735,7 @@ export function RulesStep({ workspaceId, component, me }: StepProps) {
                 <div>
                   <div className="row-title">
                     {rule.name} {rule.scope === 'common' && <Tag>common</Tag>}
+                    <RuleEffect rule={rule} />
                     {rule.status !== 'approved' && <StatePill label="Pending re-approval" />}
                   </div>
                   <div className="row-meta">
@@ -939,6 +953,9 @@ export function ReviewStep({ workspaceId, component, state, goStep }: StepProps)
   }
   const lines = preview.data?.lines ?? [];
   const more = (preview.data?.totalRecords ?? 0) - (lines.length - 1);
+  // Records a rule rejected are not in the file, so the count here has to
+  // say so: the analyst is confirming what loads.
+  const excluded = preview.data?.excluded ?? 0;
   return (
     <div className="panel-pad">
       <div className="code-block" aria-label={`${component.name}.dat preview`}>
@@ -953,6 +970,12 @@ export function ReviewStep({ workspaceId, component, state, goStep }: StepProps)
         {more > 0 && <span className="dim2">-- {plural(more, 'more record')}</span>}
         {preview.isPending && <span className="dim2">-- loading…</span>}
       </div>
+      {excluded > 0 && (
+        <p className="field-hint">
+          {plural(excluded, 'record')} left out: a rule the validation ran says they must not load. The rest of the file
+          loads without them.
+        </p>
+      )}
       <div className="hdl-action-row">
         <a className="btn" href={downloadUrl(workspaceId, `/components/${component.id}/dat/download`)}>
           Download .dat

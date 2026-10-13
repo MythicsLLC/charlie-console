@@ -315,6 +315,32 @@ def _listing(names: set[str]) -> str:
     return ", ".join(sorted(names))
 
 
+def output_names(sql: str) -> set[str] | None:
+    """The column names the rule's rows come back under, or None if unreadable.
+
+    None where the query does not say: a `SELECT *`, or an expression with no
+    alias, whose name PostgreSQL decides. Callers that use this to refuse
+    something must treat None as "no opinion", because a rule that selects
+    everything does in fact return `line_number`.
+    """
+    try:
+        tree = sqlglot.parse_one(sql, read="postgres")
+    except sqlglot.errors.ParseError:
+        return None
+    select = tree.find(exp.Select)
+    if select is None:
+        return None
+    found: set[str] = set()
+    for item in select.expressions:
+        if isinstance(item, exp.Star) or item.find(exp.Star):
+            return None
+        name = item.alias_or_name
+        if not name:
+            return None
+        found.add(name)
+    return found or None
+
+
 def verify(sql: str, schema: RuleSchema) -> Verification:
     """The static gate, then the SQL against this component's schema.
 
