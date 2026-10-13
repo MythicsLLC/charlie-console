@@ -1,6 +1,8 @@
 # Per-workspace staging tables — the table validations run against
 
-- **Status:** Approved in conversation, section by section (2026-10-13)
+- **Status:** Approved in conversation, section by section (2026-10-13); built
+  the same day, with the grant posture corrected during review (see *The
+  reads*)
 - **Roadmap:** `docs/PRODUCTION_PLAN.md` §5.3 (rules and validation); steps 4,
   8 and 9 of the nine-step component journey
 - **Migration:** `a0023_workspace_attributes`, additive per §9
@@ -71,7 +73,7 @@ keeps it and `services/banks.py` stays.
 | What the admin sees | The storage identity, in the Workspaces list. |
 | Population | Atomic replace: ensure the table, delete the component's rows, insert the typed set, stamp the counters — one transaction. |
 | An incomplete set | A run refuses rather than reporting a short record count. |
-| Sandbox reads | In place, via `search_path`, with a standing `SELECT` grant to `charlie_sandbox`. No per-run copy of customer rows. |
+| Sandbox reads | Through a view in the run's own schema, owned by the application, so the sandbox role is granted nothing on any workspace schema. A view is not a copy: no customer rows are moved per run. |
 | Reference tables | Unchanged: still staged into the per-run schema from `pod_reference_data`. They are pod-derived and comparatively small. |
 | SQLite | Keeps copying rows into the in-memory sandbox, as today. It has no `search_path`, and `services/sandbox.py` already states it is "a stand-in for convenience, not a security boundary". |
 | Flexfield intake | This spec wires the pod-report source. Workbook extras and the per-pod golden template follow in a second spec, through the same `ensure_attributes()`. |
@@ -93,9 +95,14 @@ keeps it and `services/banks.py` stays.
 | `position` | integer | order in the table and in the `.dat` |
 | `retired_at` | timestamptz null | set when a type change supersedes this row; its column stays, unread |
 
-Unique on `(workspace_id, component_id, name)` and on
-`(workspace_id, component_id, column_name)`. The second constraint is what
-makes a collision a resolvable name instead of a disappearance.
+Unique on `(workspace_id, component_id, column_name)` over every row, retired
+ones included, because the column itself stays in the table - that constraint
+is what makes a collision a resolvable name instead of a disappearance. The
+uniqueness on `name` is a **partial** unique index, `WHERE retired_at IS
+NULL`: a retired row keeps the attribute's name, so a plain constraint would
+have made a retired row block its own replacement and the retire-on-retype
+path could never have run. PostgreSQL and SQLite both support the partial
+index, so one declaration covers production and the test harness.
 
 ### How the shape is resolved
 
@@ -138,6 +145,8 @@ and population state:
 | `staged_rows` | how many records the last write put there |
 | `staged_at` | when; `NULL` means nothing is staged |
 | `staged_load_id` | names that load, as `line_number`/`load_id` do in the rendered DDL |
+| `staged_columns` | the columns the last write filled, in order. The .dat and the Review preview read the rows back through this, so they hold what was staged rather than every column the table has ever had |
+| `staged_unreadable`, `staged_unreadable_sample` | how many cells would not convert, and up to 50 of them. Counted in the pass that wrote the rows, so the built-in "dates and numbers are readable" check costs a run nothing and cannot disagree with what was staged |
 
 A new module, `charlie/services/staging.py`, holds every statement that
 touches these tables:
@@ -209,21 +218,32 @@ Rule SQL keeps naming `stg_person_name` unqualified, so one stored rule runs
 in every workspace and resolves to that workspace's own table. Nothing
 shadows: reference tables are `ref_`/`hcm_`/`rpt_`, staging is `stg_`.
 
-**Grant posture: a standing grant**, made by `ensure_table`. Cross-workspace
-reads need a schema-qualified name, and `rule_schema.verify()` refuses one
-("Table ws_8.stg_x does not exist here") — not only when a rule is saved but
-on every rule of every run, at `validation.py:187`. The role still has no
-access to `public`, so the app's own tables remain unreadable to it.
+**Isolation: a view the run owns, and no grant at all.** The run creates
+`CREATE VIEW run_<epoch>.stg_person_name AS SELECT <the DDL's columns> FROM
+ws_7.stg_person_name`, owned by the application's role. A PostgreSQL view
+checks privileges as its owner, so `charlie_sandbox` reads it while holding
+**nothing** on `ws_7` - no `USAGE`, no `SELECT` - and the search path stays the
+run's own schema.
 
-The honest cost: isolation *between workspaces* now leans on that run-time
-gate, where `services/sandbox.py`'s docstring says the layer "does not rely
-on" `sql_check`. Everything else — read-only transaction, statement timeout,
-row cap, no access to `public` — is unchanged.
+A view is not a copy: the planner reads through to the base table, so no rows
+are moved. Naming the columns rather than `*` also means a rule sees exactly
+the columns its DDL declares, so a column left behind by an attribute the
+workspace stopped loading is not exposed at all.
 
-*Considered and rejected:* grant per run and revoke in `finally`. Strictly
-narrower, but role grants are per-object and global, so two concurrent runs in
-one workspace mean the first to finish revokes the second mid-query. Correct
-only with a lease table, which buys little over the run-time gate.
+*Rejected: a standing grant to the sandbox role on every workspace schema.*
+It was the first design, and it was wrong. It made workspace-to-workspace
+isolation rest on `rule_schema.verify()` refusing a schema-qualified table
+name - and `query_to_xml`, `schema_to_xml_and_xmlschema` and the rest of that
+family take a query or a schema as **text**, so a check on the table names in
+the parse tree never sees what they read. They are denylisted in `sql_check`,
+but a denylist is not a boundary: the list was missing six of the family when
+this was written. With the view there is no grant to abuse, so what the parser
+did or did not notice stops mattering, and `services/sandbox.py` keeps its
+promise that the layer does not rely on `sql_check`.
+
+*Also rejected: grant per run, revoke in `finally`.* Role grants are per
+object and global, so two concurrent runs in one workspace would have the
+first to finish revoke the second mid-query.
 
 ### The `.dat` and Review read the table
 
@@ -295,9 +315,16 @@ local convenience path.
   type change retires the old row and allocates a new column.
 - **`ensure_table`:** creates; widens by `ADD COLUMN`; never drops, renames or
   retypes; idempotent on a second call.
-- **The invariant, asserted:** the rendered DDL's column list equals
-  `information_schema.columns` for the real table. This is what makes "rules
-  read the real table" a test rather than a claim.
+- **The invariant, asserted:** every column the rendered DDL declares exists
+  in the real table, with the type it claims. A subset and not an equality,
+  deliberately: a column is never dropped, so an attribute the workspace has
+  stopped loading leaves its column behind. What must never happen is a rule
+  naming a column that is not there. At the surface a rule actually reads -
+  the run's view, which names the DDL's columns - the two are equal.
+- **Isolation, asserted:** the sandbox role has neither `USAGE` on a
+  workspace's schema nor `SELECT` on its table, and connecting as that role to
+  run `SELECT * FROM ws_<id>.stg_x` - and the same through `query_to_xml`,
+  which no table-name check can see - is refused for want of privilege.
 - **Equivalence before removal:** the `.dat` built from the table is identical
   to the `.dat` built from the `.xlsx` for the same transform. Proven first,
   then the `.xlsx` path is deleted.

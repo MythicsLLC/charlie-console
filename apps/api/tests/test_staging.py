@@ -370,9 +370,7 @@ def _write_mapped_banks(
     ).first()
     assert book is not None
     # a0017's write replaced the slice, raw rows included: one generation.
-    db.execute(
-        delete(customer_data_rows).where(customer_data_rows.c.component_id == component.id)
-    )
+    db.execute(delete(customer_data_rows).where(customer_data_rows.c.component_id == component.id))
     for index, row in enumerate(rows, start=1):
         values: dict[str, Any] = {}
         for header, cell in zip(headers, row, strict=False):
@@ -396,27 +394,68 @@ def _write_mapped_banks(
 
 
 # -------------------------------------------------------- PostgreSQL only
-def test_the_sandbox_reads_the_table_where_it_stands(
+def test_the_sandbox_holds_nothing_on_the_workspaces_schema(
     login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
 ) -> None:
-    """No copy of up to 200 000 rows per run: the rules read the workspace's
-    schema through the search path."""
+    """A run reads the rows without being granted them.
+
+    The run creates a view over the table in its own schema, and a view checks
+    privileges as its owner, so the sandbox role needs nothing here. That is
+    what keeps one workspace out of another's rows: not the SQL gate, which
+    sees table names and cannot see what `query_to_xml` reads, but the absence
+    of any grant to abuse.
+    """
     needs_postgres(app_db)
     _transform(ctx, login("user"), maker, {"PersonName": [["LastName"], ["Smith"]]})
     app_db.expire_all()
     component = _component(app_db, "PersonName")
     table = _table(app_db, ctx.workspace["id"], component)
-    assert app_db.connection().scalar(
+
+    assert not app_db.connection().scalar(
         text("SELECT has_schema_privilege(:role, :schema, 'USAGE')"),
         {"role": "charlie_sandbox", "schema": staging.schema_of(ctx.workspace["id"])},
-    )
-    assert app_db.connection().scalar(
+    ), "the sandbox role must not reach a workspace's schema"
+    assert not app_db.connection().scalar(
         text("SELECT has_table_privilege(:role, :table, 'SELECT')"),
         {"role": "charlie_sandbox", "table": f"{table.schema}.{table.name}"},
-    )
+    ), "nor the table in it"
+
+    # And the run still works, over rows nothing copied.
     run = login("user").send("POST", f"{ctx.base}/components/{ctx.person}/validate")
     assert run.status_code == 201, run.text
     assert run.json()["records"] == 1
+
+
+def test_a_rule_reaching_for_another_workspace_is_refused_by_privilege(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    """The function families that take a query as text - `query_to_xml` and
+    its relatives - bypass any check made on the table names in a rule. They
+    are denylisted in `sql_check`, and this proves the denylist is not what
+    the isolation rests on: run the query as the sandbox role does and it is
+    refused for want of privilege."""
+    needs_postgres(app_db)
+    _transform(ctx, login("user"), maker, {"PersonName": [["LastName"], ["Smith"]]})
+    app_db.expire_all()
+    component = _component(app_db, "PersonName")
+    table = _table(app_db, ctx.workspace["id"], component)
+    settings = get_settings()
+
+    import psycopg
+
+    from charlie.services.sandbox import SANDBOX_ROLE, _conninfo
+
+    url = _conninfo(app_db.get_bind(), settings.sandbox_password)  # type: ignore[arg-type]
+    with psycopg.connect(url, connect_timeout=10) as conn, conn.cursor() as cur:
+        qualified = f'"{table.schema}"."{table.name}"'
+        for statement in (
+            f"SELECT * FROM {qualified}",  # noqa: S608
+            f"SELECT query_to_xml('SELECT * FROM {qualified}', true, false, '')",  # noqa: S608
+        ):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                cur.execute(statement.encode())
+            conn.rollback()
+    assert SANDBOX_ROLE == "charlie_sandbox"
 
 
 def test_a_rule_cannot_name_another_workspaces_table(app_db: Session) -> None:

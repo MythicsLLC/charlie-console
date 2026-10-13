@@ -30,6 +30,13 @@ FORBIDDEN = (
 # Functions that change settings, sleep, signal other sessions, or read and
 # write outside the query's own tables. Matched by name, and by prefix for
 # the families (lo_*, pg_read_*, dblink*, ...).
+#
+# The *_to_xml* family takes a query or a schema as *text*, so a check made on
+# the table names in the parse tree never sees what it reads. That is why this
+# list is not what keeps one workspace out of another's rows: the sandbox role
+# is granted nothing on a workspace's schema at all, and a run reads through a
+# view owned by the application (`charlie.services.sandbox`). This list is the
+# gate in front of that, not instead of it.
 FORBIDDEN_FUNCTIONS = frozenset(
     {
         "set_config",
@@ -52,7 +59,13 @@ FORBIDDEN_FUNCTIONS = frozenset(
         "table_to_xml",
         "table_to_xml_and_xmlschema",
         "database_to_xml",
+        "database_to_xmlschema",
+        "database_to_xml_and_xmlschema",
         "schema_to_xml",
+        "schema_to_xmlschema",
+        "schema_to_xml_and_xmlschema",
+        "table_to_xmlschema",
+        "cursor_to_xmlschema",
     }
 )
 FORBIDDEN_PREFIXES = ("lo_", "pg_read_", "pg_ls_", "pg_advisory", "pg_try_advisory", "dblink")

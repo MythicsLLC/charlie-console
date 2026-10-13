@@ -33,6 +33,7 @@ import sqlglot
 from sqlalchemy import (
     Boolean,
     Column,
+    Connection,
     Date,
     DateTime,
     Engine,
@@ -52,18 +53,30 @@ from charlie.services import rule_schema
 
 SANDBOX_ROLE = "charlie_sandbox"
 RUN_SCHEMA = re.compile(r"^run_(\d+)_[0-9a-f]{8}$")
-# A schema a run may be pointed at besides its own: a workspace's.
-SCHEMA_NAME = re.compile(r"^ws_\d+$")
+# A workspace's schema, as it may appear in a message from PostgreSQL.
+WORKSPACE_QUALIFIER = re.compile(r'"?ws_\d+"?\.')
+# What may be written into the one statement here that is built by hand.
+IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
+SOURCE = re.compile(r'^"[a-z_][a-z0-9_]{0,62}"\."[a-z_][a-z0-9_]{0,62}"$')
 TOTAL = "__charlie_total"
 MAX_CELL = 200  # characters kept per finding cell
 
 
 @dataclass
 class Staged:
-    """One table for a run: its schema, and its rows keyed by column name."""
+    """One table for a run.
+
+    Either `rows`, which are copied into the run's schema, or `source` - a
+    table already in the database, which the run reads through a view rather
+    than a copy. A workspace's staged rows take the second form: there can be
+    200 000 of them, and copying them for every run is the cost that avoids.
+    """
 
     table: rule_schema.Table
     rows: list[dict[str, Any]] = field(default_factory=list)
+    # The base table, quoted, as `charlie.services.staging` names it:
+    # '"ws_7"."stg_person_name"'.
+    source: str = ""
 
 
 @dataclass
@@ -132,25 +145,19 @@ def _outcome(names: list[str], rows: list[tuple[Any, ...]]) -> Outcome:
 
 
 def run(
-    engine: Engine,
-    staged: list[Staged],
-    queries: dict[str, str],
-    limits: Limits,
-    in_place: str = "",
+    engine: Engine, staged: list[Staged], queries: dict[str, str], limits: Limits
 ) -> dict[str, Outcome]:
     """Each query's outcome, by key. A failing query never stops the others.
 
-    `in_place` is a schema the rules may also read, where the rows already
-    live: a workspace's own (`charlie.services.staging`). It goes on the
-    search path after the run's schema, so the run's reference tables are
-    found first and a copy of up to 200 000 customer rows is not made at all.
-    Only PostgreSQL has schemas; the SQLite stand-in takes its rows in
-    `staged`, as it always has.
+    A `Staged` that names a `source` becomes a view in the run's schema rather
+    than a copy of its rows, which is how a workspace's staged rows are read
+    without moving them. SQLite has neither schemas nor such a view: the
+    stand-in takes the rows in `Staged.rows`, as it always has.
     """
     if not queries:
         return {}
     if engine.dialect.name == "postgresql":
-        return _run_postgres(engine, staged, queries, limits, in_place)
+        return _run_postgres(engine, staged, queries, limits)
     return _run_sqlite(staged, queries, limits)
 
 
@@ -187,6 +194,37 @@ def _conninfo(engine: Engine, password: str) -> str:
     return url.render_as_string(hide_password=False)
 
 
+def _view(conn: Connection, schema: str, item: Staged) -> None:
+    """The run's window onto a table it must not be granted.
+
+    A view checks privileges as its owner, and this one is owned by the
+    application's own role, so the sandbox role reads it while holding nothing
+    at all on the schema underneath. That is what keeps a rule from reaching
+    another workspace: there is no grant to abuse, so it does not matter
+    whether the SQL gate recognised what the rule was doing - and `query_to_xml`
+    and its relatives, which take a query as text and so pass any check made
+    on table names, have nothing to reach either.
+
+    The columns are named rather than `*`: what a rule can see is then exactly
+    what the DDL it was written against declares, and a column some attribute
+    left behind is not exposed by accident.
+    """
+    names = [item.table.name, *(c.name for c in item.table.columns)]
+    bad = [name for name in names if not IDENTIFIER.match(name)]
+    if bad or not SOURCE.match(item.source):
+        # Unreachable through `charlie.services.registry`, which is the only
+        # thing that names these, and checked anyway: this is the one statement
+        # here built by hand rather than by SQLAlchemy.
+        raise ValueError(f"Not a name this may put in a view: {bad or item.source}")
+    columns = ", ".join(f'"{name}"' for name in names[1:])
+    conn.execute(
+        text(
+            # Suppressed because every name above is checked first.
+            f'CREATE VIEW "{schema}"."{item.table.name}" AS SELECT {columns} FROM {item.source}'  # noqa: S608
+        )
+    )
+
+
 @contextmanager
 def _run_schema(engine: Engine, staged: list[Staged]) -> Iterator[str]:
     schema = f"run_{int(time.time())}_{secrets.token_hex(4)}"
@@ -195,6 +233,9 @@ def _run_schema(engine: Engine, staged: list[Staged]) -> Iterator[str]:
             conn.execute(text(f'CREATE SCHEMA "{schema}"'))
             metadata = MetaData(schema=schema)
             for item in staged:
+                if item.source:
+                    _view(conn, schema, item)
+                    continue
                 table = Table(
                     item.table.name,
                     metadata,
@@ -204,6 +245,8 @@ def _run_schema(engine: Engine, staged: list[Staged]) -> Iterator[str]:
                 if item.rows:
                     conn.execute(table.insert(), item.rows)
             conn.execute(text(f'GRANT USAGE ON SCHEMA "{schema}" TO {SANDBOX_ROLE}'))
+            # Covers the views as well as the tables: to PostgreSQL both are
+            # relations, and the sandbox role is granted nothing anywhere else.
             conn.execute(text(f'GRANT SELECT ON ALL TABLES IN SCHEMA "{schema}" TO {SANDBOX_ROLE}'))
         yield schema
     finally:
@@ -211,21 +254,10 @@ def _run_schema(engine: Engine, staged: list[Staged]) -> Iterator[str]:
             conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
 
 
-def _search_path(schema: str, in_place: str) -> str:
-    names = [schema, *([in_place] if in_place else [])]
-    return ", ".join(f'"{name}"' for name in names)
-
-
 def _run_postgres(
-    engine: Engine,
-    staged: list[Staged],
-    queries: dict[str, str],
-    limits: Limits,
-    in_place: str = "",
+    engine: Engine, staged: list[Staged], queries: dict[str, str], limits: Limits
 ) -> dict[str, Outcome]:
     out: dict[str, Outcome] = {}
-    if in_place and not SCHEMA_NAME.match(in_place):
-        raise ValueError(f"Not a schema this may read: {in_place}")
     with (
         _run_schema(engine, staged) as schema,
         psycopg.connect(_conninfo(engine, limits.password), connect_timeout=10) as conn,
@@ -235,7 +267,7 @@ def _run_postgres(
                 with conn.transaction(), conn.cursor() as cur:
                     cur.execute("SET TRANSACTION READ ONLY")
                     cur.execute(f"SET LOCAL statement_timeout = {int(limits.timeout_ms)}")
-                    cur.execute(f"SET LOCAL search_path = {_search_path(schema, in_place)}")
+                    cur.execute(f'SET LOCAL search_path = "{schema}"')
                     # No parameters: psycopg leaves any % in the rule alone.
                     cur.execute(_wrap(sql, limits.row_cap).encode())
                     names = [d.name for d in cur.description or []]
@@ -243,19 +275,17 @@ def _run_postgres(
             except psycopg.errors.QueryCanceled:
                 out[key] = Outcome(False, error=f"Stopped after {limits.timeout_ms / 1000:g}s.")
             except psycopg.Error as err:
-                out[key] = Outcome(False, error=_pg_message(err, schema, in_place))
+                out[key] = Outcome(False, error=_pg_message(err, schema))
     return out
 
 
-def _pg_message(err: psycopg.Error, schema: str, in_place: str = "") -> str:
+def _pg_message(err: psycopg.Error, schema: str) -> str:
     diag = err.diag
     message = diag.message_primary or str(err).splitlines()[0]
-    # Neither schema name means anything to an analyst: a rule names
+    # No schema name means anything to an analyst: a rule names
     # `stg_person_name`, and that is what an error about it should name.
-    for name in (schema, in_place):
-        if name:
-            message = message.replace(f'"{name}".', "").replace(f"{name}.", "")
-    return message
+    message = message.replace(f'"{schema}".', "").replace(f"{schema}.", "")
+    return WORKSPACE_QUALIFIER.sub("", message)
 
 
 def drop_stale_schemas(engine: Engine, older_than_seconds: int = 3600) -> int:

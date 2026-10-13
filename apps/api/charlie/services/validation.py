@@ -61,20 +61,21 @@ class Staging:
     """What a run has to know about the rows it is checking.
 
     The rows are in the workspace's own table already
-    (`charlie.services.staging`), so nothing here holds them: `in_place` is
-    the schema the sandbox reads them from. `copied` is the stand-in for a
-    database without schemas, where the sandbox takes a copy.
+    (`charlie.services.staging`), so nothing here holds them: `customer` names
+    that table and the run reads it through a view. On a database without
+    schemas the same field carries a copy of the rows instead.
     """
 
     records: int
     unreadable_count: int = 0
     unreadable: list[list[str]] = field(default_factory=list)
-    copied: sandbox.Staged | None = None
-    in_place: str = ""
+    # The component's staged rows: on PostgreSQL a `source` the run reads
+    # through a view, and on SQLite a copy of the rows themselves.
+    customer: sandbox.Staged | None = None
 
     @property
     def staged(self) -> list[sandbox.Staged]:
-        return [self.copied] if self.copied is not None else []
+        return [self.customer] if self.customer is not None else []
 
 
 BUILT_IN = {
@@ -175,7 +176,7 @@ def execute(
             queue(Check(rule.name, CheckStatus.passed, rule.rule_id), rule.sql)
 
     staged = [*staging.staged, *references]
-    for key, result in sandbox.run(engine, staged, queries, limits, staging.in_place).items():
+    for key, result in sandbox.run(engine, staged, queries, limits).items():
         check = pending[key]
         if not result.ok:
             check.status, check.message = CheckStatus.error, result.error

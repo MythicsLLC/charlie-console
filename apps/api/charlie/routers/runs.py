@@ -162,9 +162,10 @@ def _staging(
 ) -> validation.Staging:
     """What the run has to know about the staged rows.
 
-    PostgreSQL reads them where they are, so nothing is copied. SQLite has no
-    schemas and the sandbox holds a copy there, as `services/sandbox` says it
-    does: a stand-in for the tests and local development.
+    PostgreSQL reads them where they are, through a view the run owns, so
+    nothing is copied and no grant on the workspace's schema is needed.
+    SQLite has neither, and the sandbox holds a copy there, as
+    `services/sandbox` says it does: a stand-in for the tests.
     """
     link = db.get(WorkspaceComponent, (workspace_id, component.id))
     if link is None:  # `_component` has already required it of the workspace
@@ -175,9 +176,11 @@ def _staging(
         unreadable=[[str(cell) for cell in row] for row in link.staged_unreadable_sample or []],
     )
     if db.get_bind().dialect.name == "postgresql":
-        found.in_place = staging.schema_of(workspace_id)
+        found.customer = sandbox.Staged(
+            schema.staging, source=staging.source_of(db, workspace_id, component)
+        )
         return found
-    found.copied = sandbox.Staged(
+    found.customer = sandbox.Staged(
         schema.staging, staging.sandbox_rows(db, workspace_id, component, schema.staging)
     )
     return found

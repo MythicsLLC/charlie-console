@@ -17,6 +17,12 @@ one transaction and stamps what it wrote on `WorkspaceComponent`, so a run can
 tell a complete set from a partial one instead of reporting a short record
 count as though it were the whole of it.
 
+A rule run never reads this table directly and the sandbox role is granted
+nothing on these schemas. The run creates a view over the table in its own
+schema instead, owned by the application, which is what lets a rule read the
+rows without a grant that another rule could abuse - see
+`charlie.services.sandbox`.
+
 Alembic does not own these schemas. `routers/workspaces` drops a workspace's
 schema with it, and `charlie.maintenance` sweeps any that outlive their
 workspace, so a crashed delete cannot leave customer rows behind.
@@ -53,7 +59,7 @@ from charlie.models import CatalogComponent, Workspace, WorkspaceAttribute, Work
 from charlie.models.base import utcnow
 from charlie.models.core import Json
 from charlie.models.customer_data import BUILDERS, MAPPED, customer_data_rows
-from charlie.services import banks, customer_data, registry, rule_schema, sandbox, transform
+from charlie.services import banks, customer_data, registry, rule_schema, transform
 
 log = logging.getLogger("charlie.staging")
 
@@ -161,7 +167,6 @@ def ensure_table(
         # checkfirst: two transforms of one component at once both see no
         # table. The loser of that race finds it already there.
         table.create(conn, checkfirst=True)
-        _grant(db, workspace_id, table)
     else:
         missing = [c for c in table.columns if c.name not in present]
         for column in missing:
@@ -191,27 +196,6 @@ def _columns_present(db: Session, table: Table) -> set[str] | None:
     if not inspector.has_table(table.name, schema=table.schema):
         return None
     return {c["name"] for c in inspector.get_columns(table.name, schema=table.schema)}
-
-
-def _grant(db: Session, workspace_id: int, table: Table) -> None:
-    """Let the sandbox role read this table, so a rule run does not have to
-    copy the rows into a schema of its own.
-
-    Standing, not per run: role grants are per object and global, so granting
-    and revoking around each run would have one of two concurrent runs in the
-    same workspace revoke the other's access mid-query. A rule naming another
-    workspace's table is refused by `rule_schema.verify`, which
-    `validation.execute` applies to every rule of every run, and the role
-    holds nothing on `public`, so the console's own tables stay unreadable.
-    """
-    if not _postgres(db):
-        return
-    role = sandbox.SANDBOX_ROLE
-    conn = db.connection()
-    if not conn.scalar(text("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": role}):
-        return  # a development database without the role; nothing to grant to
-    conn.execute(text(f"GRANT USAGE ON SCHEMA {quote(schema_of(workspace_id))} TO {role}"))
-    conn.execute(text(f"GRANT SELECT ON {_sql_name(table)} TO {role}"))
 
 
 def write(
@@ -263,6 +247,24 @@ def write(
     link.staged_unreadable = unreadable_total
     link.staged_unreadable_sample = sample
     return len(payload)
+
+
+def source_of(db: Session, workspace_id: int, component: CatalogComponent) -> str:
+    """The staged table, quoted, for a run to read through a view over it.
+
+    The sandbox role is granted nothing here and never needs to be: the view
+    the run creates is owned by the application and checks privileges as its
+    owner (`charlie.services.sandbox`). So no rule can reach another
+    workspace's rows whatever the SQL gate made of it.
+    """
+    link = _link(db, workspace_id, component.id)
+    if not link.table_name:
+        return ""
+    rows = registry.live(db, workspace_id, component.id)
+    table = table_of(workspace_id, link.table_name, rows, postgres=_postgres(db))
+    if _columns_present(db, table) is None:
+        return ""
+    return _sql_name(table)
 
 
 def invalidate(db: Session, workspace_id: int, component_id: int) -> None:
