@@ -24,6 +24,13 @@ A built-in common rule fits many components and has no one schema to check a
 reason against, so its reason is not checked here: a name no component has
 renders as `?` in the run, where it is seen at once.
 
+A rule is written at one of three levels. For one component, where its SQL
+names that component's own table. For a business object, or for the whole
+catalog, where it names `staging` - the component being validated, whichever
+one that is. Which components a wider rule reaches is not something it
+declares: it is offered to the ones whose columns it names and withheld from
+the rest, and the editor says how many that is before anyone approves it.
+
 Changing one of the three does not send the rule back to draft, as changing
 the SQL does. What was approved is the logic, and that is untouched; the three
 are policy over it, they are checked against that same approved SQL on the way
@@ -40,7 +47,9 @@ from sqlalchemy.orm import Session
 from charlie.auth.deps import AdminUser, Db, StaffUser
 from charlie.auth.directory import Account
 from charlie.models import (
+    CatalogBusinessObject,
     CatalogComponent,
+    ComponentAttribute,
     Role,
     Rule,
     RuleScope,
@@ -50,8 +59,9 @@ from charlie.models import (
 from charlie.routers.runs import SandboxLimits, catalog_schema
 from charlie.schemas.core import ReviewIn, RuleCheck, RuleIn, RuleOut, RulePatch
 from charlie.schemas.runs import RuleSchemaOut, SqlIn, SqlVerdict
-from charlie.services import audit, reasons, rule_schema, sandbox, validation
+from charlie.services import audit, reasons, reports, rule_schema, sandbox, validation
 from charlie.services.queries import count_by
+from charlie.services.rule_schema import AttrShape, RuleSchema
 
 router = APIRouter(prefix="/api/rules", tags=["rules"])
 
@@ -95,22 +105,129 @@ def _catalog_component(db: Session, component_id: int | None) -> CatalogComponen
     return component
 
 
+def _business_object(db: Session, bo_id: int | None) -> CatalogBusinessObject:
+    bo = db.get(CatalogBusinessObject, bo_id) if bo_id is not None else None
+    if bo is None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "That business object is not in the catalog"
+        )
+    return bo
+
+
+def _shapes(db: Session, components: list[CatalogComponent], shared: bool) -> list[AttrShape]:
+    """The attributes these components have between them, each said once.
+
+    A wider rule is written against the vocabulary its reach shares, so the
+    column carries how many components have it: `person_number` on all five
+    of a business object's components is a different proposition from one
+    that only two of them load.
+
+    `shared` keeps only what more than one component has, which is what the
+    whole catalog's union is worth reading: an attribute that exists in a
+    single component is a component rule waiting to be written, not something
+    to check everywhere. It is a warning either way, never a refusal, so a
+    rule that names one still saves.
+    """
+    ids = [c.id for c in components]
+    if not ids:
+        return []
+    rows = [
+        a
+        for a in db.scalars(
+            select(ComponentAttribute)
+            .where(ComponentAttribute.component_id.in_(ids))
+            .order_by(ComponentAttribute.position, ComponentAttribute.id)
+        )
+        if a.included
+    ]
+    held: Counter[str] = Counter(a.name for a in rows)
+    out: list[AttrShape] = []
+    taken: set[str] = set()
+    for a in rows:
+        if a.name in taken or (shared and held[a.name] < 2):
+            continue
+        taken.add(a.name)
+        same = [r for r in rows if r.name == a.name]
+        out.append(
+            AttrShape(
+                a.name,
+                a.data_type,
+                # Said only where it always holds: an attribute required by
+                # one component and optional in another is neither, here.
+                all(r.required for r in same),
+                all(r.key for r in same),
+                note=f"in {held[a.name]} of {len(components)} components",
+            )
+        )
+    return out
+
+
+def scope_schema(
+    db: Session, scope: RuleScope, component_id: int | None, business_object_id: int | None
+) -> RuleSchema:
+    """What a rule at this level is written against.
+
+    One component's own table, or - for the levels that reach further - the
+    portable `staging`, carrying the columns the components in reach have
+    between them.
+    """
+    if scope is RuleScope.component:
+        return catalog_schema(db, _catalog_component(db, component_id))
+    if scope is RuleScope.business_object:
+        bo = _business_object(db, business_object_id)
+        return rule_schema.build_portable(
+            f"any component of {bo.name}",
+            bo.module.name,
+            _shapes(db, list(bo.components), shared=False),
+            reports.report_tables(db),
+        )
+    components = list(db.scalars(select(CatalogComponent)))
+    return rule_schema.build_portable(
+        "any component",
+        # No one module, so only the reference tables every module shares.
+        "",
+        _shapes(db, components, shared=True),
+        reports.report_tables(db),
+    )
+
+
+def in_reach(
+    db: Session, scope: RuleScope, business_object_id: int | None
+) -> list[CatalogComponent]:
+    """Every component this rule could run against, before its SQL is read."""
+    if scope is RuleScope.business_object:
+        return list(_business_object(db, business_object_id).components)
+    return list(db.scalars(select(CatalogComponent).order_by(CatalogComponent.id)))
+
+
+def fitting(db: Session, sql: str, components: list[CatalogComponent]) -> list[CatalogComponent]:
+    """Those of them whose columns the rule actually names."""
+    return [c for c in components if rule_schema.fits(sql, catalog_schema(db, c))]
+
+
 def _require_sql(
     db: Session,
+    scope: RuleScope,
     component_id: int | None,
+    business_object_id: int | None,
     sql: str,
     *,
     reason: str = "",
     include_in_dat: bool = True,
 ) -> None:
-    """The SQL against its component's schema, and the settings against the SQL.
+    """The SQL against the schema of whatever it is written for, and the
+    settings against the SQL.
 
-    The three go together: a reason can only name attributes the component
-    has, and can only fill in the ones the query returns, and a rule that
-    keeps its records out of the .dat has to return the `line_number` of each
-    one. All of that is knowable here, so none of it has to wait for a run.
+    They go together: a reason can only name attributes in reach, and can only
+    fill in the ones the query returns, and a rule that keeps its records out
+    of the .dat has to return the `line_number` of each one. All of that is
+    knowable here, so none of it has to wait for a run.
+
+    A rule that reaches further has one more thing to answer: whether it fits
+    anything at all. One that fits no component would only ever be an error in
+    somebody's run, so it is refused here.
     """
-    schema = catalog_schema(db, _catalog_component(db, component_id))
+    schema = scope_schema(db, scope, component_id, business_object_id)
     verdict = rule_schema.verify(sql, schema)
     if not verdict.ok:
         raise HTTPException(
@@ -138,6 +255,19 @@ def _require_sql(
             f"This rule keeps the records it flags out of the .dat, so it has to return "
             f"{sandbox.LINE}. Add it to the SELECT.",
         )
+    if scope is not RuleScope.component and not fitting(
+        db, sql, in_reach(db, scope, business_object_id)
+    ):
+        where = (
+            f"any component of {_business_object(db, business_object_id).name}"
+            if scope is RuleScope.business_object
+            else "any component"
+        )
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"No column this rule names is loaded by {where}, so it would never run. "
+            "Name columns the components in reach have, or write it for one component.",
+        )
 
 
 def _braced(names: list[str]) -> str:
@@ -152,6 +282,9 @@ def _snapshot(rule: Rule) -> dict[str, object]:
     return {
         "name": rule.name,
         "status": rule.status.value,
+        "scope": rule.scope.value,
+        "componentId": rule.component_id,
+        "businessObjectId": rule.business_object_id,
         "sql": rule.sql,
         "severity": rule.severity.value,
         "includeInDat": rule.include_in_dat,
@@ -169,7 +302,9 @@ def list_rules(db: Db, user: StaffUser) -> list[RuleOut]:
 def create_rule(body: RuleIn, db: Db, user: StaffUser, request: Request) -> RuleOut:
     _require_sql(
         db,
+        body.scope,
         body.component_id,
+        body.business_object_id,
         body.sql,
         reason=body.reason,
         include_in_dat=body.include_in_dat,
@@ -177,8 +312,11 @@ def create_rule(body: RuleIn, db: Db, user: StaffUser, request: Request) -> Rule
     rule = Rule(
         name=body.name,
         description=body.description,
-        scope=RuleScope.component,
-        component_id=body.component_id,
+        scope=body.scope,
+        component_id=body.component_id if body.scope is RuleScope.component else None,
+        business_object_id=(
+            body.business_object_id if body.scope is RuleScope.business_object else None
+        ),
         sql=body.sql.strip(),
         generated_by=body.generated_by,
         status=RuleStatus.draft,
@@ -221,10 +359,12 @@ def update_rule(
                 status.HTTP_409_CONFLICT,
                 "Built-in rules are edited through their conditions (Phase 3).",
             )
-        if rule.scope is RuleScope.component:
+        if rule.scope is not RuleScope.common:
             _require_sql(
                 db,
+                rule.scope,
                 rule.component_id,
+                rule.business_object_id,
                 body.sql if sql_changed and body.sql is not None else rule.sql,
                 reason=reason,
                 include_in_dat=include_in_dat,
@@ -256,12 +396,23 @@ def delete_rule(rule_id: int, db: Db, user: StaffUser, request: Request) -> None
 
 @router.get("/schema")
 def schema(
-    component_id: Annotated[int, Query(alias="componentId")], db: Db, user: StaffUser
+    db: Db,
+    user: StaffUser,
+    component_id: Annotated[int | None, Query(alias="componentId")] = None,
+    business_object_id: Annotated[int | None, Query(alias="businessObjectId")] = None,
+    scope: RuleScope = RuleScope.component,
 ) -> RuleSchemaOut:
-    """The tables a rule for this component may read, as DDL."""
-    built = catalog_schema(db, _catalog_component(db, component_id))
+    """The tables a rule at this level may read, as DDL.
+
+    For one component that is its own table; wider, it is `staging` with the
+    columns its reach has between them, each saying how much of the reach
+    loads it.
+    """
+    built = scope_schema(db, scope, component_id, business_object_id)
     return RuleSchemaOut(
         component_id=component_id,
+        scope=scope,
+        business_object_id=business_object_id,
         staging_table=built.staging.name,
         ddl=rule_schema.render_ddl(built),
         attributes=[c.attribute for c in built.staging.columns if c.attribute],
@@ -270,13 +421,24 @@ def schema(
 
 @router.post("/verify")
 def verify(body: SqlIn, db: Db, user: StaffUser) -> SqlVerdict:
-    """The static checks, without saving: for the editor, as the author types."""
-    verdict = rule_schema.verify(
-        body.sql, catalog_schema(db, _catalog_component(db, body.component_id))
-    )
-    return SqlVerdict(
+    """The static checks, without saving: for the editor, as the author types.
+
+    For a rule that reaches past one component it also answers the question
+    that decides whether the rule is worth saving - which of the components in
+    reach it fits - because that depends on the columns it happens to name and
+    nothing says so until someone works it out.
+    """
+    schema = scope_schema(db, body.scope, body.component_id, body.business_object_id)
+    verdict = rule_schema.verify(body.sql, schema)
+    out = SqlVerdict(
         ok=verdict.ok, errors=verdict.errors, warnings=verdict.warnings, tables=verdict.tables
     )
+    if body.scope is not RuleScope.component and verdict.ok:
+        reach = in_reach(db, body.scope, body.business_object_id)
+        fits = fitting(db, body.sql, reach)
+        out.reach = len(reach)
+        out.fits = [c.name for c in fits]
+    return out
 
 
 @router.post("/{rule_id}/test")
@@ -284,8 +446,8 @@ def test_rule(
     rule_id: int, db: Db, user: StaffUser, request: Request, limits: SandboxLimits
 ) -> RuleCheck:
     rule = _get(db, rule_id)
-    if rule.scope is RuleScope.component:
-        schema = catalog_schema(db, _catalog_component(db, rule.component_id))
+    if rule.scope is not RuleScope.common:
+        schema = scope_schema(db, rule.scope, rule.component_id, rule.business_object_id)
         verdict = validation.test_rule(
             db.get_bind(),  # type: ignore[arg-type]
             rule.sql,

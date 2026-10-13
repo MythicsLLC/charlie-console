@@ -55,6 +55,8 @@ from charlie.services import (
     files,
     pod_attributes,
     registry,
+    reports,
+    rule_schema,
     staging,
     value_maps,
     workbook,
@@ -739,6 +741,48 @@ def dat_download(workspace_id: int, component_id: int, db: Db, user: StaffUser) 
 
 
 # ---------------------------------------------------------------------- rules
+def _component_schema(
+    db: Session, workspace_id: int, component: CatalogComponent, attrs: list[AttributeOut]
+) -> rule_schema.RuleSchema:
+    """What a rule would see if it ran here: this workspace's own attributes,
+    under the component's table name and the portable one alike."""
+    return rule_schema.build(
+        component.name,
+        component.business_object.module.name,
+        [
+            rule_schema.AttrShape(a.name, a.data_type, a.required, a.key)
+            for a in attrs
+            if a.included
+        ],
+        reports.report_tables(db),
+    )
+
+
+def _reaches(
+    db: Session,
+    rule: Rule,
+    component: CatalogComponent,
+    attrs: list[AttributeOut],
+    schema: rule_schema.RuleSchema,
+) -> bool:
+    """Whether this rule belongs on this component.
+
+    A component rule was written for it. A wider one has to be in reach - the
+    business object, or anything at all - and then has to fit: every column it
+    names has to be one this component loads, or it could only ever error
+    here. A built-in has to have something of its kind to check.
+    """
+    if rule.scope is RuleScope.component:
+        return rule.component_id == component.id
+    if rule.scope is RuleScope.common:
+        return _fits(rule, attrs)
+    if rule.scope is RuleScope.business_object and (
+        rule.business_object_id != component.business_object_id
+    ):
+        return False
+    return rule_schema.fits(rule.sql, schema)
+
+
 def _fits(rule: Rule, attrs: list[AttributeOut]) -> bool:
     """Whether a built-in common rule has anything to check on this component."""
     loaded = [a for a in attrs if a.included]
@@ -768,15 +812,13 @@ def attached_rules(
 def available_rules(workspace_id: int, component_id: int, db: Db, user: StaffUser) -> list[int]:
     """Approved rules that fit this component and aren't attached yet."""
     workspace = require_workspace(db, user, workspace_id)
-    _component(db, workspace, component_id)
+    component = _component(db, workspace, component_id)
     attached = {r.rule_id for r in attached_rules(workspace.id, component_id, db, user)}
     attrs = effective_attributes(db, workspace.id, component_id)
+    schema = _component_schema(db, workspace.id, component, attrs)
     rules = db.scalars(select(Rule).where(Rule.status == RuleStatus.approved).order_by(Rule.id))
     return [
-        r.id
-        for r in rules
-        if r.id not in attached
-        and (r.component_id == component_id if r.scope is RuleScope.component else _fits(r, attrs))
+        r.id for r in rules if r.id not in attached and _reaches(db, r, component, attrs, schema)
     ]
 
 

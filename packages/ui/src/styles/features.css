@@ -4105,3 +4105,15 @@ button.dash-pod:hover {
   font-size: 11px;
   color: var(--text-secondary);
 }
+
+/* A reach wider than one component: the business object's own line, and the
+   global one. Set apart from the components beneath it, because choosing it
+   means choosing all of them. */
+.cpick-item.cpick-wide {
+  margin-left: 0;
+  font-weight: 600;
+}
+
+.cpick-item.cpick-wide:not(.active) {
+  color: var(--accent-text);
+}

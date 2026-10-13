@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './client';
 import { keys as coreKeys } from './core';
 import { journeyKeys } from './journey';
+import type { Reach } from '../features/rules/reach';
 
 export type RunStatus = 'Passed' | 'Failed';
 export type CheckStatus = 'Passed' | 'Failed' | 'Warning' | 'Error' | 'Skipped';
@@ -55,6 +56,10 @@ export interface SqlVerdict {
   errors: string[];
   warnings: string[];
   tables: string[];
+  /** For a rule past one component: how many are in reach, and which of them
+   *  its columns fit. Both empty for a component rule. */
+  reach: number;
+  fits: string[];
 }
 
 export interface RuleSchema {
@@ -140,12 +145,24 @@ export const useRunDetail = (id: number | null) =>
     enabled: id !== null,
   });
 
-export const useRuleSchema = (componentId: number | null) =>
+/** What a rule at this reach may read. `reach` is the picker's value. */
+export const useRuleSchema = (reach: Reach | null) =>
   useQuery({
-    queryKey: runKeys.schema(componentId ?? 0),
-    queryFn: () => api<RuleSchema>(`/api/rules/schema?componentId=${componentId}`),
-    enabled: componentId !== null,
+    queryKey: [...runKeys.schema(reach?.componentId ?? 0), reach?.scope, reach?.businessObjectId],
+    queryFn: () => api<RuleSchema>(`/api/rules/schema?${reachQuery(reach as Reach)}`),
+    enabled: reach !== null && reachChosen(reach),
   });
+
+/** A reach the catalog can answer about: the wider two need no id, the
+ *  component one is nothing until a component is picked. */
+export const reachChosen = (reach: Reach): boolean => reach.scope !== 'component' || reach.componentId !== null;
+
+const reachQuery = (reach: Reach): string => {
+  const parts = [`scope=${reach.scope}`];
+  if (reach.componentId !== null) parts.push(`componentId=${reach.componentId}`);
+  if (reach.businessObjectId !== null) parts.push(`businessObjectId=${reach.businessObjectId}`);
+  return parts.join('&');
+};
 
 export const useAiStatus = () =>
   useQuery({ queryKey: runKeys.aiStatus, queryFn: () => api<AiStatus>('/api/ai/status') });
@@ -178,8 +195,8 @@ export function useRunActions(ws: number) {
   };
 }
 
-export const verifySql = (componentId: number, sql: string) =>
-  api<SqlVerdict>('/api/rules/verify', { method: 'POST', body: { componentId, sql } });
+export const verifySql = (reach: Reach, sql: string) =>
+  api<SqlVerdict>('/api/rules/verify', { method: 'POST', body: { ...reach, sql } });
 
 export const writeSql = (componentId: number, request: string) =>
   api<AiDraft>('/api/ai/sql', { method: 'POST', body: { componentId, request } });

@@ -125,8 +125,10 @@ def _rules(
         validation.RuleToRun(
             r.id,
             r.name,
-            r.sql if r.scope is RuleScope.component else common_rules.sql_for(r.kind, staging),
-            "" if r.scope is RuleScope.component else r.kind,
+            # Written SQL at every level but the built-in one, which is
+            # generated for this component from its own shape.
+            common_rules.sql_for(r.kind, staging) if r.scope is RuleScope.common else r.sql,
+            r.kind if r.scope is RuleScope.common else "",
             r.severity,
             r.include_in_dat,
             r.reason,
@@ -194,13 +196,18 @@ def _staging(
         unreadable=[[str(cell) for cell in row] for row in link.staged_unreadable_sample or []],
     )
     if db.get_bind().dialect.name == "postgresql":
-        found.customer = sandbox.Staged(
-            schema.staging, source=staging.source_of(db, workspace_id, component)
-        )
+        source = staging.source_of(db, workspace_id, component)
+        found.customer = sandbox.Staged(schema.staging, source=source)
+        if schema.portable:
+            # The same table, named again. A rule written for a business
+            # object reads `staging` and gets these rows, and the SQL that
+            # was approved is the SQL that runs.
+            found.portable = sandbox.Staged(schema.portable, source=source)
         return found
-    found.customer = sandbox.Staged(
-        schema.staging, staging.sandbox_rows(db, workspace_id, component, schema.staging)
-    )
+    rows = staging.sandbox_rows(db, workspace_id, component, schema.staging)
+    found.customer = sandbox.Staged(schema.staging, rows)
+    if schema.portable:
+        found.portable = sandbox.Staged(schema.portable, rows)
     return found
 
 

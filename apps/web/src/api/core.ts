@@ -166,13 +166,22 @@ export type RuleStatus = 'draft' | 'configured' | 'approved';
 /** What a rule's findings mean: an error stops the load, a warning does not. */
 export type RuleSeverity = 'error' | 'warning';
 
+/**
+ * How wide a rule reaches. 'component' is one component's own table;
+ * 'business_object' and 'global' are written over `staging`, the component
+ * being validated, and run wherever their columns are loaded. 'common' is
+ * the built-in kind, generated per component.
+ */
+export type RuleScope = 'component' | 'business_object' | 'global' | 'common';
+
 export interface Rule {
   id: number;
   name: string;
   description: string;
-  scope: 'component' | 'common';
+  scope: RuleScope;
   kind: string;
   componentId: number | null;
+  businessObjectId: number | null;
   sql: string;
   severity: RuleSeverity;
   /** Whether a record this rule flags still goes into the .dat. */
@@ -192,7 +201,10 @@ export interface Rule {
 export interface RuleInput {
   name: string;
   description: string;
-  componentId: number;
+  /** Defaults to one component, which was the only level there was. */
+  scope?: RuleScope;
+  componentId?: number | null;
+  businessObjectId?: number | null;
   sql: string;
   /** 'claude' when the SQL assistant wrote it. */
   generatedBy?: 'manual' | 'claude';

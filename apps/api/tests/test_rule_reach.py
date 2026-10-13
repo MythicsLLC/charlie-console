@@ -1,0 +1,282 @@
+"""How wide a rule reaches: one component, a business object, or anything
+(a0025).
+
+A rule written for more than one component cannot name one component's table,
+so it reads `staging` and the run puts the component being validated there.
+Which components it then reaches is not something the rule declares - it is
+offered to the ones whose columns it names - so what these check is that the
+offer, the run and the refusals all agree about that.
+"""
+
+from collections.abc import Callable
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from charlie.models import CatalogComponent, Rule, RuleScope
+from charlie.services import rule_schema
+from tests.conftest import Api, Ctx
+from tests.test_rule_verdicts import ROWS, check_of, transformed
+
+# Written over the portable name, so it fits any component that loads a
+# legislation code - which under Worker is more than one of them.
+PORTABLE_SQL = "SELECT line_number, legislation_code\nFROM staging\nWHERE legislation_code = 'US'"
+# Something only PersonName has, so a rule naming it reaches no further.
+NARROW_SQL = "SELECT line_number, last_name\nFROM staging\nWHERE last_name IS NULL"
+
+
+def make(api: Api, body: dict[str, Any]) -> Any:
+    return api.send("POST", "/api/rules", {"description": "", **body})
+
+
+def approved(api: Api, body: dict[str, Any]) -> int:
+    created = make(api, body)
+    assert created.status_code == 201, created.text
+    rule_id = created.json()["id"]
+    assert api.send("POST", f"/api/rules/{rule_id}/test").json()["ok"]
+    assert api.send("POST", f"/api/rules/{rule_id}/approve", {"note": ""}).status_code == 200
+    return rule_id
+
+
+def available(api: Api, ctx: Ctx, component_id: int) -> list[int]:
+    path = f"{ctx.base}/components/{component_id}/rules/available"
+    return api.get(path).json()
+
+
+# ------------------------------------------------------------- writing one
+def test_a_business_object_rule_is_written_against_the_portable_table(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
+) -> None:
+    admin = login("admin")
+    worker = app_db.get(CatalogComponent, ctx.person)
+    assert worker is not None
+    rule_id = approved(
+        admin,
+        {
+            "name": "No US legislation under Worker",
+            "scope": "business_object",
+            "businessObjectId": worker.business_object_id,
+            "sql": PORTABLE_SQL,
+        },
+    )
+    out = next(r for r in admin.get("/api/rules").json() if r["id"] == rule_id)
+    assert out["scope"] == "business_object"
+    assert out["businessObjectId"] == worker.business_object_id
+    # It belongs to no component, which is the whole point of it.
+    assert out["componentId"] is None
+
+
+def test_the_schema_a_wider_rule_is_written_against_says_what_shares_a_column(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
+) -> None:
+    admin = login("admin")
+    worker = app_db.get(CatalogComponent, ctx.person)
+    assert worker is not None
+    schema = admin.get(
+        f"/api/rules/schema?scope=business_object&businessObjectId={worker.business_object_id}"
+    ).json()
+
+    # One table, under the name every component answers to.
+    assert schema["stagingTable"] == rule_schema.PORTABLE
+    assert "CREATE TABLE staging (" in schema["ddl"]
+    assert "stg_person_name" not in schema["ddl"]
+    # And each column says how much of the reach loads it, because a column
+    # two of five components have is a different proposition from one they
+    # all do.
+    assert "components" in schema["ddl"]
+    assert "PersonNumber" in schema["attributes"]
+
+
+def test_a_rule_that_fits_nothing_in_reach_is_refused(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
+) -> None:
+    """It would only ever be an error in somebody's run."""
+    admin = login("admin")
+    worker = app_db.get(CatalogComponent, ctx.person)
+    assert worker is not None
+    refused = make(
+        admin,
+        {
+            "name": "Names a column nothing has",
+            "scope": "business_object",
+            "businessObjectId": worker.business_object_id,
+            "sql": "SELECT line_number, nonesuch FROM staging WHERE nonesuch IS NULL",
+        },
+    )
+    assert refused.status_code == 400
+    assert "would never run" in refused.json()["detail"]
+
+
+def test_a_rule_has_to_say_what_it_is_written_for(login: Callable[[str], Api]) -> None:
+    admin = login("admin")
+    for scope, missing in (("component", "componentId"), ("business_object", "businessObjectId")):
+        refused = make(admin, {"name": "Unanchored", "scope": scope, "sql": PORTABLE_SQL})
+        assert refused.status_code == 422, refused.text
+        assert missing in refused.text
+    # Global says nothing, because there is nothing to say.
+    assert (
+        make(admin, {"name": "Global one", "scope": "global", "sql": PORTABLE_SQL}).status_code
+        == 201
+    )
+
+
+def test_the_editor_is_told_how_much_of_the_reach_a_rule_fits(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
+) -> None:
+    """The thing that decides whether a wider rule is worth saving, and the
+    one thing nothing else can tell the author."""
+    admin = login("admin")
+    worker = app_db.get(CatalogComponent, ctx.person)
+    assert worker is not None
+    body = {"scope": "business_object", "businessObjectId": worker.business_object_id}
+
+    wide = admin.send("POST", "/api/rules/verify", {**body, "sql": PORTABLE_SQL}).json()
+    narrow = admin.send("POST", "/api/rules/verify", {**body, "sql": NARROW_SQL}).json()
+    assert wide["ok"] and narrow["ok"]
+    assert wide["reach"] == narrow["reach"] > 1  # the business object's components
+    # A column several of them load against one that only PersonName does.
+    assert len(wide["fits"]) > len(narrow["fits"])
+    assert narrow["fits"] == ["PersonName"]
+
+    # A component rule fits what it was written for, by construction, so it
+    # is asked nothing and answers nothing.
+    one = admin.send(
+        "POST",
+        "/api/rules/verify",
+        {"componentId": ctx.person, "sql": "SELECT line_number FROM stg_person_name"},
+    ).json()
+    assert one["ok"] and one["reach"] == 0 and one["fits"] == []
+
+
+# ------------------------------------------------------------- offering it
+def test_a_business_object_rule_is_offered_to_the_components_it_fits(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
+) -> None:
+    admin = login("admin")
+    worker = app_db.get(CatalogComponent, ctx.person)
+    assert worker is not None
+    wide = approved(
+        admin,
+        {
+            "name": "Legislation under Worker",
+            "scope": "business_object",
+            "businessObjectId": worker.business_object_id,
+            "sql": PORTABLE_SQL,
+        },
+    )
+    narrow = approved(
+        admin,
+        {
+            "name": "First name under Worker",
+            "scope": "business_object",
+            "businessObjectId": worker.business_object_id,
+            "sql": NARROW_SQL,
+        },
+    )
+
+    # PersonName loads both columns, so both are on offer there.
+    assert {wide, narrow} <= set(available(admin, ctx, ctx.person))
+    # The Assignment component has no first name, so the rule that names one
+    # is withheld rather than offered and left to error.
+    on_assignment = set(available(admin, ctx, ctx.assignment))
+    assert narrow not in on_assignment
+
+
+def test_a_global_rule_is_offered_wherever_its_columns_are(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    admin = login("admin")
+    # The bookkeeping columns are on every staging table there is, so a rule
+    # that names only those reaches everything.
+    anywhere = approved(
+        admin,
+        {
+            "name": "Nothing unreadable",
+            "scope": "global",
+            "sql": "SELECT line_number\nFROM staging\nWHERE unreadable <> '{}'",
+        },
+    )
+    for component in (ctx.person, ctx.assignment, ctx.relationship):
+        assert anywhere in available(admin, ctx, component), component
+
+
+def test_a_component_rule_is_still_offered_only_to_its_own(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    admin = login("admin")
+    mine = approved(
+        admin,
+        {
+            "name": "PersonName only",
+            "componentId": ctx.person,
+            "sql": "SELECT line_number FROM stg_person_name WHERE legislation_code = 'US'",
+        },
+    )
+    assert mine in available(admin, ctx, ctx.person)
+    assert mine not in available(admin, ctx, ctx.assignment)
+
+
+# ------------------------------------------------------------- running it
+def test_a_wider_rule_runs_against_the_component_being_validated(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
+) -> None:
+    """The portable name resolves to this component's own rows, so the SQL
+    that was approved is the SQL that runs - nothing is rewritten."""
+    admin, analyst = login("admin"), login("user")
+    worker = app_db.get(CatalogComponent, ctx.person)
+    assert worker is not None
+    rule_id = approved(
+        admin,
+        {
+            "name": "Legislation is US",
+            "scope": "business_object",
+            "businessObjectId": worker.business_object_id,
+            "sql": PORTABLE_SQL,
+            "severity": "warning",
+            "reason": "This record is loaded as {LegislationCode}",
+        },
+    )
+    attached = admin.send(
+        "POST", f"{ctx.base}/components/{ctx.person}/rules", {"ruleIds": [rule_id]}
+    )
+    assert attached.status_code == 201, attached.text
+    transformed(analyst, ctx, ROWS)
+
+    run = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate").json()
+    check = check_of(run, rule_id)
+    assert check["status"] == "Warning" and check["findings"] == 1
+    # The rows it read were PersonName's: the one record loaded as US.
+    assert check["sample"][0][1] == "US"
+    assert run["status"] == "Passed"
+
+    # The SQL kept in the run is the SQL the library holds, word for word.
+    rule = app_db.get(Rule, rule_id)
+    assert rule is not None and rule.scope is RuleScope.business_object
+    assert check["sql"] == rule.sql == PORTABLE_SQL
+
+
+def test_the_portable_name_does_not_read_as_pod_reference_data(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
+) -> None:
+    """`staging` is not a ref_* table, and a run that took it for one would
+    skip every wider rule as waiting for data the pod has not loaded."""
+    admin, analyst = login("admin"), login("user")
+    worker = app_db.get(CatalogComponent, ctx.person)
+    assert worker is not None
+    rule_id = approved(
+        admin,
+        {
+            "name": "Legislation under Worker",
+            "scope": "business_object",
+            "businessObjectId": worker.business_object_id,
+            "sql": PORTABLE_SQL,
+            "severity": "warning",
+        },
+    )
+    admin.send("POST", f"{ctx.base}/components/{ctx.person}/rules", {"ruleIds": [rule_id]})
+    transformed(analyst, ctx, ROWS)
+
+    run = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate").json()
+    assert check_of(run, rule_id)["status"] != "Skipped"
+    verdict = rule_schema.verify(PORTABLE_SQL, rule_schema.build("PersonName", "Core HR", []))
+    assert verdict.references == []

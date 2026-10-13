@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, SecretStr, StringConstraints, field_validator
 
-from charlie.models import AiModelCategory, CheckStatus, RunKind, RunStatus
+from charlie.models import AiModelCategory, CheckStatus, RuleScope, RunKind, RunStatus
 from charlie.schemas import ApiModel
 from charlie.services import llm
 
@@ -72,7 +72,9 @@ class RunOut(RunSummary):
 
 
 class SqlIn(ApiModel):
-    component_id: int
+    scope: RuleScope = RuleScope.component
+    component_id: int | None = None
+    business_object_id: int | None = None
     sql: Annotated[str, StringConstraints(max_length=20_000)]
 
 
@@ -81,10 +83,17 @@ class SqlVerdict(ApiModel):
     errors: list[str]
     warnings: list[str]
     tables: list[str]
+    # For a rule that reaches past one component: how many components are in
+    # its reach, and which of them its columns actually fit. Empty for a
+    # component rule, which fits the one it was written for by construction.
+    reach: int = 0
+    fits: list[str] = Field(default_factory=list)
 
 
 class RuleSchemaOut(ApiModel):
-    component_id: int
+    component_id: int | None = None
+    scope: RuleScope = RuleScope.component
+    business_object_id: int | None = None
     staging_table: str
     ddl: str
     # The component's attributes, as a reason names them: the editor offers

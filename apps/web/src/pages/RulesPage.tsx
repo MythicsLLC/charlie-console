@@ -28,6 +28,7 @@ import {
 } from '../api/core';
 import { useAiStatus, useRuleSchema, verifySql, writeRule, type NlpDraft, type SqlVerdict } from '../api/runs';
 import { ComponentPicker } from '../features/rules/ComponentPicker';
+import { reachLabel, type Reach } from '../features/rules/reach';
 import { duration, errorText, plural } from '../lib/format';
 import { useElapsed } from '../lib/useElapsed';
 import { PageState } from '../lib/Loading';
@@ -51,7 +52,18 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   const run = useRun();
   const [name, setName] = useState(rule?.name ?? '');
   const [description, setDescription] = useState(rule?.description ?? '');
-  const [componentId, setComponentId] = useState<number>(rule?.componentId ?? entries[0]?.component.id ?? 0);
+  const [reach, setReach] = useState<Reach>(() =>
+    rule
+      ? {
+          scope: rule.scope,
+          componentId: rule.componentId,
+          businessObjectId: rule.businessObjectId,
+        }
+      : { scope: 'component', componentId: entries[0]?.component.id ?? null, businessObjectId: null },
+  );
+  // The component the assistant writes against, and the one the reason's
+  // attributes come from. A wider rule has none of its own.
+  const componentId = reach.componentId ?? entries[0]?.component.id ?? 0;
   const [sql, setSql] = useState(rule?.sql ?? '');
   const [severity, setSeverity] = useState<RuleSeverity>(rule?.severity ?? 'error');
   const [includeInDat, setIncludeInDat] = useState(rule?.includeInDat ?? true);
@@ -59,8 +71,11 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   const busy = create.isPending || update.isPending;
   const sqlChanged = !!rule && sql.trim() !== rule.sql;
   const ai = useAiStatus();
-  // Describing a new rule to Claude is offered when the assistant is on.
-  const canDescribe = !rule && !!ai.data?.configured;
+  // Describing a new rule to Claude is offered when the assistant is on, and
+  // only for one component: it is prompted with that component's own tables,
+  // so it writes SQL that names them. A wider rule reads `staging` instead
+  // and is written by hand.
+  const canDescribe = !rule && !!ai.data?.configured && reach.scope === 'component';
   const [mode, setMode] = useState<'describe' | 'sql'>('describe');
   const describing = canDescribe && mode === 'describe';
   const [draft, setDraft] = useState<NlpDraft | null>(null);
@@ -72,8 +87,8 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   const [verdict, setVerdict] = useState<SqlVerdict | null>(null);
   const [showTables, setShowTables] = useState(false);
   // Always fetched, not only when the tables are shown: the reason offers the
-  // component's attribute names to insert, and refuses any other.
-  const schema = useRuleSchema(componentId || null);
+  // attribute names to insert, and refuses any other.
+  const schema = useRuleSchema(reach);
 
   function write() {
     setWriting(true);
@@ -90,9 +105,11 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   }
 
   function check() {
-    verifySql(componentId, sql)
+    verifySql(reach, sql)
       .then(setVerdict)
-      .catch((err: unknown) => setVerdict({ ok: false, errors: [errorText(err)], warnings: [], tables: [] }));
+      .catch((err: unknown) =>
+        setVerdict({ ok: false, errors: [errorText(err)], warnings: [], tables: [], reach: 0, fits: [] }),
+      );
   }
 
   function submit(event?: FormEvent) {
@@ -113,7 +130,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
             : create.mutateAsync({
                 name,
                 description,
-                componentId,
+                ...reach,
                 sql,
                 severity,
                 includeInDat,
@@ -158,17 +175,19 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
           <ComponentPicker
             labelledBy="r_component"
             entries={entries}
-            value={componentId}
+            value={reach}
             readOnly={!!rule}
-            onChange={(id) => {
-              setComponentId(id);
+            onChange={(next) => {
+              setReach(next);
               setVerdict(null);
             }}
           />
           <span className="field-hint">
             {rule
-              ? 'A rule stays with the component its SQL was written against.'
-              : 'The table the SQL reads, and the attributes its reason can name.'}
+              ? 'A rule stays with what its SQL was verified against.'
+              : reach.scope === 'component'
+                ? 'The SQL reads that component\u2019s own table.'
+                : 'The SQL reads staging \u2014 the component being validated \u2014 and the rule runs against every component in reach that loads the columns it names.'}
           </span>
         </div>
         {canDescribe && (
@@ -319,7 +338,15 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
             placeholder={'SELECT line_number, person_number\nFROM stg_person_name\nWHERE person_number IS NULL'}
           />
           <span className="field-hint">
-            One PostgreSQL SELECT that returns the offending rows.{' '}
+            {reach.scope === 'component' ? (
+              'One PostgreSQL SELECT that returns the offending rows. '
+            ) : (
+              <>
+                One PostgreSQL SELECT over <span className="mono">staging</span> — the component being validated — that
+                returns the offending rows.{' '}
+                {!!ai.data?.configured && 'Claude writes SQL for one component, so this one is yours. '}
+              </>
+            )}
             {sqlChanged && rule?.status !== 'draft'
               ? 'Changing the SQL sends the rule back to draft; it has to be tested and approved again.'
               : 'It is checked when you save.'}
@@ -397,6 +424,14 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
 }
 
 function Verdict({ verdict }: { verdict: SqlVerdict }) {
+  // What a wider rule's author cannot know any other way: how much of its
+  // reach it actually fits, which depends on the columns it happens to name.
+  const fit = verdict.reach > 0 && (
+    <div className="hint-gap">
+      Fits {verdict.fits.length} of {plural(verdict.reach, 'component')} in reach
+      {verdict.fits.length > 0 && `: ${verdict.fits.join(', ')}`}.
+    </div>
+  );
   if (verdict.errors.length) {
     return (
       <div className="verdict err" role="status">
@@ -418,6 +453,7 @@ function Verdict({ verdict }: { verdict: SqlVerdict }) {
             <li key={w}>{w}</li>
           ))}
         </ul>
+        {fit}
       </div>
     );
   }
@@ -425,7 +461,23 @@ function Verdict({ verdict }: { verdict: SqlVerdict }) {
     <div className="verdict ok" role="status">
       <b>Looks right</b>
       Reads {verdict.tables.join(', ') || 'no table'}; every table and column exists.
+      {fit}
     </div>
+  );
+}
+
+/** What a rule was written for, as the library lists it. */
+function Written({ rule, entries }: { rule: Rule; entries: ComponentPath[] }) {
+  const label = reachLabel(
+    { scope: rule.scope, componentId: rule.componentId, businessObjectId: rule.businessObjectId },
+    entries,
+  );
+  if (!label) return <>unknown</>;
+  return (
+    <>
+      {label.trail}
+      <span className="mono">{label.name}</span>
+    </>
   );
 }
 
@@ -570,7 +622,9 @@ export function RulesPage() {
 
   const shown = rules.data.filter((r) => {
     if (filter === 'all') return true;
-    if (filter === 'common') return r.scope === 'common';
+    if (filter === 'common' || filter === 'business_object' || filter === 'global') {
+      return r.scope === filter;
+    }
     if (filter === 'draft' || filter === 'configured' || filter === 'approved') return r.status === filter;
     return pathOf(r)?.component.name === filter;
   });
@@ -595,7 +649,9 @@ export function RulesPage() {
               onChange={(e) => setFilter(e.target.value)}
             >
               <option value="all">Everything</option>
-              <option value="common">Common rules</option>
+              <option value="common">Built-in rules</option>
+              <option value="business_object">For a business object</option>
+              <option value="global">For any component</option>
               <option value="draft">Draft</option>
               <option value="configured">Awaiting approval</option>
               <option value="approved">Approved</option>
@@ -615,7 +671,6 @@ export function RulesPage() {
         <div className="row-list">
           {shown.length ? (
             shown.map((rule) => {
-              const path = pathOf(rule);
               const editable = canEdit(me, rule);
               return (
                 <div className="row-item" key={rule.id}>
@@ -630,13 +685,10 @@ export function RulesPage() {
                       <div className="row-meta">{rule.description || 'No description'}</div>
                       {rule.reason && <div className="row-meta mono">{rule.reason}</div>}
                       <div className="row-meta">
-                        {rule.scope === 'common' || !path ? (
-                          'any component'
+                        {rule.scope === 'common' ? (
+                          'any component, built in'
                         ) : (
-                          <>
-                            {path.module.name} › {path.businessObject.name} ›{' '}
-                            <span className="mono">{path.component.name}</span>
-                          </>
+                          <Written rule={rule} entries={entries} />
                         )}{' '}
                         ·{' '}
                         {rule.usage ? `used ${plural(rule.usage, 'time')}` : <span className="dim">not used yet</span>}{' '}

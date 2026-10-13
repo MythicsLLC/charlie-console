@@ -1,31 +1,58 @@
-/* Choosing the component a rule is written against.
+/* Choosing what a rule is written for.
  *
- * The catalog runs to hundreds of components across every module, and a flat
- * list of "Module › Business object › Component" repeats the first two on
- * every line, sorts the whole catalog into one scroll, and gives nothing to
- * search with. This keeps the hierarchy instead: type to narrow, and pick
- * from the components grouped under the business object they belong to.
+ * Three levels, because most of what an implementation checks is not about
+ * one component: a rule can be written for one component, for every component
+ * under a business object, or for any component at all. The wider two are
+ * written over `staging` - the component being validated, whichever one that
+ * is - so what is chosen here decides what the SQL below it can name.
  *
- * A rule's component cannot change once the rule exists - its SQL is written
- * against that component's table - so the field is read-only when editing. */
+ * The catalog runs to hundreds of components, and a flat list of
+ * "Module › Business object › Component" repeats the first two on every line
+ * and gives nothing to search. So the hierarchy is the control: type to
+ * narrow, pick a business object to cover everything under it, or pick one
+ * component.
+ *
+ * A rule's reach cannot change once the rule exists - its SQL was verified
+ * against that reach - so the field is read-only when editing. */
 
 import { cx } from '@charlie/ui';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import type { ComponentPath } from '../../api/core';
+import { ANY_COMPONENT, reachLabel, same, type Reach } from './reach';
 
 interface Group {
   key: string;
   module: string;
   businessObject: string;
+  businessObjectId: number;
   entries: ComponentPath[];
 }
 
-/** Every term has to appear somewhere in the path, so "work assign" finds it. */
-function hit(entry: ComponentPath, terms: string[]): boolean {
-  if (!terms.length) return true;
-  const haystack = `${entry.module.name} ${entry.businessObject.name} ${entry.component.name}`.toLowerCase();
-  return terms.every((term) => haystack.includes(term));
+type Choice =
+  { kind: 'global' } | { kind: 'businessObject'; group: Group } | { kind: 'component'; entry: ComponentPath };
+
+function keyOf(choice: Choice): string {
+  if (choice.kind === 'global') return 'global';
+  if (choice.kind === 'businessObject') return `bo:${choice.group.businessObjectId}`;
+  return `c:${choice.entry.component.id}`;
+}
+
+function reachOf(choice: Choice): Reach {
+  if (choice.kind === 'global') return { scope: 'global', componentId: null, businessObjectId: null };
+  if (choice.kind === 'businessObject') {
+    return {
+      scope: 'business_object',
+      componentId: null,
+      businessObjectId: choice.group.businessObjectId,
+    };
+  }
+  return { scope: 'component', componentId: choice.entry.component.id, businessObjectId: null };
+}
+
+function hit(haystack: string, terms: string[]): boolean {
+  const lowered = haystack.toLowerCase();
+  return terms.every((term) => lowered.includes(term));
 }
 
 function group(entries: ComponentPath[]): Group[] {
@@ -35,13 +62,58 @@ function group(entries: ComponentPath[]): Group[] {
     const key = `${entry.module.id}:${entry.businessObject.id}`;
     let found = byKey.get(key);
     if (!found) {
-      found = { key, module: entry.module.name, businessObject: entry.businessObject.name, entries: [] };
+      found = {
+        key,
+        module: entry.module.name,
+        businessObject: entry.businessObject.name,
+        businessObjectId: entry.businessObject.id,
+        entries: [],
+      };
       byKey.set(key, found);
       groups.push(found);
     }
     found.entries.push(entry);
   }
   return groups;
+}
+
+function Line({
+  choice,
+  at,
+  active,
+  picked,
+  onHover,
+  onPick,
+  children,
+}: {
+  choice: Choice;
+  at: number;
+  active: number;
+  picked: boolean;
+  onHover: (at: number) => void;
+  onPick: (choice: Choice) => void;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      role="option"
+      aria-selected={picked}
+      tabIndex={-1}
+      ref={(node) => {
+        if (node && at === active) node.scrollIntoView({ block: 'nearest' });
+      }}
+      className={cx(
+        'tree-node cpick-item',
+        choice.kind !== 'component' && 'cpick-wide',
+        picked && 'active',
+        at === active && 'is-at',
+      )}
+      onMouseEnter={() => onHover(at)}
+      onClick={() => onPick(choice)}
+    >
+      {children}
+    </div>
+  );
 }
 
 export function ComponentPicker({
@@ -52,8 +124,8 @@ export function ComponentPicker({
   labelledBy,
 }: {
   entries: ComponentPath[];
-  value: number;
-  onChange: (componentId: number) => void;
+  value: Reach;
+  onChange: (reach: Reach) => void;
   readOnly?: boolean;
   labelledBy: string;
 }) {
@@ -64,10 +136,32 @@ export function ComponentPicker({
   const search = useRef<HTMLInputElement>(null);
   const listId = useId();
 
-  const chosen = entries.find((e) => e.component.id === value);
+  const chosen = reachLabel(value, entries);
   const terms = useMemo(() => query.toLowerCase().split(/\s+/).filter(Boolean), [query]);
-  const shown = useMemo(() => entries.filter((e) => hit(e, terms)), [entries, terms]);
-  const groups = useMemo(() => group(shown), [shown]);
+  const groups = useMemo(() => {
+    // A business object whose own name matches keeps all of its components,
+    // so choosing "any component of Worker" never means choosing it from a
+    // list the search has already cut down.
+    const kept = entries.filter(
+      (e) =>
+        hit(`${e.module.name} ${e.businessObject.name}`, terms) ||
+        hit(`${e.module.name} ${e.businessObject.name} ${e.component.name}`, terms),
+    );
+    return group(kept);
+  }, [entries, terms]);
+
+  // Every line of the panel, in the order it is drawn: what the arrows walk.
+  const choices = useMemo(() => {
+    const out: Choice[] = [];
+    if (hit(ANY_COMPONENT, terms)) out.push({ kind: 'global' });
+    for (const g of groups) {
+      out.push({ kind: 'businessObject', group: g });
+      for (const entry of g.entries) out.push({ kind: 'component', entry });
+    }
+    return out;
+  }, [groups, terms]);
+
+  const positions = useMemo(() => new Map(choices.map((choice, at) => [keyOf(choice), at])), [choices]);
 
   useEffect(() => {
     if (!open) return;
@@ -79,8 +173,8 @@ export function ComponentPicker({
     return () => document.removeEventListener('mousedown', away);
   }, [open]);
 
-  function choose(entry: ComponentPath) {
-    onChange(entry.component.id);
+  function choose(choice: Choice) {
+    onChange(reachOf(choice));
     setOpen(false);
     setQuery('');
   }
@@ -93,29 +187,42 @@ export function ComponentPicker({
     }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
-      if (!shown.length) return;
+      if (!choices.length) return;
       const step = event.key === 'ArrowDown' ? 1 : -1;
-      setActive((at) => (at + step + shown.length) % shown.length);
+      setActive((at) => (at + step + choices.length) % choices.length);
       return;
     }
-    if (event.key === 'Enter' && shown[active]) {
+    const picked = choices[active];
+    if (event.key === 'Enter' && picked) {
       event.preventDefault();
-      choose(shown[active]);
+      choose(picked);
     }
   }
+
+  const line = (choice: Choice, children: ReactNode) => (
+    <Line
+      key={keyOf(choice)}
+      choice={choice}
+      at={positions.get(keyOf(choice)) ?? -1}
+      active={active}
+      picked={same(reachOf(choice), value)}
+      onHover={setActive}
+      onPick={choose}
+    >
+      {children}
+    </Line>
+  );
 
   if (readOnly) {
     return (
       <div className="cpick-static" aria-labelledby={labelledBy}>
         {chosen ? (
           <>
-            <span className="dim">
-              {chosen.module.name} › {chosen.businessObject.name} ›{' '}
-            </span>
-            <b>{chosen.component.name}</b>
+            <span className="dim">{chosen.trail}</span>
+            <b>{chosen.name}</b>
           </>
         ) : (
-          <span className="dim">No component</span>
+          <span className="dim">Nothing chosen</span>
         )}
       </div>
     );
@@ -144,13 +251,11 @@ export function ComponentPicker({
         <span className="cpick-value">
           {chosen ? (
             <>
-              <span className="cpick-trail">
-                {chosen.module.name} › {chosen.businessObject.name} ›{' '}
-              </span>
-              {chosen.component.name}
+              <span className="cpick-trail">{chosen.trail}</span>
+              {chosen.name}
             </>
           ) : (
-            <span className="dim">Choose a component</span>
+            <span className="dim">Choose what this rule is for</span>
           )}
         </span>
         <span className="cpick-caret" aria-hidden="true">
@@ -166,60 +271,72 @@ export function ComponentPicker({
             type="search"
             value={query}
             placeholder="Search module, business object or component"
-            aria-label="Search components"
+            aria-label="Search the catalog"
             aria-controls={listId}
             onChange={(e) => {
               setQuery(e.target.value);
-              // The highlight walks the filtered list, so it goes back to
-              // the top whenever the filter narrows under it.
+              // The highlight walks the filtered list, so it goes back to the
+              // top whenever the filter narrows under it.
               setActive(0);
             }}
             onKeyDown={onKeyDown}
           />
-          <div className="cpick-list" id={listId} role="listbox" aria-label="Components">
-            {groups.length ? (
-              groups.map((g) => (
-                <div className="cpick-group" key={g.key} role="group" aria-label={`${g.module} › ${g.businessObject}`}>
-                  <div className="cpick-group-head">
-                    <span className="cpick-module">{g.module}</span>
-                    <span className="cpick-sep" aria-hidden="true">
-                      ›
-                    </span>
-                    <b>{g.businessObject}</b>
-                    <span className="cpick-count">{g.entries.length}</span>
-                  </div>
-                  {g.entries.map((entry) => {
-                    const at = shown.indexOf(entry);
-                    const picked = entry.component.id === value;
-                    return (
-                      <div
-                        key={entry.component.id}
-                        role="option"
-                        aria-selected={picked}
-                        tabIndex={-1}
-                        ref={(node) => {
-                          if (node && at === active) node.scrollIntoView({ block: 'nearest' });
-                        }}
-                        className={cx('tree-node cpick-item', picked && 'active', at === active && 'is-at')}
-                        onMouseEnter={() => setActive(at)}
-                        onClick={() => choose(entry)}
-                      >
-                        <span className="tree-node-label">{entry.component.name}</span>
-                        {entry.component.mandatory && <span className="cpick-tag">mandatory</span>}
+          <div className="cpick-list" id={listId} role="listbox" aria-label="What the rule is for">
+            {choices.length ? (
+              <>
+                {choices[0]?.kind === 'global' &&
+                  line(
+                    choices[0],
+                    <>
+                      <span className="tree-node-label">{ANY_COMPONENT}</span> <span className="cpick-tag">global</span>
+                    </>,
+                  )}
+                {groups.map((g) => {
+                  const header = choices.find((c) => c.kind === 'businessObject' && c.group === g);
+                  return (
+                    <div
+                      className="cpick-group"
+                      key={g.key}
+                      role="group"
+                      aria-label={`${g.module} › ${g.businessObject}`}
+                    >
+                      <div className="cpick-group-head">
+                        <span className="cpick-module">{g.module}</span>
+                        <span className="cpick-sep" aria-hidden="true">
+                          ›
+                        </span>
+                        <b>{g.businessObject}</b>
+                        <span className="cpick-count">{g.entries.length}</span>
                       </div>
-                    );
-                  })}
-                </div>
-              ))
+                      {header &&
+                        line(header, <span className="tree-node-label">Any component of {g.businessObject}</span>)}
+                      {g.entries.map((entry) =>
+                        line(
+                          { kind: 'component', entry },
+                          <>
+                            <span className="tree-node-label">{entry.component.name}</span>
+                            {/* The space keeps the line's accessible name from
+                                running the tag onto the end of the name. */}
+                            {entry.component.mandatory && (
+                              <>
+                                {' '}
+                                <span className="cpick-tag">mandatory</span>
+                              </>
+                            )}
+                          </>,
+                        ),
+                      )}
+                    </div>
+                  );
+                })}
+              </>
             ) : (
               <div className="cpick-none">Nothing matches “{query}”.</div>
             )}
           </div>
           <div className="cpick-foot">
-            {shown.length === entries.length
-              ? `${entries.length} components`
-              : `${shown.length} of ${entries.length} components`}
-            <span className="dim"> · ↑↓ to move, Enter to choose</span>
+            Pick a business object to cover every component under it.
+            <span className="dim"> ↑↓ to move, Enter to choose</span>
           </div>
         </div>
       )}

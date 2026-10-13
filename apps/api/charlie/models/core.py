@@ -249,7 +249,19 @@ class CustomerPod(AppBase):
 
 
 class RuleScope(enum.StrEnum):
+    """How wide a rule reaches.
+
+    A `component` rule is SQL over one component's own table and fits nowhere
+    else. The two below are written over `staging` - the same rows under a
+    name every component answers to (`charlie.services.rule_schema`) - so one
+    rule runs against each component in its reach that has the columns it
+    names. `common` is the built-in kind, whose SQL is generated per component
+    from that component's shape rather than written by anyone.
+    """
+
     component = "component"
+    business_object = "business_object"  # every component under one business object
+    anywhere = "global"  # every component in the catalog
     common = "common"
 
 
@@ -275,8 +287,12 @@ class RuleSeverity(enum.StrEnum):
 class Rule(Timestamped, AppBase):
     """A validation rule in the library.
 
-    A component rule is SQL over one component's staging table. A common rule
-    is built in: conditions over attribute classes, fitting many components.
+    A component rule is SQL over one component's staging table. A business
+    object's rule, and a global one, are SQL over `staging` - the same rows
+    under a portable name - and run against every component in reach whose
+    columns they name. A common rule is built in: conditions over attribute
+    classes, fitting many components.
+
     Draft -> configured (tested) -> approved; changing the logic resets it.
     """
 
@@ -285,9 +301,18 @@ class Rule(Timestamped, AppBase):
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="")
-    scope: Mapped[RuleScope] = mapped_column(Enum(RuleScope, name="rule_scope"))
+    # The labels are the members' values: they were the names until a0025
+    # added one whose name cannot be what it is called ("global" is a keyword),
+    # and for every member that existed the two are the same word.
+    scope: Mapped[RuleScope] = mapped_column(
+        Enum(RuleScope, name="rule_scope", values_callable=lambda e: [m.value for m in e])
+    )
     component_id: Mapped[int | None] = mapped_column(
         ForeignKey("catalog_components.id", ondelete="RESTRICT"), index=True
+    )
+    # What a business-object rule reaches. Null for every other scope.
+    business_object_id: Mapped[int | None] = mapped_column(
+        ForeignKey("catalog_business_objects.id", ondelete="RESTRICT"), index=True
     )
     sql: Mapped[str] = mapped_column(Text, default="")
     conditions: Mapped[list[Any]] = mapped_column(Json, default=list)

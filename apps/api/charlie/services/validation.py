@@ -103,10 +103,14 @@ class Staging:
     # The component's staged rows: on PostgreSQL a `source` the run reads
     # through a view, and on SQLite a copy of the rows themselves.
     customer: sandbox.Staged | None = None
+    # The same rows again under `rule_schema.PORTABLE`, for the rules that
+    # are written for more than one component and so cannot name this one.
+    # A second view over the same table, not a second copy of the rows.
+    portable: sandbox.Staged | None = None
 
     @property
     def staged(self) -> list[sandbox.Staged]:
-        return [self.customer] if self.customer is not None else []
+        return [s for s in (self.customer, self.portable) if s is not None]
 
 
 BUILT_IN = {

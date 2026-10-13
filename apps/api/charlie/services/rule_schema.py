@@ -3,6 +3,12 @@
 Every HDL component becomes a staging table, `stg_<component>`, whose columns
 come from the attributes the workspace loads, so the schema a rule author (or
 Claude) sees is derived from the same source as the journey: it can't drift.
+
+A rule written for more than one component cannot name one component's table,
+so it names `staging` instead, and a run puts the component's rows there too.
+Every schema built here carries that second name for the same rows, which is
+what lets one verifier check both kinds of rule and one run execute them side
+by side.
 Reference tables stand in for live HCM data a rule may join against. The
 well-known ones below are always offered; every report in the Report Library
 also brings its own table, shaped by the columns that report returns, so a
@@ -52,6 +58,9 @@ class AttrShape:
     # The physical column `charlie.services.registry` gave it. Empty outside a
     # workspace, where there is no table yet and the name is derived here.
     column: str = ""
+    # Anything else the DDL should say about it - how many components in a
+    # rule's reach load it, where the schema stands for more than one.
+    note: str = ""
 
 
 # Derived from the banks, so the type a rule author sees is the type the
@@ -65,6 +74,13 @@ LOAD_COLUMNS = (
     Column("load_id", "varchar(40)", "identifies one load"),
     Column("unreadable", "jsonb", "{column: the text that would not convert}"),
 )
+
+# The staged rows under a name that does not say which component they are:
+# what a rule scoped to a business object, or to the whole catalog, reads. A
+# run exposes its component's rows under this name as well as their own
+# (`charlie.routers.runs._staging`), so the SQL that was approved is the SQL
+# that runs - nothing is rewritten on the way.
+PORTABLE = "staging"
 
 LIMIT = 63  # PostgreSQL truncates an identifier past this many bytes
 
@@ -225,6 +241,15 @@ def staging_table(component: str, attributes: list[AttrShape]) -> Table:
     attributes that snake alike get two columns instead of one of them
     vanishing.
     """
+    return Table(
+        staging_name(component),
+        f"Rows from the transformed {component} file. One row per record.",
+        staging_columns(attributes),
+    )
+
+
+def staging_columns(attributes: list[AttrShape]) -> tuple[Column, ...]:
+    """The bookkeeping columns, then one per attribute, in order."""
     columns = list(LOAD_COLUMNS)
     seen = {c.name for c in columns}
     for attr in attributes:
@@ -233,6 +258,8 @@ def staging_table(component: str, attributes: list[AttrShape]) -> Table:
             continue  # the registry guarantees this cannot happen
         seen.add(name)
         notes = [n for n, on in (("user key", attr.key), ("required by HDL", attr.required)) if on]
+        if attr.note:
+            notes.append(attr.note)
         columns.append(
             Column(
                 name,
@@ -244,11 +271,13 @@ def staging_table(component: str, attributes: list[AttrShape]) -> Table:
                 key=attr.key,
             )
         )
-    return Table(
-        staging_name(component),
-        f"Rows from the transformed {component} file. One row per record.",
-        tuple(columns),
-    )
+    return tuple(columns)
+
+
+def portable_table(description: str, attributes: list[AttrShape]) -> Table:
+    """The same rows under `PORTABLE`: what a rule reads when it is written
+    for every component of a business object, or for any component at all."""
+    return Table(PORTABLE, description, staging_columns(attributes))
 
 
 @dataclass(frozen=True)
@@ -256,10 +285,15 @@ class RuleSchema:
     component: str
     staging: Table
     references: tuple[Table, ...]
+    # The same rows named `PORTABLE`, where there is a component whose table
+    # has a name of its own. None when `staging` is already that table, which
+    # is how a business-object or catalog-wide rule is written.
+    portable: Table | None = None
 
     @property
     def tables(self) -> tuple[Table, ...]:
-        return (self.staging, *self.references)
+        twin = (self.portable,) if self.portable else ()
+        return (self.staging, *twin, *self.references)
 
 
 def build(
@@ -272,16 +306,52 @@ def build(
     tables this module uses, and `references` - the library's report tables.
     A report table wins over a built-in of the same name: it is the shape the
     pod actually returned."""
+    return RuleSchema(
+        component,
+        staging_table(component, attributes),
+        _references(module, references),
+        # Every component's rows answer to the portable name as well, so a
+        # rule written for many components verifies and runs here unchanged.
+        portable_table(f"The component being validated: {component}.", attributes),
+    )
+
+
+def build_portable(
+    label: str,
+    module: str,
+    attributes: list[AttrShape],
+    references: tuple[Table, ...] = (),
+) -> RuleSchema:
+    """The schema a rule is written against when it is not written for one
+    component: `staging` alone, carrying the columns the components in reach
+    have between them. Which of them a rule actually fits is a question about
+    the rule, answered per component by `fits`."""
+    return RuleSchema(
+        label,
+        portable_table(f"Rows from the component being validated ({label}).", attributes),
+        _references(module, references),
+    )
+
+
+def _references(module: str, extra: tuple[Table, ...]) -> tuple[Table, ...]:
+    """The built-in reference tables this module uses, plus the library's
+    report tables. A report table wins over a built-in of the same name: it is
+    the shape the pod actually returned."""
     named = {t.name: t for modules, t in REFERENCE_TABLES if "*" in modules or module in modules}
-    named.update({t.name: t for t in references})
-    refs = tuple(named[name] for name in sorted(named))
-    return RuleSchema(component, staging_table(component, attributes), refs)
+    named.update({t.name: t for t in extra})
+    return tuple(named[name] for name in sorted(named))
 
 
 def render_ddl(schema: RuleSchema) -> str:
-    """The schema as CREATE TABLE text: what the author, and Claude, reads."""
+    """The schema as CREATE TABLE text: what the author, and Claude, reads.
+
+    The portable twin is left out: it holds the same rows under a second name,
+    and printing the same columns twice would read as two tables to join.
+    """
     lines: list[str] = []
     for table in schema.tables:
+        if schema.portable and table.name == schema.portable.name:
+            continue
         lines.append(f"-- {table.description}")
         lines.append(f"CREATE TABLE {table.name} (")
         name_width = max(len(c.name) for c in table.columns)
@@ -305,10 +375,15 @@ class Verification:
     warnings: list[str] = field(default_factory=list)
     tables: list[str] = field(default_factory=list)
 
+    # Columns the SQL names that the schema has not got. Warnings, not errors,
+    # because a name can be an alias - but a rule written for many components
+    # is only offered where this comes back empty (`fits`).
+    unknown_columns: list[str] = field(default_factory=list)
+
     @property
     def references(self) -> list[str]:
         """Reference tables the SQL reads (their data comes from the pod)."""
-        return [t for t in self.tables if not t.startswith("stg_")]
+        return [t for t in self.tables if not t.startswith("stg_") and t != PORTABLE]
 
 
 def _listing(names: set[str]) -> str:
@@ -359,6 +434,10 @@ def verify(sql: str, schema: RuleSchema) -> Verification:
     warnings: list[str] = []
     aliases: dict[str, str] = {}
     read: list[str] = []
+    # Columns named that the schema has not got. Only reached when the tables
+    # are all known, and empty otherwise: with a table missing there is
+    # nothing to judge a column against.
+    flagged: set[str] = set()
     for table in tree.find_all(exp.Table):
         name = table.name
         if name in ctes:
@@ -379,7 +458,6 @@ def verify(sql: str, schema: RuleSchema) -> Verification:
             )
         output = {str(a.alias) for a in tree.find_all(exp.Alias)}
         only = set(read) if len(set(read)) == 1 and not ctes else set()
-        flagged: set[str] = set()
         for column in tree.find_all(exp.Column):
             name, prefix = column.name, column.table
             if not name or name in flagged:
@@ -402,4 +480,16 @@ def verify(sql: str, schema: RuleSchema) -> Verification:
                         f"{name} is not a column of {target}. "
                         f"Columns: {_listing(known[target].column_names())}."
                     )
-    return Verification(not errors, errors, warnings, sorted(set(read)))
+    return Verification(not errors, errors, warnings, sorted(set(read)), sorted(flagged))
+
+
+def fits(sql: str, schema: RuleSchema) -> bool:
+    """Whether this rule could run against this component.
+
+    Everything it names has to be here: an unknown table is an error already,
+    and an unknown column is the warning that decides it. A rule written for a
+    business object is offered to the components it fits and no others, so an
+    analyst is never handed one that could only error.
+    """
+    verdict = verify(sql, schema)
+    return verdict.ok and not verdict.unknown_columns

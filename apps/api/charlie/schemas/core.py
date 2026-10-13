@@ -225,6 +225,7 @@ class RuleOut(ApiModel):
     scope: RuleScope
     kind: str
     component_id: int | None
+    business_object_id: int | None
     sql: str
     severity: RuleSeverity
     include_in_dat: bool
@@ -247,7 +248,15 @@ Reason = Annotated[str, StringConstraints(strip_whitespace=True, max_length=reas
 class RuleIn(ApiModel):
     name: Name
     description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ""
-    component_id: int
+    # How wide the rule reaches, and what it reaches: a component for
+    # `component`, a business object for `business_object`, and neither for
+    # `global`, which is every component. The default is the only level there
+    # was before a0025.
+    scope: Literal[RuleScope.component, RuleScope.business_object, RuleScope.anywhere] = (
+        RuleScope.component
+    )
+    component_id: int | None = None
+    business_object_id: int | None = None
     sql: Annotated[str, StringConstraints(max_length=20_000)]
     # "claude" when the SQL assistant wrote it (the library shows which).
     generated_by: Literal["manual", "claude"] = "manual"
@@ -257,6 +266,22 @@ class RuleIn(ApiModel):
     severity: RuleSeverity = RuleSeverity.error
     include_in_dat: bool = True
     reason: Reason = ""
+
+    @model_validator(mode="after")
+    def _names_its_reach(self) -> "RuleIn":
+        # Named as the browser sends them: this message is read by whoever
+        # is holding the request, not by whoever is holding the model.
+        wanted = {
+            RuleScope.component: ("componentId", self.component_id, "a component"),
+            RuleScope.business_object: (
+                "businessObjectId",
+                self.business_object_id,
+                "a business object",
+            ),
+        }.get(self.scope)
+        if wanted and wanted[1] is None:
+            raise ValueError(f"A rule for {wanted[2]} has to say which one ({wanted[0]}).")
+        return self
 
 
 class RulePatch(ApiModel):
