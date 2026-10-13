@@ -27,6 +27,7 @@ import {
   type RuleSeverity,
 } from '../api/core';
 import { useAiStatus, useRuleSchema, verifySql, writeRule, type NlpDraft, type SqlVerdict } from '../api/runs';
+import { ComponentPicker } from '../features/rules/ComponentPicker';
 import { duration, errorText, plural } from '../lib/format';
 import { useElapsed } from '../lib/useElapsed';
 import { PageState } from '../lib/Loading';
@@ -151,22 +152,24 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
           />
         </div>
         <div className="form-field">
-          <label htmlFor="r_component">Component</label>
-          <select
-            id="r_component"
+          <label id="r_component" htmlFor="r_component">
+            Component
+          </label>
+          <ComponentPicker
+            labelledBy="r_component"
+            entries={entries}
             value={componentId}
-            onChange={(e) => {
-              setComponentId(Number(e.target.value));
+            readOnly={!!rule}
+            onChange={(id) => {
+              setComponentId(id);
               setVerdict(null);
             }}
-            disabled={!!rule}
-          >
-            {entries.map((e) => (
-              <option key={e.component.id} value={e.component.id}>
-                {e.module.name} › {e.businessObject.name} › {e.component.name}
-              </option>
-            ))}
-          </select>
+          />
+          <span className="field-hint">
+            {rule
+              ? 'A rule stays with the component its SQL was written against.'
+              : 'The table the SQL reads, and the attributes its reason can name.'}
+          </span>
         </div>
         {canDescribe && (
           <div className="form-field full">
