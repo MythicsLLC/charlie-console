@@ -181,7 +181,9 @@ def land_tab(db: Session, book: CustomerWorkbook, component: CatalogComponent) -
         )
     )
     name = str(sheet["name"])
-    data = workbook.read_sheet(files.path_of(book.file_key).read_bytes(), name)
+    data = workbook.read_sheet(
+        files.path_of(book.file_key).read_bytes(), name, attribute_names(db, component.id)
+    )
     # read_sheet keeps blank header cells and read_shapes drops them. A column
     # with no header cannot be named, so transform could never match it and it
     # takes no slot: slots follow the named columns, in order, which is the
@@ -299,6 +301,18 @@ def as_type(text: str, data_type: str) -> tuple[Any, bool]:
     except (ValueError, InvalidOperation):
         return None, False
     return (value[: banks.VARCHAR_LIMIT] if kind in ("", "VARCHAR") else value), True
+
+
+def attribute_names(db: Session, component_id: int) -> set[str]:
+    """What the component's columns are called, loosely, for finding the row
+    of a sheet that holds them (`charlie.services.workbook`). Every attribute
+    the catalog has, included or not: a template is printed from the catalog
+    and carries them all.
+    """
+    rows = db.scalars(
+        select(ComponentAttribute.name).where(ComponentAttribute.component_id == component_id)
+    )
+    return {workbook.normalize(name) for name in rows}
 
 
 def raw_sheet(db: Session, workspace_id: int, component: CatalogComponent) -> SheetData | None:

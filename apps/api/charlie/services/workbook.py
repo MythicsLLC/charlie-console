@@ -7,6 +7,11 @@ treated as untrusted:
 - XML is parsed through defusedxml (openpyxl uses it when installed);
 - only the shape of each sheet is stored in the database (name, headers,
   row count), never cell values, and nothing here logs contents.
+
+The column names are found by looking for the component's attribute names
+rather than by taking the top row: a customer data template carries a title, a
+description and a row of hints above them, so they sit on row 4, while an
+extract has them on row 1 (`_header_row`).
 """
 
 import io
@@ -24,6 +29,11 @@ MAX_EXPANDED_BYTES = 250 * 1024 * 1024
 MAX_ZIP_ENTRIES = 2_000
 MAX_ROWS = 200_000
 MAX_COLUMNS = 500
+# How far down a sheet the attribute names are looked for. A customer data
+# template carries a title, a description and a hint row above them, so they
+# land on row 4; a plain extract puts them on row 1. Ten is well past both and
+# short of anywhere a header row could sensibly hide.
+SCAN_ROWS = 10
 
 
 def bad(message: str) -> HTTPException:
@@ -79,20 +89,57 @@ def _open(data: bytes) -> Any:
         raise bad("The workbook could not be read; open and save it again in Excel") from err
 
 
-def _first_row_index(ws: Any) -> tuple[int, list[str]]:
-    """The first non-empty row is the header row."""
+def _header_row(ws: Any, wanted: set[str] | None, label: str = "") -> tuple[int, list[str]]:
+    """Where the sheet's column names are, and what they say.
+
+    The names are looked for rather than assumed to be at the top. A customer
+    data template opens with a title, a description and a row of hints, and
+    the exact attribute names are on row 4; an extract someone pasted together
+    has them on row 1. Matching them against the attributes the component
+    actually has finds either, and finds it for a reason - a positional rule
+    would read a template's title row, or an extract's fourth record, as the
+    column names and load nonsense from then on.
+
+    `wanted` is those attribute names, normalised. Without them - a sheet that
+    belongs to no component, a workbook that is not customer data - the first
+    non-empty row is the header, which is what this always did.
+    """
+    rows = []
     for index, row in enumerate(ws.iter_rows(values_only=True)):
+        if index >= SCAN_ROWS:
+            break
         if any(v not in (None, "") for v in row):
-            return index, _header(row)
-    return -1, []
+            rows.append((index, row))
+    if not rows:
+        return -1, []
+    if not wanted:
+        return rows[0][0], _header(rows[0][1])
+
+    def score(row: tuple[Any, ...]) -> int:
+        return sum(1 for value in row if value not in (None, "") and normalize(value) in wanted)
+
+    index, row = max(rows, key=lambda pair: (score(pair[1]), -pair[0]))
+    if not score(row):
+        found = ", ".join(c for c in _header(rows[0][1])[:6] if c) or "nothing"
+        raise bad(
+            f"No row in the first {SCAN_ROWS} of the {label or ws.title} sheet holds its "
+            f"attribute names. The topmost row holds: {found}."
+        )
+    return index, _header(row)
 
 
-def read_shapes(data: bytes) -> list[Sheet]:
+def read_shapes(data: bytes, attributes: dict[str, set[str]] | None = None) -> list[Sheet]:
+    """Every sheet's name, column names and row count.
+
+    `attributes` is what each component is known to have, by normalised sheet
+    name, so the column names can be found rather than assumed (`_header_row`).
+    """
     book = _open(data)
+    wanted = attributes or {}
     try:
         sheets: list[Sheet] = []
         for ws in book.worksheets:
-            start, headers = _first_row_index(ws)
+            start, headers = _header_row(ws, wanted.get(normalize(ws.title)), str(ws.title))
             rows = 0
             if start >= 0:
                 for index, row in enumerate(ws.iter_rows(values_only=True)):
@@ -108,13 +155,15 @@ def read_shapes(data: bytes) -> list[Sheet]:
         book.close()
 
 
-def read_sheet(data: bytes, sheet_name: str) -> SheetData:
+def read_sheet(data: bytes, sheet_name: str, attributes: set[str] | None = None) -> SheetData:
+    """One sheet's column names and the rows under them. `attributes` is what
+    the component has, so the header row is found and not assumed."""
     book = _open(data)
     try:
         ws = next((w for w in book.worksheets if w.title == sheet_name), None)
         if ws is None:
             raise bad(f"The workbook no longer has a sheet named {sheet_name}")
-        start, headers = _first_row_index(ws)
+        start, headers = _header_row(ws, attributes, sheet_name)
         out = SheetData(headers=headers)
         for index, row in enumerate(ws.iter_rows(values_only=True)):
             if index > start and any(v not in (None, "") for v in row):

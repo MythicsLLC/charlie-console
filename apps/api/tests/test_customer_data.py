@@ -418,7 +418,7 @@ def test_landing_resumes_without_landing_a_tab_twice(
         login("user"),
         {
             "PersonName": [["LastName"], ["Smith"]],
-            "Work Relationship": [["LegalEmployer"], ["ACME"]],
+            "Work Relationship": [["LegalEmployerName"], ["ACME"]],
         },
     )
     # One claim lands one tab. Calling again is the restarted worker.

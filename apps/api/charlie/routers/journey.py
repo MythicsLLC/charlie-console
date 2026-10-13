@@ -440,7 +440,16 @@ def upload_workbook(
     if not name.lower().endswith((".xlsx", ".xlsm")):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Upload an .xlsx workbook")
     data = files.read_upload(file, workbook.MAX_UPLOAD_BYTES)
-    sheets = workbook.read_shapes(data)
+    # What each component is called and what it holds, so the reader can find
+    # the row of each sheet that carries the attribute names rather than
+    # assuming it is the first one.
+    sheets = workbook.read_shapes(
+        data,
+        {
+            workbook.normalize(c.name): customer_data.attribute_names(db, c.id)
+            for c in bo.components
+        },
+    )
     stored = files.save_bytes(data, f"workbooks/{workspace.id}/{bo.id}", ".xlsx")
 
     db.execute(
@@ -539,7 +548,11 @@ def run_transform(
     # them with mapped values, falls back to the stored workbook.
     content = customer_data.raw_sheet(db, workspace.id, component)
     if content is None:
-        content = workbook.read_sheet(files.path_of(book.file_key).read_bytes(), sheet["name"])
+        content = workbook.read_sheet(
+            files.path_of(book.file_key).read_bytes(),
+            sheet["name"],
+            customer_data.attribute_names(db, component.id),
+        )
     # What the pod's transformation file says these values become, applied to
     # each raw cell before it is formatted for its type (`services/value_maps`).
     maps = value_maps.lookup(db, workspace.pod_id, component.name)
