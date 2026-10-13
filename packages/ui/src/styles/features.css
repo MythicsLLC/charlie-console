@@ -3954,3 +3954,190 @@ button.dash-pod:hover {
   background: var(--surface-2);
   font-size: 13px;
 }
+
+/* The HDL Library: three lists narrowing left to right, and whatever is
+   chosen explained underneath. */
+.lib-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.lib-column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.lib-column-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.lib-column-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.lib-step {
+  color: var(--text-tertiary);
+  font-weight: 500;
+}
+
+.lib-count {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.lib-search {
+  padding: 7px 10px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12.5px;
+  font-family: inherit;
+}
+
+.lib-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  /* Tall enough that the three read as columns, short enough that the panel
+     under them is on the same screen. */
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.lib-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.lib-row:hover {
+  background: var(--surface-2);
+}
+
+.lib-row.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+
+.lib-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lib-row-count {
+  color: var(--text-tertiary);
+  font-size: 11.5px;
+}
+
+/* A component nested under another, kept visible in a flat list. */
+.lib-row[data-depth='1'] .lib-row-name {
+  padding-left: 14px;
+}
+
+.lib-row[data-depth='2'] .lib-row-name {
+  padding-left: 28px;
+}
+
+.lib-detail {
+  padding: 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.lib-detail.is-empty {
+  display: grid;
+  place-items: center;
+  min-height: 160px;
+}
+
+.lib-detail-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.lib-detail-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 0;
+  font-size: 19px;
+}
+
+.lib-detail-trail {
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+
+.lib-detail-body {
+  padding-top: 14px;
+}
+
+.lib-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.lib-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border-radius: 9px;
+  font-size: 12.5px;
+}
+
+.lib-fact-label {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.lib-sub {
+  margin: 16px 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+@media (max-width: 1100px) {
+  .lib-columns {
+    grid-template-columns: 1fr;
+  }
+}
