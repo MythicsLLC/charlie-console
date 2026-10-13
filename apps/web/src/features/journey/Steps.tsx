@@ -823,6 +823,22 @@ export function ValidateStep({ blockers, goStep, state, workspaceId, component }
   const lastValidation = runs.data?.find((r) => r.kind === 'validate');
   const busy = actions.validate.isPending || actions.runRules.isPending;
 
+  // A run records what each rule said at the time, because the .dat is built
+  // from what the run decided and not from the library as it stands. So a
+  // rule edited since - made an error, or told to keep its records out of
+  // the file - does not apply until the component is validated again, and
+  // the one thing worse than that is not saying so.
+  const attachedHere = useAttachedRules(workspaceId, component.id);
+  const library = useRules();
+  const ranAt = lastValidation?.finishedAt;
+  const changed = ranAt
+    ? (attachedHere.data ?? [])
+        .filter((a) => a.active)
+        .map((a) => library.data?.find((r) => r.id === a.ruleId))
+        .filter((r) => r && r.updatedAt > ranAt)
+        .map((r) => r?.name ?? '')
+    : [];
+
   if (blockers.length) {
     return (
       <div className="panel-pad">
@@ -901,6 +917,14 @@ export function ValidateStep({ blockers, goStep, state, workspaceId, component }
           ? `Validated ${relTime(state?.validatedAt)}. Transforming again clears it.`
           : "Validate checks your data against HDL requirements and this component's rules. Run rules runs only the rules."}
       </p>
+      {changed.length > 0 && (
+        <div className="verdict warn" role="status">
+          <b>{changed.length === 1 ? 'A rule has changed' : `${changed.length} rules have changed`}</b>
+          {changed.join(', ')} {changed.length === 1 ? 'was' : 'were'} edited after this validation ran, so what the run
+          decided is still what counts — including which records stay out of the .dat. Validate again to apply the
+          change.
+        </div>
+      )}
 
       {pastRuns && (
         <Modal
