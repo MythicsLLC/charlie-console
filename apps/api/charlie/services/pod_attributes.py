@@ -343,6 +343,29 @@ def _newest(rows: Iterable[PodAttributeMetadata]) -> dict[str, PodAttributeMetad
     return best
 
 
+def reported(
+    db: Session, pod_id: int | None, bo_name: str, component_name: str
+) -> dict[str, PodAttributeMetadata]:
+    """Every attribute the mandatory-fields report names for this component,
+    newest row per attribute.
+
+    `resolve` answers about names the catalog already carries. This is how a
+    name the catalog does *not* carry - a flexfield segment of this instance -
+    is found at all (`charlie.services.registry.pod_additions`).
+    """
+    if pod_id is None:
+        return {}
+    return _newest(
+        db.scalars(
+            select(PodAttributeMetadata).where(
+                PodAttributeMetadata.pod_id == pod_id,
+                PodAttributeMetadata.bo_name == bo_name,
+                PodAttributeMetadata.component_name == component_name,
+            )
+        )
+    )
+
+
 def resolve(
     db: Session,
     pod_id: int | None,

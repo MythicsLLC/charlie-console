@@ -5,7 +5,9 @@
 
 Identity (Neon) is migrated first: the app database refers to its user ids.
 After the app tree, the rule sandbox's database role is created or brought in
-line with SANDBOX_PASSWORD (PostgreSQL only; see charlie.services.sandbox).
+line with SANDBOX_PASSWORD (PostgreSQL only; see charlie.services.sandbox), and
+any component whose rows a build before a0023 staged in the shared banks is
+written into its workspace's own table (charlie.services.staging.backfill).
 Each tree's env.py calls run_environment(); a caller may pin the URL with
 `-x url=...` or config.set_main_option("sqlalchemy.url", ...), which the tests do.
 """
@@ -21,10 +23,11 @@ from alembic.script import ScriptDirectory
 from alembic.script.revision import ResolutionError
 from alembic.util.exc import CommandError
 from sqlalchemy import MetaData, create_engine, engine_from_config, pool
+from sqlalchemy.orm import sessionmaker
 
 from charlie.config import get_settings
 from charlie.models import AppBase, IdentityBase
-from charlie.services import sandbox
+from charlie.services import sandbox, staging
 
 Tree = Literal["app", "identity"]
 TREES: tuple[Tree, ...] = ("identity", "app")
@@ -116,6 +119,14 @@ def upgrade(urls: dict[Tree, str] | None = None) -> None:
     engine = create_engine((urls or {}).get("app") or _default_url("app"), poolclass=pool.NullPool)
     try:
         sandbox.ensure_role(engine, get_settings().sandbox_password)
+        # a0023 moved the transformed rows out of the shared banks and into a
+        # table per workspace. The migration cannot create those tables - it
+        # does not know the shapes a pod brings - so the rows are moved here,
+        # once, and nothing has to be transformed again.
+        with sessionmaker(engine).begin() as db:
+            filled = staging.backfill(db)
+        if filled:
+            print(f"Staged {filled} component(s) into their workspace tables")
     finally:
         engine.dispose()
 

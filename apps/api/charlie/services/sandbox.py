@@ -16,6 +16,7 @@ convenience, not a security boundary; production always takes the PostgreSQL
 path.
 """
 
+import json
 import re
 import secrets
 import sqlite3
@@ -46,10 +47,13 @@ from sqlalchemy import (
 )
 from sqlalchemy.types import TypeEngine
 
+from charlie.models.core import Json
 from charlie.services import rule_schema
 
 SANDBOX_ROLE = "charlie_sandbox"
 RUN_SCHEMA = re.compile(r"^run_(\d+)_[0-9a-f]{8}$")
+# A schema a run may be pointed at besides its own: a workspace's.
+SCHEMA_NAME = re.compile(r"^ws_\d+$")
 TOTAL = "__charlie_total"
 MAX_CELL = 200  # characters kept per finding cell
 
@@ -83,6 +87,10 @@ def _sa_type(sql_type: str) -> TypeEngine[Any]:
         return Numeric()
     types: dict[str, TypeEngine[Any]] = {
         "integer": Integer(),
+        # The staging table's `unreadable` map: the type it really has, so a
+        # rule that reads it behaves the same in the library's Test as in a
+        # run. SQLite has no jsonb and takes the text variant.
+        "jsonb": Json,
         "date": Date(),
         "boolean": Boolean(),
         "timestamptz": DateTime(timezone=True),
@@ -124,13 +132,25 @@ def _outcome(names: list[str], rows: list[tuple[Any, ...]]) -> Outcome:
 
 
 def run(
-    engine: Engine, staged: list[Staged], queries: dict[str, str], limits: Limits
+    engine: Engine,
+    staged: list[Staged],
+    queries: dict[str, str],
+    limits: Limits,
+    in_place: str = "",
 ) -> dict[str, Outcome]:
-    """Each query's outcome, by key. A failing query never stops the others."""
+    """Each query's outcome, by key. A failing query never stops the others.
+
+    `in_place` is a schema the rules may also read, where the rows already
+    live: a workspace's own (`charlie.services.staging`). It goes on the
+    search path after the run's schema, so the run's reference tables are
+    found first and a copy of up to 200 000 customer rows is not made at all.
+    Only PostgreSQL has schemas; the SQLite stand-in takes its rows in
+    `staged`, as it always has.
+    """
     if not queries:
         return {}
     if engine.dialect.name == "postgresql":
-        return _run_postgres(engine, staged, queries, limits)
+        return _run_postgres(engine, staged, queries, limits, in_place)
     return _run_sqlite(staged, queries, limits)
 
 
@@ -191,10 +211,21 @@ def _run_schema(engine: Engine, staged: list[Staged]) -> Iterator[str]:
             conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
 
 
+def _search_path(schema: str, in_place: str) -> str:
+    names = [schema, *([in_place] if in_place else [])]
+    return ", ".join(f'"{name}"' for name in names)
+
+
 def _run_postgres(
-    engine: Engine, staged: list[Staged], queries: dict[str, str], limits: Limits
+    engine: Engine,
+    staged: list[Staged],
+    queries: dict[str, str],
+    limits: Limits,
+    in_place: str = "",
 ) -> dict[str, Outcome]:
     out: dict[str, Outcome] = {}
+    if in_place and not SCHEMA_NAME.match(in_place):
+        raise ValueError(f"Not a schema this may read: {in_place}")
     with (
         _run_schema(engine, staged) as schema,
         psycopg.connect(_conninfo(engine, limits.password), connect_timeout=10) as conn,
@@ -204,7 +235,7 @@ def _run_postgres(
                 with conn.transaction(), conn.cursor() as cur:
                     cur.execute("SET TRANSACTION READ ONLY")
                     cur.execute(f"SET LOCAL statement_timeout = {int(limits.timeout_ms)}")
-                    cur.execute(f'SET LOCAL search_path = "{schema}"')
+                    cur.execute(f"SET LOCAL search_path = {_search_path(schema, in_place)}")
                     # No parameters: psycopg leaves any % in the rule alone.
                     cur.execute(_wrap(sql, limits.row_cap).encode())
                     names = [d.name for d in cur.description or []]
@@ -212,15 +243,19 @@ def _run_postgres(
             except psycopg.errors.QueryCanceled:
                 out[key] = Outcome(False, error=f"Stopped after {limits.timeout_ms / 1000:g}s.")
             except psycopg.Error as err:
-                out[key] = Outcome(False, error=_pg_message(err, schema))
+                out[key] = Outcome(False, error=_pg_message(err, schema, in_place))
     return out
 
 
-def _pg_message(err: psycopg.Error, schema: str) -> str:
+def _pg_message(err: psycopg.Error, schema: str, in_place: str = "") -> str:
     diag = err.diag
     message = diag.message_primary or str(err).splitlines()[0]
-    # The run's schema name is an implementation detail.
-    return message.replace(f'"{schema}".', "").replace(f"{schema}.", "")
+    # Neither schema name means anything to an analyst: a rule names
+    # `stg_person_name`, and that is what an error about it should name.
+    for name in (schema, in_place):
+        if name:
+            message = message.replace(f'"{name}".', "").replace(f"{name}.", "")
+    return message
 
 
 def drop_stale_schemas(engine: Engine, older_than_seconds: int = 3600) -> int:
@@ -259,6 +294,8 @@ def _sqlite_value(value: Any) -> Any:
         return value.isoformat()
     if isinstance(value, Decimal):
         return float(value)
+    if isinstance(value, dict | list):
+        return json.dumps(value)  # the `unreadable` map; SQLite binds no dict
     return value
 
 

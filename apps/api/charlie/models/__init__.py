@@ -31,6 +31,7 @@ from charlie.models.journey import (
     DatFile,
     PodTransformation,
     PodTransformationFile,
+    WorkspaceAttribute,
 )
 from charlie.models.reports import (
     LOAD_FINISHED,
@@ -116,6 +117,7 @@ __all__ = [
     "UserLoadPod",
     "UserRevision",
     "Workspace",
+    "WorkspaceAttribute",
     "WorkspaceComponent",
     "WorkspaceMember",
     "WorkspaceRule",

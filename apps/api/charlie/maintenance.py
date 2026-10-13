@@ -10,7 +10,7 @@ import sys
 
 from charlie.auth.sessions import purge_expired
 from charlie.db import get_engine, get_sessionmaker
-from charlie.services import sandbox
+from charlie.services import sandbox, staging
 
 
 def main(argv: list[str]) -> None:
@@ -20,6 +20,9 @@ def main(argv: list[str]) -> None:
     # A run drops its own schema; these are left from a crash mid-run.
     dropped = sandbox.drop_stale_schemas(get_engine())
     print(f"Dropped {dropped} stale rule-run schema(s)")
+    # Customer rows must not outlive the workspace that held them.
+    orphans = staging.drop_orphan_schemas(get_engine())
+    print(f"Dropped {orphans} orphaned workspace schema(s)")
 
 
 if __name__ == "__main__":

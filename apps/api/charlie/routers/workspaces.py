@@ -21,15 +21,32 @@ from charlie.models import (
     WorkspaceMember,
     WorkspaceRule,
 )
-from charlie.schemas.core import WorkspaceIn, WorkspaceOut, WorkspacePatch, WorkspaceSaved
-from charlie.services import audit
+from charlie.schemas.core import (
+    WorkspaceIn,
+    WorkspaceOut,
+    WorkspacePatch,
+    WorkspaceSaved,
+    WorkspaceStorage,
+)
+from charlie.services import audit, staging
 from charlie.services.access import require_workspace, workspaces_query
 from charlie.services.queries import count_by
 
 router = APIRouter(prefix="/api/workspaces", tags=["workspaces"])
 
 
-def _out(db: Session, workspace: Workspace) -> WorkspaceOut:
+def _storage(db: Session, workspace: Workspace) -> WorkspaceStorage:
+    """What the workspace holds: counted from the link rows, not by asking the
+    database for its tables, so listing workspaces stays one query's work."""
+    staged = [c for c in workspace.components if c.table_name]
+    return WorkspaceStorage(
+        schema_name=staging.schema_of(workspace.id),
+        tables=len(staged),
+        rows=sum(c.staged_rows for c in staged),
+    )
+
+
+def _out(db: Session, workspace: Workspace, *, admin: bool = False) -> WorkspaceOut:
     by_component = count_by(
         db,
         select(WorkspaceRule.component_id, func.count())
@@ -45,6 +62,7 @@ def _out(db: Session, workspace: Workspace) -> WorkspaceOut:
         rule_count=sum(by_component.values()),
         rules_by_component=dict(by_component),
         created_at=workspace.created_at,
+        storage=_storage(db, workspace) if admin else None,
     )
 
 
@@ -95,12 +113,13 @@ def _check_name(db: Session, name: str, exclude: int | None = None) -> None:
 
 @router.get("")
 def list_workspaces(db: Db, user: StaffUser) -> list[WorkspaceOut]:
-    return [_out(db, w) for w in db.scalars(workspaces_query(user))]
+    admin = user.role == Role.admin
+    return [_out(db, w, admin=admin) for w in db.scalars(workspaces_query(user))]
 
 
 @router.get("/{workspace_id}")
 def get_workspace(workspace_id: int, db: Db, user: StaffUser) -> WorkspaceOut:
-    return _out(db, require_workspace(db, user, workspace_id))
+    return _out(db, require_workspace(db, user, workspace_id), admin=user.role == Role.admin)
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -204,5 +223,9 @@ def delete_workspace(workspace_id: int, db: Db, user: AdminUser, request: Reques
     audit.record(
         db, user, "delete", "workspace", workspace.id, before=_snapshot(workspace), request=request
     )
-    # Library rules outlive the workspace; only its attachments go.
+    # Library rules outlive the workspace; only its attachments go. Its
+    # staged customer rows do not: the schema holding them goes with it, in
+    # the same transaction, and `charlie.maintenance` sweeps any a crash
+    # between the two leaves behind.
+    staging.drop_schema(db, workspace.id)
     db.delete(workspace)

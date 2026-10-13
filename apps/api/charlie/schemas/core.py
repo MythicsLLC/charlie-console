@@ -132,6 +132,15 @@ class ReorderIn(ApiModel):
 
 
 # ----------------------------------------------------------------- workspaces
+class WorkspaceStorage(ApiModel):
+    """The schema holding a workspace's staged rows, as an administrator sees
+    it in the list (`charlie.services.staging`)."""
+
+    schema_name: str
+    tables: int
+    rows: int
+
+
 class WorkspaceOut(ApiModel):
     id: int
     name: str
@@ -142,6 +151,11 @@ class WorkspaceOut(ApiModel):
     # How many rules hang off each component here (component id -> count).
     rules_by_component: dict[int, int] = Field(default_factory=dict)
     created_at: datetime
+    # Where this workspace's customer rows are held, and how much of it there
+    # is. Filled for administrators only: inside a workspace a table is
+    # `stg_person_name` and the schema is never shown, so the one place the
+    # identifier belongs is the administrator's list of workspaces.
+    storage: WorkspaceStorage | None = None
 
 
 class WorkspaceIn(ApiModel):

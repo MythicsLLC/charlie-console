@@ -61,6 +61,16 @@ export function WorkspacesPage() {
                       <div className="row-meta">
                         {pod ? `${pod.customer} · ${pod.env} · ` : ''}
                         {plural(workspace.componentIds.length, 'component')} · {plural(workspace.ruleCount, 'rule')}
+                        {workspace.storage && (
+                          <>
+                            {' · '}
+                            <span title="Where this workspace's customer rows are held">
+                              {workspace.storage.schemaName} · {plural(workspace.storage.tables, 'table')} ·{' '}
+                              {workspace.storage.rows.toLocaleString()} staged{' '}
+                              {workspace.storage.rows === 1 ? 'row' : 'rows'}
+                            </span>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>

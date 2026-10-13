@@ -53,6 +53,14 @@ class BankFull(Exception):
     """A component has more attributes of one type than that bank holds."""
 
 
+def key_for(data_type: str) -> str:
+    """The name of the bank this Fusion type belongs to. An empty or
+    unrecognised type is varchar, as `bank_for` reads it, so a stored type is
+    always one `rule_schema.TYPE_MAP` and `BUILDERS` can both look up."""
+    key = (data_type or "").strip().upper()
+    return key if key in BANKS else DEFAULT
+
+
 def bank_for(data_type: str) -> Bank:
     """The bank an attribute of this Fusion type lives in. An empty or
     unrecognised type goes to varchar rather than failing a load."""

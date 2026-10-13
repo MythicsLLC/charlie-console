@@ -27,20 +27,21 @@ from charlie.models import (
     RunResult,
     RunStatus,
     Workspace,
+    WorkspaceComponent,
     WorkspaceRule,
 )
-from charlie.routers.journey import _component, _transformed, effective_attributes
+from charlie.routers.journey import _component, effective_attributes
 from charlie.schemas.runs import CheckOut, RunOut, RunSummary
 from charlie.services import (
     audit,
     common_rules,
-    customer_data,
+    registry,
     reports,
     rule_schema,
     sandbox,
+    staging,
     validation,
 )
-from charlie.services import transform as tx
 from charlie.services.access import require_workspace, workspaces_query
 
 router = APIRouter(prefix="/api", tags=["runs"])
@@ -64,11 +65,29 @@ def module_of(component: CatalogComponent) -> str:
 def workspace_schema(
     db: Session, workspace_id: int, component: CatalogComponent
 ) -> rule_schema.RuleSchema:
-    """The schema as this workspace loads the component (its overrides applied)."""
+    """The schema as this workspace loads the component: its overrides
+    applied, its pod's extra segments included, and every column named as the
+    registry named it in the table itself."""
+    columns = {row.name: row for row in registry.live(db, workspace_id, component.id)}
     attrs = [
-        rule_schema.AttrShape(a.name, a.data_type, a.required, a.key)
+        rule_schema.AttrShape(
+            a.name,
+            a.data_type,
+            a.required,
+            a.key,
+            columns[a.name].column_name if a.name in columns else "",
+        )
         for a in effective_attributes(db, workspace_id, component.id)
         if a.included
+    ]
+    staged = {a.name for a in attrs}
+    # A pod's segment has no catalog attribute to carry required/key, so it is
+    # neither: what the instance says is shown beside a load, never in place
+    # of it (`routers/journey.effective_attributes`).
+    attrs += [
+        rule_schema.AttrShape(row.name, row.data_type, False, False, row.column_name)
+        for row in columns.values()
+        if row.source == registry.POD and row.name not in staged
     ]
     return rule_schema.build(component.name, module_of(component), attrs, reports.report_tables(db))
 
@@ -138,6 +157,32 @@ def run_out(db: Session, run: Run) -> RunOut:
     return RunOut(**summary.model_dump(), results=[CheckOut.model_validate(r) for r in run.results])
 
 
+def _staging(
+    db: Session, workspace_id: int, component: CatalogComponent, schema: rule_schema.RuleSchema
+) -> validation.Staging:
+    """What the run has to know about the staged rows.
+
+    PostgreSQL reads them where they are, so nothing is copied. SQLite has no
+    schemas and the sandbox holds a copy there, as `services/sandbox` says it
+    does: a stand-in for the tests and local development.
+    """
+    link = db.get(WorkspaceComponent, (workspace_id, component.id))
+    if link is None:  # `_component` has already required it of the workspace
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{component.name} is not in this workspace")
+    found = validation.Staging(
+        records=link.staged_rows,
+        unreadable_count=link.staged_unreadable,
+        unreadable=[[str(cell) for cell in row] for row in link.staged_unreadable_sample or []],
+    )
+    if db.get_bind().dialect.name == "postgresql":
+        found.in_place = staging.schema_of(workspace_id)
+        return found
+    found.copied = sandbox.Staged(
+        schema.staging, staging.sandbox_rows(db, workspace_id, component, schema.staging)
+    )
+    return found
+
+
 def _execute(
     workspace_id: int,
     component_id: int,
@@ -149,17 +194,13 @@ def _execute(
 ) -> RunOut:
     workspace = require_workspace(db, user, workspace_id)
     component = _component(db, workspace, component_id)
-    headers, rows = customer_data.mapped_rows(db, workspace.id, component.id)
-    progress = db.get(ComponentProgress, (workspace.id, component.id))
-    expected = progress.transformed_rows if progress else 0
-    # Empty: nothing landed yet, or a build before a0017 transformed this
-    # component. Short of what the transform wrote: the mapped set is not the
-    # whole of it, and staging it would report a run over fewer records than
-    # the analyst transformed — which is what a0017's update-in-place write
-    # did until `customer_data.write_mapped` replaced the set instead. Either
-    # way the transformed file is still there and is the whole of it.
-    if not rows or (expected and len(rows) != expected):
-        headers, rows = tx.rows_from_xlsx(_transformed(db, workspace, component))
+    # The rows are the workspace's own table, written whole by the transform.
+    # A set that is not whole stops the run: reporting a run over fewer
+    # records than the analyst transformed is worse than not running, and is
+    # what the row-count fallback this replaced did when it guessed wrong.
+    refusal = staging.completeness(db, workspace.id, component)
+    if refusal:
+        raise HTTPException(status.HTTP_409_CONFLICT, refusal)
     schema = workspace_schema(db, workspace.id, component)
     started = datetime.now(UTC)
     run = Run(
@@ -173,11 +214,10 @@ def _execute(
     )
     db.add(run)
     db.flush()  # the run's id names this load
-    staging = validation.stage(schema, headers, rows, f"run-{run.id}")
     outcome = validation.execute(
         db.get_bind(),  # type: ignore[arg-type]
         schema,
-        staging,
+        _staging(db, workspace.id, component, schema),
         _rules(db, workspace.id, component.id, schema.staging),
         limits,
         built_in=kind is RunKind.validate,

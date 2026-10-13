@@ -1,7 +1,8 @@
 """Validate a component's transformed rows, and run its rules.
 
-A run stages the rows (one per record, in .dat order) as the component's
-`stg_<component>` table and runs a list of checks against it:
+The rows are already in the component's `stg_<component>` table, in the
+workspace's own schema (`charlie.services.staging`), so a run reads them where
+they stand rather than staging a copy of them. It runs a list of checks:
 
 * **Validate** starts with the HDL checks every load needs: required
   attributes are filled in, user keys are unique, and dates and numbers are
@@ -15,21 +16,13 @@ library report fills, all loaded from the pod) is skipped until that data is
 loaded.
 """
 
-import re
 from dataclasses import dataclass, field
-from datetime import date
-from decimal import Decimal, InvalidOperation
-from typing import Any
 
 from sqlalchemy import Engine
 
 from charlie.models import CheckStatus, RunStatus
 from charlie.services import common_rules, rule_schema, sandbox
-from charlie.services.rule_schema import Column, RuleSchema
-
-ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-FIRST_RECORD_LINE = 2  # line 1 of the .dat is METADATA
-TYPE_SAMPLE = 50
+from charlie.services.rule_schema import RuleSchema
 
 
 @dataclass
@@ -63,55 +56,25 @@ class Outcome:
         return sum(c.findings for c in self.checks)
 
 
-def _typed(value: str, column: Column) -> tuple[Any, bool]:
-    """The cell as its column's type, and whether it read cleanly."""
-    text = value.strip() if value else ""
-    if not text:
-        return None, True
-    if column.data_type == "DATE":
-        if ISO_DATE.match(text):
-            try:
-                return date.fromisoformat(text), True
-            except ValueError:
-                pass
-        return None, False
-    if column.data_type == "NUMBER":
-        try:
-            number = Decimal(text.replace(",", ""))
-        except InvalidOperation:
-            return None, False
-        return (number, True) if number.is_finite() else (None, False)
-    return value, True
-
-
 @dataclass
 class Staging:
-    staged: sandbox.Staged
-    unreadable: list[list[str]]  # [line, attribute, value]
-    unreadable_count: int
+    """What a run has to know about the rows it is checking.
 
+    The rows are in the workspace's own table already
+    (`charlie.services.staging`), so nothing here holds them: `in_place` is
+    the schema the sandbox reads them from. `copied` is the stand-in for a
+    database without schemas, where the sandbox takes a copy.
+    """
 
-def stage(schema: RuleSchema, headers: list[str], rows: list[list[str]], load_id: str) -> Staging:
-    """The transformed rows as the staging table's rows."""
-    by_attribute = {c.attribute: c for c in schema.staging.columns if c.attribute}
-    position = {h: i for i, h in enumerate(headers)}
-    out: list[dict[str, Any]] = []
-    unreadable: list[list[str]] = []
-    count = 0
-    for index, raw in enumerate(rows):
-        line = index + FIRST_RECORD_LINE
-        record: dict[str, Any] = {"line_number": line, "load_id": load_id}
-        for attribute, column in by_attribute.items():
-            at = position.get(attribute)
-            cell = raw[at] if at is not None and at < len(raw) else ""
-            value, ok = _typed(cell, column)
-            if not ok:
-                count += 1
-                if len(unreadable) < TYPE_SAMPLE:
-                    unreadable.append([str(line), attribute, cell])
-            record[column.name] = value
-        out.append(record)
-    return Staging(sandbox.Staged(schema.staging, out), unreadable, count)
+    records: int
+    unreadable_count: int = 0
+    unreadable: list[list[str]] = field(default_factory=list)
+    copied: sandbox.Staged | None = None
+    in_place: str = ""
+
+    @property
+    def staged(self) -> list[sandbox.Staged]:
+        return [self.copied] if self.copied is not None else []
 
 
 BUILT_IN = {
@@ -211,8 +174,8 @@ def execute(
         else:
             queue(Check(rule.name, CheckStatus.passed, rule.rule_id), rule.sql)
 
-    staged = [staging.staged, *references]
-    for key, result in sandbox.run(engine, staged, queries, limits).items():
+    staged = [*staging.staged, *references]
+    for key, result in sandbox.run(engine, staged, queries, limits, staging.in_place).items():
         check = pending[key]
         if not result.ok:
             check.status, check.message = CheckStatus.error, result.error
@@ -224,9 +187,7 @@ def execute(
             check.message = "Nothing flagged."
 
     failed = any(c.status in (CheckStatus.failed, CheckStatus.error) for c in checks)
-    return Outcome(
-        RunStatus.failed if failed else RunStatus.passed, len(staging.staged.rows), checks
-    )
+    return Outcome(RunStatus.failed if failed else RunStatus.passed, staging.records, checks)
 
 
 def test_rule(

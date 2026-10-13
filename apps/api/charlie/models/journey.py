@@ -16,6 +16,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -78,6 +79,63 @@ class AttributeOverride(AppBase):
     required: Mapped[bool | None] = mapped_column(Boolean)
     key: Mapped[bool | None] = mapped_column(Boolean)
     included: Mapped[bool | None] = mapped_column(Boolean)
+
+
+class WorkspaceAttribute(AppBase):
+    """One column of a workspace's staging table, and the attribute it holds.
+
+    The catalog's attributes are the default shape, the golden template's. A
+    workspace's pod may widen it: a descriptive flexfield segment ACME's
+    instance reports and the template does not carry has no row in
+    `component_attributes`, which every workspace shares, so it lives here
+    with `attribute_id` null.
+
+    `column_name` is the physical column in `ws_<workspace>.stg_<component>`.
+    It is assigned once and never renamed or reused, so rows written by an
+    earlier build still read correctly - the promise
+    `ComponentAttribute.column_name` makes for bank slots. A change of type
+    retires the row and allocates a new column rather than retyping one.
+    """
+
+    __tablename__ = "workspace_attributes"
+    __table_args__ = (
+        # One live row per attribute. A retired row keeps the attribute's name
+        # - it is the same attribute, held in an older column - so the
+        # uniqueness has to be over the live rows alone.
+        Index(
+            "uq_workspace_attributes_live_name",
+            "workspace_id",
+            "component_id",
+            "name",
+            unique=True,
+            sqlite_where=text("retired_at IS NULL"),
+            postgresql_where=text("retired_at IS NULL"),
+        ),
+        # Over every row, retired included: the column is still in the table.
+        UniqueConstraint("workspace_id", "component_id", "column_name"),
+        Index("ix_workspace_attributes_slice", "workspace_id", "component_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    workspace_id: Mapped[int] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    component_id: Mapped[int] = mapped_column(
+        ForeignKey("catalog_components.id", ondelete="CASCADE"), index=True
+    )
+    # Null: a column this workspace's pod brings, which the catalog has not.
+    attribute_id: Mapped[int | None] = mapped_column(
+        ForeignKey("component_attributes.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(120))
+    column_name: Mapped[str] = mapped_column(String(63))  # PostgreSQL's limit
+    data_type: Mapped[str] = mapped_column(String(20), default="VARCHAR")
+    # Why the column exists: catalog | pod | workbook | template.
+    source: Mapped[str] = mapped_column(String(10), default="catalog")
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    # Set when a change of type supersedes this row. Its column stays in the
+    # table, unread, because rows already staged still hold values in it.
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class CustomerWorkbook(Timestamped, AppBase):

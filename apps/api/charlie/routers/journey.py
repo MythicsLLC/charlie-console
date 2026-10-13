@@ -7,6 +7,7 @@ administrators, the rest is for anyone working in the workspace.
 from datetime import UTC, datetime
 from typing import Annotated
 from urllib.parse import quote
+from uuid import uuid4
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile, status
 from sqlalchemy import select, update
@@ -47,7 +48,16 @@ from charlie.schemas.journey import (
     TransformOut,
     WorkbookOut,
 )
-from charlie.services import audit, customer_data, files, pod_attributes, value_maps, workbook
+from charlie.services import (
+    audit,
+    customer_data,
+    files,
+    pod_attributes,
+    registry,
+    staging,
+    value_maps,
+    workbook,
+)
 from charlie.services import transform as tx
 from charlie.services.access import require_workspace
 
@@ -293,7 +303,7 @@ def update_progress(
     if body.source_keys is not None:
         row.source_keys = [k.model_dump() for k in body.source_keys]
         # The transformed file was built from the old keys.
-        _clear_transform(row)
+        _clear_transform(db, row)
     audit.record(
         db,
         user,
@@ -307,10 +317,14 @@ def update_progress(
     return journey(workspace.id, db, user)
 
 
-def _clear_transform(row: ComponentProgress) -> None:
+def _clear_transform(db: Session, row: ComponentProgress) -> None:
     files.delete(row.transformed_key)
     row.transformed_key, row.transformed_rows, row.transformed_by = "", 0, ""
     row.transformed_at, row.transform_notes = None, []
+    # The staged rows were built from data that no longer stands, so they are
+    # neither validatable nor shippable: both read the table, and it is the
+    # one place that has to be right.
+    staging.invalidate(db, row.workspace_id, row.component_id)
     # Later steps were confirmed against data that no longer exists.
     row.validated_at = None
     row.dat_reviewed_at, row.dat_reviewed_by = None, ""
@@ -453,7 +467,7 @@ def upload_workbook(
         if component.id in in_workspace:
             existing = db.get(ComponentProgress, (workspace.id, component.id))
             if existing is not None:
-                _clear_transform(existing)
+                _clear_transform(db, existing)
     db.flush()  # the progress rows exist before their landing is cleared
     customer_data.clear_landing(db, workspace.id, landed)
     audit.record(
@@ -484,6 +498,17 @@ def download_workbook(workspace_id: int, bo_id: int, db: Db, user: StaffUser) ->
 
 
 # ------------------------------------------------------------------ transform
+def loaded_shape(
+    db: Session, workspace_id: int, component: CatalogComponent
+) -> list[registry.Wanted]:
+    """Every attribute this workspace stages for the component: the ones it
+    loads from the catalog, then the segments its pod reports and the catalog
+    does not carry."""
+    attrs = [a for a in effective_attributes(db, workspace_id, component.id) if a.included]
+    wanted = [registry.Wanted(a.name, a.data_type, a.id, registry.CATALOG) for a in attrs]
+    return wanted + registry.pod_additions(db, workspace_id, component, {a.name for a in wanted})
+
+
 def _loaded(attrs: list[AttributeOut]) -> list[tx.Attr]:
     return [tx.Attr(a.name, a.data_type, a.required) for a in attrs if a.included]
 
@@ -516,7 +541,21 @@ def run_transform(
     # each raw cell before it is formatted for its type (`services/value_maps`).
     maps = value_maps.lookup(db, workspace.pod_id, component.name)
     result = tx.transform(component.name, attrs, content, list(row.source_keys), maps)
-    customer_data.write_mapped(db, workspace.id, component, result)
+    # The rows into this workspace's own table, whole: its columns are the
+    # attributes above, plus the segments the pod reports and the golden
+    # template does not carry. Nothing partial survives the call, so a run
+    # never has to guess whether the set it reads is all of it.
+    wanted = loaded_shape(db, workspace.id, component)
+    columns = registry.ensure(db, workspace.id, component.id, wanted)
+    by_name = {w.name for w in wanted}
+    staging.write(
+        db,
+        workspace.id,
+        component,
+        [c for c in columns if c.name in by_name],
+        result,
+        f"tx-{uuid4().hex[:8]}",
+    )
 
     files.delete(row.transformed_key)
     stored = files.save_bytes(
@@ -650,11 +689,30 @@ def download_transformed(workspace_id: int, component_id: int, db: Db, user: Sta
     )
 
 
+def _staged_rows(
+    db: Session, workspace: Workspace, component: CatalogComponent
+) -> tuple[list[str], list[list[str]]]:
+    """The rows the .dat is built from: the ones that were validated.
+
+    They come from the workspace's staging table, which is what a rule run
+    reads, so the file pushed to the pod holds the records the console
+    checked. The transformed .xlsx is the analyst's download, not a source of
+    data.
+    """
+    headers, rows = staging.read(db, workspace.id, component)
+    if not headers:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"{component.name} has not been transformed yet. Run the transform first.",
+        )
+    return headers, rows
+
+
 @router.get("/components/{component_id}/dat")
 def dat_preview(workspace_id: int, component_id: int, db: Db, user: StaffUser) -> DatPreview:
     workspace = require_workspace(db, user, workspace_id)
     component = _component(db, workspace, component_id)
-    headers, rows = tx.rows_from_xlsx(_transformed(db, workspace, component))
+    headers, rows = _staged_rows(db, workspace, component)
     lines = tx.dat_lines(component.name, headers, rows, _shape(db, workspace, component))
     return DatPreview(
         lines=lines[: DAT_PREVIEW_LINES + 1],
@@ -667,7 +725,7 @@ def dat_preview(workspace_id: int, component_id: int, db: Db, user: StaffUser) -
 def dat_download(workspace_id: int, component_id: int, db: Db, user: StaffUser) -> Response:
     workspace = require_workspace(db, user, workspace_id)
     component = _component(db, workspace, component_id)
-    headers, rows = tx.rows_from_xlsx(_transformed(db, workspace, component))
+    headers, rows = _staged_rows(db, workspace, component)
     shape = _shape(db, workspace, component)
     text = "\n".join(tx.dat_lines(component.name, headers, rows, shape)) + "\n"
     return _download(text.encode("utf-8"), f"{component.name}.dat", "text/plain; charset=utf-8")

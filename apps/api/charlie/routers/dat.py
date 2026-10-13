@@ -16,7 +16,7 @@ from charlie.models import (
     Workspace,
 )
 from charlie.schemas.journey import DatFileOut
-from charlie.services import audit, dat_files, files
+from charlie.services import audit, dat_files, files, staging
 from charlie.services import dat as builder
 from charlie.services import transform as tx
 from charlie.services.access import require_workspace
@@ -70,9 +70,9 @@ def generate(
 
     parts = []
     for c in included:
-        headers, rows = tx.rows_from_xlsx(
-            files.path_of(progress[c.id].transformed_key).read_bytes()
-        )
+        # The rows that were validated, from the workspace's own table, so the
+        # file the pod is given holds the records the console checked.
+        headers, rows = staging.read(db, workspace.id, c)
         shape = tx.dat_shape(c.name, list(progress[c.id].source_keys))
         parts.append(builder.Part(c.id, c.name, c.parent_id, c.position, headers, rows, shape))
     built = builder.build(parts)

@@ -98,6 +98,17 @@ export interface Module {
   businessObjects: BusinessObject[];
 }
 
+/**
+ * Where a workspace's customer rows are held. Administrators only: inside a
+ * workspace a table is `stg_person_name` and the schema is never shown, so
+ * the list of workspaces is the one place the identifier belongs.
+ */
+export interface WorkspaceStorage {
+  schemaName: string;
+  tables: number;
+  rows: number;
+}
+
 export interface Workspace {
   id: number;
   name: string;
@@ -108,6 +119,8 @@ export interface Workspace {
   /** Component id -> how many rules are attached to it here. */
   rulesByComponent: Record<string, number>;
   createdAt: string;
+  /** Null for an analyst. */
+  storage: WorkspaceStorage | null;
 }
 
 export interface WorkspaceSaved extends Workspace {

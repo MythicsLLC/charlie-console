@@ -19,14 +19,17 @@ from charlie.models import (
     ComponentProgress,
     CustomerWorkbook,
     Workspace,
+    WorkspaceComponent,
 )
 from charlie.models.base import utcnow
-from charlie.models.customer_data import MAPPED, RAW, customer_data_rows
+from charlie.models.customer_data import RAW, customer_data_rows
 from charlie.services import (
     banks,
     customer_data,
+    registry,
     rule_schema,
     sandbox,
+    staging,
     transform,
     workbook,
 )
@@ -444,64 +447,81 @@ def test_run_once_lands_a_queued_workbook(
     assert app_db.scalar(select(func.count()).select_from(customer_data_rows)) == 1
 
 
-def test_transform_overwrites_the_banks_in_place_with_typed_values(
+def test_the_transform_writes_typed_values_into_the_workspaces_table(
     login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
 ) -> None:
-    """One generation: the mapped values replace the raw ones, in the bank
-    each attribute's type belongs to."""
-    _upload(ctx, login("user"), {"PersonName": [["EffectiveStartDate"], ["2024-01-31"]]})
+    """A DATE attribute reaches its own table as a date, in the column the
+    registry gave it - and the raw rows are still there, because the mapped
+    values no longer overwrite them."""
+    analyst = login("user")
+    _upload(ctx, analyst, {"PersonName": [["EffectiveStartDate"], ["2024-01-31"]]})
     while customer_data.land_one(maker):
         pass
+    assert analyst.send("POST", f"{ctx.base}/components/{ctx.person}/transform").status_code == 200
+    app_db.expire_all()
     component = _component_named(app_db, "PersonName")
-    slots = customer_data.ensure_slots(app_db, component.id)
-    attribute = app_db.scalars(
-        select(ComponentAttribute).where(
-            ComponentAttribute.component_id == component.id,
-            ComponentAttribute.name == "EffectiveStartDate",
-        )
-    ).one()
-    assert slots[attribute.id].startswith("attribute_date")
 
-    result = transform.Result(headers=["EffectiveStartDate"], rows=[["2024-01-31"]], notes=[])
-    assert customer_data.write_mapped(app_db, ctx.workspace["id"], component, result) == 1
-    app_db.commit()
-
-    row = app_db.execute(
-        select(customer_data_rows).where(customer_data_rows.c.component_id == component.id)
-    ).one()
-    assert getattr(row, slots[attribute.id]) == date(2024, 1, 31)
-    assert row.stage == MAPPED
-    assert row.attribute1 is None  # the raw value is gone: one generation
-
-
-def test_a_cell_that_will_not_convert_lands_null_and_the_row_survives(
-    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
-) -> None:
-    """One bad date does not fail the load."""
-    _upload(ctx, login("user"), {"PersonName": [["EffectiveStartDate"], ["not a date"]]})
-    while customer_data.land_one(maker):
-        pass
-    component = _component_named(app_db, "PersonName")
-    result = transform.Result(
-        headers=["EffectiveStartDate"],
-        rows=[["not a date"]],
-        notes=["1 value in EffectiveStartDate could not be read as a date."],
+    column = next(
+        row
+        for row in registry.live(app_db, ctx.workspace["id"], component.id)
+        if row.name == "EffectiveStartDate"
     )
-    assert customer_data.write_mapped(app_db, ctx.workspace["id"], component, result) == 1
-    app_db.commit()
+    assert column.column_name == "effective_start_date"
+    assert column.data_type == "DATE"
 
-    slots = customer_data.ensure_slots(app_db, component.id)
-    attribute = app_db.scalars(
-        select(ComponentAttribute).where(
-            ComponentAttribute.component_id == component.id,
-            ComponentAttribute.name == "EffectiveStartDate",
-        )
-    ).one()
-    row = app_db.execute(
+    link = app_db.get(WorkspaceComponent, (ctx.workspace["id"], component.id))
+    assert link is not None and link.table_name == "stg_person_name"
+    table = staging.table_of(
+        ctx.workspace["id"],
+        link.table_name,
+        registry.live(app_db, ctx.workspace["id"], component.id),
+        postgres=app_db.get_bind().dialect.name == "postgresql",
+    )
+    row = app_db.execute(select(table)).one()
+    assert getattr(row, column.column_name) == date(2024, 1, 31)
+    assert row.line_number == 2  # line 1 of the .dat is METADATA
+
+    # The raw landing is untouched: a second transform reads the rows, not the
+    # stored file, which is what overwriting the banks in place prevented.
+    raw = app_db.execute(
         select(customer_data_rows).where(customer_data_rows.c.component_id == component.id)
     ).one()
-    assert getattr(row, slots[attribute.id]) is None
-    assert row.stage == MAPPED  # the row is still there
+    assert raw.stage == RAW
+    assert raw.attribute1 == "2024-01-31"
+
+
+def test_a_cell_that_will_not_convert_is_kept_as_its_text(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    """One bad date does not fail the load: the typed column holds NULL and
+    the text itself is kept, so validation can report what the customer
+    wrote rather than an empty cell that reads as clean."""
+    analyst = login("user")
+    _upload(ctx, analyst, {"PersonName": [["EffectiveStartDate"], ["not a date"]]})
+    while customer_data.land_one(maker):
+        pass
+    assert analyst.send("POST", f"{ctx.base}/components/{ctx.person}/transform").status_code == 200
+    app_db.expire_all()
+    component = _component_named(app_db, "PersonName")
+
+    rows = registry.live(app_db, ctx.workspace["id"], component.id)
+    column = next(row for row in rows if row.name == "EffectiveStartDate")
+    link = app_db.get(WorkspaceComponent, (ctx.workspace["id"], component.id))
+    assert link is not None
+    table = staging.table_of(
+        ctx.workspace["id"],
+        link.table_name,
+        rows,
+        postgres=app_db.get_bind().dialect.name == "postgresql",
+    )
+    row = app_db.execute(select(table)).one()
+    assert getattr(row, column.column_name) is None  # a date column cannot hold it
+    assert row.unreadable == {column.column_name: "not a date"}
+
+    # And the tally the built-in check reads, counted in the same pass.
+    assert link.staged_rows == 1
+    assert link.staged_unreadable == 1
+    assert link.staged_unreadable_sample == [["2", "EffectiveStartDate", "not a date"]]
 
 
 def test_raw_sheet_feeds_transform_without_touching_the_file(
@@ -519,23 +539,22 @@ def test_raw_sheet_feeds_transform_without_touching_the_file(
     assert sheet.rows == [["Smith", "US"]]
 
 
-def test_mapped_rows_match_what_the_transformed_file_holds(
+def test_the_staged_rows_read_back_as_the_hdl_text_they_came_from(
     login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
 ) -> None:
-    """The swap is behaviour-preserving: the rows validation sees are the same
-    rows, from a different place."""
-    _upload(ctx, login("user"), {"PersonName": [["EffectiveStartDate"], ["2024-01-31"]]})
+    """The .dat and the Review preview read the table, so what comes back out
+    of it has to be the text that went in."""
+    analyst = login("user")
+    _upload(ctx, analyst, {"PersonName": [["EffectiveStartDate"], ["2024-01-31"]]})
     while customer_data.land_one(maker):
         pass
+    assert analyst.send("POST", f"{ctx.base}/components/{ctx.person}/transform").status_code == 200
+    app_db.expire_all()
     component = _component_named(app_db, "PersonName")
-    result = transform.Result(headers=["EffectiveStartDate"], rows=[["2024-01-31"]], notes=[])
-    customer_data.write_mapped(app_db, ctx.workspace["id"], component, result)
-    app_db.commit()
 
-    headers, rows = customer_data.mapped_rows(app_db, ctx.workspace["id"], component.id)
+    headers, rows = staging.read(app_db, ctx.workspace["id"], component)
     assert "EffectiveStartDate" in headers
-    at = headers.index("EffectiveStartDate")
-    assert rows[0][at] == "2024-01-31"  # HDL text, as the .xlsx held it
+    assert rows[0][headers.index("EffectiveStartDate")] == "2024-01-31"
 
 
 def test_a_run_reads_the_landed_rows_not_the_file(
@@ -736,19 +755,19 @@ def test_describe_reads_the_instances_own_spelling() -> None:
 
 
 # ------------------------------------------- landing and transform, out of step
-def test_a_transform_before_landing_still_writes_every_mapped_row(
+def test_a_transform_before_landing_still_stages_every_row(
     login: Callable[[str], Api], ctx: Ctx, app_db: Session
 ) -> None:
-    """Landing is queued to the worker and the transform endpoint is not: the
-    two can run in either order.
+    """Landing is queued to the worker and the transform endpoint is not, so
+    the two can run in either order.
 
-    write_mapped overwrote landed rows by record_no and ignored a rowcount of
-    zero, so a record that had not landed was silently dropped. With nothing
-    landed at all the whole mapped set went missing, and
-    `routers/runs.validate` only falls back to the transformed file when the
-    mapped set is empty, so a partial one was staged as if it were complete.
+    Until a0023 the transform wrote the mapped values over the landed rows by
+    record number and ignored a rowcount of zero, so a record that had not
+    landed yet was silently dropped. The staging table is replaced whole and
+    has no landed rows to match against, so the order cannot matter.
     """
-    _upload(ctx, login("user"), {"PersonName": [["LastName"], ["Ayers"], ["Bello"], ["Cruz"]]})
+    analyst = login("user")
+    _upload(ctx, analyst, {"PersonName": [["LastName"], ["Ayers"], ["Bello"], ["Cruz"]]})
     # The worker has not run: nothing has landed.
     component = _component_named(app_db, "PersonName")
     assert (
@@ -760,23 +779,21 @@ def test_a_transform_before_landing_still_writes_every_mapped_row(
         == 0
     )
 
-    result = transform.Result(headers=["LastName"], rows=[["Ayers"], ["Bello"], ["Cruz"]], notes=[])
-    written = customer_data.write_mapped(app_db, ctx.workspace["id"], component, result)
-    app_db.commit()
-
-    assert written == 3
-    _, rows = customer_data.mapped_rows(app_db, ctx.workspace["id"], component.id)
-    assert len(rows) == 3
+    assert analyst.send("POST", f"{ctx.base}/components/{ctx.person}/transform").status_code == 200
+    app_db.expire_all()
+    headers, rows = staging.read(app_db, ctx.workspace["id"], component)
+    assert [r[headers.index("LastName")] for r in rows] == ["Ayers", "Bello", "Cruz"]
 
 
-def test_a_transform_racing_a_half_landed_tab_writes_every_mapped_row(
+def test_a_transform_racing_a_half_landed_tab_stages_every_row(
     login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
 ) -> None:
     """The shape the CI failure took: the worker committed its landing partway
-    through write_mapped's loop, so some record numbers matched and some did
-    not, and the run reported 2 of 6 records one attempt and 4 of 6 the next.
+    through the write, so some record numbers matched and some did not, and
+    the run reported 2 of 6 records one attempt and 4 of 6 the next.
     """
-    _upload(ctx, login("user"), {"PersonName": [["LastName"], ["Ayers"], ["Bello"], ["Cruz"]]})
+    analyst = login("user")
+    _upload(ctx, analyst, {"PersonName": [["LastName"], ["Ayers"], ["Bello"], ["Cruz"]]})
     while customer_data.land_one(maker):
         pass
     component = _component_named(app_db, "PersonName")
@@ -789,46 +806,59 @@ def test_a_transform_racing_a_half_landed_tab_writes_every_mapped_row(
     )
     app_db.commit()
 
-    result = transform.Result(headers=["LastName"], rows=[["Ayers"], ["Bello"], ["Cruz"]], notes=[])
-    written = customer_data.write_mapped(app_db, ctx.workspace["id"], component, result)
-    app_db.commit()
+    assert analyst.send("POST", f"{ctx.base}/components/{ctx.person}/transform").status_code == 200
+    app_db.expire_all()
 
-    assert written == 3, "every transformed row is mapped, not only the landed ones"
-    # mapped_rows gives a column per attribute, in catalog order, so the
-    # values are read back by the header rather than by position.
-    headers, rows = customer_data.mapped_rows(app_db, ctx.workspace["id"], component.id)
-    at = headers.index("LastName")
-    assert [r[at] for r in rows] == ["Ayers", "Bello", "Cruz"]
+    # Whatever the transform could read, the table holds exactly that and says
+    # so. The count the run reports and the count the transform wrote agree by
+    # construction now: one write, one transaction, one place. Comparing the
+    # two and guessing which was right is what reported 2 of 6.
+    link = app_db.get(WorkspaceComponent, (ctx.workspace["id"], component.id))
+    progress = app_db.get(ComponentProgress, (ctx.workspace["id"], component.id))
+    assert link is not None and progress is not None
+    assert link.staged_rows == progress.transformed_rows
+    assert staging.completeness(app_db, ctx.workspace["id"], component) == ""
+    _, rows = staging.read(app_db, ctx.workspace["id"], component)
+    assert len(rows) == progress.transformed_rows
 
 
-def test_validate_reads_the_file_when_the_mapped_set_is_short(
+def test_a_run_refuses_an_incomplete_staged_set(
     login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
 ) -> None:
-    """The guard behind the a0017 race: a mapped set shorter than what the
-    transform wrote is not the whole of it, so the run reads the transformed
-    file rather than reporting fewer records than the analyst transformed.
+    """What replaced the row-count fallback: a set that is not whole stops the
+    run. Reporting a run over fewer records than the analyst transformed is
+    worse than not running at all, and guessing which source was right is
+    what produced the 2-of-6 failure.
     """
     analyst = login("user")
     _upload(ctx, analyst, {"PersonName": [["LastName"], ["Ayers"], ["Bello"], ["Cruz"]]})
     while customer_data.land_one(maker):
         pass
     assert analyst.send("POST", f"{ctx.base}/components/{ctx.person}/transform").status_code == 200
+    app_db.expire_all()
     component = _component_named(app_db, "PersonName")
 
-    # As if a partial write had left only the first row mapped.
-    app_db.execute(
-        delete(customer_data_rows).where(
-            customer_data_rows.c.component_id == component.id,
-            customer_data_rows.c.record_no > 1,
-        )
-    )
-    app_db.commit()
-    _, short = customer_data.mapped_rows(app_db, ctx.workspace["id"], component.id)
-    assert len(short) == 1, "the mapped set really is short now"
+    passed = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate")
+    assert passed.status_code == 201, passed.text
+    assert passed.json()["records"] == 3
 
-    run = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate")
-    assert run.status_code == 201, run.text
-    assert run.json()["records"] == 3, "every transformed row was checked, not only the mapped one"
+    # Rows taken out from underneath it, as a partial write would have left.
+    rows = registry.live(app_db, ctx.workspace["id"], component.id)
+    link = app_db.get(WorkspaceComponent, (ctx.workspace["id"], component.id))
+    assert link is not None
+    table = staging.table_of(
+        ctx.workspace["id"],
+        link.table_name,
+        rows,
+        postgres=app_db.get_bind().dialect.name == "postgresql",
+    )
+    app_db.execute(delete(table).where(table.c.line_number > 2))
+    app_db.commit()
+
+    refused = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate")
+    assert refused.status_code == 409
+    assert "incomplete" in refused.json()["detail"]
+    assert "Run the transform again" in refused.json()["detail"]
 
 
 def test_a_progress_row_written_between_the_read_and_the_insert_is_taken(

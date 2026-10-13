@@ -4,6 +4,14 @@ landing a workbook's tabs into the banks.
 Slots are sticky. An attribute is given the next free slot in its type's bank
 the first time it is seen and keeps it for life, so adding an attribute to a
 component later never renumbers the rows already landed.
+
+This is the *raw* stage only: a tab's own columns, as text, positionally. It
+is what the transform reads (`raw_sheet`). Since a0023 the transformed rows
+go to the workspace's own table (`charlie.services.staging`) instead of back
+into the banks, so landing no longer overwrites what it landed and a second
+transform reads the rows rather than the stored file. `mapped_rows` stays for
+`charlie.migrate`, which fills the new tables from the mapped rows a build
+before a0023 wrote.
 """
 
 import logging
@@ -263,13 +271,7 @@ def land_one(maker: sessionmaker[Session], now: datetime | None = None) -> bool:
             return True
 
 
-def _all_slot_names() -> list[str]:
-    """Every slot in every bank. A transform writes them all, so a slot an
-    attribute no longer fills is cleared rather than left stale."""
-    return [name for bank in banks.BANKS.values() for name in bank.names()]
-
-
-def _as_type(text: str, data_type: str) -> tuple[Any, bool]:
+def as_type(text: str, data_type: str) -> tuple[Any, bool]:
     """The HDL text as the bank's Python type, and whether it converted.
 
     An empty cell converts cleanly to None. Text that will not convert comes
@@ -324,85 +326,6 @@ def raw_sheet(db: Session, workspace_id: int, component: CatalogComponent) -> Sh
         headers=headers,
         rows=[[getattr(r, raw_slot(i)) for i in range(1, len(headers) + 1)] for r in rows],
     )
-
-
-def write_mapped(
-    db: Session,
-    workspace_id: int,
-    component: CatalogComponent,
-    result: transform.Result,
-) -> int:
-    """The transformed rows into the bank each attribute's type belongs to,
-    replacing whatever this component had.
-
-    Replacing, rather than updating each landed row in place: landing is
-    queued to the worker (`enqueue`, `land_one`) while the transform endpoint
-    runs in the request, so the two happen in either order. An UPDATE by
-    `record_no` matched nothing for a row that had not landed yet and the
-    zero rowcount was discarded, which left the mapped set short — and the
-    worker committing partway through this loop left it short by a different
-    number each time. `routers/runs.validate` fell back to the transformed
-    file only when the mapped set was empty, so a partial one was staged as
-    though it were whole: one CI run reported 2 of 6 records, its retry 4.
-    It now also falls back on a set shorter than the transform wrote.
-    """
-    slots = ensure_slots(db, component.id)
-    attributes = {
-        a.name: a
-        for a in db.scalars(
-            select(ComponentAttribute).where(ComponentAttribute.component_id == component.id)
-        ).all()
-    }
-    book = db.scalar(
-        select(CustomerWorkbook).where(
-            CustomerWorkbook.workspace_id == workspace_id,
-            CustomerWorkbook.business_object_id == component.business_object_id,
-            CustomerWorkbook.current,
-        )
-    )
-    if book is None:  # nothing to attribute the rows to; the caller has one
-        return 0
-    sheet = workbook.match_sheet(component.name, list(book.sheets))
-    sheet_name = str(sheet["name"]) if sheet else component.name
-    blank: dict[str, Any] = dict.fromkeys(_all_slot_names())
-    moment = utcnow()
-    payload: list[dict[str, Any]] = []
-    for index, row in enumerate(result.rows, start=1):
-        values = dict(blank)
-        # The text of each cell its bank could not hold, by slot, so
-        # validation still sees what the customer wrote.
-        unreadable: dict[str, str] = {}
-        for header, cell in zip(result.headers, row, strict=False):
-            attribute = attributes.get(header)
-            if attribute is None:
-                continue
-            slot = slots[attribute.id]
-            values[slot], ok = _as_type(cell, attribute.data_type)
-            if not ok:
-                unreadable[slot] = cell
-        payload.append(
-            {
-                "workspace_id": workspace_id,
-                "component_id": component.id,
-                "workbook_id": book.id,
-                "sheet_name": sheet_name,
-                "record_no": index,
-                "stage": MAPPED,
-                "loaded_at": moment,
-                "unreadable": unreadable,
-                **values,
-            }
-        )
-
-    db.execute(
-        delete(customer_data_rows).where(
-            customer_data_rows.c.workspace_id == workspace_id,
-            customer_data_rows.c.component_id == component.id,
-        )
-    )
-    if payload:
-        db.execute(insert(customer_data_rows), payload)
-    return len(payload)
 
 
 def mapped_rows(

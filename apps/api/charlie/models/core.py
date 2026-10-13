@@ -177,6 +177,9 @@ class Workspace(Timestamped, AppBase):
 
 
 class WorkspaceComponent(AppBase):
+    """A component this workspace loads, and the staging table that holds its
+    transformed rows (`charlie.services.staging`)."""
+
     __tablename__ = "workspace_components"
 
     workspace_id: Mapped[int] = mapped_column(
@@ -185,6 +188,27 @@ class WorkspaceComponent(AppBase):
     component_id: Mapped[int] = mapped_column(
         ForeignKey("catalog_components.id", ondelete="CASCADE"), primary_key=True, index=True
     )
+    # The table in this workspace's schema, named on first materialization and
+    # sticky from then on: `stg_person_name`. "" until the component has been
+    # transformed once, which is when the table is created.
+    table_name: Mapped[str] = mapped_column(String(63), default="")
+    # What the last write put there. `staged_rows` is compared with the
+    # table's own count before a run stages anything, so an incomplete set
+    # stops the run instead of being reported as the whole of it.
+    staged_rows: Mapped[int] = mapped_column(Integer, default=0)
+    staged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    staged_load_id: Mapped[str] = mapped_column(String(40), default="")
+    # The columns the last write filled, in the order it wrote them. The .dat
+    # and the Review preview read the rows back through this, so they hold
+    # exactly what was staged - not every column the table has ever had, which
+    # includes the ones attributes no longer loaded left behind.
+    staged_columns: Mapped[list[Any]] = mapped_column(Json, default=list)
+    # How many cells the transform could not read as their type, and up to 50
+    # of them as [line, attribute, text]. Counted in the same pass that wrote
+    # the rows, so the built-in "dates and numbers are readable" check costs a
+    # run nothing and cannot disagree with what was staged.
+    staged_unreadable: Mapped[int] = mapped_column(Integer, default=0)
+    staged_unreadable_sample: Mapped[list[Any]] = mapped_column(Json, default=list)
 
     workspace: Mapped[Workspace] = relationship(back_populates="components")
     component: Mapped[CatalogComponent] = relationship()

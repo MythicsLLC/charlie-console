@@ -72,6 +72,9 @@ def test_schema_is_built_from_the_attributes() -> None:
     assert [c.name for c in schema.staging.columns] == [
         "line_number",
         "load_id",
+        # The map of values that would not convert. It is a real column of the
+        # table, so the DDL an author reads names it too.
+        "unreadable",
         "person_number",
         "effective_start_date",
         "last_name",

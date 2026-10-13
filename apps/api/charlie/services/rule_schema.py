@@ -10,6 +10,7 @@ rule can read data no built-in table describes.
 """
 
 import re
+from collections.abc import Collection
 from dataclasses import dataclass, field
 
 import sqlglot
@@ -48,16 +49,64 @@ class AttrShape:
     data_type: str
     required: bool
     key: bool
+    # The physical column `charlie.services.registry` gave it. Empty outside a
+    # workspace, where there is no table yet and the name is derived here.
+    column: str = ""
 
 
 # Derived from the banks, so the type a rule author sees is the type the
 # column in customer_data_rows really has.
 TYPE_MAP = {name: bank.sql_type for name, bank in banks.BANKS.items()}
 
+# Exactly the staging table's own columns, in order, so the DDL an author
+# reads and the table `charlie.services.staging` creates hold the same set.
 LOAD_COLUMNS = (
     Column("line_number", "integer", "1-based line in the HDL file"),
-    Column("load_id", "varchar(40)", "identifies one run"),
+    Column("load_id", "varchar(40)", "identifies one load"),
+    Column("unreadable", "jsonb", "{column: the text that would not convert}"),
 )
+
+LIMIT = 63  # PostgreSQL truncates an identifier past this many bytes
+
+# Words that cannot be read back as a bare column reference. A column may
+# legally be called "order", but `SELECT order FROM stg_x` is a syntax error,
+# and a rule author should never have to know why.
+_RESERVED_WORDS = """
+    all and any array as asc authorization between both case cast check collate column
+    constraint create cross current_date current_time current_timestamp current_user
+    default deferrable desc distinct do else end except false for foreign from full grant
+    group having in initially inner intersect into is join lateral leading left like limit
+    localtime localtimestamp natural not null offset on only or order outer overlaps
+    placing primary references returning right select session_user similar some symmetric
+    table then to trailing true union unique user using variadic verbose when where window
+    with
+"""
+RESERVED = frozenset(_RESERVED_WORDS.split())
+
+
+class Collision(Exception):
+    """A name could not be fitted to a free column. Unreachable in practice:
+    it takes a thousand attributes whose names agree for 60 characters."""
+
+
+def column_for(name: str, taken: Collection[str]) -> str:
+    """The column an attribute takes, given the names already spoken for.
+
+    `PersonNumber` and `Person_Number` both snake to `person_number`; the
+    second takes `person_number_2`. Neither is dropped, which is what this
+    module did with the one it saw second until a0023.
+    """
+    base = snake(name) or "column"
+    if base[0].isdigit():
+        base = f"_{base}"  # an identifier may not open with a digit
+    if base in RESERVED:
+        base = f"{base}_"
+    for attempt in range(1, 1000):
+        suffix = "" if attempt == 1 else f"_{attempt}"
+        candidate = base[: LIMIT - len(suffix)] + suffix
+        if candidate and candidate not in taken:
+            return candidate
+    raise Collision(f"No free column for {name!r}")
 
 
 def _ref(name: str, description: str, *columns: tuple[str, str]) -> Table:
@@ -168,12 +217,20 @@ def staging_name(component: str) -> str:
 
 
 def staging_table(component: str, attributes: list[AttrShape]) -> Table:
+    """The table a rule is written against.
+
+    `attr.column` is the column the workspace's registry gave the attribute,
+    so this renders the table that exists. Where there is none - the catalog's
+    own schema, outside any workspace - the same naming runs here, and two
+    attributes that snake alike get two columns instead of one of them
+    vanishing.
+    """
     columns = list(LOAD_COLUMNS)
     seen = {c.name for c in columns}
     for attr in attributes:
-        name = snake(attr.name)
-        if not name or name in seen:
-            continue  # two attributes that snake to the same name: keep the first
+        name = attr.column or column_for(attr.name, seen)
+        if name in seen:
+            continue  # the registry guarantees this cannot happen
         seen.add(name)
         notes = [n for n, on in (("user key", attr.key), ("required by HDL", attr.required)) if on]
         columns.append(

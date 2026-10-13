@@ -1,0 +1,431 @@
+"""The workspace's own staging table (a0023): the registry that names its
+columns, the DDL that creates and widens it, and the reads that depend on it.
+
+The PostgreSQL-only behaviour - schemas, grants, reading in place - is marked
+`postgres` and runs in CI, which migrates and runs the suite against
+PostgreSQL 18. Locally the same tests skip and the rest still cover the
+registry, the writes and the reads.
+"""
+
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from sqlalchemy import delete, insert, inspect, select, text
+from sqlalchemy.orm import Session, sessionmaker
+
+from charlie.config import get_settings
+from charlie.models import (
+    CatalogComponent,
+    ComponentAttribute,
+    ComponentProgress,
+    CustomerWorkbook,
+    WorkspaceComponent,
+)
+from charlie.models.base import utcnow
+from charlie.models.customer_data import MAPPED, customer_data_rows
+from charlie.services import customer_data, files, registry, rule_schema, staging
+from charlie.services import transform as tx
+from tests.conftest import Api, Ctx, upload, xlsx
+
+pytestmark = pytest.mark.usefixtures("seeded")
+
+
+@pytest.fixture(autouse=True)
+def files_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    monkeypatch.setenv("FILES_DIR", str(tmp_path / "files"))
+    get_settings.cache_clear()
+    yield tmp_path / "files"
+    get_settings.cache_clear()
+
+
+def _postgres(db: Session) -> bool:
+    return db.get_bind().dialect.name == "postgresql"
+
+
+def needs_postgres(db: Session) -> None:
+    """Schemas, grants and the search path exist only there. CI migrates and
+    runs this suite against PostgreSQL 18; locally these skip."""
+    if not _postgres(db):
+        pytest.skip("needs PostgreSQL")
+
+
+def _component(db: Session, name: str) -> CatalogComponent:
+    return db.scalars(select(CatalogComponent).where(CatalogComponent.name == name)).first()  # type: ignore[return-value]
+
+
+def _transform(ctx: Ctx, analyst: Api, maker: sessionmaker[Session], sheets: Any) -> None:
+    upload(
+        analyst, f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook", xlsx(sheets), "w.xlsx"
+    )
+    while customer_data.land_one(maker):
+        pass
+    sent = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/transform")
+    assert sent.status_code == 200, sent.text
+
+
+def _table(db: Session, workspace_id: int, component: CatalogComponent) -> Any:
+    link = db.get(WorkspaceComponent, (workspace_id, component.id))
+    assert link is not None and link.table_name
+    return staging.table_of(
+        workspace_id,
+        link.table_name,
+        registry.live(db, workspace_id, component.id),
+        postgres=_postgres(db),
+    )
+
+
+# ------------------------------------------------------------------ naming
+def test_two_attributes_that_snake_alike_get_two_columns() -> None:
+    """What the schema builder used to do here was keep the first and drop the
+    second, so one attribute vanished from every rule silently."""
+    taken: set[str] = set(registry.BOOKKEEPING)
+    first = rule_schema.column_for("PersonNumber", taken)
+    taken.add(first)
+    second = rule_schema.column_for("Person_Number", taken)
+    assert first == "person_number"
+    assert second == "person_number_2"
+
+
+def test_an_attribute_may_not_take_a_bookkeeping_column() -> None:
+    """A component really can have an attribute called Line Number."""
+    assert rule_schema.column_for("Line Number", set(registry.BOOKKEEPING)) == "line_number_2"
+
+
+def test_a_long_name_is_truncated_to_an_identifier_postgresql_accepts() -> None:
+    name = "Extremely" + "Long" * 30 + "AttributeName"
+    column = rule_schema.column_for(name, set())
+    assert len(column.encode()) <= rule_schema.LIMIT
+    # And a second one that truncates to the same base still differs.
+    other = rule_schema.column_for(name, {column})
+    assert other != column
+    assert len(other.encode()) <= rule_schema.LIMIT
+
+
+def test_a_reserved_word_and_a_leading_digit_are_made_readable_back() -> None:
+    """`SELECT order FROM stg_x` is a syntax error; a rule author should never
+    have to know why."""
+    assert rule_schema.column_for("Order", set()) == "order_"
+    assert rule_schema.column_for("1stName", set()).startswith("_1")
+
+
+# ---------------------------------------------------------------- registry
+def test_a_column_is_assigned_once_and_keeps_its_name(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
+) -> None:
+    component = _component(app_db, "PersonName")
+    wanted = [registry.Wanted("LastName", "VARCHAR", None, registry.CATALOG)]
+    first = registry.ensure(app_db, ctx.workspace["id"], component.id, wanted)
+    names = {row.name: row.column_name for row in first}
+
+    again = registry.ensure(app_db, ctx.workspace["id"], component.id, wanted)
+    assert {row.name: row.column_name for row in again} == names
+
+
+def test_a_change_of_type_retires_the_row_and_takes_a_new_column(ctx: Ctx, app_db: Session) -> None:
+    """The old column still holds values of the old type in the rows beneath
+    it, so it is left where it is and a new one is allocated."""
+    component = _component(app_db, "PersonName")
+    before = registry.ensure(
+        app_db, ctx.workspace["id"], component.id, [registry.Wanted("Salary", "VARCHAR")]
+    )
+    was = next(row for row in before if row.name == "Salary").column_name
+
+    after = registry.ensure(
+        app_db, ctx.workspace["id"], component.id, [registry.Wanted("Salary", "NUMBER")]
+    )
+    now = next(row for row in after if row.name == "Salary")
+    assert now.column_name != was
+    assert now.data_type == "NUMBER"
+
+    retired = [
+        row
+        for row in registry.all_rows(app_db, ctx.workspace["id"], component.id)
+        if row.retired_at is not None
+    ]
+    assert [row.column_name for row in retired] == [was]
+    # And the retired name is never handed out again.
+    fresh = registry.ensure(
+        app_db, ctx.workspace["id"], component.id, [registry.Wanted("Salary Band", "VARCHAR")]
+    )
+    assert next(r for r in fresh if r.name == "Salary Band").column_name != was
+
+
+def test_a_pods_extra_segment_becomes_a_column_the_catalog_does_not_have(
+    ctx: Ctx, app_db: Session
+) -> None:
+    """A descriptive flexfield segment this instance reports and the golden
+    template does not carry. It cannot go in `component_attributes`, which
+    every workspace shares."""
+    component = _component(app_db, "PersonName")
+    rows = registry.ensure(
+        app_db,
+        ctx.workspace["id"],
+        component.id,
+        [registry.Wanted("PER_INFO_DFF_Cost_Centre", "VARCHAR", None, registry.POD)],
+    )
+    segment = next(row for row in rows if row.name == "PER_INFO_DFF_Cost_Centre")
+    assert segment.attribute_id is None
+    assert segment.source == registry.POD
+    assert segment.column_name == "per_info_dff_cost_centre"
+
+
+# --------------------------------------------------------------------- DDL
+def test_the_table_is_created_on_the_first_transform(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    component = _component(app_db, "PersonName")
+    link = app_db.get(WorkspaceComponent, (ctx.workspace["id"], component.id))
+    assert link is not None and link.table_name == "", "no table before a transform"
+
+    _transform(ctx, login("user"), maker, {"PersonName": [["LastName"], ["Smith"]]})
+    app_db.expire_all()
+
+    link = app_db.get(WorkspaceComponent, (ctx.workspace["id"], component.id))
+    assert link is not None and link.table_name == "stg_person_name"
+    table = _table(app_db, ctx.workspace["id"], component)
+    assert inspect(app_db.connection()).has_table(table.name, schema=table.schema)
+
+
+def test_a_new_attribute_widens_the_table_and_never_renames_a_column(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    analyst = login("user")
+    _transform(ctx, analyst, maker, {"PersonName": [["LastName"], ["Smith"]]})
+    app_db.expire_all()
+    component = _component(app_db, "PersonName")
+    table = _table(app_db, ctx.workspace["id"], component)
+    before = {
+        c["name"] for c in inspect(app_db.connection()).get_columns(table.name, schema=table.schema)
+    }
+
+    registry.ensure(
+        app_db,
+        ctx.workspace["id"],
+        component.id,
+        [registry.Wanted("PER_DFF_Alias", "VARCHAR", None, registry.POD)],
+    )
+    rows = registry.live(app_db, ctx.workspace["id"], component.id)
+    staging.ensure_table(app_db, ctx.workspace["id"], component, rows)
+    app_db.commit()
+
+    after = {
+        c["name"] for c in inspect(app_db.connection()).get_columns(table.name, schema=table.schema)
+    }
+    assert after > before, "the table was widened"
+    assert before <= after, "nothing was renamed or dropped"
+    assert "per_dff_alias" in after
+
+
+def test_every_column_a_rule_can_read_exists_in_the_table(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    """The invariant the whole design is for: the DDL an author (and the AI
+    assistant) reads describes the table that is really there.
+
+    A subset, not an equality: a column is never dropped, so an attribute the
+    workspace has stopped loading leaves its column behind. What must never
+    happen is a rule naming a column that is not there.
+    """
+    from charlie.routers.runs import workspace_schema
+
+    _transform(
+        ctx,
+        login("user"),
+        maker,
+        {"PersonName": [["LastName", "EffectiveStartDate"], ["Smith", "2024-01-31"]]},
+    )
+    app_db.expire_all()
+    component = _component(app_db, "PersonName")
+    schema = workspace_schema(app_db, ctx.workspace["id"], component)
+    table = _table(app_db, ctx.workspace["id"], component)
+    present = {
+        c["name"]: c
+        for c in inspect(app_db.connection()).get_columns(table.name, schema=table.schema)
+    }
+
+    missing = [c.name for c in schema.staging.columns if c.name not in present]
+    assert not missing, f"a rule could name {missing}, which the table has not got"
+
+
+# ------------------------------------------------------------------- reads
+def test_the_dat_is_built_from_the_table_not_the_spreadsheet(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    """Equivalence before removal: the .dat the table produces is the .dat the
+    transformed .xlsx produced, so the swap changes nothing the pod sees."""
+    analyst = login("user")
+    _transform(
+        ctx,
+        analyst,
+        maker,
+        {"PersonName": [["LastName", "EffectiveStartDate"], ["Smith", "2024-01-31"]]},
+    )
+    app_db.expire_all()
+    component = _component(app_db, "PersonName")
+
+    headers, rows = tx.rows_from_xlsx(_transformed_bytes(app_db, ctx, component))
+    from_file = tx.dat_lines(component.name, headers, rows, tx.dat_shape(component.name, []))
+    from_table = analyst.get(f"{ctx.base}/components/{ctx.person}/dat").json()
+    assert from_table["lines"] == from_file
+    assert from_table["totalRecords"] == len(rows)
+
+
+def _transformed_bytes(db: Session, ctx: Ctx, component: CatalogComponent) -> bytes:
+    """The .xlsx the transform stored: still the analyst's download, no longer
+    a source of data."""
+    progress = db.get(ComponentProgress, (ctx.workspace["id"], component.id))
+    assert progress is not None and progress.transformed_key
+    return files.path_of(progress.transformed_key).read_bytes()
+
+
+def test_a_superseded_workbook_leaves_nothing_to_validate_or_ship(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    """A new workbook means the staged rows were built from data that no
+    longer stands. They go, so neither a run nor the .dat can use them."""
+    analyst = login("user")
+    _transform(ctx, analyst, maker, {"PersonName": [["LastName"], ["Old"]]})
+    app_db.expire_all()
+    component = _component(app_db, "PersonName")
+    assert staging.completeness(app_db, ctx.workspace["id"], component) == ""
+
+    upload(
+        analyst,
+        f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook",
+        xlsx({"PersonName": [["LastName"], ["New"]]}),
+        "w2.xlsx",
+    )
+    app_db.expire_all()
+
+    assert "has not been transformed" in staging.completeness(
+        app_db, ctx.workspace["id"], component
+    )
+    assert staging.read(app_db, ctx.workspace["id"], component) == ([], [])
+    assert analyst.get(f"{ctx.base}/components/{ctx.person}/dat").status_code == 409
+    assert analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate").status_code == 409
+
+
+def test_the_rows_are_gone_when_the_workspace_is(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    _transform(ctx, login("user"), maker, {"PersonName": [["LastName"], ["Smith"]]})
+    app_db.expire_all()
+    component = _component(app_db, "PersonName")
+    table = _table(app_db, ctx.workspace["id"], component)
+    assert inspect(app_db.connection()).has_table(table.name, schema=table.schema)
+
+    admin = login("admin")
+    assert admin.send("DELETE", f"/api/workspaces/{ctx.workspace['id']}").status_code == 204
+    app_db.expire_all()
+    assert not inspect(app_db.connection()).has_table(table.name, schema=table.schema)
+
+
+# ------------------------------------------------------------- the backfill
+def test_the_backfill_moves_the_banks_into_the_table(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    """What a build before a0023 left behind: rows in the mapped banks and no
+    table. Nobody should have to transform again for them."""
+    analyst = login("user")
+    _transform(ctx, analyst, maker, {"PersonName": [["LastName"], ["Smith"], ["Jones"]]})
+    app_db.expire_all()
+    component = _component(app_db, "PersonName")
+
+    # Put it back the way a0017 held it: the rows in the banks, no table.
+    headers, rows = staging.read(app_db, ctx.workspace["id"], component)
+    entries = {row.name: row for row in registry.live(app_db, ctx.workspace["id"], component.id)}
+    staging.invalidate(app_db, ctx.workspace["id"], component.id)
+    _write_mapped_banks(app_db, ctx, component, headers, rows, entries)
+    app_db.commit()
+
+    filled = staging.backfill(app_db)
+    app_db.commit()
+    assert filled == 1
+    again_headers, again_rows = staging.read(app_db, ctx.workspace["id"], component)
+    assert [r[again_headers.index("LastName")] for r in again_rows] == ["Smith", "Jones"]
+    assert staging.completeness(app_db, ctx.workspace["id"], component) == ""
+
+
+def _write_mapped_banks(
+    db: Session,
+    ctx: Ctx,
+    component: CatalogComponent,
+    headers: list[str],
+    rows: list[list[str]],
+    entries: dict[str, Any],
+) -> None:
+    """The mapped stage as a0017 wrote it, so the backfill has something to
+    find: the typed value in each attribute's bank slot."""
+    slots = customer_data.ensure_slots(db, component.id)
+    by_name = {
+        a.name: a.id
+        for a in db.scalars(
+            select(ComponentAttribute).where(ComponentAttribute.component_id == component.id)
+        ).all()
+    }
+    book = db.scalars(
+        select(CustomerWorkbook).where(CustomerWorkbook.workspace_id == ctx.workspace["id"])
+    ).first()
+    assert book is not None
+    # a0017's write replaced the slice, raw rows included: one generation.
+    db.execute(
+        delete(customer_data_rows).where(customer_data_rows.c.component_id == component.id)
+    )
+    for index, row in enumerate(rows, start=1):
+        values: dict[str, Any] = {}
+        for header, cell in zip(headers, row, strict=False):
+            attribute_id = by_name.get(header)
+            if attribute_id is None:
+                continue
+            values[slots[attribute_id]] = customer_data.as_type(cell, entries[header].data_type)[0]
+        db.execute(
+            insert(customer_data_rows).values(
+                workspace_id=ctx.workspace["id"],
+                component_id=component.id,
+                workbook_id=book.id,
+                sheet_name=component.name,
+                record_no=index,
+                stage=MAPPED,
+                loaded_at=utcnow(),
+                unreadable={},
+                **values,
+            )
+        )
+
+
+# -------------------------------------------------------- PostgreSQL only
+def test_the_sandbox_reads_the_table_where_it_stands(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    """No copy of up to 200 000 rows per run: the rules read the workspace's
+    schema through the search path."""
+    needs_postgres(app_db)
+    _transform(ctx, login("user"), maker, {"PersonName": [["LastName"], ["Smith"]]})
+    app_db.expire_all()
+    component = _component(app_db, "PersonName")
+    table = _table(app_db, ctx.workspace["id"], component)
+    assert app_db.connection().scalar(
+        text("SELECT has_schema_privilege(:role, :schema, 'USAGE')"),
+        {"role": "charlie_sandbox", "schema": staging.schema_of(ctx.workspace["id"])},
+    )
+    assert app_db.connection().scalar(
+        text("SELECT has_table_privilege(:role, :table, 'SELECT')"),
+        {"role": "charlie_sandbox", "table": f"{table.schema}.{table.name}"},
+    )
+    run = login("user").send("POST", f"{ctx.base}/components/{ctx.person}/validate")
+    assert run.status_code == 201, run.text
+    assert run.json()["records"] == 1
+
+
+def test_a_rule_cannot_name_another_workspaces_table(app_db: Session) -> None:
+    """The gate that makes a standing grant safe, applied at run time and not
+    only when a rule is saved."""
+    from charlie.routers.runs import workspace_schema
+
+    component = _component(app_db, "PersonName")
+    schema = workspace_schema(app_db, 1, component)
+    verdict = rule_schema.verify("SELECT 1 FROM ws_999.stg_person_name", schema)
+    assert not verdict.ok
+    assert any("does not exist here" in error for error in verdict.errors)
