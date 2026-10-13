@@ -14,8 +14,8 @@ wrong column or type fails there rather than in someone's validation run.
 Besides the SQL, a rule says what its findings mean: whether they are an
 error or a warning, whether the records it flags still go into the .dat, and
 the reason to show for each one - free text in which `{AttributeName}` stands
-for that attribute's value in the flagged record. The last two are checked
-against the component's schema here, so a reason that names an attribute the
+for that column's value in the flagged record. The last two are checked
+against the component's schema here, so a reason that names a column the
 component does not have, or a rule that excludes records without returning
 the line numbers to exclude, is refused at the library rather than discovered
 in a run.
@@ -235,11 +235,11 @@ def _require_sql(
         )
     output = rule_schema.output_names(sql)
     if unknown := reasons.unknown(reason, schema.staging):
-        attributes = sorted({c.attribute or c.name for c in schema.staging.columns})
+        columns = sorted(c.name for c in schema.staging.columns if c.attribute)
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            f"The reason names {_braced(unknown)}, which {_is_are(unknown)} not an attribute of "
-            f"{schema.component}. Available: {', '.join(attributes)}.",
+            f"The reason names {_braced(unknown)}, which {_is_are(unknown)} not a column of "
+            f"{schema.staging.name}. Available: {', '.join(columns)}.",
         )
     if absent := reasons.absent(reason, schema.staging, output):
         raise HTTPException(
@@ -415,7 +415,11 @@ def schema(
         business_object_id=business_object_id,
         staging_table=built.staging.name,
         ddl=rule_schema.render_ddl(built),
-        attributes=[c.attribute for c in built.staging.columns if c.attribute],
+        # The columns as the table has them, which is what the SQL beside the
+        # reason names: an author writing {person_number} is reading the same
+        # word in both boxes. The bookkeeping columns are left out - a reason
+        # is about the record's own values, and the finding names the line.
+        attributes=[c.name for c in built.staging.columns if c.attribute],
     )
 
 

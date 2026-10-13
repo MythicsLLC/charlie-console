@@ -1,8 +1,8 @@
-/* The component picker: the catalog is hundreds of components deep, so what
- * matters is that it can be searched, that the hierarchy survives, and that
- * the keyboard reaches everything the mouse does. */
+/* Choosing what a rule is written for, three lists deep. What matters is
+ * that each list narrows the next, that every step leaves a reach that means
+ * something, and that the three cover all three levels a rule can reach. */
 
-import { render, screen, within } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -33,12 +33,14 @@ function first(entries: ComponentPath[], at = 0): ComponentPath {
   return found;
 }
 
-/** Two business objects under two modules, as the catalog really nests. */
+/** Two modules, each with its own business object, as the catalog nests.
+ *  Components are numbered from 1 each time, so a test can name one. */
 function catalog(): ComponentPath[] {
-  const worker = { id: 900, name: 'Worker', components: [] as Component[] };
-  const core = { id: 910, name: 'Core HR', businessObjects: [worker] };
-  const requisition = { id: 920, name: 'JobRequisition', components: [] as Component[] };
-  const orc = { id: 930, name: 'ORC', businessObjects: [requisition] };
+  next = 1;
+  const worker: BusinessObject = { id: 900, name: 'Worker', components: [] };
+  const core: Module = { id: 910, name: 'Core HR', businessObjects: [worker] };
+  const requisition: BusinessObject = { id: 920, name: 'JobRequisition', components: [] };
+  const orc: Module = { id: 930, name: 'ORC', businessObjects: [requisition] };
   const under = (module: Module, businessObject: BusinessObject, names: string[]): ComponentPath[] =>
     names.map((name) => {
       const made = component(name, name === 'Worker');
@@ -47,7 +49,7 @@ function catalog(): ComponentPath[] {
     });
   return [
     ...under(core, worker, ['Worker', 'Assignment', 'WorkRelationship']),
-    ...under(orc, requisition, ['JobRequisition', 'HiringTeam', 'Attachment']),
+    ...under(orc, requisition, ['JobRequisition', 'HiringTeam']),
   ];
 }
 
@@ -61,170 +63,121 @@ function Harness({ onChange = vi.fn() }: { onChange?: (reach: Reach) => void }) 
     businessObjectId: null,
   }));
   return (
-    <>
-      <span id="lbl">Component</span>
-      <ComponentPicker
-        labelledBy="lbl"
-        entries={entries}
-        value={value}
-        onChange={(reach) => {
-          setValue(reach);
-          onChange(reach);
-        }}
-      />
-    </>
+    <ComponentPicker
+      entries={entries}
+      value={value}
+      onChange={(reach) => {
+        setValue(reach);
+        onChange(reach);
+      }}
+    />
   );
 }
 
-const openPicker = async (user: ReturnType<typeof userEvent.setup>) => user.click(screen.getByRole('combobox'));
+const modules = () => screen.getByLabelText('Module');
+const businessObjects = () => screen.getByLabelText('Business object');
+const components = () => screen.getByLabelText('Component');
+const options = (select: HTMLElement) => Array.from(select.querySelectorAll('option')).map((o) => o.textContent);
 
 describe('the component picker', () => {
-  it('shows the module and business object a component sits under', async () => {
-    const user = userEvent.setup();
+  it('shows where the chosen component sits, one list per level', () => {
     render(<Harness />);
-    // Closed, the field carries the whole path, so what a rule is written
-    // against is readable without opening anything.
-    expect(screen.getByRole('combobox')).toHaveTextContent('Core HR › Worker › Worker');
-
-    await openPicker(user);
-    // Open, the path is a heading over its components instead of a prefix
-    // repeated on every line.
-    const group = screen.getByRole('group', { name: 'ORC › JobRequisition' });
-    expect(
-      within(group)
-        .getAllByRole('option')
-        .map((o) => o.textContent),
-    ).toEqual(['Any component of JobRequisition', 'JobRequisition', 'HiringTeam', 'Attachment']);
+    expect(modules()).toHaveValue('910');
+    expect(businessObjects()).toHaveValue('900');
+    expect(components()).toHaveValue('1');
   });
 
-  it('narrows to what was typed, across the whole path', async () => {
+  it('narrows each list to what the one before it chose', async () => {
     const user = userEvent.setup();
     render(<Harness />);
-    await openPicker(user);
-    // Six components, two business objects and the global line.
-    expect(screen.getAllByRole('option')).toHaveLength(9);
-
-    // A term from the business object and one from the component: both have
-    // to appear, which is how a half-remembered name is found.
-    await user.type(screen.getByRole('searchbox'), 'requisition hiring');
-    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
-      'Any component of JobRequisition',
-      'HiringTeam',
+    // Only Core HR's business objects, and only Worker's components.
+    expect(options(businessObjects())).toEqual(['Worker']);
+    expect(options(components())).toEqual([
+      'Any component of Worker',
+      'Worker (mandatory)',
+      'Assignment',
+      'WorkRelationship',
     ]);
-    expect(screen.queryByRole('group', { name: 'Core HR › Worker' })).not.toBeInTheDocument();
 
-    await user.clear(screen.getByRole('searchbox'));
-    await user.type(screen.getByRole('searchbox'), 'nothing like this');
-    expect(screen.queryAllByRole('option')).toHaveLength(0);
-    expect(screen.getByText(/Nothing matches/)).toBeInTheDocument();
+    await user.selectOptions(modules(), '930');
+    expect(options(businessObjects())).toEqual(['JobRequisition']);
+    expect(options(components())).toEqual(['Any component of JobRequisition', 'JobRequisition', 'HiringTeam']);
   });
 
-  it('chooses with the mouse and closes', async () => {
+  it('leaves a reach that means something at every step', async () => {
     const chosen = vi.fn();
     const user = userEvent.setup();
     render(<Harness onChange={chosen} />);
-    await openPicker(user);
-    await user.click(screen.getByRole('option', { name: /Assignment/ }));
 
-    expect(chosen).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
-    expect(screen.getByRole('combobox')).toHaveTextContent('Core HR › Worker › Assignment');
-  });
-
-  it('chooses with the keyboard alone', async () => {
-    const chosen = vi.fn();
-    const user = userEvent.setup();
-    render(<Harness onChange={chosen} />);
-    await openPicker(user);
-    // The search field has the focus the moment it opens, so typing narrows
-    // without reaching for the mouse first.
-    await user.keyboard('work');
-    // Every component under the Worker business object matches, because the
-    // term is looked for anywhere in the path and that is the point: a
-    // business object narrows to its own components. The first line is the
-    // business object itself, so the third step down is the third component.
-    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{Enter}');
-
-    expect(screen.getByRole('combobox')).toHaveTextContent('Core HR › Worker › WorkRelationship');
-    expect(chosen).toHaveBeenCalledTimes(1);
-  });
-
-  it('closes on Escape without choosing anything', async () => {
-    const chosen = vi.fn();
-    const user = userEvent.setup();
-    render(<Harness onChange={chosen} />);
-    await openPicker(user);
-    await user.keyboard('{Escape}');
-
-    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
-    expect(chosen).not.toHaveBeenCalled();
-    expect(screen.getByRole('combobox')).toHaveTextContent('Core HR › Worker › Worker');
-  });
-
-  it('is read-only once the rule exists', () => {
-    const entries = catalog();
-    render(
-      <>
-        <span id="lbl">Component</span>
-        <ComponentPicker
-          labelledBy="lbl"
-          entries={entries}
-          value={{
-            scope: 'component',
-            componentId: first(entries, 1).component.id,
-            businessObjectId: null,
-          }}
-          readOnly
-          onChange={vi.fn()}
-        />
-      </>,
-    );
-    // A rule's SQL was verified against one reach, so there is nothing to
-    // open: what it was written for is shown and that is all.
-    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-    expect(screen.getByText('Assignment')).toBeInTheDocument();
-  });
-
-  it('covers a whole business object, or anything at all', async () => {
-    const chosen = vi.fn();
-    const user = userEvent.setup();
-    render(<Harness onChange={chosen} />);
-    await openPicker(user);
-
-    // The business object is a line of its own, above its components: one
-    // rule for all of them, without writing it into each.
-    await user.click(screen.getByRole('option', { name: 'Any component of JobRequisition' }));
+    // Picking a module lands on its first business object rather than on
+    // nothing, so there is no half-made choice to guard against.
+    await user.selectOptions(modules(), '930');
     expect(chosen).toHaveBeenLastCalledWith({
       scope: 'business_object',
       componentId: null,
       businessObjectId: 920,
     });
-    expect(screen.getByRole('combobox')).toHaveTextContent('ORC › Any component of JobRequisition');
 
-    await openPicker(user);
-    await user.click(screen.getByRole('option', { name: /Any component global/ }));
+    await user.selectOptions(components(), '5');
+    expect(chosen).toHaveBeenLastCalledWith({
+      scope: 'component',
+      componentId: 5,
+      businessObjectId: null,
+    });
+  });
+
+  it('covers a whole business object from the component list', async () => {
+    const chosen = vi.fn();
+    const user = userEvent.setup();
+    render(<Harness onChange={chosen} />);
+    await user.selectOptions(components(), 'Any component of Worker');
+
+    expect(chosen).toHaveBeenLastCalledWith({
+      scope: 'business_object',
+      componentId: null,
+      businessObjectId: 900,
+    });
+    // The two lists above it still say where that business object is.
+    expect(modules()).toHaveValue('910');
+    expect(businessObjects()).toHaveValue('900');
+  });
+
+  it('covers everything from the module list, and says so', async () => {
+    const chosen = vi.fn();
+    const user = userEvent.setup();
+    render(<Harness onChange={chosen} />);
+    await user.selectOptions(modules(), 'Any module — every component');
+
     expect(chosen).toHaveBeenLastCalledWith({
       scope: 'global',
       componentId: null,
       businessObjectId: null,
     });
-    expect(screen.getByRole('combobox')).toHaveTextContent('Any component');
+    // Nothing left to narrow, and the lists say as much rather than offering
+    // a choice that would mean nothing.
+    expect(businessObjects()).toBeDisabled();
+    expect(components()).toBeDisabled();
+    expect(options(businessObjects())).toEqual(['All of them']);
   });
 
-  it('keeps a business object whole when its own name is what matched', async () => {
-    const user = userEvent.setup();
-    render(<Harness />);
-    await openPicker(user);
-    await user.type(screen.getByRole('searchbox'), 'jobrequisition');
-
-    // Searching for the business object is how you reach "all of it", so its
-    // components come too rather than being filtered down to the one that
-    // happens to share its name.
-    const group = screen.getByRole('group', { name: 'ORC › JobRequisition' });
-    expect(
-      within(group)
-        .getAllByRole('option')
-        .map((o) => o.textContent),
-    ).toEqual(['Any component of JobRequisition', 'JobRequisition', 'HiringTeam', 'Attachment']);
+  it('is read-only once the rule exists', () => {
+    const entries = catalog();
+    render(
+      <ComponentPicker
+        entries={entries}
+        value={{
+          scope: 'component',
+          componentId: first(entries, 1).component.id,
+          businessObjectId: null,
+        }}
+        readOnly
+        onChange={vi.fn()}
+      />,
+    );
+    // A rule's SQL was verified against one reach, so there is nothing to
+    // choose: what it was written for is shown and that is all.
+    expect(screen.queryByLabelText('Module')).not.toBeInTheDocument();
+    expect(screen.getByText('Assignment')).toBeInTheDocument();
+    expect(screen.getByText(/This rule is for/)).toBeInTheDocument();
   });
 });

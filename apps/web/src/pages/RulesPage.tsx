@@ -168,28 +168,24 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
             autoFocus
           />
         </div>
-        <div className="form-field">
-          <label id="r_component" htmlFor="r_component">
-            Component
-          </label>
-          <ComponentPicker
-            labelledBy="r_component"
-            entries={entries}
-            value={reach}
-            readOnly={!!rule}
-            onChange={(next) => {
-              setReach(next);
-              setVerdict(null);
-            }}
-          />
-          <span className="field-hint">
-            {rule
-              ? 'A rule stays with what its SQL was verified against.'
-              : reach.scope === 'component'
+        <ComponentPicker
+          entries={entries}
+          value={reach}
+          readOnly={!!rule}
+          onChange={(next) => {
+            setReach(next);
+            setVerdict(null);
+          }}
+        />
+        {!rule && (
+          <div className="form-field full">
+            <span className="field-hint">
+              {reach.scope === 'component'
                 ? 'The SQL reads that component\u2019s own table.'
                 : 'The SQL reads staging \u2014 the component being validated \u2014 and the rule runs against every component in reach that loads the columns it names.'}
-          </span>
-        </div>
+            </span>
+          </div>
+        )}
         {canDescribe && (
           <div className="form-field full">
             <div className="segmented" role="group" aria-label="How to write the SQL">
@@ -397,21 +393,22 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
         </div>
         <div className="form-field full">
           <label htmlFor="r_reason">Reason for failure</label>
-          <input
+          <textarea
             id="r_reason"
+            rows={3}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            placeholder="{PersonNumber} has no last name"
+            placeholder="{person_number} has no last name, so the record cannot be loaded."
           />
           <span className="field-hint">
-            Shown against each flagged record. Put an attribute in braces and that record&apos;s value is filled in; the
-            SQL has to return the attributes you name. Optional.
+            Shown against each flagged record. Put a column in braces and that record&apos;s value is filled in; the SQL
+            has to return the columns you name. Optional.
           </span>
           {schema.data && schema.data.attributes.length > 0 && (
-            <div className="hdl-action-row" role="group" aria-label="Attributes to put in the reason">
-              {schema.data.attributes.map((attribute) => (
-                <Button key={attribute} size="sm" onClick={() => setReason(`${reason}{${attribute}}`)}>
-                  {`{${attribute}}`}
+            <div className="hdl-action-row" role="group" aria-label="Columns to put in the reason">
+              {schema.data.attributes.map((column) => (
+                <Button key={column} size="sm" onClick={() => setReason(`${reason}{${column}}`)}>
+                  {`{${column}}`}
                 </Button>
               ))}
             </div>

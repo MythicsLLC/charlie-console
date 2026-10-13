@@ -145,7 +145,8 @@ def test_a_reason_naming_an_attribute_the_component_has_not_is_refused(
     )
     assert refused.status_code == 400
     assert "{Nickname}" in refused.json()["detail"]
-    assert "PersonNumber" in refused.json()["detail"]  # and what it could have said
+    # And what it could have said, in the words the table uses.
+    assert "person_number" in refused.json()["detail"]
 
 
 def test_a_reason_the_sql_does_not_return_is_refused(login: Callable[[str], Api], ctx: Ctx) -> None:
@@ -447,11 +448,14 @@ def test_only_an_administrator_changes_an_approved_rules_settings(
     assert event.after is not None and event.after["severity"] == "error"
 
 
-def test_the_editor_is_told_which_attributes_a_reason_may_name(
+def test_the_editor_is_told_which_columns_a_reason_may_name(
     login: Callable[[str], Api], ctx: Ctx
 ) -> None:
+    """The table's columns, not the catalog's attribute names: it is the same
+    word the SQL beside the reason has to use."""
     schema = login("admin").get(f"/api/rules/schema?componentId={ctx.person}").json()
-    assert "PersonNumber" in schema["attributes"]
+    assert "person_number" in schema["attributes"]
+    assert "PersonNumber" not in schema["attributes"]
     # Bookkeeping columns are not offered: a reason is about the record's own
     # values, and the finding already names the line.
     assert "line_number" not in schema["attributes"]

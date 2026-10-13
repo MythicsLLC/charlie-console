@@ -3,13 +3,14 @@
 A rule's SQL says which records are wrong. It does not say why in a sentence
 an analyst can hand to the customer, and "12 records flagged" is not something
 anyone can act on. The reason is that sentence: free text in which
-`{AttributeName}` stands for that attribute's value in the flagged record, so
-one template written once renders one line per record.
+`{person_number}` stands for that column's value in the flagged record, so one
+template written once renders one line per record.
 
-The names a template may use are the component's attributes, as the rule
-schema knows them, and the staging table's own columns - `line_number` among
-them. Anything else is refused when the rule is saved, rather than rendering
-as a puzzle in a run three weeks later.
+A template names the staging table's columns, which is what the SQL beside it
+names - the editor offers those, and `{PersonNumber}`, the attribute as the
+catalog spells it, is taken as well so neither habit is wrong. Anything else
+is refused when the rule is saved, rather than rendering as a puzzle in a run
+three weeks later.
 """
 
 import re

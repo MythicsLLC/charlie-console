@@ -84,7 +84,7 @@ def test_the_schema_a_wider_rule_is_written_against_says_what_shares_a_column(
     # two of five components have is a different proposition from one they
     # all do.
     assert "components" in schema["ddl"]
-    assert "PersonNumber" in schema["attributes"]
+    assert "person_number" in schema["attributes"]
 
 
 def test_a_rule_that_fits_nothing_in_reach_is_refused(
