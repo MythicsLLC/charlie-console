@@ -16,6 +16,7 @@ The transform:
 
 import io
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from decimal import Decimal, InvalidOperation
@@ -29,16 +30,27 @@ TOKEN = re.compile(r"\{([^{}]+)\}")
 # The last three read a date that arrived carrying a time: an Excel date
 # cell lands in a varchar bank as "2024-01-15 00:00:00", and a DATE
 # attribute has to read it back after that round trip.
+# Year first, or a month spelled out: these say what they mean, so they are
+# tried before anything has to be worked out.
 DATE_FORMATS = (
     "%Y-%m-%d",
     "%Y/%m/%d",
     "%d-%b-%Y",
-    "%d/%m/%Y",
+    "%d-%B-%Y",
     "%Y%m%d",
     "%Y-%m-%d %H:%M:%S",
     "%Y-%m-%dT%H:%M:%S",
     "%Y-%m-%d %H:%M",
 )
+# Two numbers before a year say nothing about which one is the month: 3/4/2024
+# is the 3rd of April to half the world and the 4th of March to the other
+# half. The order is read off the whole column instead (`date_order`), and
+# where the column settles nothing, the day comes first - which is what this
+# did for every date before a0026.
+NUMERIC_DATE = re.compile(r"^\s*(\d{1,2})\s*[/.-]\s*(\d{1,2})\s*[/.-]\s*(\d{4})\s*$")
+DAY_FIRST = ("%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y")
+MONTH_FIRST = ("%m/%d/%Y", "%m-%d-%Y", "%m.%d.%Y")
+ORDERS = {"day": DAY_FIRST, "month": MONTH_FIRST, "": DAY_FIRST, "mixed": DAY_FIRST}
 TIME_FORMATS = ("%H:%M:%S", "%H:%M", "%I:%M %p")
 STAMP_FORMATS = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d")
 # Fusion has no boolean: HDL ships Y/N, so that is what is stored and sent.
@@ -75,8 +87,40 @@ def _plural(count: int, word: str) -> str:
     return f"{count} {word}{'' if count == 1 else 's'}"
 
 
-def format_value(value: Any, data_type: str) -> tuple[str, bool]:
-    """The value as HDL text, and whether it was readable for its type."""
+def date_order(values: Iterable[Any]) -> str:
+    """Which of a column's first two numbers is the month, read off the column.
+
+    One value can settle it for all of them: 11/23/1987 has no 23rd month, so
+    that column is month first and 1/6/1969 in it is the 6th of January. This
+    is how a column of US dates is read correctly without anyone being asked,
+    and how a column of European ones keeps being read as it always was.
+
+    Returns "day", "month", "" when nothing in the column says, or "mixed"
+    when values disagree - which is a column holding two conventions at once,
+    and a thing to be told about rather than guessed through.
+    """
+    day = month = False
+    for value in values:
+        if isinstance(value, datetime | date):
+            continue  # a real date carries no ambiguity to resolve
+        found = NUMERIC_DATE.match(str(value if value is not None else ""))
+        if not found:
+            continue
+        first, second = int(found.group(1)), int(found.group(2))
+        day = day or first > 12
+        month = month or second > 12
+    if day and month:
+        return "mixed"
+    return "day" if day else "month" if month else ""
+
+
+def format_value(value: Any, data_type: str, order: str = "") -> tuple[str, bool]:
+    """The value as HDL text, and whether it was readable for its type.
+
+    `order` is what the column's own values said about day-first or
+    month-first (`date_order`); it only matters for a date written as two
+    numbers and a year.
+    """
     if value is None:
         return "", True
     if data_type == "DATE":
@@ -87,7 +131,7 @@ def format_value(value: Any, data_type: str) -> tuple[str, bool]:
         text = str(value).strip()
         if not text:
             return "", True
-        for fmt in DATE_FORMATS:
+        for fmt in (*DATE_FORMATS, *ORDERS.get(order, DAY_FIRST)):
             try:
                 return datetime.strptime(text, fmt).date().isoformat(), True
             except ValueError:
@@ -177,6 +221,42 @@ def fill_template(template: str, row: dict[str, str], index: int, component: str
     return TOKEN.sub(swap, template)
 
 
+def _date_orders(
+    column: dict[str, int],
+    types: dict[str, str],
+    sheet: SheetData,
+    maps: dict[tuple[str, str], str],
+    names: dict[str, str],
+) -> dict[str, str]:
+    """Each date column's order, with the sheet standing in for a column whose
+    own values settle nothing.
+
+    A sheet is written by one person to one convention, so a column of
+    01/02/2024 and 03/04/2024 is read the way the rest of the file is rather
+    than by a coin toss. A column that contradicts itself keeps saying so and
+    is not covered up by the others.
+    """
+
+    def values(header: str) -> list[Any]:
+        position = column[header]
+        out: list[Any] = []
+        for raw in sheet.rows:
+            value = raw[position] if position < len(raw) else None
+            # What the pod maps the value to is what gets read, so that is
+            # what the order has to be taken from.
+            mapped = maps.get((names.get(header, header), _trimmed(value)))
+            out.append(mapped if mapped is not None else value)
+        return out
+
+    dates = [h for h in column if types.get(h) == "DATE"]
+    own = {header: date_order(values(header)) for header in dates}
+    whole = date_order([v for header in dates for v in values(header)])
+    return {
+        header: order if order else (whole if whole != "mixed" else "")
+        for header, order in own.items()
+    }
+
+
 def transform(
     component: str,
     attributes: list[Attr],
@@ -215,10 +295,21 @@ def transform(
     unreadable: dict[str, int] = {}
     blank_required: dict[str, int] = {}
     rows: list[list[str]] = []
+    types = {normalize(a.name): a.data_type for a in attributes}
+    # Which way round each date column is written, settled before a single
+    # value is read, because one row cannot tell and the column can.
+    orders = _date_orders(column, types, sheet, maps, names)
+    for header, order in orders.items():
+        if order == "mixed":
+            notes.append(
+                f"{names.get(header, header)} holds dates written both ways round; "
+                "the ones that are not day first could not be read."
+            )
+        elif order == "month":
+            notes.append(f"Dates in {names.get(header, header)} were read month first.")
     for index, raw in enumerate(sheet.rows, start=1):
         # Every value in the row by normalised header, formatted for its type.
         by_name: dict[str, str] = {}
-        types = {normalize(a.name): a.data_type for a in attributes}
         for header, position in column.items():
             value = raw[position] if position < len(raw) else None
             # What the pod says this value should have been. A value the file
@@ -227,7 +318,7 @@ def transform(
             # destroy data.
             mapped = maps.get((names.get(header, header), _trimmed(value)))
             source = mapped if mapped is not None else value
-            text, ok = format_value(source, types.get(header, "VARCHAR"))
+            text, ok = format_value(source, types.get(header, "VARCHAR"), orders.get(header, ""))
             if not ok:
                 unreadable[header] = unreadable.get(header, 0) + 1
             by_name[header] = text

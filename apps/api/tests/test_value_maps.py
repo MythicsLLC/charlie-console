@@ -21,18 +21,23 @@ def sheet(rows: list[list[Any]]) -> SheetData:
 # ----------------------------------------------------------------- the lookup
 def test_a_mapped_date_is_then_read_as_a_date() -> None:
     """The case the step reports as unreadable, and why mapping has to come
-    first. A month-first date is not one of DATE_FORMATS - read as day 01 of
-    month 15 it is no date at all - so it survives the step unchanged and is
-    counted. Mapped to the date it means, the formatting that follows reads
-    it, which it cannot do if the mapping comes after.
+    first.
+
+    A two-digit year is no date to any format here, so it survives the step
+    unchanged and is counted. Mapped to the date it means, the formatting that
+    follows reads it - which it cannot do if the mapping comes after.
+
+    This case used to be `01/15/2024`, which a0026 reads for itself now: a
+    column whose dates are month first is worked out from the column rather
+    than having to be mapped value by value (`tests/test_date_order.py`).
     """
-    rows = [["1001", "01/15/2024", "HIRE_OLD"]]
+    rows = [["1001", "15-JAN-24", "HIRE_OLD"]]
     plain = transform.transform("Worker", ATTRS, sheet(rows), [])
-    assert plain.rows[0][1] == "01/15/2024"
+    assert plain.rows[0][1] == "15-JAN-24"
     assert any("could not be read as a date" in n for n in plain.notes)
 
     mapped = transform.transform(
-        "Worker", ATTRS, sheet(rows), [], {("StartDate", "01/15/2024"): "2024-01-15"}
+        "Worker", ATTRS, sheet(rows), [], {("StartDate", "15-JAN-24"): "2024-01-15"}
     )
     assert mapped.rows[0][1] == "2024-01-15"
     assert not any("could not be read as a date" in n for n in mapped.notes)
