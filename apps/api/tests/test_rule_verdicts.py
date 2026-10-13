@@ -201,6 +201,35 @@ def test_an_error_still_stops_the_component(login: Callable[[str], Api], ctx: Ct
 
 
 # ----------------------------------------------------------- out of the .dat
+def test_an_error_rule_keeps_its_records_out_of_the_file_too(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """A rule whose records must not load is usually an error, and an error
+    fails its own run.
+
+    Exclusion used to wait for a run that passed, so such a rule never
+    excluded anything - the one thing it exists to do - and the analyst read a
+    .dat preview holding the records their rule had just rejected.
+    """
+    admin, analyst = login("admin"), login("user")
+    rule_id = library_rule(admin, ctx, include_in_dat=False)  # an error, by default
+    transformed(analyst, ctx, ROWS)
+
+    run = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate").json()
+    assert run["status"] == "Failed"  # it is an error, so the component is not validated
+    assert check_of(run, rule_id)["excluded"] == 1
+    journey = analyst.get(f"{ctx.base}/journey").json()
+    assert state_of(journey, ctx.person)["validatedAt"] is None
+
+    # The rejected record is out of the file all the same: what the rule said
+    # about these rows does not depend on what the rest of the run said.
+    records = dat_records(analyst, ctx)
+    assert len(records) == 2
+    assert not any("100025" in line for line in records)
+    preview = analyst.get(f"{ctx.base}/components/{ctx.person}/dat").json()
+    assert preview["totalRecords"] == 2 and preview["excluded"] == 1
+
+
 def test_the_records_a_rule_rejects_are_left_out_of_the_file(
     login: Callable[[str], Api], ctx: Ctx
 ) -> None:

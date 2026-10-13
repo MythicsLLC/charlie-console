@@ -46,15 +46,19 @@ def excluded_lines(db: Session, workspace_id: int, component_id: int) -> set[int
     not from the library as it stands now: a rule edited since then did not
     judge these rows.
 
-    Only a standing verdict counts. `validated_at` is set by a Validate run
-    that passed and cleared by one that did not, and by a re-transform
-    (`charlie.routers.journey._clear_transform`), so while it is set the
-    latest Validate run is the run that set it. Without that check a run from
-    before a re-upload would go on excluding its line numbers, which the new
-    rows have too and which nothing has judged.
+    What counts is whether the run judged *these* rows, not whether it liked
+    them. A line number means nothing against a different set of rows, so a
+    run from before the rows were transformed again is ignored - the new rows
+    have those line numbers too, and nothing has looked at them.
+
+    Whether the run passed is a different question and not this one. A rule
+    whose records must not load is usually an error, and an error fails its
+    own run: tying this to a passing run meant such a rule never excluded
+    anything, which is the one thing it exists to do.
     """
     progress = db.get(ComponentProgress, (workspace_id, component_id))
-    if progress is None or progress.validated_at is None:
+    transformed = aware(progress.transformed_at if progress else None)
+    if transformed is None:
         return set()
     run = db.scalar(
         select(Run)
@@ -66,7 +70,8 @@ def excluded_lines(db: Session, workspace_id: int, component_id: int) -> set[int
         .order_by(Run.started_at.desc(), Run.id.desc())
         .limit(1)
     )
-    if run is None:
+    finished = aware(run.finished_at) if run else None
+    if run is None or finished is None or finished < transformed:
         return set()
     return {
         int(line)
