@@ -165,9 +165,18 @@ export function BoScreen({
             )
           }
           actions={
-            <Button onClick={onUpload} variant={book ? 'default' : 'primary'}>
-              {book ? 'Upload again' : 'Upload Customer Data'}
-            </Button>
+            <>
+              <Button onClick={onUpload} variant={book ? 'default' : 'primary'}>
+                {book ? 'Upload again' : 'Upload Customer Data'}
+              </Button>
+              {/* The same workbook back the other way: a tab per component,
+                  holding the records their validations flagged and why. */}
+              {book && (
+                <a className="btn" href={downloadUrl(workspaceId, `/business-objects/${bo.id}/failures`)}>
+                  Failed records
+                </a>
+              )}
+            </>
           }
         />
         <Card

@@ -1,5 +1,5 @@
 """Which way round a column's dates are written, and the rule that depends
-on the answer (a0026).
+on the answer.
 
 A customer's workbook carries dates in whatever its author used, and two
 numbers before a year do not say which is the month. Until now anything that

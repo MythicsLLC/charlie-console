@@ -61,8 +61,14 @@ class Check:
     include_in_dat: bool = True
     # One rendered reason per row of `sample`, in the same order.
     reasons: list[str] = field(default_factory=list)
-    # Every line this check flagged, when its records are kept out of the
-    # .dat. The whole set, not the sample: the file is built from it.
+    # The rule's reason template, which the failed records workbook renders
+    # against every flagged record rather than against the sample.
+    reason: str = ""
+    # Every line this check flagged, whatever its severity: what that
+    # workbook is built from.
+    flagged: list[int] = field(default_factory=list)
+    # Those of them the .dat leaves out, which is all of them when the rule
+    # says its records must not load and none of them when it does not.
     excluded: list[int] = field(default_factory=list)
 
 
@@ -157,9 +163,10 @@ def execute(
     queries: dict[str, str] = {}
     pending: dict[str, Check] = {}
 
-    # The checks whose every flagged line the run needs, because their
-    # records are kept out of the .dat and the file is built from what is
-    # left. The rest are sampled, as they always were.
+    # Every check's flagged lines are wanted, not a sample of them: the .dat
+    # is built from what some of them say, and the failed records workbook
+    # from all of them. It costs a second pass over the checks that flagged
+    # something, and nothing at all over a clean run.
     want_lines: set[str] = set()
 
     def queue(check: Check, sql: str) -> None:
@@ -168,8 +175,7 @@ def execute(
         queries[key] = sql
         pending[key] = check
         checks.append(check)
-        if not check.include_in_dat:
-            want_lines.add(key)
+        want_lines.add(key)
 
     if built_in:
         attached_kinds = {r.kind for r in rules if r.kind}
@@ -239,7 +245,9 @@ def execute(
                 CheckStatus.warned if check.severity is RuleSeverity.warning else CheckStatus.failed
             )
             check.message = f"{_plural(result.total, 'record')} flagged."
+            check.flagged = result.lines
             if check.rule_id is not None and (template := wording.get(check.rule_id)):
+                check.reason = template
                 check.reasons = [
                     reason_text.render(template, check.columns, row, schema.staging)
                     for row in check.sample
@@ -268,6 +276,7 @@ def _exclusion(check: Check, result: sandbox.Outcome) -> None:
             f"{sandbox.LINE}. Add it to the SELECT."
         )
         check.columns, check.sample, check.reasons = [], [], []
+        check.flagged = []
         return
     if result.lines_capped:
         check.status = CheckStatus.error

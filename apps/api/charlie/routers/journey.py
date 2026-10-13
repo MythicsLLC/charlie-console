@@ -52,6 +52,7 @@ from charlie.services import (
     audit,
     customer_data,
     dat_files,
+    failures,
     files,
     pod_attributes,
     registry,
@@ -741,6 +742,52 @@ def dat_preview(workspace_id: int, component_id: int, db: Db, user: StaffUser) -
         excluded=excluded,
         file_name=f"{component.name}.dat",
     )
+
+
+def _failure_sheet(
+    db: Session, workspace: Workspace, component: CatalogComponent
+) -> failures.Sheet:
+    """One component's flagged records, with the schema its reasons name."""
+    attrs = [a for a in effective_attributes(db, workspace.id, component.id) if a.included]
+    table = rule_schema.staging_table(
+        component.name,
+        [rule_schema.AttrShape(a.name, a.data_type, a.required, a.key) for a in attrs],
+    )
+    return failures.sheet_for(db, workspace.id, component, table)
+
+
+@router.get("/components/{component_id}/failures")
+def component_failures(workspace_id: int, component_id: int, db: Db, user: StaffUser) -> Response:
+    """The records this component's last validation flagged, as a workbook.
+
+    The record as the customer sent it, with the rule and the reason appended
+    to it, which is the thing an analyst sends back for fixing.
+    """
+    workspace = require_workspace(db, user, workspace_id)
+    component = _component(db, workspace, component_id)
+    sheet = _failure_sheet(db, workspace, component)
+    return _download(failures.book([sheet]), f"{component.name}_failed_records.xlsx", XLSX)
+
+
+@router.get("/business-objects/{bo_id}/failures")
+def business_object_failures(workspace_id: int, bo_id: int, db: Db, user: StaffUser) -> Response:
+    """Every component of the business object, a tab each.
+
+    The same tabs in the same order as the Customer Data workbook, so the file
+    that goes back is laid out like the file that came in - including the
+    components that flagged nothing, which say so rather than being missing
+    and leaving someone to wonder whether they ran.
+    """
+    workspace = require_workspace(db, user, workspace_id)
+    in_workspace = {c.component_id for c in workspace.components}
+    bo = db.get(CatalogBusinessObject, bo_id)
+    components = [c for c in (bo.components if bo else []) if c.id in in_workspace]
+    if bo is None or not components:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "That business object is not in this workspace"
+        )
+    sheets = [_failure_sheet(db, workspace, c) for c in components]
+    return _download(failures.book(sheets), f"{bo.name}_failed_records.xlsx", XLSX)
 
 
 @router.get("/components/{component_id}/dat/download")

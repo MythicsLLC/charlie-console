@@ -1,4 +1,4 @@
-"""Finding the row that holds the attribute names (a0026).
+"""Finding the row that holds the attribute names.
 
 A customer data template opens with a title, a description and a row of
 hints, so the exact attribute names are on row 4. An extract someone pasted

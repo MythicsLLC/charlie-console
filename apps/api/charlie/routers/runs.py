@@ -270,6 +270,8 @@ def _execute(
             severity=c.severity.value,
             include_in_dat=c.include_in_dat,
             reasons=c.reasons,
+            reason=c.reason,
+            flagged=c.flagged,
             excluded=c.excluded,
         )
         for i, c in enumerate(outcome.checks)

@@ -46,7 +46,7 @@ DATE_FORMATS = (
 # is the 3rd of April to half the world and the 4th of March to the other
 # half. The order is read off the whole column instead (`date_order`), and
 # where the column settles nothing, the day comes first - which is what this
-# did for every date before a0026.
+# always did.
 NUMERIC_DATE = re.compile(r"^\s*(\d{1,2})\s*[/.-]\s*(\d{1,2})\s*[/.-]\s*(\d{4})\s*$")
 DAY_FIRST = ("%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y")
 MONTH_FIRST = ("%m/%d/%Y", "%m-%d-%Y", "%m.%d.%Y")

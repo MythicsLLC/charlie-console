@@ -172,11 +172,15 @@ def _outcome(names: list[str], rows: list[tuple[Any, ...]]) -> Outcome:
 
 
 def _flagged(outcome: Outcome, found: list[int]) -> None:
-    """The flagged lines onto the outcome, or the fact that there were too many."""
-    if len(found) > LINES_CAP:
-        outcome.lines_capped = True
-        return
-    outcome.lines = found
+    """The flagged lines onto the outcome, and whether there were more.
+
+    Past the cap the first LINES_CAP are kept rather than thrown away: a
+    workbook of that many failed records is still worth having, and the
+    caller that cannot use a partial set (the .dat, which would otherwise
+    ship records a rule rejected) has `lines_capped` to refuse on.
+    """
+    outcome.lines_capped = len(found) > LINES_CAP
+    outcome.lines = found[:LINES_CAP]
 
 
 def run(

@@ -887,6 +887,13 @@ export function ValidateStep({ blockers, goStep, state, workspaceId, component }
         <Button disabled={busy} onClick={() => start('runRules')}>
           {actions.runRules.isPending ? 'Running…' : 'Run rules'}
         </Button>
+        {/* Every record the last validation flagged, with the reason beside
+            it: the thing that goes back to the customer for fixing. */}
+        {lastValidation && lastValidation.findings > 0 && (
+          <a className="btn btn-sm" href={downloadUrl(workspaceId, `/components/${component.id}/failures`)}>
+            Failed records (.xlsx)
+          </a>
+        )}
         <Button onClick={() => setPastRuns(true)}>Past runs</Button>
       </div>
       <p className="field-hint hint-gap">

@@ -15,7 +15,7 @@ three weeks later.
 
 import re
 
-from charlie.services.rule_schema import Table
+from charlie.services.rule_schema import Column, Table
 
 # `{AttributeName}`. Nothing nests, and a brace left on its own is left alone:
 # a reason is a sentence, not an expression.
@@ -36,24 +36,26 @@ def names(template: str) -> list[str]:
     return out
 
 
-def _index(table: Table) -> dict[str, str]:
-    """Every name a template may use, lowered, to the column that holds it.
+def _column(name: str, table: Table) -> Column | None:
+    """The table's column a template's name refers to.
 
     Both spellings are accepted: `{PersonNumber}`, which is how the attribute
     is written everywhere an analyst sees it, and `{person_number}`, which is
     how the author's own SQL names it.
     """
-    found: dict[str, str] = {}
+    lowered = name.strip().lower()
     for column in table.columns:
-        found[column.name.lower()] = column.name
-        if column.attribute:
-            found[column.attribute.lower()] = column.name
-    return found
+        if column.name.lower() == lowered:
+            return column
+        if column.attribute and column.attribute.lower() == lowered:
+            return column
+    return None
 
 
 def column_for(name: str, table: Table) -> str:
     """The column a template's name refers to, or "" if there is no such thing."""
-    return _index(table).get(name.strip().lower(), "")
+    found = _column(name, table)
+    return found.name if found else ""
 
 
 def unknown(template: str, table: Table) -> list[str]:
@@ -81,9 +83,13 @@ def absent(template: str, table: Table, output: set[str] | None) -> list[str]:
 def render(template: str, columns: list[str], row: list[str], table: Table) -> str:
     """The reason for one flagged record.
 
-    `columns` and `row` are what the rule's SQL returned for it, so a name the
-    query does not select cannot be filled in and renders as `?` - visible,
-    and not mistaken for a value the customer gave.
+    `columns` and `row` are what was read for it, and what that is depends on
+    who is asking: a run has the names the rule's SQL selected, and the failed
+    records workbook has the attributes the staging table holds. Either
+    spelling finds the value, so one template serves both.
+
+    A name neither of them carries cannot be filled in and renders as `?` -
+    visible, and not mistaken for a value the customer gave.
     """
     if not template:
         return ""
@@ -91,9 +97,11 @@ def render(template: str, columns: list[str], row: list[str], table: Table) -> s
 
     def fill(match: re.Match[str]) -> str:
         name = match.group(1).strip()
-        column = column_for(name, table) or name
-        if column.lower() not in values:
-            return UNKNOWN
-        return values[column.lower()] or BLANK
+        found = _column(name, table)
+        wanted = [found.name, found.attribute] if found else [name]
+        for candidate in wanted:
+            if candidate and candidate.lower() in values:
+                return values[candidate.lower()] or BLANK
+        return UNKNOWN
 
     return TOKEN.sub(fill, template)

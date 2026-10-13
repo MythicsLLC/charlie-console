@@ -1,0 +1,168 @@
+"""The records a validation flagged, as a workbook to send back.
+
+A run says how many records failed and shows the first of them. What happens
+next is that someone has to tell the customer which records to fix, and
+reading them off a screen is not that. This builds the file instead: the
+record exactly as the customer sent it, with the reason appended to it.
+
+Two shapes, from the same rows. One component's failures as a single sheet,
+and a whole business object's as one sheet per component - the same tabs, in
+the same order, as the Customer Data workbook they came from, so the file
+that goes back is laid out like the file that came in.
+
+A record that fails two rules is on one line, with both reasons on it. The
+sheet is the customer's data with the verdict appended, so a record appears
+exactly once and whoever is fixing it sees everything wrong with it at once
+rather than meeting the same row again further down.
+"""
+
+import io
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+from openpyxl import Workbook
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from charlie.models import CatalogComponent, CheckStatus, Run, RunKind, RunResult
+from charlie.services import reasons, rule_schema, staging
+
+# Appended after the record's own columns, so what comes first is the sheet
+# the customer sent and what follows is what the console has to say about it.
+TRAILER = ("Line", "Validation type", "Rules", "Reason")
+JOIN = "; "  # between the rules, and between the reasons, of one record
+SHEET = re.compile(r"[\[\]:*?/\\]")
+
+
+@dataclass
+class Failure:
+    """One record, and everything its validation had to say about it."""
+
+    line: int
+    row: list[str]
+    rules: list[str] = field(default_factory=list)
+    reasons: list[str] = field(default_factory=list)
+    # An error among warnings is an error: it is what stops the record
+    # loading, so it is what the line has to say.
+    stopped: bool = False
+
+    @property
+    def severity(self) -> str:
+        return "Error" if self.stopped else "Warning"
+
+    def cells(self) -> list[Any]:
+        # The line as a number: a spreadsheet sorts and filters on it, and as
+        # text it would sort 10 before 2.
+        return [
+            *self.row,
+            self.line,
+            self.severity,
+            JOIN.join(self.rules),
+            JOIN.join(self.reasons),
+        ]
+
+
+@dataclass
+class Sheet:
+    """One component's failures, ready to be written."""
+
+    component: str
+    headers: list[str]
+    failures: list[Failure] = field(default_factory=list)
+    # Checks that flagged records the run could not name - more than the cap,
+    # or SQL that returns no line_number - so the sheet is short and says so
+    # rather than reading as the whole story.
+    partial: list[str] = field(default_factory=list)
+
+    @property
+    def empty(self) -> bool:
+        return not self.failures and not self.partial
+
+
+def latest_run(db: Session, workspace_id: int, component_id: int) -> Run | None:
+    """The Validate run the component stands on, whatever it said."""
+    return db.scalar(
+        select(Run)
+        .where(
+            Run.workspace_id == workspace_id,
+            Run.component_id == component_id,
+            Run.kind == RunKind.validate,
+        )
+        .order_by(Run.started_at.desc(), Run.id.desc())
+        .limit(1)
+    )
+
+
+def _failing(run: Run) -> list[RunResult]:
+    return [
+        result
+        for result in run.results
+        if result.status in (CheckStatus.failed, CheckStatus.warned) and result.findings
+    ]
+
+
+def sheet_for(
+    db: Session, workspace_id: int, component: CatalogComponent, schema: rule_schema.Table
+) -> Sheet:
+    """Every record the component's last validation flagged, once per rule.
+
+    The rows come from the staging table rather than from the run, so what the
+    customer gets back is the record as it stands now, and the reason is
+    rendered against that record rather than against the fifty the run kept.
+    """
+    run = latest_run(db, workspace_id, component.id)
+    if run is None:
+        return Sheet(component.name, [])
+    checks = _failing(run)
+    wanted = {int(line) for check in checks for line in check.flagged or []}
+    headers, rows = staging.rows_at(db, workspace_id, component, wanted)
+    if not headers:
+        return Sheet(component.name, [])
+    by_line = dict(rows)
+
+    sheet = Sheet(component.name, [*headers, *TRAILER])
+    # One entry per record, gathering every check that flagged it: the sheet
+    # is the customer's data with the verdict appended, and a record it holds
+    # twice is a record someone has to reconcile by eye.
+    found: dict[int, Failure] = {}
+    for check in checks:
+        lines = [int(line) for line in check.flagged or []]
+        if len(lines) < check.findings:
+            sheet.partial.append(check.name)
+        for line in lines:
+            row = by_line.get(line)
+            if row is None:
+                continue  # the rows moved under the run; it is stale, not wrong
+            failure = found.setdefault(line, Failure(line=line, row=row))
+            failure.rules.append(check.name)
+            failure.reasons.append(
+                reasons.render(check.reason, headers, row, schema)
+                if check.reason
+                else check.message
+            )
+            failure.stopped = failure.stopped or check.status is not CheckStatus.warned
+    # In file order, so the sheet reads against the one it came from.
+    sheet.failures = [found[line] for line in sorted(found)]
+    return sheet
+
+
+def book(sheets: list[Sheet]) -> bytes:
+    """The workbook: a tab per component, named as the Customer Data one is."""
+    out = Workbook(write_only=True)
+    for sheet in sheets:
+        title = SHEET.sub("_", sheet.component)[:31] or "Sheet1"
+        tab = out.create_sheet(title=title)
+        if sheet.empty:
+            tab.append(["Nothing was flagged for this component."])
+            continue
+        tab.append(sheet.headers)
+        for failure in sheet.failures:
+            tab.append(failure.cells())
+        for name in sheet.partial:
+            tab.append([f"{name} flagged more records than this file can name."])
+    if not out.sheetnames:
+        out.create_sheet(title="Sheet1").append(["Nothing was flagged."])
+    buffer = io.BytesIO()
+    out.save(buffer)
+    return buffer.getvalue()

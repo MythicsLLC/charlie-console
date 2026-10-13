@@ -36,7 +36,7 @@ in-memory database. Only the PostgreSQL path reads in place.
 
 import logging
 import re
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from typing import Any
 
 from sqlalchemy import (
@@ -326,6 +326,29 @@ def read(
     filtering is here rather than in SQL because the set can run to thousands
     of lines, which is no shape for an IN list.
     """
+    left_out = set(skip)
+    headers, rows = _text_rows(db, workspace_id, component, lambda line: line not in left_out)
+    return headers, [row for _, row in rows]
+
+
+def rows_at(
+    db: Session, workspace_id: int, component: CatalogComponent, lines: Collection[int]
+) -> tuple[list[str], list[tuple[int, list[str]]]]:
+    """The staged rows at these line numbers, in file order, each with its
+    line: the records a run flagged, for the workbook that goes back to the
+    customer. A line that is not there any more is simply not returned.
+    """
+    wanted = set(lines)
+    return _text_rows(db, workspace_id, component, lambda line: line in wanted)
+
+
+def _text_rows(
+    db: Session,
+    workspace_id: int,
+    component: CatalogComponent,
+    keep: Callable[[int], bool],
+) -> tuple[list[str], list[tuple[int, list[str]]]]:
+    """Every staged row `keep` wants, as the text the customer's file held."""
     link = _link(db, workspace_id, component.id)
     # What the last write filled, in its order - not every live attribute: a
     # column an attribute no longer loaded left behind holds nothing, and the
@@ -339,23 +362,26 @@ def read(
         return [], []
     found = db.connection().execute(select(table).order_by(table.c.line_number)).mappings().all()
     headers = [row.name for row in rows]
-    left_out = set(skip)
-    out: list[list[str]] = []
+    out: list[tuple[int, list[str]]] = []
     for record in found:
-        if record["line_number"] in left_out:
+        line = int(record["line_number"])
+        if not keep(line):
             continue
         unreadable = record[UNREADABLE] or {}
         out.append(
-            [
-                # The text that would not convert, where there was one: the
-                # column holds NULL for it, and NULL reads back as a clean
-                # empty cell, which is not what the customer's file says.
-                unreadable.get(
-                    row.column_name,
-                    transform.format_value(record[row.column_name], row.data_type)[0],
-                )
-                for row in rows
-            ]
+            (
+                line,
+                [
+                    # The text that would not convert, where there was one:
+                    # the column holds NULL for it, and NULL reads back as a
+                    # clean empty cell, which is not what the file says.
+                    unreadable.get(
+                        row.column_name,
+                        transform.format_value(record[row.column_name], row.data_type)[0],
+                    )
+                    for row in rows
+                ],
+            )
         )
     return headers, out
 

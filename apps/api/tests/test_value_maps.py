@@ -27,7 +27,7 @@ def test_a_mapped_date_is_then_read_as_a_date() -> None:
     unchanged and is counted. Mapped to the date it means, the formatting that
     follows reads it - which it cannot do if the mapping comes after.
 
-    This case used to be `01/15/2024`, which a0026 reads for itself now: a
+    This case used to be `01/15/2024`, which is read for itself now: a
     column whose dates are month first is worked out from the column rather
     than having to be mapped value by value (`tests/test_date_order.py`).
     """

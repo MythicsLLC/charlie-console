@@ -83,9 +83,18 @@ class RunResult(AppBase):
     include_in_dat: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa_true())
     # One rendered reason per row in `sample`, same order.
     reasons: Mapped[list[Any]] = mapped_column(Json, default=list)
-    # Every line_number this check flagged - not a sample - when its records
-    # are kept out of the .dat. Empty otherwise: nothing reads it.
+    # Every line_number this check flagged - not a sample. What the failed
+    # records workbook is built from, so it holds the whole failure and not
+    # the first fifty of it.
+    flagged: Mapped[list[Any]] = mapped_column(Json, default=list)
+    # Those of them kept out of the .dat, which is `flagged` when the rule
+    # says its records must not load and empty when it does not. Kept apart
+    # because the file is built from this one and must never be built from
+    # the other.
     excluded: Mapped[list[Any]] = mapped_column(Json, default=list)
+    # The rule's reason as it stood when it ran, which the workbook renders
+    # against each flagged record. `reasons` above covers the sample only.
+    reason: Mapped[str] = mapped_column(Text, default="", server_default="")
 
 
 class AiModelCategory(enum.StrEnum):

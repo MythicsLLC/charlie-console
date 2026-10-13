@@ -1,0 +1,217 @@
+"""The records a validation flagged, as the workbook that goes back.
+
+What matters is that it holds every flagged record and not the fifty a run
+keeps for the screen, that the record is the one the customer sent, that the
+reason is beside it, and that a whole business object comes back laid out in
+the tabs it arrived in.
+"""
+
+import io
+from collections.abc import Callable
+from typing import Any
+
+from openpyxl import load_workbook
+from sqlalchemy.orm import Session
+
+from charlie.models import CatalogComponent
+from tests.conftest import Api, Ctx, upload, xlsx
+from tests.test_rule_verdicts import MARKED, check_of, library_rule
+
+PERSON_HEADERS = [
+    "Person Number",
+    "Last Name",
+    "First Name",
+    "Effective Start Date",
+    "Legislation Code",
+    "Name Type",
+]
+
+# Three records, two of which the rule below flags.
+ROWS: list[list[Any]] = [
+    PERSON_HEADERS,
+    ["100023", "Whitfield", "Marta", "2024-01-15", "GB", "GLOBAL"],
+    ["100024", "Ndiaye", "Ibrahim", "2024-02-01", "US", "GLOBAL"],
+    MARKED,  # also US
+]
+
+
+def transformed(api: Api, ctx: Ctx, rows: list[list[Any]]) -> None:
+    book = xlsx({"PersonName": rows})
+    path = f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook"
+    assert upload(api, path, book, "worker.xlsx").status_code == 201
+    assert api.send("POST", f"{ctx.base}/components/{ctx.person}/transform").status_code == 200
+
+
+def sheets(data: bytes) -> dict[str, list[list[Any]]]:
+    book = load_workbook(io.BytesIO(data))
+    return {
+        name: [list(row) for row in book[name].iter_rows(values_only=True)]
+        for name in book.sheetnames
+    }
+
+
+def column(tab: list[list[Any]], name: str) -> int:
+    """A column by its heading: the sheet is in staged order, not the order
+    the customer's own spreadsheet happened to use."""
+    return tab[0].index(name)
+
+
+def cell(tab: list[list[Any]], row: list[Any], name: str) -> Any:
+    return row[column(tab, name)]
+
+
+BARE = ["Nothing was flagged for this component."]
+
+
+def flagged_run(login: Callable[[str], Api], ctx: Ctx, **settings: Any) -> int:
+    """A rule that flags the two US records, run over three transformed ones."""
+    admin, analyst = login("admin"), login("user")
+    rule_id = library_rule(admin, ctx, severity="warning", **settings)
+    transformed(analyst, ctx, ROWS)
+    run = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate").json()
+    assert check_of(run, rule_id)["findings"] == 2
+    return rule_id
+
+
+def test_a_components_failed_records_come_back_with_the_reason(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    flagged_run(login, ctx, reason="{legislation_code} is not a legislation we load")
+    analyst = login("user")
+
+    got = analyst.client.get(f"{ctx.base}/components/{ctx.person}/failures")
+    assert got.status_code == 200
+    assert "PersonName_failed_records.xlsx" in got.headers["content-disposition"]
+    tab = sheets(got.content)["PersonName"]
+
+    # The record's own columns first - the attributes, as the staging table
+    # holds them - and what the console has to say about it appended.
+    assert "PersonNumber" in tab[0] and "LegislationCode" in tab[0]
+    assert tab[0][-4:] == ["Line", "Validation type", "Rules", "Reason"]
+    assert len(tab) == 3  # the header and the two flagged records
+
+    first = tab[1]
+    assert cell(tab, first, "PersonNumber") == "100024"
+    assert cell(tab, first, "LegislationCode") == "US"
+    assert cell(tab, first, "Line") == 3  # line 2 of the .dat is the first record
+    assert cell(tab, first, "Validation type") == "Warning"
+    assert cell(tab, first, "Reason") == "US is not a legislation we load"
+
+
+def test_every_flagged_record_is_there_not_the_sample(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
+) -> None:
+    """The run keeps fifty rows for the screen. The workbook is the whole set,
+    which is the difference between a report and a preview."""
+    admin, analyst = login("admin"), login("user")
+    many: list[list[Any]] = [PERSON_HEADERS]
+    for n in range(60):
+        many.append([f"2000{n:02d}", "Okafor", "Chidi", "2024-03-01", "US", "GLOBAL"])
+    rule_id = library_rule(admin, ctx, severity="warning")
+    transformed(analyst, ctx, many)
+    run = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate").json()
+    check = check_of(run, rule_id)
+    assert check["findings"] == 60
+    assert len(check["sample"]) < 60  # capped for the screen
+
+    tab = sheets(analyst.client.get(f"{ctx.base}/components/{ctx.person}/failures").content)
+    assert len(tab["PersonName"]) == 61  # the header and all sixty
+
+
+def test_a_record_failing_two_rules_is_on_one_line(login: Callable[[str], Api], ctx: Ctx) -> None:
+    """The sheet is the customer's data with the verdict appended, so a record
+    appears once and carries everything wrong with it."""
+    admin = login("admin")
+    flagged_run(login, ctx, reason="{legislation_code} is not a legislation we load")
+    second = library_rule(
+        admin,
+        ctx,
+        name="Name type is GLOBAL",
+        sql=("SELECT line_number, name_type\nFROM stg_person_name\nWHERE name_type = 'GLOBAL'"),
+        severity="warning",
+        reason="Name type {name_type} needs review",
+    )
+    admin.send("POST", f"{ctx.base}/components/{ctx.person}/rules", {"ruleIds": [second]})
+    analyst = login("user")
+    analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate")
+
+    tab = sheets(analyst.client.get(f"{ctx.base}/components/{ctx.person}/failures").content)[
+        "PersonName"
+    ]
+    rows = [r for r in tab[1:] if cell(tab, r, "PersonNumber") == "100024"]
+    assert len(rows) == 1
+    both = rows[0]
+    assert "US is not a legislation we load" in cell(tab, both, "Reason")
+    assert "Name type GLOBAL needs review" in cell(tab, both, "Reason")
+    # Both rules named, so the reasons can be told apart.
+    assert "Legislation is US" in cell(tab, both, "Rules")
+    assert "Name type is GLOBAL" in cell(tab, both, "Rules")
+
+
+def test_an_error_among_warnings_is_what_the_line_says(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """The error is what stops the record loading, so it is the verdict."""
+    admin = login("admin")
+    flagged_run(login, ctx, reason="{legislation_code} is not loaded")
+    stopper = library_rule(
+        admin,
+        ctx,
+        name="Name type must not be GLOBAL",
+        sql="SELECT line_number\nFROM stg_person_name\nWHERE name_type = 'GLOBAL'",
+    )
+    admin.send("POST", f"{ctx.base}/components/{ctx.person}/rules", {"ruleIds": [stopper]})
+    analyst = login("user")
+    analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate")
+
+    tab = sheets(analyst.client.get(f"{ctx.base}/components/{ctx.person}/failures").content)[
+        "PersonName"
+    ]
+    flagged = [r for r in tab[1:] if cell(tab, r, "PersonNumber") == "100024"]
+    assert len(flagged) == 1
+    assert cell(tab, flagged[0], "Validation type") == "Error"
+
+
+def test_the_whole_business_object_comes_back_in_its_tabs(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
+) -> None:
+    """The same tabs as the Customer Data workbook it came from, including the
+    components that flagged nothing - a missing tab reads as a component that
+    was never run."""
+    flagged_run(login, ctx, reason="{legislation_code} is not loaded")
+    analyst = login("user")
+
+    got = analyst.client.get(f"{ctx.base}/business-objects/{ctx.worker['id']}/failures")
+    assert got.status_code == 200
+    assert "Worker_failed_records.xlsx" in got.headers["content-disposition"]
+    book = sheets(got.content)
+
+    component = app_db.get(CatalogComponent, ctx.person)
+    assert component is not None
+    assert "PersonName" in book
+    assert len(book["PersonName"]) == 3
+    # Every other component of the object is a tab too, and says why it is bare.
+    others = [name for name in book if name != "PersonName"]
+    assert others
+    for name in others:
+        assert book[name] == [BARE]
+
+
+def test_a_component_that_was_never_validated_says_so(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    analyst = login("user")
+    transformed(analyst, ctx, ROWS)
+    tab = sheets(analyst.client.get(f"{ctx.base}/components/{ctx.person}/failures").content)
+    assert tab["PersonName"] == [BARE]
+
+
+def test_an_outsider_cannot_take_the_records(login: Callable[[str], Api], ctx: Ctx) -> None:
+    """They are customer data: the same door as everything else in the
+    workspace."""
+    outsider = login("Priya")
+    assert outsider.client.get(f"{ctx.base}/components/{ctx.person}/failures").status_code == 404
+    assert (
+        outsider.client.get(f"{ctx.base}/business-objects/{ctx.worker['id']}/failures").status_code
+        == 404
+    )
