@@ -206,6 +206,32 @@ def test_the_whole_business_object_comes_back_in_its_tabs(
         assert book[name] == [BARE]
 
 
+def test_a_component_left_out_of_the_load_has_no_tab(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
+) -> None:
+    """A business object can leave a component out of this load. An empty tab
+    would read as a component that was checked and found clean."""
+    flagged_run(login, ctx, reason="{legislation_code} is not loaded")
+    analyst = login("user")
+    # Every component of Worker this workspace loads except PersonName, which
+    # is the one with flagged records.
+    staged = {c["componentId"] for c in analyst.get(f"{ctx.base}/journey").json()["components"]}
+    others = [
+        c["id"] for c in ctx.worker["components"] if c["id"] in staged and c["id"] != ctx.person
+    ]
+    put = analyst.send(
+        "PUT",
+        f"{ctx.base}/business-objects/{ctx.worker['id']}/components",
+        {"componentIds": others},
+    )
+    assert put.status_code == 200, put.text
+
+    book = sheets(
+        analyst.client.get(f"{ctx.base}/business-objects/{ctx.worker['id']}/failures").content
+    )
+    assert "PersonName" not in book
+
+
 def test_a_component_that_was_never_validated_says_so(
     login: Callable[[str], Api], ctx: Ctx
 ) -> None:

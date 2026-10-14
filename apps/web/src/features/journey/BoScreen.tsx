@@ -1,12 +1,25 @@
 /* The business-object screen (§B4): clicking a business object in the tree
  * opens this in place of a component's steps. Three cards — Upload Customer
- * Data, Create DAT file, Push to cloud — then the components with progress. */
+ * Data, Create DAT file, Push to cloud — then the components with progress.
+ *
+ * Which components take part is a choice made here: a component the customer
+ * has nothing for yet, or one being handled separately, is left out of the
+ * .dat and the error report without being taken out of the workspace, so it
+ * keeps its rows, its runs and its rules. The choice sits on the card for
+ * the file it decides. */
 
-import { Button, cx, EmptyNote, Panel, PanelHeader, Pill, StatePill } from '@charlie/ui';
+import { Button, Checkbox, cx, EmptyNote, Modal, Panel, PanelHeader, Pill, StatePill, Tag } from '@charlie/ui';
 import { useState, type ReactNode } from 'react';
 
 import type { BusinessObject, Component, Module, Pod } from '../../api/core';
-import { downloadUrl, useGenerateDat, useLatestDat, type DatFile, type Journey } from '../../api/journey';
+import {
+  downloadUrl,
+  useGenerateDat,
+  useJourneyActions,
+  useLatestDat,
+  type DatFile,
+  type Journey,
+} from '../../api/journey';
 import { cssVar, widthPct } from '../../lib/css';
 import { plural, relTime } from '../../lib/format';
 import { quietly, useRun } from '../../lib/useRun';
@@ -51,13 +64,115 @@ function Card({
   );
 }
 
-/** Why Generate HDL can't run yet, or undefined when it can. */
+/** Whether a component takes part in its business object's output. Unsaid is
+ *  in: a component is in the workspace to be loaded, and only somebody saying
+ *  otherwise changes that. */
+const inFile = (journey: Journey | undefined, c: Component): boolean => stateOf(journey, c.id)?.included !== false;
+
+/** Why Generate HDL can't run yet, or undefined when it can. Only what is in
+ *  the file is asked about: a component left out is not waiting on anybody. */
 function generateBlocked(bo: BusinessObject, components: Component[], journey: Journey | undefined) {
   const ok = (c: Component) => !!stateOf(journey, c.id)?.validatedAt;
-  const missing = components.filter((c) => c.mandatory && !ok(c)).map((c) => c.name);
+  const included = components.filter((c) => inFile(journey, c));
+  if (!included.length) return `No component of ${bo.name} is in this file. Choose at least one.`;
+  const missing = included.filter((c) => c.mandatory && !ok(c)).map((c) => c.name);
   if (missing.length) return `Validate the mandatory components first: ${missing.join(', ')}`;
-  if (!components.some(ok)) return `Validate a component of ${bo.name} first`;
+  if (!included.some(ok)) return `Validate a component of ${bo.name} first`;
   return undefined;
+}
+
+/** Which of a business object's components take part in this load: their rows
+ *  in the .dat, their flagged records in the error report. One left out keeps
+ *  everything it has, which is what makes this different from taking it out
+ *  of the workspace. */
+function ChooseComponents({
+  workspaceId,
+  bo,
+  components,
+  journey,
+  onClose,
+}: {
+  workspaceId: number;
+  bo: BusinessObject;
+  components: Component[];
+  journey: Journey | undefined;
+  onClose: () => void;
+}) {
+  const actions = useJourneyActions(workspaceId);
+  const run = useRun();
+  const [chosen, setChosen] = useState<number[]>(() => components.filter((c) => inFile(journey, c)).map((c) => c.id));
+  const out = components.length - chosen.length;
+  return (
+    <Modal
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={`Components in ${bo.name}`}
+      foot={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button
+            variant="primary"
+            disabled={actions.include.isPending}
+            onClick={() =>
+              quietly(
+                run(
+                  () => actions.include.mutateAsync({ boId: bo.id, componentIds: chosen }),
+                  out
+                    ? `${plural(chosen.length, 'component')} in ${bo.name}, ${out} left out`
+                    : `Every component of ${bo.name} is in`,
+                ).then(onClose),
+              )
+            }
+          >
+            {actions.include.isPending ? 'Saving…' : 'Save'}
+          </Button>
+        </>
+      }
+    >
+      <p className="pick-intro">
+        The ones that go into <span className="mono">{bo.name.replace(/\s+/g, '')}.dat</span> and into the error report.
+        A component left out keeps its rows, its runs and its rules — it takes no part in this load, so the file does
+        not wait for it to be validated either.
+      </p>
+      <div className="row-list picker-list">
+        {treeOrder(components).map(({ component }) => {
+          const state = stateOf(journey, component.id);
+          return (
+            <label className="row-item" key={component.id}>
+              <div className="row-main">
+                <Checkbox
+                  checked={chosen.includes(component.id)}
+                  onChange={() =>
+                    setChosen(
+                      chosen.includes(component.id)
+                        ? chosen.filter((id) => id !== component.id)
+                        : [...chosen, component.id],
+                    )
+                  }
+                />
+                <div>
+                  <div className="row-title">
+                    {component.name}
+                    {component.mandatory && <Tag>mandatory</Tag>}
+                  </div>
+                  <div className="row-meta">
+                    {state?.validatedAt
+                      ? `Validated ${relTime(state.validatedAt)}`
+                      : state?.transformedAt
+                        ? `${plural(state.transformedRows, 'row')} staged, not validated yet`
+                        : 'Nothing staged yet'}
+                  </div>
+                </div>
+              </div>
+            </label>
+          );
+        })}
+      </div>
+      {!chosen.length && (
+        <p className="field-hint">Nothing is in the file. There has to be one component for there to be a .dat.</p>
+      )}
+    </Modal>
+  );
 }
 
 function DatStatus({ dat }: { dat: DatFile }) {
@@ -110,6 +225,9 @@ export function BoScreen({
   const book = workbookOf(journey, bo.id);
   const matched = components.filter((c) => stateOf(journey, c.id)?.sheet).length;
   const validated = components.filter((c) => stateOf(journey, c.id)?.validatedAt).length;
+  const included = components.filter((c) => inFile(journey, c));
+  const readyForFile = included.filter((c) => stateOf(journey, c.id)?.validatedAt).length;
+  const [choosing, setChoosing] = useState(false);
   const mandatory = components.filter((c) => c.mandatory);
   const mandatoryDone = mandatory.filter((c) => stateOf(journey, c.id)?.validatedAt).length;
   const file = `${bo.name.replace(/\s+/g, '')}.dat`;
@@ -210,28 +328,35 @@ export function BoScreen({
             ) : (
               <>
                 <span className="bo-meter">
-                  <i style={widthPct(validated, components.length)} />
+                  <i style={widthPct(readyForFile, included.length)} />
                 </span>
-                {validated} of {plural(components.length, 'component')} validated
+                {readyForFile} of {plural(included.length, 'component')} validated
+                {included.length < components.length &&
+                  ` \u00b7 ${components.length - included.length} left out of this file`}
               </>
             )
           }
           actions={
-            <Button
-              variant="primary"
-              blockedReason={blocked}
-              disabled={generate.isPending}
-              onClick={() =>
-                quietly(
-                  run(
-                    () => generate.mutateAsync(),
-                    (d) => `Generated ${d.fileName}`,
-                  ),
-                )
-              }
-            >
-              {generate.isPending ? 'Generating…' : dat ? 'Generate again' : 'Generate HDL'}
-            </Button>
+            <>
+              <Button
+                variant="primary"
+                blockedReason={blocked}
+                disabled={generate.isPending}
+                onClick={() =>
+                  quietly(
+                    run(
+                      () => generate.mutateAsync(),
+                      (d) => `Generated ${d.fileName}`,
+                    ),
+                  )
+                }
+              >
+                {generate.isPending ? 'Generating…' : dat ? 'Generate again' : 'Generate HDL'}
+              </Button>
+              {/* On this card because it is a decision about this file and
+                  this load, and not about the catalog. */}
+              <Button onClick={() => setChoosing(true)}>Choose components</Button>
+            </>
           }
         />
         <Card
@@ -258,6 +383,16 @@ export function BoScreen({
 
       {pushing && (
         <PushDialog workspaceId={workspaceId} bo={bo} pod={pod} dat={dat} onClose={() => setPushing(false)} />
+      )}
+
+      {choosing && (
+        <ChooseComponents
+          workspaceId={workspaceId}
+          bo={bo}
+          components={components}
+          journey={journey}
+          onClose={() => setChoosing(false)}
+        />
       )}
 
       <Panel className="bo-comps">
@@ -294,7 +429,9 @@ export function BoScreen({
                       {done} of {total} steps
                     </span>
                   </span>
-                  {ok ? (
+                  {!inFile(journey, component) ? (
+                    <Pill>Not in this file</Pill>
+                  ) : ok ? (
                     <Pill tone="success" dot>
                       Validated
                     </Pill>

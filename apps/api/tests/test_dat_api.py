@@ -210,6 +210,94 @@ def test_the_records_a_rule_rejects_are_not_in_the_file(
     assert "100023" in download.text and "100024" not in download.text
 
 
+def chosen(api: Api, space: Space) -> list[int]:
+    """The components of Worker this workspace includes in its output."""
+    journey = api.get(f"{space.base}/journey").json()
+    return [c["componentId"] for c in journey["components"] if c["included"]]
+
+
+def test_a_business_object_chooses_which_components_go_into_its_file(
+    login: Callable[[str], Api], space: Space
+) -> None:
+    """A component the customer has nothing for yet should not have to be
+    removed from the workspace, which would throw its work away."""
+    analyst = login("user")
+    validated(analyst, space)
+    assert sorted(chosen(analyst, space)) == sorted([space.person, space.assignment])
+
+    # Assignment out, PersonName in.
+    put = analyst.send(
+        "PUT",
+        f"{space.base}/business-objects/{space.worker}/components",
+        {"componentIds": [space.person]},
+    )
+    assert put.status_code == 200, put.text
+    assert chosen(analyst, space) == [space.person]
+
+    dat = analyst.send("POST", space.dat)
+    assert dat.status_code == 201, dat.text
+    assert [c["name"] for c in dat.json()["components"]] == ["PersonName"]
+    # Recorded as left out, not as unvalidated: it was not waiting on anyone.
+    assert dat.json()["skipped"] == [
+        {"id": space.assignment, "name": "Assignment", "reason": "left out of this file"}
+    ]
+
+
+def test_a_component_left_out_is_not_asked_to_be_validated(
+    login: Callable[[str], Api], space: Space, app_db: Session
+) -> None:
+    """It is not in the file, so whether it has been validated is not a
+    question the file has to wait on."""
+    analyst = login("user")
+    validated(analyst, space)
+    assignment = app_db.get(CatalogComponent, space.assignment)
+    assert assignment is not None
+    assignment.mandatory = True
+    app_db.commit()
+    assert analyst.send("POST", space.dat).status_code == 409  # waiting on Assignment
+
+    analyst.send(
+        "PUT",
+        f"{space.base}/business-objects/{space.worker}/components",
+        {"componentIds": [space.person]},
+    )
+    assert analyst.send("POST", space.dat).status_code == 201
+
+
+def test_a_file_with_nothing_in_it_is_refused(login: Callable[[str], Api], space: Space) -> None:
+    analyst = login("user")
+    validated(analyst, space)
+    analyst.send(
+        "PUT", f"{space.base}/business-objects/{space.worker}/components", {"componentIds": []}
+    )
+    refused = analyst.send("POST", space.dat)
+    assert refused.status_code == 409
+    assert "Choose at least one" in refused.json()["detail"]
+
+
+def test_a_component_of_another_business_object_cannot_be_chosen_here(
+    login: Callable[[str], Api], space: Space
+) -> None:
+    analyst = login("user")
+    refused = analyst.send(
+        "PUT",
+        f"{space.base}/business-objects/{space.worker}/components",
+        {"componentIds": [space.person, 99_999]},
+    )
+    assert refused.status_code == 400
+    assert "not in Worker" in refused.json()["detail"]
+
+
+def test_only_members_choose_what_goes_in(login: Callable[[str], Api], space: Space) -> None:
+    outsider = login("Priya")
+    sent = outsider.send(
+        "PUT",
+        f"{space.base}/business-objects/{space.worker}/components",
+        {"componentIds": [space.person]},
+    )
+    assert sent.status_code == 404
+
+
 def test_only_members_see_or_make_files(login: Callable[[str], Api], space: Space) -> None:
     validated(login("user"), space)
     outsider = login("john.doe")

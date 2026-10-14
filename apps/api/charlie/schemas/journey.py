@@ -31,8 +31,16 @@ class SourceKey(ApiModel):
     value: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 
 
+class IncludedIn(ApiModel):
+    """The components of one business object that take part in its output."""
+
+    component_ids: list[int] = Field(default_factory=list)
+
+
 class ComponentState(ApiModel):
     component_id: int
+    # Whether it goes into the business object's .dat and error report.
+    included: bool = True
     sheet: SheetOut | None
     attributes_reviewed_by: str
     attributes_reviewed_at: datetime | None

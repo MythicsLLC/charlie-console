@@ -29,6 +29,8 @@ export interface SourceKey {
 
 export interface ComponentState {
   componentId: number;
+  /** Whether it goes into its business object's .dat and error report. */
+  included: boolean;
   sheet: Sheet | null;
   attributesReviewedBy: string;
   attributesReviewedAt: string | null;
@@ -243,6 +245,16 @@ export function useJourneyActions(ws: number) {
         sourceKeys?: SourceKey[];
       }) => api<Journey>(`${base(ws)}/components/${componentId}/progress`, { method: 'PATCH', body }),
       onSuccess: (_d, v) => refresh(journeyKeys.dat(ws, v.componentId)),
+    }),
+    // Which of a business object's components take part in its output. One
+    // call for the whole business object, holding the ones that are in.
+    include: useMutation({
+      mutationFn: ({ boId, componentIds }: { boId: number; componentIds: number[] }) =>
+        api<Journey>(`${base(ws)}/business-objects/${boId}/components`, {
+          method: 'PUT',
+          body: { componentIds },
+        }),
+      onSuccess: () => refresh(['dat', ws]),
     }),
     transform: useMutation({
       mutationFn: (componentId: number) =>

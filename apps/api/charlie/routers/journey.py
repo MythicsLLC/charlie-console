@@ -37,6 +37,7 @@ from charlie.schemas.journey import (
     AttributePatch,
     ComponentState,
     DatPreview,
+    IncludedIn,
     JourneyOut,
     LookupValue,
     LookupValuesOut,
@@ -253,6 +254,7 @@ def journey(workspace_id: int, db: Db, user: StaffUser) -> JourneyOut:
         )
     }
     active = _active_rules(db, workspace.id)
+    chosen = {c.component_id: c for c in workspace.components}
     states: list[ComponentState] = []
     for cid in sorted(component_ids):
         component = components[cid]
@@ -260,6 +262,7 @@ def journey(workspace_id: int, db: Db, user: StaffUser) -> JourneyOut:
         states.append(
             ComponentState(
                 component_id=cid,
+                included=chosen[cid].included,
                 sheet=_sheet_for(books.get(component.business_object_id), component),
                 attributes_reviewed_by=p.attributes_reviewed_by if p else "",
                 attributes_reviewed_at=p.attributes_reviewed_at if p else None,
@@ -804,15 +807,62 @@ def business_object_failures(workspace_id: int, bo_id: int, db: Db, user: StaffU
     and leaving someone to wonder whether they ran.
     """
     workspace = require_workspace(db, user, workspace_id)
-    in_workspace = {c.component_id for c in workspace.components}
+    chosen = {c.component_id: c for c in workspace.components}
     bo = db.get(CatalogBusinessObject, bo_id)
-    components = [c for c in (bo.components if bo else []) if c.id in in_workspace]
+    components = [c for c in (bo.components if bo else []) if c.id in chosen]
     if bo is None or not components:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND, "That business object is not in this workspace"
         )
-    sheets = [_failure_sheet(db, workspace, c) for c in components]
+    # Only the ones taking part in this load. A component left out has no tab:
+    # an empty tab reads as a component that was checked and found clean.
+    sheets = [_failure_sheet(db, workspace, c) for c in components if chosen[c.id].included]
     return _download(failures.book(sheets), f"{bo.name}_failed_records.xlsx", XLSX)
+
+
+@router.put("/business-objects/{bo_id}/components")
+def set_included(
+    workspace_id: int, bo_id: int, body: IncludedIn, db: Db, user: StaffUser, request: Request
+) -> JourneyOut:
+    """Which of this business object's components take part in its output.
+
+    One call for the whole business object, holding the components that are
+    in: anything of its own that is not named is out. A component left out
+    keeps everything it has - its rows, its runs, its rules - and simply does
+    not go into the .dat or the error report. It is a decision about this
+    load, so it is taken here rather than by removing the component from the
+    workspace, which would throw the work away.
+    """
+    workspace = require_workspace(db, user, workspace_id)
+    chosen = {c.component_id: c for c in workspace.components}
+    bo = db.get(CatalogBusinessObject, bo_id)
+    mine = [c for c in (bo.components if bo else []) if c.id in chosen]
+    if bo is None or not mine:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, "That business object is not in this workspace"
+        )
+    wanted = set(body.component_ids)
+    stranger = wanted - {c.id for c in mine}
+    if stranger:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"{len(stranger)} of those components are not in {bo.name} in this workspace.",
+        )
+    before = sorted(c.name for c in mine if chosen[c.id].included)
+    for component in mine:
+        chosen[component.id].included = component.id in wanted
+    db.flush()
+    audit.record(
+        db,
+        user,
+        "choose components",
+        "business object",
+        f"{workspace.id}/{bo.id}",
+        before={"included": before},
+        after={"included": sorted(c.name for c in mine if c.id in wanted)},
+        request=request,
+    )
+    return journey(workspace_id, db, user)
 
 
 @router.get("/components/{component_id}/dat/download")

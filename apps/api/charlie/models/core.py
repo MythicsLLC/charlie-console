@@ -189,6 +189,13 @@ class WorkspaceComponent(AppBase):
     component_id: Mapped[int] = mapped_column(
         ForeignKey("catalog_components.id", ondelete="CASCADE"), primary_key=True, index=True
     )
+    # Whether this component takes part in its business object's output: its
+    # rows in the .dat, and its tab in the error report. True unless somebody
+    # says otherwise, because a component is in the workspace to be loaded.
+    # Taking it out is a choice about this load - a component the customer
+    # has nothing for yet, or one being handled separately - and not about
+    # the catalog, which is why it is here and not on the component.
+    included: Mapped[bool] = mapped_column(Boolean, default=True)
     # The table in this workspace's schema, named on first materialization and
     # sticky from then on: `stg_person_name`. "" until the component has been
     # transformed once, which is when the table is created.

@@ -43,6 +43,16 @@ def _business_object(
     return bo, components
 
 
+def _taking_part(
+    workspace: Workspace, components: list[CatalogComponent]
+) -> tuple[list[CatalogComponent], list[CatalogComponent]]:
+    """The components chosen for this business object's output, and the ones
+    left out of it at the business object."""
+    chosen = {c.component_id: c for c in workspace.components}
+    taking = [c for c in components if chosen[c.id].included]
+    return taking, [c for c in components if not chosen[c.id].included]
+
+
 def _ready(progress: ComponentProgress | None) -> bool:
     return bool(progress and progress.validated_at and progress.transformed_key)
 
@@ -59,7 +69,16 @@ def generate(
     workspace_id: int, bo_id: int, db: Db, user: StaffUser, request: Request
 ) -> DatFileOut:
     workspace = require_workspace(db, user, workspace_id)
-    bo, components = _business_object(db, workspace, bo_id)
+    bo, all_components = _business_object(db, workspace, bo_id)
+    # Only what was chosen for this file. A component left out is not waiting
+    # on anything, so it is not asked about below and is recorded as left out
+    # rather than as unvalidated.
+    components, left_at_bo = _taking_part(workspace, all_components)
+    if not components:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"No component of {bo.name} is included in this file. Choose at least one.",
+        )
     progress = dat_files.progress_of(db, workspace.id, [c.id for c in components])
 
     missing = [c.name for c in components if c.mandatory and not _ready(progress.get(c.id))]
@@ -104,9 +123,12 @@ def generate(
             for p in built.order
         ],
         skipped=[
-            {"id": c.id, "name": c.name, "reason": "not validated"}
-            for c in components
-            if c not in included
+            *(
+                {"id": c.id, "name": c.name, "reason": "not validated"}
+                for c in components
+                if c not in included
+            ),
+            *({"id": c.id, "name": c.name, "reason": "left out of this file"} for c in left_at_bo),
         ],
         created_by=user.username,
     )
