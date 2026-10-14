@@ -6,13 +6,33 @@
  * to reach a component of the tenth. Three lists put each level in its own
  * column, short enough to read and searchable on its own.
  *
- * A component is ready to use once its golden template is uploaded: the
+ * A component is ready to use once its template is uploaded: the
  * template is where its attributes come from, so until there is one there is
  * nothing for a workspace to load. The library says so on every component
  * that lacks one and asks for the file.
  *
  * Attributes themselves are not shown here. They belong to the template that
- * carries them, and a workspace is where anyone looks at them. */
+ * carries them, and a workspace is where anyone looks at them. Nor are rules:
+ * they are written and read in the Rule Library, and this page is the
+ * structures they are written against.
+ *
+ * Rearranging is drag and drop (@hello-pangea/dnd), and there are three
+ * different moves, so the page says which one it is doing rather than leaving
+ * it to be guessed from where the pointer is:
+ *
+ *   - up or down inside a list reorders it, and the list opens a gap where
+ *     the row will land;
+ *   - onto another component makes it a sub-component of that one, and the
+ *     row it would nest under says so;
+ *   - into one of the zones on the shelf below moves it somewhere else
+ *     entirely - a business object to another module, a component to another
+ *     business object or back out to the top level.
+ *
+ * The shelf is always there, dim, so the moves are discoverable before
+ * anything is dragged; the zones that can take what is being dragged light
+ * up, and the others fade. It is also why the zones are never added or
+ * removed mid-drag: the library measures its drop targets when a drag
+ * starts, and a target that appeared afterwards would not be found. */
 
 import {
   Button,
@@ -27,17 +47,16 @@ import {
   Switch,
   Tag,
 } from '@charlie/ui';
-import { useRef, useState, type DragEvent, type FormEvent } from 'react';
+import { DragDropContext, Draggable, Droppable, type DraggableProvided, type DropResult } from '@hello-pangea/dnd';
+import { useRef, useState, type FormEvent } from 'react';
 
 import {
   useCatalog,
   useCatalogChange,
-  useRules,
   useUploadTemplate,
   type BusinessObject,
   type Component,
   type Module,
-  type Rule,
 } from '../api/core';
 import { plural, relTime } from '../lib/format';
 import { PageState } from '../lib/Loading';
@@ -83,7 +102,7 @@ function TemplateModal({ component, onClose }: { component: Component; onClose: 
     <Modal
       open
       onOpenChange={(open) => !open && onClose()}
-      title={`${replacing ? 'Replace' : 'Upload'} golden template — ${component.name}`}
+      title={`${replacing ? 'Replace' : 'Upload'} template — ${component.name}`}
       foot={
         <>
           <Button onClick={onClose}>Cancel</Button>
@@ -173,7 +192,7 @@ function EditModal({ edit, onClose }: { edit: Edit; onClose: () => void }) {
         </div>
         {edit.kind === 'component' && (
           <div className="form-field full">
-            <label htmlFor="cat_mandatory">Cloud upload</label>
+            <label htmlFor="cat_mandatory">Mandatory</label>
             <div id="cat_mandatory">
               <Switch checked={mandatory} onChange={setMandatory} label="Mandatory" />
             </div>
@@ -190,27 +209,135 @@ function EditModal({ edit, onClose }: { edit: Edit; onClose: () => void }) {
   );
 }
 
-// ------------------------------------------------------------------- drag
+// ----------------------------------------------------------------- dragging
 type Kind = 'module' | 'bo' | 'component';
-type DragItem = { kind: Kind; id: number; parent: number };
-type Zone = 'before' | 'after' | 'nest';
 
-function zoneOf(event: DragEvent<HTMLElement>, allowNest: boolean): Zone {
-  const rect = event.currentTarget.getBoundingClientRect();
-  const y = event.clientY - rect.top;
-  if (allowNest && y > rect.height * 0.3 && y < rect.height * 0.7) return 'nest';
-  return y < rect.height / 2 ? 'before' : 'after';
+/** One drag type per level, so a row can only be dropped where its own kind
+ *  belongs: the library ignores a zone whose type is not the one being
+ *  dragged, which is what keeps a component out of the module list. */
+const TYPE: Record<Kind, string> = { module: 'MODULE', bo: 'BO', component: 'COMPONENT' };
+
+/** The lists themselves. Their ids never change, so they are registered once
+ *  and measured the same way on every drag. */
+const LIST: Record<Kind, string> = { module: 'list:module', bo: 'list:bo', component: 'list:component' };
+
+const tag = (kind: Kind, id: number): string => `${kind}:${id}`;
+
+function untag(value: string): { kind: Kind; id: number } {
+  const [kind, id] = value.split(':');
+  return { kind: kind as Kind, id: Number(id) };
 }
 
-/** Move `id` to sit before/after `target` in `ids`. */
-function moved(ids: number[], id: number, target: number, zone: 'before' | 'after'): number[] {
-  const rest = ids.filter((x) => x !== id);
-  const at = rest.indexOf(target) + (zone === 'after' ? 1 : 0);
-  return [...rest.slice(0, at), id, ...rest.slice(at)];
+/** `ids` with the one at `from` moved to `to`. */
+function moved(ids: number[], from: number, to: number): number[] {
+  const next = [...ids];
+  const [id] = next.splice(from, 1);
+  if (id === undefined) return ids; // nothing at `from`: the list moved under us
+  next.splice(to, 0, id);
+  return next;
+}
+
+/** A place a dragged row can be dropped that is not simply higher or lower in
+ *  its own list. It says what it does before anything is dragged, highlights
+ *  when the row is over it, and is only live for the kind it names. */
+function DropZone({
+  id,
+  type,
+  what,
+  name,
+  note,
+}: {
+  id: string;
+  type: string;
+  what: string;
+  name: string;
+  note?: string;
+}) {
+  return (
+    <Droppable droppableId={id} type={type}>
+      {(provided, snapshot) => (
+        <div
+          ref={provided.innerRef}
+          {...provided.droppableProps}
+          className={cx('drop-zone', snapshot.isDraggingOver && 'is-over')}
+        >
+          <span className="drop-zone-what">{what}</span>
+          <span className="drop-zone-name">{name}</span>
+          {note && <span className="drop-zone-note">{note}</span>}
+          {/* The library insists on rendering this; a zone is a target and
+              not a list, so it is given nowhere to show. */}
+          <span className="drop-zone-sink">{provided.placeholder}</span>
+        </div>
+      )}
+    </Droppable>
+  );
+}
+
+/** The shelf of those zones. Always mounted - the moves are worth knowing
+ *  about before anything is dragged, and a zone that appeared only once a
+ *  drag had started would be measured too late to be found. */
+function MoveShelf({
+  modules,
+  module,
+  bo,
+  dragging,
+}: {
+  modules: Module[];
+  module: Module | null;
+  bo: BusinessObject | null;
+  dragging: Kind | null;
+}) {
+  const elsewhere = modules.filter((m) => m.id !== module?.id);
+  const objects = modules.flatMap((m) => m.businessObjects.filter((b) => b.id !== bo?.id).map((b) => ({ m, b })));
+  return (
+    <section className="move-shelf" data-dragging={dragging ?? 'none'} aria-label="Places to move what you drag">
+      <div className="move-shelf-head">
+        <b>Move things by dragging</b>
+        <span className="field-hint">
+          Take a row by its ⠿ handle. Up or down reorders it, a component dropped onto another becomes a sub-component
+          of it, and these zones move it somewhere else.
+        </span>
+      </div>
+      {module && elsewhere.length > 0 && (
+        <div className="move-lane" data-accepts="bo">
+          <span className="move-lane-label">Drag a business object here</span>
+          <div className="move-lane-zones">
+            {elsewhere.map((m) => (
+              <DropZone key={m.id} id={`module:${m.id}`} type={TYPE.bo} what="Into module" name={m.name} />
+            ))}
+          </div>
+        </div>
+      )}
+      {bo && (
+        <div className="move-lane" data-accepts="component">
+          <span className="move-lane-label">Drag a component here</span>
+          <div className="move-lane-zones">
+            <DropZone id="top" type={TYPE.component} what="Out of its parent" name="Top level" note={bo.name} />
+            {objects.map(({ m, b }) => (
+              <DropZone key={b.id} id={`bo:${b.id}`} type={TYPE.component} what="Into" name={b.name} note={m.name} />
+            ))}
+          </div>
+        </div>
+      )}
+      {/* What dropping will do, said while it is being dragged. Below the
+          zones, never above them: the library measures a drop target when the
+          drag starts, and anything over it that changes size moves it out
+          from under the pointer. */}
+      <p className="move-shelf-says field-hint" role="status">
+        {dragging === 'module'
+          ? 'Drop it higher or lower to reorder the modules. A module sits under nothing, so there is nowhere else for it to go.'
+          : dragging === 'bo'
+            ? 'Drop it higher or lower to reorder it in this module, or in a zone above to move it to another module.'
+            : dragging === 'component'
+              ? 'Drop it higher or lower to reorder it, onto another component to nest it inside that one, or in a zone above to move it out.'
+              : ''}
+      </p>
+    </section>
+  );
 }
 
 // -------------------------------------------------------------- the catalog
-/** A component is ready once its golden template is in: the template is where
+/** A component is ready once its template is in: the template is where
  *  its attributes come from, so without one there is nothing to load. */
 const isReady = (c: Component): boolean => c.template !== null;
 
@@ -240,6 +367,7 @@ function Column({
   onSearch,
   onAdd,
   addLabel,
+  drop,
   children,
 }: {
   step: number;
@@ -249,6 +377,9 @@ function Column({
   onSearch: (value: string) => void;
   onAdd?: () => void;
   addLabel: string;
+  /** The list this column is, as a drop target: its id, the kind it takes,
+   *  and whether a row dropped onto another row means something. */
+  drop: { id: string; type: string; combine?: boolean };
   children: React.ReactNode;
 }) {
   const id = `lib_search_${step}`;
@@ -276,14 +407,35 @@ function Column({
         placeholder={`Search ${title.toLowerCase()}…`}
         onChange={(e) => onSearch(e.target.value)}
       />
-      <div className="lib-list">{children}</div>
+      <Droppable droppableId={drop.id} type={drop.type} isCombineEnabled={drop.combine}>
+        {(provided, snapshot) => (
+          <div
+            ref={provided.innerRef}
+            {...provided.droppableProps}
+            className={cx('lib-list', snapshot.isDraggingOver && 'is-dropping')}
+          >
+            {children}
+            {provided.placeholder}
+          </div>
+        )}
+      </Droppable>
+      {search && <span className="lib-filtered">Showing matches only — clear the search to rearrange this list.</span>}
     </section>
+  );
+}
+
+/** The handle. Dragging starts here and not on the row, so a row is still
+ *  something you click to select. */
+function Handle({ provided, title }: { provided: DraggableProvided; title: string }) {
+  return (
+    <span className="drag-handle" {...provided.dragHandleProps} title={title} aria-label={title}>
+      ⠿
+    </span>
   );
 }
 
 export function HdlLibraryPage() {
   const catalog = useCatalog();
-  const rules = useRules();
   const change = useCatalogChange();
   const run = useRun();
   const [chosen, setChosen] = useState<{ module?: number; bo?: number; component?: number }>({});
@@ -291,8 +443,7 @@ export function HdlLibraryPage() {
   const [edit, setEdit] = useState<Edit | null>(null);
   const [template, setTemplate] = useState<Component | null>(null);
   const [removal, setRemoval] = useState<Removal | null>(null);
-  const drag = useRef<DragItem | null>(null);
-  const [dropMark, setDropMark] = useState<{ key: string; zone: Zone } | null>(null);
+  const [dragging, setDragging] = useState<Kind | null>(null);
 
   if (!catalog.data) return <PageState error={catalog.error} />;
   const modules = catalog.data;
@@ -302,6 +453,7 @@ export function HdlLibraryPage() {
   const module = modules.find((m) => m.id === chosen.module) ?? null;
   const bo = module?.businessObjects.find((b) => b.id === chosen.bo) ?? null;
   const component = bo?.components.find((c) => c.id === chosen.component) ?? null;
+  const flat = bo ? inOrder(bo.components) : [];
 
   const components = (m: Module): number => m.businessObjects.reduce((n, b) => n + b.components.length, 0);
   const total = modules.reduce((n, m) => n + components(m), 0);
@@ -310,62 +462,90 @@ export function HdlLibraryPage() {
     0,
   );
 
-  const send = (path: string, method: 'PUT' | 'PATCH', body: unknown) =>
-    quietly(run(() => change.mutateAsync({ path, method, body })));
+  const send = (path: string, method: 'PUT' | 'PATCH', body: unknown, said?: string) =>
+    quietly(run(() => change.mutateAsync({ path, method, body }), said));
 
-  // Reordering happens inside one list, among things with the same parent;
-  // a component may also be dropped onto another to nest under it.
-  function allow(target: DragItem): boolean {
-    const item = drag.current;
-    return !!item && item.kind === target.kind && item.id !== target.id && item.parent === target.parent;
+  const nameOf = (kind: Kind, id: number): string => {
+    const all =
+      kind === 'module'
+        ? modules
+        : kind === 'bo'
+          ? modules.flatMap((m) => m.businessObjects)
+          : modules.flatMap((m) => m.businessObjects).flatMap((b) => b.components);
+    return all.find((x) => x.id === id)?.name ?? 'it';
+  };
+
+  // Every list's order, as the ids the reorder route wants. The components
+  // are in the order they are shown - the flat tree - because that is the
+  // order the drop happened in; a child's position still only counts among
+  // its own siblings, which is what the list does with it.
+  const order: Record<Kind, { path: string; ids: number[] }> = {
+    module: { path: '/api/catalog/modules/order', ids: modules.map((m) => m.id) },
+    bo: {
+      path: `/api/catalog/modules/${module?.id}/business-objects/order`,
+      ids: (module?.businessObjects ?? []).map((b) => b.id),
+    },
+    component: {
+      path: `/api/catalog/business-objects/${bo?.id}/components/order`,
+      ids: flat.map(([c]) => c.id),
+    },
+  };
+
+  function onDragEnd(result: DropResult) {
+    setDragging(null);
+    const item = untag(result.draggableId);
+
+    // Dropped onto another row rather than between two. Only a component
+    // nests, and the row it landed on becomes its parent.
+    if (result.combine) {
+      const parent = untag(result.combine.draggableId);
+      if (item.kind !== 'component') return;
+      send(
+        `/api/catalog/components/${item.id}`,
+        'PATCH',
+        { parentId: parent.id },
+        `${nameOf('component', item.id)} is now a sub-component of ${nameOf('component', parent.id)}`,
+      );
+      return;
+    }
+
+    const to = result.destination;
+    if (!to) return;
+    if (to.droppableId === LIST[item.kind]) {
+      if (to.index === result.source.index) return;
+      const list = order[item.kind];
+      send(list.path, 'PUT', { ids: moved(list.ids, result.source.index, to.index) });
+      return;
+    }
+    const [where, which] = to.droppableId.split(':');
+    const id = Number(which);
+    if (where === 'module' && item.kind === 'bo') {
+      send(
+        `/api/catalog/business-objects/${item.id}`,
+        'PATCH',
+        { moduleId: id },
+        `Moved ${nameOf('bo', item.id)} into ${nameOf('module', id)}`,
+      );
+      setChosen({ module: id, bo: item.id });
+    } else if (where === 'bo' && item.kind === 'component') {
+      send(
+        `/api/catalog/components/${item.id}`,
+        'PATCH',
+        { businessObjectId: id },
+        `Moved ${nameOf('component', item.id)} into ${nameOf('bo', id)}`,
+      );
+      // Follow it, so it is still on the screen after it moves.
+      const home = modules.find((m) => m.businessObjects.some((b) => b.id === id));
+      setChosen({ module: home?.id, bo: id, component: item.id });
+    } else if (where === 'top' && item.kind === 'component') {
+      send(
+        `/api/catalog/components/${item.id}`,
+        'PATCH',
+        { parentId: null },
+        `${nameOf('component', item.id)} is no longer a sub-component`,
+      );
+    }
   }
-
-  const dropProps = (target: DragItem, siblings: number[], path: string) => ({
-    onDragOver: (e: DragEvent<HTMLDivElement>) => {
-      if (!allow(target)) return;
-      e.preventDefault();
-      setDropMark({ key: `${target.kind}${target.id}`, zone: zoneOf(e, target.kind === 'component') });
-    },
-    onDragLeave: () => setDropMark((mark) => (mark?.key === `${target.kind}${target.id}` ? null : mark)),
-    onDrop: (e: DragEvent<HTMLDivElement>) => {
-      const item = drag.current;
-      setDropMark(null);
-      if (!item || !allow(target)) return;
-      e.preventDefault();
-      const zone = zoneOf(e, target.kind === 'component');
-      if (zone === 'nest') send(`/api/catalog/components/${item.id}`, 'PATCH', { parentId: target.id });
-      else send(path, 'PUT', { ids: moved(siblings, item.id, target.id, zone) });
-    },
-  });
-
-  const markOf = (kind: Kind, id: number) =>
-    dropMark?.key === `${kind}${id}`
-      ? dropMark.zone === 'nest'
-        ? 'drop-nest'
-        : dropMark.zone === 'after'
-          ? 'drop-after'
-          : 'drop-before'
-      : undefined;
-
-  const handle = (item: DragItem, title: string) => (
-    <span
-      className="drag-handle"
-      draggable
-      title={title}
-      aria-hidden="true"
-      onDragStart={(e) => {
-        drag.current = item;
-        e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData('text/plain', String(item.id));
-      }}
-      onDragEnd={() => {
-        drag.current = null;
-        setDropMark(null);
-      }}
-    >
-      ⠿
-    </span>
-  );
 
   return (
     <div className="page">
@@ -374,133 +554,160 @@ export function HdlLibraryPage() {
         intro={
           <>
             The Oracle HCM structures every workspace loads: modules, their business objects, and the components under
-            them. A component is ready to use once its golden template is in.{' '}
+            them. A component is ready to use once its template is in.{' '}
             <b>
               {ready} of {total}
             </b>{' '}
             ready.
           </>
         }
-        actions={
-          <Button variant="primary" onClick={() => setEdit({ kind: 'module' })}>
-            + New module
-          </Button>
-        }
       />
 
-      <div className="lib-columns">
-        <Column
-          step={1}
-          title="Modules"
-          count={modules.length}
-          search={find.module}
-          onSearch={(v) => setFind({ ...find, module: v })}
-          onAdd={() => setEdit({ kind: 'module' })}
-          addLabel="New module"
-        >
-          {modules
-            .filter((m) => hit(m.name, find.module))
-            .map((m) => (
-              <div
-                key={m.id}
-                className={cx('lib-row', m.id === module?.id && 'active', markOf('module', m.id))}
-                {...dropProps(
-                  { kind: 'module', id: m.id, parent: 0 },
-                  modules.map((x) => x.id),
-                  '/api/catalog/modules/order',
-                )}
-                onClick={() => setChosen({ module: m.id })}
-                onKeyDown={(e) => e.key === 'Enter' && setChosen({ module: m.id })}
-                role="button"
-                tabIndex={0}
-              >
-                {handle({ kind: 'module', id: m.id, parent: 0 }, 'Drag to reorder')}
-                <span className="lib-row-name">{m.name}</span>
-                <span className="lib-row-count">{m.businessObjects.length}</span>
-              </div>
-            ))}
-          {!modules.length && <EmptyNote>No modules yet.</EmptyNote>}
-        </Column>
-
-        <Column
-          step={2}
-          title="Business objects"
-          count={module?.businessObjects.length ?? 0}
-          search={find.bo}
-          onSearch={(v) => setFind({ ...find, bo: v })}
-          onAdd={module ? () => setEdit({ kind: 'bo', module }) : undefined}
-          addLabel="New business object"
-        >
-          {module ? (
-            module.businessObjects
-              .filter((b) => hit(b.name, find.bo))
-              .map((b) => (
-                <div
-                  key={b.id}
-                  className={cx('lib-row', b.id === bo?.id && 'active', markOf('bo', b.id))}
-                  {...dropProps(
-                    { kind: 'bo', id: b.id, parent: module.id },
-                    module.businessObjects.map((x) => x.id),
-                    `/api/catalog/modules/${module.id}/business-objects/order`,
+      <DragDropContext onDragStart={(start) => setDragging(untag(start.draggableId).kind)} onDragEnd={onDragEnd}>
+        <div className="lib-columns">
+          <Column
+            step={1}
+            title="Modules"
+            count={modules.length}
+            search={find.module}
+            onSearch={(v) => setFind({ ...find, module: v })}
+            onAdd={() => setEdit({ kind: 'module' })}
+            addLabel="New module"
+            drop={{ id: LIST.module, type: TYPE.module }}
+          >
+            {modules
+              .filter((m) => hit(m.name, find.module))
+              .map((m, index) => (
+                <Draggable key={m.id} draggableId={tag('module', m.id)} index={index} isDragDisabled={!!find.module}>
+                  {(provided, snapshot) => (
+                    <div
+                      ref={provided.innerRef}
+                      {...provided.draggableProps}
+                      className={cx('lib-row', m.id === module?.id && 'active', snapshot.isDragging && 'is-dragging')}
+                      onClick={() => setChosen({ module: m.id })}
+                      onKeyDown={(e) => e.key === 'Enter' && setChosen({ module: m.id })}
+                      role="button"
+                      tabIndex={0}
+                    >
+                      <Handle provided={provided} title={`Drag ${m.name} to reorder the modules`} />
+                      <span className="lib-row-name">{m.name}</span>
+                      <span className="lib-row-count">{m.businessObjects.length}</span>
+                    </div>
                   )}
-                  onClick={() => setChosen({ module: module.id, bo: b.id })}
-                  onKeyDown={(e) => e.key === 'Enter' && setChosen({ module: module.id, bo: b.id })}
-                  role="button"
-                  tabIndex={0}
-                >
-                  {handle({ kind: 'bo', id: b.id, parent: module.id }, 'Drag to reorder')}
-                  <span className="lib-row-name">{b.name}</span>
-                  <span className="lib-row-count">{b.components.length}</span>
-                </div>
-              ))
-          ) : (
-            <EmptyNote>Choose a module.</EmptyNote>
-          )}
-        </Column>
+                </Draggable>
+              ))}
+            {!modules.length && <EmptyNote>No modules yet.</EmptyNote>}
+          </Column>
 
-        <Column
-          step={3}
-          title="Components"
-          count={bo?.components.length ?? 0}
-          search={find.component}
-          onSearch={(v) => setFind({ ...find, component: v })}
-          onAdd={bo ? () => setEdit({ kind: 'component', bo }) : undefined}
-          addLabel="New component"
-        >
-          {bo ? (
-            inOrder(bo.components)
-              .filter(([c]) => hit(c.name, find.component))
-              .map(([c, depth]) => (
-                <div
-                  key={c.id}
-                  className={cx('lib-row', c.id === component?.id && 'active', markOf('component', c.id))}
-                  data-depth={depth}
-                  {...dropProps(
-                    { kind: 'component', id: c.id, parent: c.parentId ?? 0 },
-                    bo.components.map((x) => x.id),
-                    `/api/catalog/business-objects/${bo.id}/components/order`,
-                  )}
-                  onClick={() => setChosen({ module: module?.id, bo: bo.id, component: c.id })}
-                  onKeyDown={(e) => e.key === 'Enter' && setChosen({ module: module?.id, bo: bo.id, component: c.id })}
-                  role="button"
-                  tabIndex={0}
-                >
-                  {handle({ kind: 'component', id: c.id, parent: c.parentId ?? 0 }, 'Drag to reorder or nest')}
-                  <span className="lib-row-name">{c.name}</span>
-                  <StatePill label={isReady(c) ? 'Ready to use' : 'Template needed'} />
-                </div>
-              ))
-          ) : (
-            <EmptyNote>Choose a business object.</EmptyNote>
-          )}
-        </Column>
-      </div>
+          <Column
+            step={2}
+            title="Business objects"
+            count={module?.businessObjects.length ?? 0}
+            search={find.bo}
+            onSearch={(v) => setFind({ ...find, bo: v })}
+            onAdd={module ? () => setEdit({ kind: 'bo', module }) : undefined}
+            addLabel="New business object"
+            drop={{ id: LIST.bo, type: TYPE.bo }}
+          >
+            {module ? (
+              module.businessObjects
+                .filter((b) => hit(b.name, find.bo))
+                .map((b, index) => (
+                  <Draggable key={b.id} draggableId={tag('bo', b.id)} index={index} isDragDisabled={!!find.bo}>
+                    {(provided, snapshot) => (
+                      <div
+                        ref={provided.innerRef}
+                        {...provided.draggableProps}
+                        className={cx('lib-row', b.id === bo?.id && 'active', snapshot.isDragging && 'is-dragging')}
+                        onClick={() => setChosen({ module: module.id, bo: b.id })}
+                        onKeyDown={(e) => e.key === 'Enter' && setChosen({ module: module.id, bo: b.id })}
+                        role="button"
+                        tabIndex={0}
+                      >
+                        <Handle
+                          provided={provided}
+                          title={`Drag ${b.name} to reorder it or move it to another module`}
+                        />
+                        <span className="lib-row-name">{b.name}</span>
+                        <span className="lib-row-count">{b.components.length}</span>
+                      </div>
+                    )}
+                  </Draggable>
+                ))
+            ) : (
+              <EmptyNote>Choose a module.</EmptyNote>
+            )}
+          </Column>
+
+          <Column
+            step={3}
+            title="Components"
+            count={bo?.components.length ?? 0}
+            search={find.component}
+            onSearch={(v) => setFind({ ...find, component: v })}
+            onAdd={bo ? () => setEdit({ kind: 'component', bo }) : undefined}
+            addLabel="New component"
+            drop={{ id: LIST.component, type: TYPE.component, combine: true }}
+          >
+            {bo ? (
+              flat
+                .filter(([c]) => hit(c.name, find.component))
+                .map(([c, depth], index) => (
+                  <Draggable
+                    key={c.id}
+                    draggableId={tag('component', c.id)}
+                    index={index}
+                    isDragDisabled={!!find.component}
+                  >
+                    {(provided, snapshot) => (
+                      <div
+                        ref={provided.innerRef}
+                        {...provided.draggableProps}
+                        className={cx(
+                          'lib-row',
+                          depth > 0 && 'is-nested',
+                          c.id === component?.id && 'active',
+                          snapshot.isDragging && 'is-dragging',
+                          snapshot.combineTargetFor && 'is-nesting',
+                        )}
+                        data-depth={depth}
+                        onClick={() => setChosen({ module: module?.id, bo: bo.id, component: c.id })}
+                        onKeyDown={(e) =>
+                          e.key === 'Enter' && setChosen({ module: module?.id, bo: bo.id, component: c.id })
+                        }
+                        role="button"
+                        tabIndex={0}
+                      >
+                        <Handle
+                          provided={provided}
+                          title={`Drag ${c.name} to reorder it, nest it under another component, or move it out`}
+                        />
+                        {/* A sub-component is indented, railed and marked:
+                            indentation alone is a guess at this size. */}
+                        {depth > 0 && <span className="lib-nest-mark">↳</span>}
+                        <span className="lib-row-name">{c.name}</span>
+                        {snapshot.combineTargetFor ? (
+                          <span className="lib-nest-hint">↳ nest inside</span>
+                        ) : (
+                          <StatePill label={isReady(c) ? 'Ready to use' : 'Template needed'} />
+                        )}
+                      </div>
+                    )}
+                  </Draggable>
+                ))
+            ) : (
+              <EmptyNote>Choose a business object.</EmptyNote>
+            )}
+          </Column>
+        </div>
+
+        <MoveShelf modules={modules} module={module} bo={bo} dragging={dragging} />
+      </DragDropContext>
 
       <Detail
         module={module}
         bo={bo}
         component={component}
-        rules={rules.data ?? []}
         onChoose={setChosen}
         onEdit={setEdit}
         onTemplate={setTemplate}
@@ -551,7 +758,6 @@ function Detail({
   module,
   bo,
   component,
-  rules,
   onChoose,
   onEdit,
   onTemplate,
@@ -560,7 +766,6 @@ function Detail({
   module: Module | null;
   bo: BusinessObject | null;
   component: Component | null;
-  rules: Rule[];
   onChoose: (next: { module?: number; bo?: number; component?: number }) => void;
   onEdit: (edit: Edit) => void;
   onTemplate: (component: Component) => void;
@@ -576,7 +781,6 @@ function Detail({
 
   const trail = [module.name, bo?.name, component?.name].filter(Boolean).join(' › ');
   const title = component?.name ?? bo?.name ?? module.name;
-  const mine = component ? rules.filter((r) => r.componentId === component.id) : [];
 
   return (
     <div className="lib-detail">
@@ -592,7 +796,7 @@ function Detail({
         <div className="row-actions">
           {component && (
             <Button variant={isReady(component) ? 'default' : 'primary'} onClick={() => onTemplate(component)}>
-              {isReady(component) ? 'Replace template' : 'Upload golden template'}
+              {isReady(component) ? 'Replace template' : 'Upload template'}
             </Button>
           )}
           <Button
@@ -624,9 +828,9 @@ function Detail({
       {component ? (
         <div className="lib-detail-body">
           <section className="lib-facts" aria-label={`${component.name} details`}>
-            <Fact label="Cloud upload" value={component.mandatory ? 'Mandatory' : 'Optional'} />
+            <Fact label="Mandatory" value={component.mandatory ? 'Yes' : 'No — optional'} />
             <Fact
-              label="Golden template"
+              label="Template"
               value={
                 component.template ? (
                   <>
@@ -646,33 +850,10 @@ function Detail({
           </section>
           {!isReady(component) && (
             <p className="field-hint">
-              A component&apos;s attributes come from its golden template, so there is nothing for a workspace to load
-              until the file is in.
+              A component&apos;s attributes come from its template, so there is nothing for a workspace to load until
+              the file is in.
             </p>
           )}
-          <section aria-label={`Rules for ${component.name}`}>
-            <h3 className="lib-sub">Rules {mine.length > 0 && <Tag>{mine.length}</Tag>}</h3>
-            {mine.length ? (
-              <div className="row-list">
-                {mine.map((r) => (
-                  <div className="row-item" key={r.id}>
-                    <div className="row-main">
-                      <div>
-                        <div className="row-title">
-                          {r.name}
-                          {r.severity === 'warning' && <Tag>warning</Tag>}
-                          {!r.includeInDat && <Tag>not in .dat</Tag>}
-                        </div>
-                        <div className="row-meta">{r.description || 'No description'}</div>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <EmptyNote>No rules written for this component.</EmptyNote>
-            )}
-          </section>
         </div>
       ) : (
         <div className="lib-detail-body">

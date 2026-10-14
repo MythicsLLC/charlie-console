@@ -99,6 +99,7 @@ function show() {
 }
 
 const column = (name: string) => screen.getByRole('region', { name });
+const shelf = () => screen.getByRole('region', { name: 'Places to move what you drag' });
 const rows = (name: string) =>
   within(column(name))
     .getAllByRole('button')
@@ -153,11 +154,11 @@ describe('the HDL library', () => {
     await user.click(within(column('Business objects')).getByText('Worker'));
     await user.click(within(column('Components')).getByText('Legislative Info'));
 
-    expect(screen.getByRole('button', { name: 'Upload golden template' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Upload template' })).toBeInTheDocument();
     expect(screen.getByText(/nothing for a workspace to load/)).toBeInTheDocument();
   });
 
-  it('shows what was collected, and the rules written against it', async () => {
+  it('shows what was collected, and nothing that belongs to the Rule Library', async () => {
     const user = userEvent.setup();
     show();
     await screen.findByText('Core HR');
@@ -166,12 +167,36 @@ describe('the HDL library', () => {
     await user.click(within(column('Components')).getByText('Worker'));
 
     await waitFor(() => expect(screen.getByText('Worker.dat')).toBeInTheDocument());
-    expect(screen.getByText('Mandatory')).toBeInTheDocument();
     expect(screen.getByText(/24 attributes/)).toBeInTheDocument();
     expect(screen.getByText(/2 workspaces/)).toBeInTheDocument();
-    // The rules are listed, not editable from here.
-    expect(screen.getByText('Person number required')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Replace template' })).toBeInTheDocument();
+    // A rule is written and read in the Rule Library. This page is the
+    // structures rules are written against, and said both before.
+    expect(screen.queryByText('Person number required')).not.toBeInTheDocument();
+  });
+
+  it('says what a drag can do before anything is dragged', async () => {
+    /* The three moves are reorder, nest, and re-home, and only the first two
+     * happen inside a list. The shelf is what makes the third findable: it
+     * names every place the row being dragged could go instead. */
+    const user = userEvent.setup();
+    show();
+    await screen.findByText('Core HR');
+
+    // The handle says what dragging that particular row does.
+    expect(screen.getByLabelText('Drag Core HR to reorder the modules')).toBeInTheDocument();
+
+    await user.click(screen.getByText('Core HR'));
+    // A business object can go to another module, never to its own.
+    expect(within(shelf()).getByText('Recruiting')).toBeInTheDocument();
+    expect(within(shelf()).queryByText('Core HR')).not.toBeInTheDocument();
+
+    await user.click(within(column('Business objects')).getByText('Worker'));
+    // A component can go to another business object, or back out of whatever
+    // it is nested under.
+    expect(within(shelf()).getByText('Top level')).toBeInTheDocument();
+    expect(within(shelf()).getByText('Person')).toBeInTheDocument();
+    expect(within(shelf()).getByText('JobRequisition')).toBeInTheDocument();
   });
 
   it('explains a module and a business object by what is under them', async () => {

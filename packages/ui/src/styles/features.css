@@ -1069,33 +1069,6 @@ button.wizard-step:focus-visible {
   cursor: grabbing;
 }
 
-.catalog-module-section-head.drop-before,
-.catalog-module-head.drop-before,
-.catalog-card.drop-before,
-.catalog-subrow.drop-before {
-  box-shadow: inset 0 2px 0 0 var(--accent);
-}
-
-.catalog-module-section-head.drop-after,
-.catalog-module-head.drop-after,
-.catalog-card.drop-after,
-.catalog-subrow.drop-after {
-  box-shadow: inset 0 -2px 0 0 var(--accent);
-}
-
-.catalog-card.drop-nest,
-.catalog-subrow.drop-nest {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-  border-radius: var(--radius-md);
-}
-
-.catalog-grid.drop-nest-out {
-  outline: 2px dashed var(--accent);
-  outline-offset: -6px;
-  border-radius: var(--radius-md);
-}
-
 .modal-box.modal-wide {
   width: min(1200px, 100%);
   height: 94vh;
@@ -4058,13 +4031,206 @@ button.dash-pod:hover {
   font-size: 11.5px;
 }
 
-/* A component nested under another, kept visible in a flat list. */
-.lib-row[data-depth='1'] .lib-row-name {
-  padding-left: 14px;
+/* A component nested under another, in a flat list: indented, behind a rail
+   that runs down from its parent, on a quieter ground, and marked. Four
+   signals rather than one, because an indent of a few pixels is a guess. */
+.lib-row.is-nested {
+  background: var(--surface-2);
 }
 
-.lib-row[data-depth='2'] .lib-row-name {
-  padding-left: 28px;
+.lib-row.is-nested::before {
+  content: '';
+  align-self: stretch;
+  width: 2px;
+  margin-right: 2px;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+
+.lib-row[data-depth='1']::before {
+  margin-left: 10px;
+}
+
+.lib-row[data-depth='2']::before {
+  margin-left: 24px;
+}
+
+.lib-row.is-nested.active::before {
+  background: var(--accent);
+}
+
+.lib-nest-mark {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.lib-row.is-nested .lib-row-name {
+  font-size: 12.5px;
+}
+
+/* Dragging in the library. A list being dragged over is outlined so the
+   column that will take the row is never in doubt, and the row the pointer
+   is on says what dropping there does. */
+.lib-list.is-dropping {
+  outline: 2px dashed var(--accent);
+  outline-offset: 3px;
+  border-radius: var(--radius-md);
+}
+
+.lib-row.is-dragging {
+  background: var(--surface);
+  border-color: var(--accent);
+  box-shadow: var(--shadow-md);
+}
+
+/* The row a component would nest under: a box around it, because what
+   happens is that the dragged one goes inside it. */
+.lib-row.is-nesting {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  border-style: dashed;
+}
+
+.lib-nest-hint {
+  color: var(--accent-text);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.lib-filtered {
+  margin-top: 8px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+
+/* The shelf: the moves that are not simply higher or lower in a list. It is
+   always on the page, quiet, so the moves can be found without discovering
+   them by accident; a drag brings the lane that takes that kind of row
+   forward and sends the other back. */
+.move-shelf {
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.move-shelf-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+.move-shelf-head .field-hint {
+  flex: 1;
+  min-width: 240px;
+}
+
+.move-lane {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  transition:
+    opacity 120ms ease,
+    filter 120ms ease;
+}
+
+.move-shelf-says {
+  /* The room it needs is kept whether or not it is saying anything, so the
+     zones above it do not move when a drag starts. */
+  min-height: 17px;
+  margin: 8px 0 0;
+}
+
+.move-lane-label {
+  width: 170px;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.move-lane-zones {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Nothing is being dragged: the zones are legible but recede. */
+.move-shelf[data-dragging='none'] .move-lane {
+  opacity: 0.6;
+}
+
+/* Something is: the lane that cannot take it goes out of the way, and the
+   one that can is at full strength with its borders live. */
+.move-shelf[data-dragging='bo'] .move-lane[data-accepts='component'],
+.move-shelf[data-dragging='component'] .move-lane[data-accepts='bo'],
+.move-shelf[data-dragging='module'] .move-lane {
+  opacity: 0.25;
+}
+
+.move-shelf[data-dragging='bo'] .move-lane[data-accepts='bo'] .drop-zone,
+.move-shelf[data-dragging='component'] .move-lane[data-accepts='component'] .drop-zone {
+  border-color: var(--accent);
+  background: var(--surface-2);
+}
+
+.drop-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 128px;
+  padding: 7px 11px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+/* The row is over this one: solid, filled, and the only one lit. */
+.drop-zone.is-over {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 2px var(--accent-soft);
+}
+
+.drop-zone-what {
+  color: var(--text-tertiary);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.drop-zone.is-over .drop-zone-what {
+  color: var(--accent-text);
+}
+
+.drop-zone-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drop-zone-note {
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+
+/* The library insists on a placeholder in every drop target; a zone is a
+   target and not a list, so it is given no room to show. */
+.drop-zone-sink {
+  display: none;
 }
 
 .lib-detail {
