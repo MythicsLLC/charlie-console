@@ -155,8 +155,8 @@ def test_a_record_failing_two_rules_is_on_one_line(login: Callable[[str], Api], 
 def test_an_error_among_warnings_is_what_the_line_says(
     login: Callable[[str], Api], ctx: Ctx
 ) -> None:
-    """The error is what stops the record loading, so it is the verdict - and
-    the warning it arrived with is still there to be read, in its own column."""
+    """A record that collected both says both: the error is what stops it
+    loading, and the warning beside it was not dropped."""
     admin = login("admin")
     flagged_run(login, ctx, reason="{legislation_code} is not loaded")
     stopper = library_rule(
@@ -175,7 +175,7 @@ def test_an_error_among_warnings_is_what_the_line_says(
     ]
     flagged = [r for r in tab[1:] if cell(tab, r, "PersonNumber") == "100024"]
     assert len(flagged) == 1
-    assert cell(tab, flagged[0], "Validation type") == "Error"
+    assert cell(tab, flagged[0], "Validation type") == "Error and warning"
     # One record, two verdicts, two columns: neither hides the other.
     assert cell(tab, flagged[0], "Error reason") == "Name type must not be GLOBAL"
     assert cell(tab, flagged[0], "Warning reason") == "US is not loaded"

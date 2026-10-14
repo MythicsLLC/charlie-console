@@ -58,13 +58,18 @@ class Failure:
 
     @property
     def stopped(self) -> bool:
-        """An error among warnings is an error: it is what stops the record
-        loading, so it is what the line has to say."""
+        """Something about this record stops it loading."""
         return bool(self.errors)
 
     @property
     def severity(self) -> str:
-        return "Error" if self.stopped else "Warning"
+        """Exactly what the record collected, not the worst of it: a record
+        with both says both, because the columns beside it hold both and a
+        line that said only "Error" would read as though the warning had been
+        dropped."""
+        if self.errors and self.warnings:
+            return "Error and warning"
+        return "Error" if self.errors else "Warning"
 
     def cells(self) -> list[Any]:
         # The line as a number: a spreadsheet sorts and filters on it, and as
