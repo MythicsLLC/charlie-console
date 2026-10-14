@@ -14,6 +14,11 @@ A record that fails two rules is on one line, with both reasons on it. The
 sheet is the customer's data with the verdict appended, so a record appears
 exactly once and whoever is fixing it sees everything wrong with it at once
 rather than meeting the same row again further down.
+
+The reasons go in two columns, one for the errors and one for the warnings,
+because the two ask different things of the customer: an error has to be
+fixed before the record will load, a warning is worth a look. A record that
+collected both has text in both.
 """
 
 import io
@@ -30,7 +35,7 @@ from charlie.services import reasons, rule_schema, staging
 
 # Appended after the record's own columns, so what comes first is the sheet
 # the customer sent and what follows is what the console has to say about it.
-TRAILER = ("Line", "Validation type", "Rules", "Reason")
+TRAILER = ("Line", "Validation type", "Rules", "Error reason", "Warning reason")
 JOIN = "; "  # between the rules, and between the reasons, of one record
 SHEET = re.compile(r"[\[\]:*?/\\]")
 
@@ -42,10 +47,20 @@ class Failure:
     line: int
     row: list[str]
     rules: list[str] = field(default_factory=list)
-    reasons: list[str] = field(default_factory=list)
-    # An error among warnings is an error: it is what stops the record
-    # loading, so it is what the line has to say.
-    stopped: bool = False
+    # The reasons, kept apart by what the rule that gave them does to the
+    # record: an error stops it loading, a warning lets it through. They are
+    # two columns because a record can collect both, and the two mean
+    # different things to whoever is fixing it - one must be fixed before the
+    # load, the other is worth a look. Either column is empty when nothing of
+    # that kind was said, so a record is read by which column has text in it.
+    errors: list[str] = field(default_factory=list)
+    warnings: list[str] = field(default_factory=list)
+
+    @property
+    def stopped(self) -> bool:
+        """An error among warnings is an error: it is what stops the record
+        loading, so it is what the line has to say."""
+        return bool(self.errors)
 
     @property
     def severity(self) -> str:
@@ -59,7 +74,8 @@ class Failure:
             self.line,
             self.severity,
             JOIN.join(self.rules),
-            JOIN.join(self.reasons),
+            JOIN.join(self.errors),
+            JOIN.join(self.warnings),
         ]
 
 
@@ -136,12 +152,15 @@ def sheet_for(
                 continue  # the rows moved under the run; it is stale, not wrong
             failure = found.setdefault(line, Failure(line=line, row=row))
             failure.rules.append(check.name)
-            failure.reasons.append(
+            # Into the column the rule's severity calls for. A rule with no
+            # reason of its own lends the check's own message, so a record is
+            # never flagged into an empty cell.
+            said = failure.warnings if check.status is CheckStatus.warned else failure.errors
+            said.append(
                 reasons.render(check.reason, headers, row, schema)
                 if check.reason
                 else check.message
             )
-            failure.stopped = failure.stopped or check.status is not CheckStatus.warned
     # In file order, so the sheet reads against the one it came from.
     sheet.failures = [found[line] for line in sorted(found)]
     return sheet

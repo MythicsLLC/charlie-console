@@ -87,7 +87,7 @@ def test_a_components_failed_records_come_back_with_the_reason(
     # The record's own columns first - the attributes, as the staging table
     # holds them - and what the console has to say about it appended.
     assert "PersonNumber" in tab[0] and "LegislationCode" in tab[0]
-    assert tab[0][-4:] == ["Line", "Validation type", "Rules", "Reason"]
+    assert tab[0][-5:] == ["Line", "Validation type", "Rules", "Error reason", "Warning reason"]
     assert len(tab) == 3  # the header and the two flagged records
 
     first = tab[1]
@@ -95,7 +95,10 @@ def test_a_components_failed_records_come_back_with_the_reason(
     assert cell(tab, first, "LegislationCode") == "US"
     assert cell(tab, first, "Line") == 3  # line 2 of the .dat is the first record
     assert cell(tab, first, "Validation type") == "Warning"
-    assert cell(tab, first, "Reason") == "US is not a legislation we load"
+    # A warning rule: the warning column carries it and the error column is
+    # empty, which is how the file says the record will still load.
+    assert cell(tab, first, "Warning reason") == "US is not a legislation we load"
+    assert not cell(tab, first, "Error reason")
 
 
 def test_every_flagged_record_is_there_not_the_sample(
@@ -141,8 +144,9 @@ def test_a_record_failing_two_rules_is_on_one_line(login: Callable[[str], Api], 
     rows = [r for r in tab[1:] if cell(tab, r, "PersonNumber") == "100024"]
     assert len(rows) == 1
     both = rows[0]
-    assert "US is not a legislation we load" in cell(tab, both, "Reason")
-    assert "Name type GLOBAL needs review" in cell(tab, both, "Reason")
+    # Both are warnings, so both reasons are in the one column, joined.
+    assert "US is not a legislation we load" in cell(tab, both, "Warning reason")
+    assert "Name type GLOBAL needs review" in cell(tab, both, "Warning reason")
     # Both rules named, so the reasons can be told apart.
     assert "Legislation is US" in cell(tab, both, "Rules")
     assert "Name type is GLOBAL" in cell(tab, both, "Rules")
@@ -151,7 +155,8 @@ def test_a_record_failing_two_rules_is_on_one_line(login: Callable[[str], Api], 
 def test_an_error_among_warnings_is_what_the_line_says(
     login: Callable[[str], Api], ctx: Ctx
 ) -> None:
-    """The error is what stops the record loading, so it is the verdict."""
+    """The error is what stops the record loading, so it is the verdict - and
+    the warning it arrived with is still there to be read, in its own column."""
     admin = login("admin")
     flagged_run(login, ctx, reason="{legislation_code} is not loaded")
     stopper = library_rule(
@@ -159,6 +164,7 @@ def test_an_error_among_warnings_is_what_the_line_says(
         ctx,
         name="Name type must not be GLOBAL",
         sql="SELECT line_number\nFROM stg_person_name\nWHERE name_type = 'GLOBAL'",
+        reason="Name type must not be GLOBAL",
     )
     admin.send("POST", f"{ctx.base}/components/{ctx.person}/rules", {"ruleIds": [stopper]})
     analyst = login("user")
@@ -170,6 +176,9 @@ def test_an_error_among_warnings_is_what_the_line_says(
     flagged = [r for r in tab[1:] if cell(tab, r, "PersonNumber") == "100024"]
     assert len(flagged) == 1
     assert cell(tab, flagged[0], "Validation type") == "Error"
+    # One record, two verdicts, two columns: neither hides the other.
+    assert cell(tab, flagged[0], "Error reason") == "Name type must not be GLOBAL"
+    assert cell(tab, flagged[0], "Warning reason") == "US is not loaded"
 
 
 def test_the_whole_business_object_comes_back_in_its_tabs(
