@@ -304,6 +304,30 @@ class RulePatch(ApiModel):
     severity: RuleSeverity | None = None
     include_in_dat: bool | None = None
     reason: Reason | None = None
+    # Where the rule is written for. Sending a scope moves it there, with the
+    # id that scope needs; the SQL is verified against the new reach, and the
+    # rule goes back to draft because what it was approved against is gone.
+    scope: Literal[RuleScope.component, RuleScope.business_object, RuleScope.anywhere] | None = None
+    component_id: int | None = None
+    business_object_id: int | None = None
+
+    @model_validator(mode="after")
+    def _names_its_reach(self) -> "RulePatch":
+        wanted = (
+            {
+                RuleScope.component: ("componentId", self.component_id, "a component"),
+                RuleScope.business_object: (
+                    "businessObjectId",
+                    self.business_object_id,
+                    "a business object",
+                ),
+            }.get(self.scope)
+            if self.scope
+            else None
+        )
+        if wanted and wanted[1] is None:
+            raise ValueError(f"A rule for {wanted[2]} has to say which one ({wanted[0]}).")
+        return self
 
 
 class RuleCheck(ApiModel):

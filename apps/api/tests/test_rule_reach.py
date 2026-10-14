@@ -11,6 +11,7 @@ offer, the run and the refusals all agree about that.
 from collections.abc import Callable
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from charlie.models import CatalogComponent, Rule, RuleScope
@@ -118,6 +119,74 @@ def test_a_rule_has_to_say_what_it_is_written_for(login: Callable[[str], Api]) -
         make(admin, {"name": "Global one", "scope": "global", "sql": PORTABLE_SQL}).status_code
         == 201
     )
+
+
+def test_a_rule_can_be_moved_to_another_reach(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
+) -> None:
+    """A rule can be filed against the wrong thing as easily as it can be
+    written wrong. Moving it is as material as changing the SQL - the same
+    query reads other rows - so it goes back to draft."""
+    admin = login("admin")
+    worker = app_db.get(CatalogComponent, ctx.person)
+    assert worker is not None
+    rule_id = approved(admin, {"name": "US legislation", "scope": "global", "sql": PORTABLE_SQL})
+
+    moved = admin.send(
+        "PATCH",
+        f"/api/rules/{rule_id}",
+        {"scope": "business_object", "businessObjectId": worker.business_object_id},
+    )
+    assert moved.status_code == 200, moved.text
+    assert moved.json()["scope"] == "business_object"
+    assert moved.json()["businessObjectId"] == worker.business_object_id
+    assert moved.json()["status"] == "draft"
+
+    # And down to the one component, where the SQL has to fit that component
+    # alone - this one names a column PersonName has, so it does.
+    narrowed = admin.send(
+        "PATCH", f"/api/rules/{rule_id}", {"scope": "component", "componentId": ctx.person}
+    )
+    assert narrowed.status_code == 200, narrowed.text
+    assert (narrowed.json()["scope"], narrowed.json()["componentId"]) == ("component", ctx.person)
+    assert narrowed.json()["businessObjectId"] is None
+
+
+def test_a_rule_moved_where_it_would_never_run_is_refused(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
+) -> None:
+    """The SQL is verified against the reach it is being moved to, because
+    that is the only moment anyone can be told. A business object none of
+    whose components load the column is a rule that would never run."""
+    admin = login("admin")
+    person = app_db.get(CatalogComponent, ctx.person)
+    assert person is not None
+    elsewhere = next(
+        c
+        for c in app_db.scalars(select(CatalogComponent)).all()
+        if c.business_object_id != person.business_object_id
+    )
+    created = make(admin, {"name": "Last name needed", "scope": "global", "sql": NARROW_SQL})
+    assert created.status_code == 201, created.text
+    rule_id = created.json()["id"]
+    refused = admin.send(
+        "PATCH",
+        f"/api/rules/{rule_id}",
+        {"scope": "business_object", "businessObjectId": elsewhere.business_object_id},
+    )
+    assert refused.status_code == 400, refused.text
+    assert "would never run" in refused.json()["detail"]
+    # Still where it was: a refused move changes nothing.
+    out = next(r for r in admin.get("/api/rules").json() if r["id"] == rule_id)
+    assert out["scope"] == "global" and out["businessObjectId"] is None
+
+
+def test_a_move_has_to_say_what_it_is_moving_to(login: Callable[[str], Api]) -> None:
+    admin = login("admin")
+    rule_id = approved(admin, {"name": "Global one", "scope": "global", "sql": PORTABLE_SQL})
+    refused = admin.send("PATCH", f"/api/rules/{rule_id}", {"scope": "component"})
+    assert refused.status_code == 422
+    assert "componentId" in refused.text
 
 
 def test_the_editor_is_told_how_much_of_the_reach_a_rule_fits(

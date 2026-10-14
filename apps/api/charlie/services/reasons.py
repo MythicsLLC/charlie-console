@@ -7,15 +7,17 @@ anyone can act on. The reason is that sentence: free text in which
 template written once renders one line per record.
 
 A template names the staging table's columns, which is what the SQL beside it
-names - the editor offers those, and `{PersonNumber}`, the attribute as the
-catalog spells it, is taken as well so neither habit is wrong. Anything else
-is refused when the rule is saved, rather than rendering as a puzzle in a run
+names. Three spellings of the same column are taken, so no habit is wrong:
+`{stg_person_name.person_number}` as the editor offers it, table and column
+the way SQL reads; `{person_number}`, the column on its own; and
+`{PersonNumber}`, the attribute as the catalog spells it. Anything else is
+refused when the rule is saved, rather than rendering as a puzzle in a run
 three weeks later.
 """
 
 import re
 
-from charlie.services.rule_schema import Column, Table
+from charlie.services.rule_schema import PORTABLE, Column, Table
 
 # `{AttributeName}`. Nothing nests, and a brace left on its own is left alone:
 # a reason is a sentence, not an expression.
@@ -39,11 +41,22 @@ def names(template: str) -> list[str]:
 def _column(name: str, table: Table) -> Column | None:
     """The table's column a template's name refers to.
 
-    Both spellings are accepted: `{PersonNumber}`, which is how the attribute
-    is written everywhere an analyst sees it, and `{person_number}`, which is
-    how the author's own SQL names it.
+    Three spellings are accepted: `{stg_person_name.person_number}`, table and
+    column as SQL reads it; `{person_number}`, the column the author's own SQL
+    names; and `{PersonNumber}`, the attribute as an analyst sees it.
+
+    A qualified name has to name this table - its own, or `staging`, which is
+    the same rows under the name a rule past one component reads them by. A
+    reason that qualifies some other table is naming something this rule will
+    never have in hand, and saying so when the rule is saved is the whole
+    point of looking.
     """
-    lowered = name.strip().lower()
+    wanted = name.strip()
+    if "." in wanted:
+        prefix, _, wanted = wanted.rpartition(".")
+        if prefix.strip().lower() not in {table.name.lower(), PORTABLE}:
+            return None
+    lowered = wanted.lower()
     for column in table.columns:
         if column.name.lower() == lowered:
             return column

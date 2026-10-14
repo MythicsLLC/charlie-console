@@ -105,6 +105,31 @@ def test_a_reason_fills_in_the_values_the_record_holds() -> None:
     assert reasons.render("{LastName}", ["person_number"], ["100025"], table) == "?"
 
 
+def test_a_reason_names_the_table_and_the_column() -> None:
+    """How the editor offers a column, and how SQL reads one. The bare column
+    and the attribute still work: rules were written with them."""
+    table = person_table()
+    assert (
+        reasons.render("{stg_person_name.person_number}", ["person_number"], ["100025"], table)
+        == "100025"
+    )
+    assert reasons.unknown("{stg_person_name.person_number}", table) == []
+    # `staging` is the same rows under the name a rule past one component
+    # reads them by, so a reason written there renders against the component
+    # the run put in it.
+    assert (
+        reasons.render("{staging.person_number}", ["person_number"], ["100025"], table) == "100025"
+    )
+    assert reasons.unknown("{staging.last_name}", table) == []
+    # Another table is something this rule will never have in hand.
+    assert reasons.unknown("{stg_other.person_number}", table) == ["stg_other.person_number"]
+    assert reasons.unknown("{stg_person_name.nickname}", table) == ["stg_person_name.nickname"]
+    # And the SQL still has to return it.
+    assert reasons.absent("{stg_person_name.last_name}", table, {"person_number"}) == [
+        "stg_person_name.last_name"
+    ]
+
+
 def test_a_reason_is_checked_against_the_component_and_the_sql() -> None:
     table = person_table()
     assert reasons.unknown("{PersonNumber} and {Nickname}", table) == ["Nickname"]

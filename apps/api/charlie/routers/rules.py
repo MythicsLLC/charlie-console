@@ -235,7 +235,9 @@ def _require_sql(
         )
     output = rule_schema.output_names(sql)
     if unknown := reasons.unknown(reason, schema.staging):
-        columns = sorted(c.name for c in schema.staging.columns if c.attribute)
+        columns = sorted(
+            f"{schema.staging.name}.{c.name}" for c in schema.staging.columns if c.attribute
+        )
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
             f"The reason names {_braced(unknown)}, which {_is_are(unknown)} not a column of "
@@ -343,16 +345,40 @@ def update_rule(
         rule.name = body.name
     if body.description is not None:
         rule.description = body.description
+    # Where it is written for. A rule can be filed against the wrong thing as
+    # easily as it can be written wrong, and the only way to fix that was to
+    # delete it and write it again. Moving it is as material as changing the
+    # SQL - what it reads changes under it - so it is verified against the new
+    # reach and sent back to draft, below, for the same reason.
+    moved = body.scope is not None and (
+        body.scope != rule.scope
+        or body.component_id != rule.component_id
+        or body.business_object_id != rule.business_object_id
+    )
+    if moved and body.scope is not None:
+        if rule.scope is RuleScope.common:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                f"{rule.name} is built in: it runs against every component as it is.",
+            )
+        rule.scope = body.scope
+        rule.component_id = body.component_id
+        rule.business_object_id = body.business_object_id
     severity = rule.severity if body.severity is None else body.severity
     include_in_dat = rule.include_in_dat if body.include_in_dat is None else body.include_in_dat
     reason = rule.reason if body.reason is None else body.reason
     sql_changed = body.sql is not None and body.sql.strip() != rule.sql
     # The settings are checked against whichever SQL will be in force, which
     # is the new one when it is changing in the same request.
-    if sql_changed or (severity, include_in_dat, reason) != (
-        rule.severity,
-        rule.include_in_dat,
-        rule.reason,
+    if (
+        moved
+        or sql_changed
+        or (severity, include_in_dat, reason)
+        != (
+            rule.severity,
+            rule.include_in_dat,
+            rule.reason,
+        )
     ):
         if rule.scope is RuleScope.common and sql_changed:
             raise HTTPException(
@@ -372,7 +398,9 @@ def update_rule(
     rule.severity, rule.include_in_dat, rule.reason = severity, include_in_dat, reason
     if sql_changed and body.sql is not None:
         rule.sql = body.sql.strip()
-        # The tested version is gone, so testing starts again.
+    if sql_changed or moved:
+        # What was tested is gone - a new query, or the same one over other
+        # rows - so testing starts again.
         rule.status = RuleStatus.draft
         rule.reviewed_by = ""
     db.flush()
