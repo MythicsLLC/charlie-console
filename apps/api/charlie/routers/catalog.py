@@ -25,6 +25,7 @@ from charlie.models import (
 )
 from charlie.schemas.core import (
     BusinessObjectOut,
+    BusinessObjectPatch,
     CatalogNameIn,
     ComponentIn,
     ComponentOut,
@@ -241,25 +242,43 @@ def create_business_object(
 
 
 @router.patch("/business-objects/{bo_id}")
-def rename_business_object(
-    bo_id: int, body: CatalogNameIn, db: Db, user: AdminUser, request: Request
+def update_business_object(
+    bo_id: int, body: BusinessObjectPatch, db: Db, user: AdminUser, request: Request
 ) -> list[ModuleOut]:
+    """Rename a business object, or move it to another module.
+
+    Moving one is only a regrouping: a module carries nothing of its own, so
+    the object arrives whole, with its components and everything a workspace
+    has staged against them.
+    """
     bo = _get(db, CatalogBusinessObject, bo_id, "Business object")
-    if any(o.name == body.name and o.id != bo.id for o in bo.module.business_objects):
-        raise _conflict(f"{bo.module.name} already has {body.name}")
-    before = bo.name
-    bo.name = body.name
+    before = {"module": bo.module.name, "name": bo.name}
+    name = body.name or bo.name
+    module = bo.module
+    if body.module_id is not None and body.module_id != bo.module_id:
+        module = _get(db, CatalogModule, body.module_id, "Module")
+    if any(o.name == name and o.id != bo.id for o in module.business_objects):
+        raise _conflict(f"{module.name} already has {name}")
+    bo.name = name
+    if module.id != bo.module_id:
+        # At the end of the module it arrives in, so it does not displace what
+        # was already there.
+        bo.position = _next_position(
+            db, CatalogBusinessObject.position, CatalogBusinessObject.module_id == module.id
+        )
+        bo.module_id = module.id
     audit.record(
         db,
         user,
-        "rename",
+        "update",
         "catalog_business_object",
         bo.id,
-        before={"name": before},
-        after={"name": body.name},
+        before=before,
+        after={"module": module.name, "name": bo.name},
         request=request,
     )
     db.flush()
+    db.expire_all()
     return catalog_tree(db)
 
 
@@ -325,20 +344,91 @@ def create_component(
     return catalog_tree(db)
 
 
+def _subtree(db: Db, component: CatalogComponent) -> list[CatalogComponent]:
+    """A component and everything nested under it, the parent first."""
+    out = [component]
+    children = db.scalars(
+        select(CatalogComponent)
+        .where(CatalogComponent.parent_id == component.id)
+        .order_by(CatalogComponent.position, CatalogComponent.id)
+    )
+    for child in children:
+        out.extend(_subtree(db, child))
+    return out
+
+
+def _rehome(db: Db, component: CatalogComponent, bo: CatalogBusinessObject) -> None:
+    """Move a component to another business object, sub-components and all.
+
+    The whole subtree goes, because a parent has to be in the same business
+    object as its children; the component itself arrives un-nested, since
+    whatever it was nested under stayed behind.
+
+    Refused while a workspace uses it. A workspace's rows come from the
+    Customer Data workbook of the business object the component was under, so
+    moving it there would leave those rows reading from a workbook that no
+    longer holds the sheet - a mess to unpick later, and nothing a regrouping
+    of the catalog should do quietly.
+    """
+    moving = _subtree(db, component)
+    names = {c.name for c in moving}
+    clash = sorted(c.name for c in bo.components if c.name in names)
+    if clash:
+        raise _conflict(f"{bo.name} already has {', '.join(clash)}")
+    used = list(
+        db.scalars(
+            select(Workspace.name)
+            .join(WorkspaceComponent)
+            .where(WorkspaceComponent.component_id.in_([c.id for c in moving]))
+            .order_by(Workspace.name)
+            .distinct()
+        )
+    )
+    if used:
+        raise _conflict(
+            f"{component.name} is used by {plural(len(used), 'workspace')}: {', '.join(used)}. "
+            "Its staged rows came from the Customer Data workbook of the business object it is "
+            "under, so it cannot move while they are there. Remove it from those workspaces first."
+        )
+    position = _next_position(
+        db, CatalogComponent.position, CatalogComponent.business_object_id == bo.id
+    )
+    component.parent_id = None
+    for offset, moved in enumerate(moving):
+        moved.business_object_id = bo.id
+        moved.position = position + offset
+
+
 @router.patch("/components/{component_id}")
 def update_component(
     component_id: int, body: ComponentPatch, db: Db, user: AdminUser, request: Request
 ) -> list[ModuleOut]:
     component = _get(db, CatalogComponent, component_id, "Component")
-    before = {"name": component.name, "mandatory": component.mandatory}
+    before = {
+        "businessObject": component.business_object.name,
+        "name": component.name,
+        "mandatory": component.mandatory,
+        "parentId": component.parent_id,
+    }
+    home = component.business_object
+    target = body.business_object_id
+    moving = (
+        _get(db, CatalogBusinessObject, target, "Business object")
+        if target is not None and target != home.id
+        else None
+    )
+    if moving is not None:
+        _rehome(db, component, moving)
+        home = moving
     if body.name is not None:
-        siblings = component.business_object.components
-        if any(c.name == body.name and c.id != component.id for c in siblings):
-            raise _conflict(f"{component.business_object.name} already has {body.name}")
+        if any(c.name == body.name and c.id != component.id for c in home.components):
+            raise _conflict(f"{home.name} already has {body.name}")
         component.name = body.name
     if body.mandatory is not None:
         component.mandatory = body.mandatory
-    if "parent_id" in body.model_fields_set:
+    # A move un-nests, so a parent sent along with one is the old business
+    # object's and means nothing here.
+    if "parent_id" in body.model_fields_set and moving is None:
         _check_parent(db, component.business_object_id, body.parent_id, component.id)
         component.parent_id = body.parent_id
     audit.record(
@@ -348,10 +438,16 @@ def update_component(
         "catalog_component",
         component.id,
         before=before,
-        after={"name": component.name, "mandatory": component.mandatory},
+        after={
+            "businessObject": home.name,
+            "name": component.name,
+            "mandatory": component.mandatory,
+            "parentId": component.parent_id,
+        },
         request=request,
     )
     db.flush()
+    db.expire_all()
     return catalog_tree(db)
 
 

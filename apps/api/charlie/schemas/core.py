@@ -115,6 +115,13 @@ class CatalogNameIn(ApiModel):
     name: Name
 
 
+class BusinessObjectPatch(ApiModel):
+    name: Name | None = None
+    # The module it belongs under. Sending a different one moves it there,
+    # with everything under it.
+    module_id: int | None = None
+
+
 class ComponentIn(ApiModel):
     name: Name
     mandatory: bool = True
@@ -126,6 +133,10 @@ class ComponentPatch(ApiModel):
     mandatory: bool | None = None
     # Send null to un-nest; leave out to keep the current parent.
     parent_id: int | None = None
+    # The business object it belongs under. Sending a different one moves it
+    # there, with its sub-components, and un-nests it: a parent has to be in
+    # the same business object.
+    business_object_id: int | None = None
 
 
 class ReorderIn(ApiModel):

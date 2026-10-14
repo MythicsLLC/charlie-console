@@ -217,6 +217,120 @@ def test_component_nesting(login: Callable[[str], Api]) -> None:
     assert free[terms["id"]]["parentId"] is None
 
 
+def module_named(tree: list[dict[str, Any]], name: str) -> dict[str, Any]:
+    return next(m for m in tree if m["name"] == name)
+
+
+def bo_named(module: dict[str, Any], name: str) -> dict[str, Any]:
+    return next(b for b in module["businessObjects"] if b["name"] == name)
+
+
+def test_a_business_object_moves_to_another_module(login: Callable[[str], Api]) -> None:
+    """A module carries nothing of its own, so moving an object between two is
+    a regrouping: it arrives whole, at the end of the module it lands in."""
+    admin = login("admin")
+    tree = admin.get("/api/catalog").json()
+    organization = bo_named(module_named(tree, "Core HR"), "Organization")
+
+    moved = admin.send(
+        "PATCH",
+        f"/api/catalog/business-objects/{organization['id']}",
+        {"moduleId": module_named(tree, "Absence")["id"]},
+    )
+    assert moved.status_code == 200, moved.text
+    after = moved.json()
+    assert [b["name"] for b in module_named(after, "Core HR")["businessObjects"]] == ["Worker"]
+    absence = module_named(after, "Absence")["businessObjects"]
+    assert [b["name"] for b in absence] == ["Absence Records", "Organization"]
+    arrived = bo_named(module_named(after, "Absence"), "Organization")
+    assert [c["name"] for c in arrived["components"]] == [
+        c["name"] for c in organization["components"]
+    ]
+
+
+def test_a_business_object_cannot_join_a_module_that_has_that_name(
+    login: Callable[[str], Api],
+) -> None:
+    admin = login("admin")
+    tree = admin.get("/api/catalog").json()
+    absence = module_named(tree, "Absence")
+    admin.send("POST", f"/api/catalog/modules/{absence['id']}/business-objects", {"name": "Worker"})
+    clash = admin.send(
+        "PATCH",
+        f"/api/catalog/business-objects/{bo_named(module_named(tree, 'Core HR'), 'Worker')['id']}",
+        {"moduleId": absence["id"]},
+    )
+    assert clash.status_code == 409
+    assert "Absence already has Worker" in clash.json()["detail"]
+
+
+def test_a_component_moves_to_another_business_object_with_what_nests_under_it(
+    login: Callable[[str], Api],
+) -> None:
+    """A parent has to be in the same business object as its children, so the
+    sub-components travel too - and the component itself arrives un-nested,
+    because what it was under stayed behind."""
+    admin = login("admin")
+    core = module_named(admin.get("/api/catalog").json(), "Core HR")
+    worker, organization = bo_named(core, "Worker"), bo_named(core, "Organization")
+    contact = next(c for c in worker["components"] if c["name"] == "Contact Info")
+    terms = next(c for c in worker["components"] if c["name"] == "Work Terms")
+    relationship = next(c for c in worker["components"] if c["name"] == "Work Relationship")
+    # Contact Info nested under Work Relationship, with Work Terms under it.
+    admin.send(
+        "PATCH", f"/api/catalog/components/{contact['id']}", {"parentId": relationship["id"]}
+    )
+    admin.send("PATCH", f"/api/catalog/components/{terms['id']}", {"parentId": contact["id"]})
+
+    moved = admin.send(
+        "PATCH",
+        f"/api/catalog/components/{contact['id']}",
+        {"businessObjectId": organization["id"]},
+    )
+    assert moved.status_code == 200, moved.text
+    core = module_named(moved.json(), "Core HR")
+    assert "Contact Info" not in [c["name"] for c in bo_named(core, "Worker")["components"]]
+    arrived = {c["name"]: c for c in bo_named(core, "Organization")["components"]}
+    assert arrived["Contact Info"]["parentId"] is None
+    assert arrived["Work Terms"]["parentId"] == contact["id"]
+
+
+def test_a_component_a_workspace_uses_does_not_move(login: Callable[[str], Api]) -> None:
+    """Its staged rows came from the workbook of the business object it is
+    under. Moving it would leave them reading from a workbook without it."""
+    admin = login("admin")
+    core = module_named(admin.get("/api/catalog").json(), "Core HR")
+    person = next(c for c in bo_named(core, "Worker")["components"] if c["name"] == "PersonName")
+    refused = admin.send(
+        "PATCH",
+        f"/api/catalog/components/{person['id']}",
+        {"businessObjectId": bo_named(core, "Organization")["id"]},
+    )
+    assert refused.status_code == 409
+    assert "2 workspaces" in refused.json()["detail"]
+
+
+def test_a_component_cannot_join_a_business_object_that_has_that_name(
+    login: Callable[[str], Api],
+) -> None:
+    admin = login("admin")
+    core = module_named(admin.get("/api/catalog").json(), "Core HR")
+    organization = bo_named(core, "Organization")
+    contact = next(c for c in bo_named(core, "Worker")["components"] if c["name"] == "Contact Info")
+    admin.send(
+        "POST",
+        f"/api/catalog/business-objects/{organization['id']}/components",
+        {"name": "Contact Info"},
+    )
+    clash = admin.send(
+        "PATCH",
+        f"/api/catalog/components/{contact['id']}",
+        {"businessObjectId": organization["id"]},
+    )
+    assert clash.status_code == 409
+    assert "Organization already has Contact Info" in clash.json()["detail"]
+
+
 def test_modules_reorder(login: Callable[[str], Api]) -> None:
     admin = login("admin")
     ids = [m["id"] for m in admin.get("/api/catalog").json()]
