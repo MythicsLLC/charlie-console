@@ -9,17 +9,21 @@
  * The three also say how wide the rule reaches, which is the same question
  * asked from the other end:
  *
- *   module = any                        -> global, every component there is
- *   component = any component of <BO>   -> that business object's components
- *   component = one of them             -> that component alone
+ *   module = any                         -> global, every component there is
+ *   component = all components of <BO>   -> that business object's components
+ *   component = one of them              -> that component alone
  *
  * The wider two are written over `staging` - the component being validated,
  * whichever one that is - so this choice decides what the SQL below it can
  * name. Every step leaves a reach that means something, so there is no
  * half-chosen state to guard against.
  *
- * A rule's reach cannot change once the rule exists - its SQL was verified
- * against that reach - so it is shown and not offered when editing. */
+ * The reach of a rule that already exists can be changed here too: it could
+ * be filed against the wrong component as easily as it could be written
+ * wrong. The SQL is verified against wherever it lands, and the rule goes
+ * back to draft, because what it was approved against is gone. Only a
+ * built-in rule is shown and not offered: it is generated for each component
+ * as it runs, so there is nothing to move it to. */
 
 import { useMemo } from 'react';
 

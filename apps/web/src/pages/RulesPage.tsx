@@ -2,10 +2,11 @@
  * them to Claude; "Test" runs the SQL in the sandbox and moves a draft to
  * awaiting approval; an administrator approves or sends it back.
  *
- * Besides the SQL, a rule says what its findings mean: an error stops the
- * load and a warning does not, the records it flags either go into the .dat
- * or are left out of it, and the reason shown for each one is free text in
- * which {AttributeName} stands for that attribute's value in the record. */
+ * Besides the SQL, a rule says what its findings mean. That is one choice
+ * and not two: an error leaves the record out of the load, a warning loads it
+ * and reports it as information. The reason shown for each flagged record is
+ * free text in which {stg_person_name.person_number} - table and column, as
+ * the SQL beside it reads one - stands for that column's value. */
 
 import { Button, ConfirmModal, cx, EmptyNote, Modal, PageHeader, Panel, StatePill, Tag, UserChip } from '@charlie/ui';
 import { useState, type FormEvent } from 'react';
@@ -28,7 +29,7 @@ import {
 } from '../api/core';
 import { useAiStatus, useRuleSchema, verifySql, writeRule, type NlpDraft, type SqlVerdict } from '../api/runs';
 import { ComponentPicker } from '../features/rules/ComponentPicker';
-import { reachLabel, type Reach } from '../features/rules/reach';
+import { reachLabel, same, type Reach } from '../features/rules/reach';
 import { duration, errorText, plural } from '../lib/format';
 import { useElapsed } from '../lib/useElapsed';
 import { PageState } from '../lib/Loading';
@@ -65,11 +66,17 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   // attributes come from. A wider rule has none of its own.
   const componentId = reach.componentId ?? entries[0]?.component.id ?? 0;
   const [sql, setSql] = useState(rule?.sql ?? '');
+  // One choice, not two. An error leaves the record out of the load and a
+  // warning loads it, so what happens to the record is not a second question
+  // - it was two dropdowns that could contradict each other.
   const [severity, setSeverity] = useState<RuleSeverity>(rule?.severity ?? 'error');
-  const [includeInDat, setIncludeInDat] = useState(rule?.includeInDat ?? true);
+  const includeInDat = severity !== 'error';
   const [reason, setReason] = useState(rule?.reason ?? '');
   const busy = create.isPending || update.isPending;
   const sqlChanged = !!rule && sql.trim() !== rule.sql;
+  const moved =
+    !!rule &&
+    !same(reach, { scope: rule.scope, componentId: rule.componentId, businessObjectId: rule.businessObjectId });
   const ai = useAiStatus();
   // Describing a new rule to Claude is offered when the assistant is on, and
   // only for one component: it is prompted with that component's own tables,
@@ -110,11 +117,16 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   // columns before any SQL exists, but a wider one cannot - the component it
   // meets decides what it has, so offering the catalog's columns there would
   // name things the rule may never see.
-  const tokens = verdict?.outputs.length
+  // Qualified with the table they are in, which is how the SQL beside the
+  // reason reads a column and the only spelling that says where the value
+  // comes from. The bare column still renders, for the rules written with it.
+  const table = schema.data?.stagingTable ?? '';
+  const columns = verdict?.outputs.length
     ? verdict.outputs
     : reach.scope === 'component'
       ? (schema.data?.attributes ?? [])
       : [];
+  const tokens = table ? columns.map((column) => `${table}.${column}`) : columns;
 
   function check() {
     verifySql(reach, sql)
@@ -138,6 +150,10 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                 includeInDat,
                 reason,
                 ...(sqlChanged ? { sql } : {}),
+                // Only when it has actually moved: sending a reach that is
+                // the one it already has would send it back to draft for
+                // nothing.
+                ...(moved ? reach : {}),
               })
             : create.mutateAsync({
                 name,
@@ -183,18 +199,22 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
         <ComponentPicker
           entries={entries}
           value={reach}
-          readOnly={!!rule}
+          // A built-in rule is generated for each component as it runs: there
+          // is nothing to move it to. Anything else can be refiled.
+          readOnly={rule?.scope === 'common'}
           onChange={(next) => {
             setReach(next);
             setVerdict(null);
           }}
         />
-        {!rule && (
+        {rule?.scope !== 'common' && (
           <div className="form-field full">
             <span className="field-hint">
               {reach.scope === 'component'
                 ? 'The SQL reads that component\u2019s own table.'
                 : 'The SQL reads staging \u2014 the component being validated \u2014 and the rule runs against every component in reach that loads the columns it names.'}
+              {moved &&
+                ' Moving it is as material as changing the SQL \u2014 the same query reads other rows \u2014 so the rule goes back to draft and has to be tested and approved again.'}
             </span>
           </div>
         )}
@@ -374,34 +394,27 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
             </div>
           )}
         </div>
-        <div className="form-field">
+        <div className="form-field full">
           <label htmlFor="r_severity">Validation type</label>
           <select id="r_severity" value={severity} onChange={(e) => setSeverity(e.target.value as RuleSeverity)}>
-            <option value="error">Error — stops the load</option>
-            <option value="warning">Warning — reported, load goes ahead</option>
+            <option value="error">Error — exclude from the load</option>
+            <option value="warning">
+              Warning — include in the load, but also show on the error report as information
+            </option>
           </select>
           <span className="field-hint">
             {severity === 'error'
-              ? 'The component cannot be validated while this rule flags anything, so no .dat is built from it.'
-              : 'Flagged records are reported and counted, and validation still passes.'}
+              ? `A flagged record is left out of the .dat and listed on the error report as an error. The SQL has to
+                 return line_number, which is how the record is identified. The component cannot be validated while
+                 this rule flags anything.`
+              : 'A flagged record loads, and is listed on the error report as information. Validation still passes.'}
           </span>
-        </div>
-        <div className="form-field">
-          <label htmlFor="r_in_dat">Records that fail this rule</label>
-          <select
-            id="r_in_dat"
-            value={includeInDat ? 'yes' : 'no'}
-            onChange={(e) => setIncludeInDat(e.target.value === 'yes')}
-          >
-            <option value="yes">Go into the .dat</option>
-            <option value="no">Are left out of the .dat</option>
-          </select>
-          <span className="field-hint">
-            {includeInDat
-              ? 'Every record loads, which is what every rule does unless you change this.'
-              : `The rest of the file loads without them. The SQL has to return line_number, which is how
-                 they are identified.`}
-          </span>
+          {rule && rule.severity === 'error' && rule.includeInDat && (
+            <span className="field-hint">
+              This rule was saved when the two were separate choices, and still loads the records it flags. Saving now
+              leaves them out, which is what Error means.
+            </span>
+          )}
         </div>
         <div className="form-field full">
           <label htmlFor="r_reason">Reason for failure</label>
@@ -410,11 +423,11 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
             rows={3}
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            placeholder="{person_number} has no last name, so the record cannot be loaded."
+            placeholder="{stg_person_name.person_number} has no last name, so the record cannot be loaded."
           />
           <span className="field-hint">
-            Shown against each flagged record. Put a column in braces and that record&apos;s value is filled in; the SQL
-            has to return the columns you name. Optional.
+            Shown against each flagged record. Put <span className="mono">{'{table.column}'}</span> in the sentence and
+            that record&apos;s value is filled in; the SQL has to return the columns you name. Optional.
           </span>
           {tokens.length > 0 ? (
             <div className="hdl-action-row" role="group" aria-label="Columns to put in the reason">

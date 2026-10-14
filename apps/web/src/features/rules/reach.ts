@@ -10,7 +10,7 @@ export interface Reach {
   businessObjectId: number | null;
 }
 
-export const ANY_COMPONENT = 'Any component';
+export const ANY_COMPONENT = 'All components';
 
 export function same(a: Reach, b: Reach): boolean {
   return a.scope === b.scope && a.componentId === b.componentId && a.businessObjectId === b.businessObjectId;
@@ -24,7 +24,7 @@ export function reachLabel(reach: Reach, entries: ComponentPath[]): { trail: str
     if (!found) return null;
     return {
       trail: `${found.module.name} › `,
-      name: `Any component of ${found.businessObject.name}`,
+      name: `All components of ${found.businessObject.name}`,
     };
   }
   const found = entries.find((e) => e.component.id === reach.componentId);

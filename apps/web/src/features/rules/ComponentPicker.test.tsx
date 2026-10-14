@@ -93,7 +93,7 @@ describe('the component picker', () => {
     // Only Core HR's business objects, and only Worker's components.
     expect(options(businessObjects())).toEqual(['Worker']);
     expect(options(components())).toEqual([
-      'Any component of Worker',
+      'All components of Worker',
       'Worker (mandatory)',
       'Assignment',
       'WorkRelationship',
@@ -101,7 +101,7 @@ describe('the component picker', () => {
 
     await user.selectOptions(modules(), '930');
     expect(options(businessObjects())).toEqual(['JobRequisition']);
-    expect(options(components())).toEqual(['Any component of JobRequisition', 'JobRequisition', 'HiringTeam']);
+    expect(options(components())).toEqual(['All components of JobRequisition', 'JobRequisition', 'HiringTeam']);
   });
 
   it('leaves a reach that means something at every step', async () => {
@@ -130,7 +130,7 @@ describe('the component picker', () => {
     const chosen = vi.fn();
     const user = userEvent.setup();
     render(<Harness onChange={chosen} />);
-    await user.selectOptions(components(), 'Any component of Worker');
+    await user.selectOptions(components(), 'All components of Worker');
 
     expect(chosen).toHaveBeenLastCalledWith({
       scope: 'business_object',
