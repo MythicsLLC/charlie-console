@@ -23,7 +23,7 @@ import { useComponentRuns, useRunActions, type Run } from '../../api/runs';
 import { plural, relTime } from '../../lib/format';
 import { quietly, useRun } from '../../lib/useRun';
 import { RunModal, RunsTable } from '../runs/RunViews';
-import { LookupDialog, TransformDialog } from './LookupDialog';
+import { LookupDialog } from './LookupDialog';
 import { SubStepper } from './TransformSteps';
 import { SourceKeysEditor } from './SourceKeysEditor';
 import { oracleApplies, type Blocker } from './status';
@@ -128,7 +128,7 @@ function AttributesTable({
   const run = useRun();
   const [pageSize, setPageSize] = useState(10);
   const [page, setPage] = useState(1);
-  const [inspect, setInspect] = useState<{ attr: Attribute; kind: 'lookup' | 'transform' } | null>(null);
+  const [inspect, setInspect] = useState<Attribute | null>(null);
 
   if (!attrs.data) return <div className="loading">Loading attributes…</div>;
   const all = attrs.data;
@@ -169,7 +169,6 @@ function AttributesTable({
                   <th>Required</th>
                   <th>Key</th>
                   <th>Lookup</th>
-                  <th>Transform</th>
                   <th>Include</th>
                 </tr>
               </thead>
@@ -198,29 +197,11 @@ function AttributesTable({
                               ? 'From the catalog; this pod has not loaded the lookup report'
                               : `From ${attr.lookupSource === 'setup' ? 'a pod-wide setup' : 'this component'} on the pod`
                           }
-                          onClick={() => setInspect({ attr, kind: 'lookup' })}
+                          onClick={() => setInspect(attr)}
                         >
                           {attr.lookup}
                           {/* A few attributes are bound to two lookups. */}
                           {attr.lookups.length > 1 && <span className="dim"> +{attr.lookups.length - 1}</span>}
-                        </button>
-                      ) : (
-                        <span className="dim">–</span>
-                      )}
-                    </td>
-                    <td>
-                      {attr.transformation ? (
-                        <button
-                          type="button"
-                          className="tag tag-btn"
-                          title={
-                            attr.instanceDataType && attr.instanceDataType !== attr.dataType
-                              ? `What loading a ${attr.dataType} value does — though this pod calls it ${attr.instanceDataType}`
-                              : `What loading a ${attr.dataType} value does`
-                          }
-                          onClick={() => setInspect({ attr, kind: 'transform' })}
-                        >
-                          {attr.transformation}
                         </button>
                       ) : (
                         <span className="dim">–</span>
@@ -281,16 +262,13 @@ function AttributesTable({
         How {workspaceName ? <b>{workspaceName}</b> : 'this workspace'} loads this component, saved per workspace.
         {admin ? '' : ' Only an administrator can change these.'}
       </div>
-      {inspect?.kind === 'lookup' && (
+      {inspect && (
         <LookupDialog
           workspaceId={workspaceId}
           componentId={component.id}
-          attr={inspect.attr}
+          attr={inspect}
           onClose={() => setInspect(null)}
         />
-      )}
-      {inspect?.kind === 'transform' && (
-        <TransformDialog attr={inspect.attr} component={component.name} onClose={() => setInspect(null)} />
       )}
     </>
   );
@@ -381,7 +359,7 @@ export function KeysStep({ workspaceId, component, state }: StepProps) {
 }
 
 // ------------------------------------------------------------- Transform
-export function TransformStep({ workspaceId, component, state, workbookFile, onUpload }: StepProps) {
+export function TransformStep({ workspaceId, component, state }: StepProps) {
   const actions = useJourneyActions(workspaceId);
   const run = useRun();
   const [result, setResult] = useState<TransformResult | null>(null);
@@ -395,33 +373,6 @@ export function TransformStep({ workspaceId, component, state, workbookFile, onU
   const canRun = !!state?.sheet;
   return (
     <div className="panel-pad">
-      <div className="excel-strip">
-        <span className="excel-icon" aria-hidden="true">
-          🗂
-        </span>
-        <div>
-          <b>Excel files</b>
-          <div className="dim">
-            Selected Excel:{' '}
-            <span className="mono">
-              {done ? `transformed_${component.name}.xlsx` : (workbookFile ?? `${component.name}.xlsx`)}
-            </span>{' '}
-            {done ? <Tag>Transformed</Tag> : workbookFile && <Tag>Customer Data uploaded</Tag>}
-          </div>
-        </div>
-        {done ? (
-          <a
-            className="btn btn-sm push-right"
-            href={downloadUrl(workspaceId, `/components/${component.id}/transformed`)}
-          >
-            Download transformed Excel
-          </a>
-        ) : (
-          <Button size="sm" className="push-right" onClick={onUpload}>
-            {workbookFile ? 'Upload again' : 'Choose file'}
-          </Button>
-        )}
-      </div>
       <SubStepper
         label={`${component.name} transform steps`}
         at={subStep}
@@ -429,7 +380,7 @@ export function TransformStep({ workspaceId, component, state, workbookFile, onU
         steps={[
           {
             id: 'template',
-            label: 'Template',
+            label: 'Download transformation template',
             title: 'Download the transformation template',
             intro: `A row for each ${component.name} attribute. Add a row per legacy value you mean to map.`,
             optional: true,
@@ -444,7 +395,7 @@ export function TransformStep({ workspaceId, component, state, workbookFile, onU
           },
           {
             id: 'file',
-            label: 'Rule file',
+            label: 'Upload transformation mapping file',
             title: 'Upload the filled transformation file',
             intro: 'What each legacy value becomes. A value you leave blank loads unchanged.',
             optional: true,
@@ -488,7 +439,7 @@ export function TransformStep({ workspaceId, component, state, workbookFile, onU
           },
           {
             id: 'transform',
-            label: 'Transform',
+            label: 'Transform Customer data',
             title: 'Transform the customer Excel',
             intro: 'Reshape the file to this component, mapping the values first.',
             done,
@@ -519,7 +470,7 @@ export function TransformStep({ workspaceId, component, state, workbookFile, onU
           },
           {
             id: 'download',
-            label: 'Download',
+            label: 'Download transformed file',
             title: 'Download the transformed Excel',
             intro: 'What will be written to the .dat for this component.',
             done,

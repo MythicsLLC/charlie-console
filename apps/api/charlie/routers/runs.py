@@ -6,8 +6,9 @@ flagged records as evidence. Run history shows administrators every run and
 analysts the runs in their workspaces.
 """
 
+from collections.abc import Collection
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
@@ -20,6 +21,7 @@ from charlie.models import (
     CheckStatus,
     ComponentAttribute,
     ComponentProgress,
+    PodAttributeLookup,
     Rule,
     RuleScope,
     RuleStatus,
@@ -36,6 +38,7 @@ from charlie.schemas.runs import CheckOut, RunOut, RunSummary
 from charlie.services import (
     audit,
     common_rules,
+    pod_attributes,
     registry,
     reports,
     rule_schema,
@@ -108,7 +111,11 @@ def catalog_schema(db: Session, component: CatalogComponent) -> rule_schema.Rule
 
 
 def _rules(
-    db: Session, workspace_id: int, component_id: int, staging: rule_schema.Table
+    db: Session,
+    workspace_id: int,
+    component_id: int,
+    staging: rule_schema.Table,
+    lookups: Collection[str] = (),
 ) -> list[validation.RuleToRun]:
     rules = db.scalars(
         select(Rule)
@@ -121,20 +128,45 @@ def _rules(
         )
         .order_by(Rule.id)
     )
-    return [
-        validation.RuleToRun(
-            r.id,
-            r.name,
-            # Written SQL at every level but the built-in one, which is
-            # generated for this component from its own shape.
-            common_rules.sql_for(r.kind, staging) if r.scope is RuleScope.common else r.sql,
-            r.kind if r.scope is RuleScope.common else "",
-            r.severity,
-            r.include_in_dat,
-            r.reason,
+    out: list[validation.RuleToRun] = []
+    for r in rules:
+        if r.scope is not RuleScope.common:
+            # Written SQL, and the reason its author wrote with it.
+            out.append(
+                validation.RuleToRun(
+                    r.id,
+                    r.name,
+                    r.sql,
+                    severity=r.severity,
+                    include_in_dat=r.include_in_dat,
+                    reason=r.reason,
+                )
+            )
+            continue
+        # A built-in, generated for this component from its own shape. It
+        # becomes one check per column it is about, each reporting under the
+        # rule's name and giving its own reason; a kind with nothing to check
+        # here still has to be reported, as the skipped rule it is.
+        parts = common_rules.parts_for(r.kind, staging, lookups)
+        if not parts:
+            out.append(validation.RuleToRun(r.id, r.name, None, r.kind))
+            continue
+        out.extend(
+            validation.RuleToRun(
+                r.id,
+                r.name,
+                part.sql,
+                r.kind,
+                part.subject,
+                r.severity,
+                r.include_in_dat,
+                # The author's own reason wins: a rule edited to say something
+                # better than the generated sentence should say it.
+                r.reason or part.reason,
+            )
+            for part in parts
         )
-        for r in rules
-    ]
+    return out
 
 
 def _names(db: Session, runs: list[Run]) -> tuple[dict[int, str], dict[int, str]]:
@@ -211,6 +243,58 @@ def _staging(
     return found
 
 
+def _lookups(
+    db: Session,
+    pod_id: int | None,
+    component: CatalogComponent,
+    staging_table: rule_schema.Table,
+) -> tuple[list[str], sandbox.Staged | None]:
+    """The attributes this component binds to a lookup, and the permitted
+    values behind them staged for the run.
+
+    The pod answers per attribute, so the values are gathered under the
+    attribute's name rather than the lookup's: an attribute bound to two
+    lookups takes both their values, which is what the workspace's own popup
+    shows for it.
+
+    An attribute the pod has no values for is left out of both halves. The
+    check is generated from the first, so nothing is checked for it - the
+    alternative, an empty permitted set, would call every value it holds
+    wrong on the strength of a report nobody has run.
+    """
+    names = [c.attribute for c in staging_table.columns if c.attribute]
+    resolved = pod_attributes.resolve(
+        db, pod_id, component.business_object.name, component.name, names
+    )
+    codes = {name: r.lookups for name, r in resolved.items() if r.lookups}
+    if not codes:
+        return [], None
+    rows = db.execute(
+        select(PodAttributeLookup.code_name, PodAttributeLookup.value)
+        .where(
+            PodAttributeLookup.pod_id == pod_id,
+            PodAttributeLookup.code_name.in_({c for cs in codes.values() for c in cs}),
+            PodAttributeLookup.value != "",
+        )
+        .distinct()
+    )
+    by_code: dict[str, set[str]] = {}
+    for code_name, value in rows:
+        by_code.setdefault(code_name, set()).add(value)
+
+    staged: list[dict[str, Any]] = []
+    checked: list[str] = []
+    for name, wanted in codes.items():
+        values = {v for code in wanted for v in by_code.get(code, ())}
+        if not values:
+            continue
+        checked.append(name)
+        staged.extend({"attribute_name": name, "value": value} for value in sorted(values))
+    if not checked:
+        return [], None
+    return checked, sandbox.Staged(common_rules.LOOKUPS, staged)
+
+
 def _execute(
     workspace_id: int,
     component_id: int,
@@ -242,14 +326,22 @@ def _execute(
     )
     db.add(run)
     db.flush()  # the run's id names this load
+    # The pod's permitted lookup values, staged beside the reference tables:
+    # Validate checks every value against the lookup its attribute is bound
+    # to, and an attached copy of the lookup rule reads the same data.
+    checked, staged_lookups = _lookups(db, workspace.pod_id, component, schema.staging)
+    references = reports.references_for(db, workspace.pod_id, schema)
+    if staged_lookups is not None:
+        references.append(staged_lookups)
     outcome = validation.execute(
         db.get_bind(),  # type: ignore[arg-type]
         schema,
         _staging(db, workspace.id, component, schema),
-        _rules(db, workspace.id, component.id, schema.staging),
+        _rules(db, workspace.id, component.id, schema.staging, checked),
         limits,
         built_in=kind is RunKind.validate,
-        references=reports.references_for(db, workspace.pod_id, schema),
+        references=references,
+        lookups=checked,
     )
     run.status, run.records, run.findings = outcome.status, outcome.records, outcome.findings
     run.finished_at = datetime.now(UTC)

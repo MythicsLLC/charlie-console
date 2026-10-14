@@ -1,4 +1,4 @@
-/* The two popups behind an attribute's Lookup and Transform cells.
+/* The popup behind an attribute's Lookup cell.
  *
  * The lookup's values come from the workspace's pod, not from the catalog, so
  * they are searched and paged on the server: one lookup in a real instance
@@ -183,55 +183,6 @@ export function LookupDialog({
           </>
         )
       )}
-    </Modal>
-  );
-}
-
-export function TransformDialog({
-  attr,
-  component,
-  onClose,
-}: {
-  attr: Attribute;
-  component: string;
-  onClose: () => void;
-}) {
-  /* The instance's own facts, where it has loaded them. */
-  const instance = attr.instanceDataType;
-  return (
-    <Modal
-      open
-      onOpenChange={(open) => !open && onClose()}
-      title={`Transformation for ${attr.name}`}
-      foot={
-        <Button variant="primary" onClick={onClose}>
-          Close
-        </Button>
-      }
-    >
-      <p className="pick-intro">{attr.transformation || 'No transformation: the value loads as it is.'}</p>
-      <p className="pick-intro dim">
-        Applied while transforming <b>{component}</b>, before the record is written to the .dat.
-      </p>
-      {instance && (
-        <p className="pick-intro dim">
-          Its type on the pod is <span className="mono">{instance}</span>
-          {attr.dataTypeAmbiguous && attr.instanceDataTypes.length > 1 && (
-            <>
-              {' '}
-              — though the report gives it as <span className="mono">{attr.instanceDataTypes.join(', ')}</span> in
-              different rows
-            </>
-          )}
-          {attr.instanceRequired !== null && <>. The pod calls it {attr.instanceRequired ? 'required' : 'optional'}</>}.
-        </p>
-      )}
-      {attr.userKeyNames.length > 0 && (
-        <p className="pick-intro dim">
-          User {plural(attr.userKeyNames.length, 'key')}: <span className="mono">{attr.userKeyNames.join(', ')}</span>.
-        </p>
-      )}
-      {attr.helperText && <p className="pick-intro dim">{attr.helperText}</p>}
     </Modal>
   );
 }

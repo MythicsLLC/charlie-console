@@ -19,6 +19,12 @@ The reasons go in two columns, one for the errors and one for the warnings,
 because the two ask different things of the customer: an error has to be
 fixed before the record will load, a warning is worth a look. A record that
 collected both has text in both.
+
+Each reason names the rule that gave it, so there is no column of rule names
+to read across to:
+
+    Lookup Validation - (Invalid lookup value for PersonType) - CONTRACTR
+    Required Values - ('LastName' is required and cannot be empty) - (blank)
 """
 
 import io
@@ -35,8 +41,8 @@ from charlie.services import reasons, rule_schema, staging
 
 # Appended after the record's own columns, so what comes first is the sheet
 # the customer sent and what follows is what the console has to say about it.
-TRAILER = ("Line", "Validation type", "Rules", "Error reason", "Warning reason")
-JOIN = "; "  # between the rules, and between the reasons, of one record
+TRAILER = ("Line", "Validation type", "Error reason", "Warning reason")
+JOIN = "; "  # between the reasons of one record
 SHEET = re.compile(r"[\[\]:*?/\\]")
 
 
@@ -46,13 +52,17 @@ class Failure:
 
     line: int
     row: list[str]
-    rules: list[str] = field(default_factory=list)
     # The reasons, kept apart by what the rule that gave them does to the
     # record: an error stops it loading, a warning lets it through. They are
     # two columns because a record can collect both, and the two mean
     # different things to whoever is fixing it - one must be fixed before the
     # load, the other is worth a look. Either column is empty when nothing of
     # that kind was said, so a record is read by which column has text in it.
+    #
+    # Each one names the rule that gave it, so there is no separate column of
+    # rule names to read across to: a record that failed three rules has
+    # three sentences, each saying which rule, what is wrong, and the value
+    # that is wrong.
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
@@ -78,7 +88,6 @@ class Failure:
             *self.row,
             self.line,
             self.severity,
-            JOIN.join(self.rules),
             JOIN.join(self.errors),
             JOIN.join(self.warnings),
         ]
@@ -99,6 +108,20 @@ class Sheet:
     @property
     def empty(self) -> bool:
         return not self.failures and not self.partial
+
+
+def _reason(check: RunResult, headers: list[str], row: list[str], schema: rule_schema.Table) -> str:
+    """What one check says about one record, with the rule in front of it.
+
+        Lookup Validation - (Invalid lookup value for PersonType) - CONTRACTR
+
+    The rule's name, then its reason rendered against this record. The
+    bracketed sentence and the value after it are the reason's own wording,
+    so a rule author writes the line they want the customer to read and the
+    only thing added here is which rule said it.
+    """
+    said = reasons.render(check.reason, headers, row, schema) if check.reason else check.message
+    return f"{check.name} - {said}" if said else check.name
 
 
 def latest_run(db: Session, workspace_id: int, component_id: int) -> Run | None:
@@ -156,16 +179,11 @@ def sheet_for(
             if row is None:
                 continue  # the rows moved under the run; it is stale, not wrong
             failure = found.setdefault(line, Failure(line=line, row=row))
-            failure.rules.append(check.name)
             # Into the column the rule's severity calls for. A rule with no
             # reason of its own lends the check's own message, so a record is
             # never flagged into an empty cell.
             said = failure.warnings if check.status is CheckStatus.warned else failure.errors
-            said.append(
-                reasons.render(check.reason, headers, row, schema)
-                if check.reason
-                else check.message
-            )
+            said.append(_reason(check, headers, row, schema))
     # In file order, so the sheet reads against the one it came from.
     sheet.failures = [found[line] for line in sorted(found)]
     return sheet

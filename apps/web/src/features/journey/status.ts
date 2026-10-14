@@ -33,7 +33,7 @@ export const STEPS: StepDef[] = [
   },
   {
     id: 'keys',
-    short: 'Keys',
+    short: 'Source keys',
     label: 'Source key mapping',
     required: true,
     title: 'Map your source keys',

@@ -5,8 +5,9 @@ workspace's own schema (`charlie.services.staging`), so a run reads them where
 they stand rather than staging a copy of them. It runs a list of checks:
 
 * **Validate** starts with the HDL checks every load needs: required
-  attributes are filled in, user keys are unique, and dates and numbers are
-  readable. Then come the rules attached to the component.
+  attributes are filled in, every value the pod binds to a lookup is one of
+  that lookup's permitted values, user keys are unique, and dates and numbers
+  are readable. Then come the rules attached to the component.
 * **Run rules** runs only the attached rules.
 
 Each rule says what its findings mean. An **error** stops the component: the
@@ -24,6 +25,7 @@ library report fills, all loaded from the pod) is skipped until that data is
 loaded.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass, field
 
 from sqlalchemy import Engine
@@ -38,8 +40,15 @@ from charlie.services.rule_schema import RuleSchema
 class RuleToRun:
     rule_id: int | None
     name: str
-    sql: str | None  # None: a common rule with nothing to check here
+    # None: a common rule with nothing to check here. A common rule that
+    # checks several columns arrives as one `RuleToRun` per column, each
+    # carrying its own SQL, reason and subject.
+    sql: str | None
     kind: str = ""
+    # What this one is about, where the rule is about more than one thing:
+    # the attribute whose column it tests. It tells two checks of the same
+    # rule apart in a run; the name they report under stays the rule's.
+    subject: str = ""
     # The library's three settings for it. A built-in HDL check is an error
     # that keeps nothing out of the file, which is these defaults.
     severity: RuleSeverity = RuleSeverity.error
@@ -59,6 +68,10 @@ class Check:
     sample: list[list[str]] = field(default_factory=list)
     severity: RuleSeverity = RuleSeverity.error
     include_in_dat: bool = True
+    # The attribute this check is about, where its rule is about more than
+    # one. It goes in the message, so two checks reporting under the same
+    # name are told apart by what they looked at; it is not persisted.
+    subject: str = ""
     # One rendered reason per row of `sample`, in the same order.
     reasons: list[str] = field(default_factory=list)
     # The rule's reason template, which the failed records workbook renders
@@ -119,14 +132,28 @@ class Staging:
         return [s for s in (self.customer, self.portable) if s is not None]
 
 
+# The kinds Validate runs of its own accord, and the name each one reports
+# under. A kind makes one check per column it is about
+# (`charlie.services.common_rules`), and every one of them carries this name:
+# the column is in the check's message and in the reason it gives for each
+# record, and the name is what the failed records workbook puts in front of
+# that reason.
 BUILT_IN = {
-    "required_populated": "Required attributes are filled in",
+    "required_populated": "Required Values",
     "keys_unique": "User keys are unique",
+    common_rules.LOOKUP_KIND: "Lookup Validation",
 }
 
 
 def _plural(count: int, word: str) -> str:
     return f"{count} {word}{'' if count == 1 else 's'}"
+
+
+def _said(check: "Check", message: str) -> str:
+    """The check's message, named by what it looked at. A rule that makes one
+    check per column reports every one of them under the rule's name, so
+    without this a run would show the same line several times over."""
+    return f"{check.subject}: {message}" if check.subject else message
 
 
 def _types_check(staging: Staging) -> Check:
@@ -154,9 +181,15 @@ def execute(
     *,
     built_in: bool,
     references: list[sandbox.Staged] | None = None,
+    lookups: Collection[str] = (),
 ) -> Outcome:
     """Runs the checks. `references` are the reference tables the pod has
-    data for; a rule reading any other reference table is skipped."""
+    data for; a rule reading any other reference table is skipped.
+
+    `lookups` names the attributes the pod binds to a lookup and has values
+    for, and `references` carries those values as `common_rules.LOOKUPS`.
+    Both are empty when the pod has loaded no lookup report, and the lookup
+    check then makes no checks rather than calling every value wrong."""
     references = references or []
     loaded = {r.table.name for r in references}
     checks: list[Check] = []
@@ -180,9 +213,13 @@ def execute(
     if built_in:
         attached_kinds = {r.kind for r in rules if r.kind}
         for kind, name in BUILT_IN.items():
-            sql = common_rules.sql_for(kind, schema.staging)
-            if sql and kind not in attached_kinds:  # an attached copy reports it instead
-                queue(Check(name, CheckStatus.passed), sql)
+            if kind in attached_kinds:  # an attached copy reports it instead
+                continue
+            for part in common_rules.parts_for(kind, schema.staging, lookups):
+                queue(
+                    Check(name, CheckStatus.passed, subject=part.subject, reason=part.reason),
+                    part.sql,
+                )
         checks.append(_types_check(staging))
 
     for rule in rules:
@@ -228,12 +265,13 @@ def execute(
                     rule.rule_id,
                     severity=rule.severity,
                     include_in_dat=rule.include_in_dat,
+                    subject=rule.subject,
+                    reason=rule.reason,
                 ),
                 rule.sql,
             )
 
     staged = [*staging.staged, *references]
-    wording = {r.rule_id: r.reason for r in rules if r.reason and r.rule_id is not None}
     for key, result in sandbox.run(engine, staged, queries, limits, want_lines).items():
         check = pending[key]
         if not result.ok:
@@ -244,18 +282,17 @@ def execute(
             check.status = (
                 CheckStatus.warned if check.severity is RuleSeverity.warning else CheckStatus.failed
             )
-            check.message = f"{_plural(result.total, 'record')} flagged."
+            check.message = _said(check, f"{_plural(result.total, 'record')} flagged.")
             check.flagged = result.lines
-            if check.rule_id is not None and (template := wording.get(check.rule_id)):
-                check.reason = template
+            if check.reason:
                 check.reasons = [
-                    reason_text.render(template, check.columns, row, schema.staging)
+                    reason_text.render(check.reason, check.columns, row, schema.staging)
                     for row in check.sample
                 ]
             if not check.include_in_dat:
                 _exclusion(check, result)
         else:
-            check.message = "Nothing flagged."
+            check.message = _said(check, "Nothing flagged.")
 
     failed = any(c.status in (CheckStatus.failed, CheckStatus.error) for c in checks)
     return Outcome(RunStatus.failed if failed else RunStatus.passed, staging.records, checks)

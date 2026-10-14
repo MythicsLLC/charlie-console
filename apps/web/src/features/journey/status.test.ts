@@ -22,7 +22,7 @@ describe('journey status', () => {
     expect(STEPS.map((s) => s.short)).toEqual([
       'Customer Data',
       'Attributes',
-      'Keys',
+      'Source keys',
       'Transform',
       'Oracle',
       'Report map',

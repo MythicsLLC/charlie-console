@@ -283,9 +283,10 @@ def test_validate_passes_clean_data_and_marks_the_component(
     assert run["status"] == "Passed" and run["kind"] == "validate" and run["records"] == 2
     assert run["executedBy"] == "user" and run["componentName"] == "PersonName"
     checks = {c["name"]: c for c in run["results"]}
-    # The seeded common rule "required attributes" is attached, so it reports
-    # that check instead of the built-in copy.
-    assert "Required attributes are filled in" not in checks
+    # The seeded common rule "Required Values" is attached, so it reports
+    # that check instead of the built-in copy - under the library's name for
+    # it, which is the one an analyst turned on.
+    assert checks["Required Values"]["status"] == "Passed"
     assert checks["User keys are unique"]["status"] == "Passed"
     assert checks["Dates and numbers are readable"]["status"] == "Passed"
     legislation = next(c for c in run["results"] if "ref_legislation" in c["message"])

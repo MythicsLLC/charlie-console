@@ -87,7 +87,7 @@ def test_a_components_failed_records_come_back_with_the_reason(
     # The record's own columns first - the attributes, as the staging table
     # holds them - and what the console has to say about it appended.
     assert "PersonNumber" in tab[0] and "LegislationCode" in tab[0]
-    assert tab[0][-5:] == ["Line", "Validation type", "Rules", "Error reason", "Warning reason"]
+    assert tab[0][-4:] == ["Line", "Validation type", "Error reason", "Warning reason"]
     assert len(tab) == 3  # the header and the two flagged records
 
     first = tab[1]
@@ -97,7 +97,11 @@ def test_a_components_failed_records_come_back_with_the_reason(
     assert cell(tab, first, "Validation type") == "Warning"
     # A warning rule: the warning column carries it and the error column is
     # empty, which is how the file says the record will still load.
-    assert cell(tab, first, "Warning reason") == "US is not a legislation we load"
+    # The rule names itself in front of its reason: there is no column of
+    # rule names to read across to.
+    assert (
+        cell(tab, first, "Warning reason") == "Legislation is US - US is not a legislation we load"
+    )
     assert not cell(tab, first, "Error reason")
 
 
@@ -144,12 +148,11 @@ def test_a_record_failing_two_rules_is_on_one_line(login: Callable[[str], Api], 
     rows = [r for r in tab[1:] if cell(tab, r, "PersonNumber") == "100024"]
     assert len(rows) == 1
     both = rows[0]
-    # Both are warnings, so both reasons are in the one column, joined.
-    assert "US is not a legislation we load" in cell(tab, both, "Warning reason")
-    assert "Name type GLOBAL needs review" in cell(tab, both, "Warning reason")
-    # Both rules named, so the reasons can be told apart.
-    assert "Legislation is US" in cell(tab, both, "Rules")
-    assert "Name type is GLOBAL" in cell(tab, both, "Rules")
+    # Both are warnings, so both reasons are in the one column, joined - and
+    # each names its own rule, which is what tells them apart.
+    said = cell(tab, both, "Warning reason")
+    assert "Legislation is US - US is not a legislation we load" in said
+    assert "Name type is GLOBAL - Name type GLOBAL needs review" in said
 
 
 def test_an_error_among_warnings_is_what_the_line_says(
@@ -177,8 +180,11 @@ def test_an_error_among_warnings_is_what_the_line_says(
     assert len(flagged) == 1
     assert cell(tab, flagged[0], "Validation type") == "Error and warning"
     # One record, two verdicts, two columns: neither hides the other.
-    assert cell(tab, flagged[0], "Error reason") == "Name type must not be GLOBAL"
-    assert cell(tab, flagged[0], "Warning reason") == "US is not loaded"
+    assert (
+        cell(tab, flagged[0], "Error reason")
+        == "Name type must not be GLOBAL - Name type must not be GLOBAL"
+    )
+    assert cell(tab, flagged[0], "Warning reason") == "Legislation is US - US is not loaded"
 
 
 def test_the_whole_business_object_comes_back_in_its_tabs(
