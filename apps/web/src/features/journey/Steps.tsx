@@ -825,8 +825,13 @@ export function ValidateStep({ blockers, goStep, state, workspaceId, component }
   const validated = !!state?.validatedAt;
   const [pastRuns, setPastRuns] = useState(false);
   const [open, setOpen] = useState<{ run?: Run; runId?: number } | null>(null);
-  const runs = useComponentRuns(workspaceId, component.id, validated || pastRuns);
+  // Whether or not the component passed. A validation that failed is the one
+  // whose flagged records have to go back to the customer, so it is exactly
+  // when its results and its workbook are wanted; asking for the runs only
+  // once the component had passed hid both at that moment.
+  const runs = useComponentRuns(workspaceId, component.id);
   const lastValidation = runs.data?.find((r) => r.kind === 'validate');
+  const flagged = lastValidation && lastValidation.findings > 0;
   const busy = actions.validate.isPending || actions.runRules.isPending;
 
   // A run records what each rule said at the time, because the .dat is built
@@ -902,18 +907,27 @@ export function ValidateStep({ blockers, goStep, state, workspaceId, component }
             </Button>
           </>
         ) : (
-          <Button variant="primary" disabled={busy} onClick={() => start('validate')}>
-            {actions.validate.isPending ? 'Validating…' : 'Validate'}
-          </Button>
+          <>
+            <Button variant="primary" disabled={busy} onClick={() => start('validate')}>
+              {actions.validate.isPending ? 'Validating…' : lastValidation ? 'Validate again' : 'Validate'}
+            </Button>
+            {/* A validation that did not pass still said something, and what
+                it said is the whole reason to come back to this step. */}
+            {lastValidation && (
+              <Button onClick={() => setOpen({ runId: lastValidation.id })}>
+                {plural(lastValidation.findings, 'finding')} · view results
+              </Button>
+            )}
+          </>
         )}
         <Button disabled={busy} onClick={() => start('runRules')}>
           {actions.runRules.isPending ? 'Running…' : 'Run rules'}
         </Button>
         {/* Every record the last validation flagged, with the reason beside
             it: the thing that goes back to the customer for fixing. */}
-        {lastValidation && lastValidation.findings > 0 && (
-          <a className="btn btn-sm" href={downloadUrl(workspaceId, `/components/${component.id}/failures`)}>
-            Failed records (.xlsx)
+        {flagged && (
+          <a className="btn" href={downloadUrl(workspaceId, `/components/${component.id}/failures`)}>
+            ↓ Failed records (.xlsx)
           </a>
         )}
         <Button onClick={() => setPastRuns(true)}>Past runs</Button>
@@ -922,6 +936,8 @@ export function ValidateStep({ blockers, goStep, state, workspaceId, component }
         {validated
           ? `Validated ${relTime(state?.validatedAt)}. Transforming again clears it.`
           : "Validate checks your data against HDL requirements and this component's rules. Run rules runs only the rules."}
+        {flagged &&
+          ' Failed records (.xlsx) is every record the last validation flagged, with the error and warning reasons beside it — the file that goes back to the customer.'}
       </p>
       {changed.length > 0 && (
         <div className="verdict warn" role="status">

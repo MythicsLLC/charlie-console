@@ -7,6 +7,7 @@
 import { Button, EmptyNote, Modal, StatePill, TableWrap, UserChip } from '@charlie/ui';
 import { useState } from 'react';
 
+import { downloadUrl } from '../../api/journey';
 import { useRunDetail, type Check, type Run, type RunSummary } from '../../api/runs';
 import { plural, relTime } from '../../lib/format';
 
@@ -189,6 +190,20 @@ export function RunDetail({ run }: { run: Run }) {
         {run.excluded > 0 && ` ${plural(run.excluded, 'record')} left out of the .dat.`}
         {skipped > 0 && ` ${plural(skipped, 'check')} skipped.`}
       </div>
+      {/* Reading the findings is where someone decides to send them back, so
+          the file is offered here and not only on the step. The workbook is
+          built from the component's last validation, which is this run only
+          while it is the latest one. */}
+      {run.kind === 'validate' && run.findings > 0 && (
+        <p className="hdl-action-row">
+          <a className="btn" href={downloadUrl(run.workspaceId, `/components/${run.componentId}/failures`)}>
+            ↓ Failed records (.xlsx)
+          </a>
+          <span className="field-hint">
+            Every flagged record of {run.componentName}, with the error and warning reasons beside it.
+          </span>
+        </p>
+      )}
       <div className="row-list run-checks">
         {run.results.length ? (
           run.results.map((check, i) => <CheckRow key={i} check={check} />)
