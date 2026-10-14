@@ -75,6 +75,10 @@ def test_schema_is_built_from_the_attributes() -> None:
         # The map of values that would not convert. It is a real column of the
         # table, so the DDL an author reads names it too.
         "unreadable",
+        # The flexfield slots, in every table whether this component fills any
+        # of them or not: nothing can name a descriptive flexfield ahead of
+        # time, so the columns are reserved rather than derived.
+        *[f"flex{n}" for n in range(1, rule_schema.FLEX + 1)],
         "person_number",
         "effective_start_date",
         "last_name",

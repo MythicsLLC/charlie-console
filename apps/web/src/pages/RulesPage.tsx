@@ -104,11 +104,23 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
     );
   }
 
+  // What a reason may name. The SQL's own output columns are the honest
+  // answer at every level: they are what the run has in hand for a flagged
+  // record. A rule written for one component can be offered that component's
+  // columns before any SQL exists, but a wider one cannot - the component it
+  // meets decides what it has, so offering the catalog's columns there would
+  // name things the rule may never see.
+  const tokens = verdict?.outputs.length
+    ? verdict.outputs
+    : reach.scope === 'component'
+      ? (schema.data?.attributes ?? [])
+      : [];
+
   function check() {
     verifySql(reach, sql)
       .then(setVerdict)
       .catch((err: unknown) =>
-        setVerdict({ ok: false, errors: [errorText(err)], warnings: [], tables: [], reach: 0, fits: [] }),
+        setVerdict({ ok: false, errors: [errorText(err)], warnings: [], tables: [], reach: 0, fits: [], outputs: [] }),
       );
   }
 
@@ -404,14 +416,20 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
             Shown against each flagged record. Put a column in braces and that record&apos;s value is filled in; the SQL
             has to return the columns you name. Optional.
           </span>
-          {schema.data && schema.data.attributes.length > 0 && (
+          {tokens.length > 0 ? (
             <div className="hdl-action-row" role="group" aria-label="Columns to put in the reason">
-              {schema.data.attributes.map((column) => (
+              {tokens.map((column) => (
                 <Button key={column} size="sm" onClick={() => setReason(`${reason}{${column}}`)}>
                   {`{${column}}`}
                 </Button>
               ))}
             </div>
+          ) : (
+            <span className="field-hint">
+              {reach.scope === 'component'
+                ? 'Check the SQL to see which of its columns you can name here.'
+                : 'This rule runs against whichever component is being validated, so what it can name is whatever its own SELECT returns \u2014 check the SQL to list them.'}
+            </span>
           )}
         </div>
         <button type="submit" hidden />

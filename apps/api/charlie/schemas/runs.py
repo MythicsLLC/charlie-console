@@ -88,6 +88,11 @@ class SqlVerdict(ApiModel):
     # component rule, which fits the one it was written for by construction.
     reach: int = 0
     fits: list[str] = Field(default_factory=list)
+    # The columns the SQL returns, which are the only ones a reason can fill
+    # in. Empty when the query does not say - a `SELECT *`, or an expression
+    # with no alias - and the editor then has nothing to offer rather than
+    # something to mislead with.
+    outputs: list[str] = Field(default_factory=list)
 
 
 class RuleSchemaOut(ApiModel):

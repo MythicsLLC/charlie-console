@@ -178,6 +178,12 @@ function AttributesTable({
                   <tr key={attr.id}>
                     <td className="mono">
                       <b>{attr.name}</b>
+                      {/* Where the staging table puts it. A flexfield sits in
+                          a reserved slot, so nothing about its name says
+                          which column holds it - which is the one case worth
+                          the room it takes. */}
+                      {attr.flexfield && attr.column && <span className="dim"> ({attr.column})</span>}
+                      {attr.flexfield && <Tag>flexfield</Tag>}
                     </td>
                     <td className="dim">{attr.dataType.toLowerCase()}</td>
                     <td>{cell(attr, 'required', 'Required:')}</td>

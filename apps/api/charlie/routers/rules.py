@@ -427,15 +427,20 @@ def schema(
 def verify(body: SqlIn, db: Db, user: StaffUser) -> SqlVerdict:
     """The static checks, without saving: for the editor, as the author types.
 
-    For a rule that reaches past one component it also answers the question
-    that decides whether the rule is worth saving - which of the components in
-    reach it fits - because that depends on the columns it happens to name and
-    nothing says so until someone works it out.
+    It also answers two things nothing else can. Which of the components in
+    reach the rule fits, because that depends on the columns it happens to
+    name. And what the query returns, which is what a reason may fill in: a
+    rule written for every component cannot be offered a list of columns from
+    the catalog, since the component it runs against decides what it has.
     """
     schema = scope_schema(db, body.scope, body.component_id, body.business_object_id)
     verdict = rule_schema.verify(body.sql, schema)
     out = SqlVerdict(
-        ok=verdict.ok, errors=verdict.errors, warnings=verdict.warnings, tables=verdict.tables
+        ok=verdict.ok,
+        errors=verdict.errors,
+        warnings=verdict.warnings,
+        tables=verdict.tables,
+        outputs=sorted(rule_schema.output_names(body.sql) or ()),
     )
     if body.scope is not RuleScope.component and verdict.ok:
         reach = in_reach(db, body.scope, body.business_object_id)

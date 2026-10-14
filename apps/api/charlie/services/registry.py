@@ -42,6 +42,21 @@ CATALOG, POD, WORKBOOK, TEMPLATE = "catalog", "pod", "workbook", "template"
 BOOKKEEPING = tuple(c.name for c in rule_schema.LOAD_COLUMNS)
 
 
+class NoFlexSlot(Exception):
+    """More flexfields than a component has slots for."""
+
+
+def _slot(taken: Collection[str]) -> str:
+    """The first flexfield slot this component has not spoken for."""
+    free = next((name for name in rule_schema.FLEX_NAMES if name not in taken), "")
+    if not free:
+        raise NoFlexSlot(
+            f"A component carries {rule_schema.FLEX} flexfields at most, and this one "
+            "already has that many. Drop one before adding another."
+        )
+    return free
+
+
 @dataclass(frozen=True)
 class Wanted:
     """An attribute that needs a column, as the caller knows it."""
@@ -85,6 +100,14 @@ def ensure(
     Existing rows are left exactly as they are. A wanted attribute whose type
     has changed retires its row and takes a new column, because the rows
     already staged hold values of the old type in the old one.
+
+    An attribute the catalog does not carry - a descriptive flexfield, from
+    the pod or from the customer's own workbook - takes one of the reserved
+    flexfield slots instead of a column named after it. Nothing can name
+    those columns ahead of time, so the table reserves fifteen and the row
+    records which of them this attribute went into. They are text, whatever
+    the attribute's declared type: a slot cannot be a date in one workspace
+    and a number in the next, and a flexfield is carried as it was written.
     """
     rows = all_rows(db, workspace_id, component_id)
     by_name = {row.name: row for row in rows if row.retired_at is None}
@@ -99,7 +122,8 @@ def ensure(
                 continue
             seen.retired_at = utcnow()
         position += 1
-        column = rule_schema.column_for(item.name, taken)
+        flex = item.source != CATALOG
+        column = _slot(taken) if flex else rule_schema.column_for(item.name, taken)
         taken.add(column)
         fresh = WorkspaceAttribute(
             workspace_id=workspace_id,
@@ -107,7 +131,7 @@ def ensure(
             attribute_id=item.attribute_id,
             name=item.name,
             column_name=column,
-            data_type=data_type,
+            data_type="VARCHAR" if flex else data_type,
             source=item.source,
             position=position,
         )

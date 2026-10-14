@@ -157,7 +157,9 @@ def test_a_pods_extra_segment_becomes_a_column_the_catalog_does_not_have(
 ) -> None:
     """A descriptive flexfield segment this instance reports and the golden
     template does not carry. It cannot go in `component_attributes`, which
-    every workspace shares."""
+    every workspace shares, and it cannot have a column named after it: the
+    table is one shape for every workspace, and no shape can anticipate a
+    name only one customer's instance has. It takes a reserved slot."""
     component = _component(app_db, "PersonName")
     rows = registry.ensure(
         app_db,
@@ -168,7 +170,65 @@ def test_a_pods_extra_segment_becomes_a_column_the_catalog_does_not_have(
     segment = next(row for row in rows if row.name == "PER_INFO_DFF_Cost_Centre")
     assert segment.attribute_id is None
     assert segment.source == registry.POD
-    assert segment.column_name == "per_info_dff_cost_centre"
+    assert segment.column_name == "flex1"
+
+
+def test_each_flexfield_takes_the_next_slot_and_keeps_it(ctx: Ctx, app_db: Session) -> None:
+    component = _component(app_db, "PersonName")
+    first = registry.ensure(
+        app_db,
+        ctx.workspace["id"],
+        component.id,
+        [registry.Wanted("Cost Centre", "VARCHAR", None, registry.POD)],
+    )
+    second = registry.ensure(
+        app_db,
+        ctx.workspace["id"],
+        component.id,
+        [
+            registry.Wanted("Cost Centre", "VARCHAR", None, registry.POD),
+            registry.Wanted("Project Code", "VARCHAR", None, registry.POD),
+        ],
+    )
+    slots = {row.name: row.column_name for row in second}
+    assert slots["Cost Centre"] == "flex1"  # unmoved by the one that came after
+    assert slots["Project Code"] == "flex2"
+    assert {row.column_name for row in first} <= set(slots.values())
+
+
+def test_a_flexfield_is_carried_as_text_whatever_it_calls_itself(ctx: Ctx, app_db: Session) -> None:
+    """A slot cannot be a date in one workspace and a number in the next, so
+    it is text and the customer's own writing is what lands in it."""
+    component = _component(app_db, "PersonName")
+    rows = registry.ensure(
+        app_db,
+        ctx.workspace["id"],
+        component.id,
+        [registry.Wanted("Joined On", "DATE", None, registry.POD)],
+    )
+    segment = next(row for row in rows if row.name == "Joined On")
+    assert segment.column_name == "flex1" and segment.data_type == "VARCHAR"
+
+
+def test_a_sixteenth_flexfield_is_refused_with_what_to_do(ctx: Ctx, app_db: Session) -> None:
+    component = _component(app_db, "PersonName")
+    registry.ensure(
+        app_db,
+        ctx.workspace["id"],
+        component.id,
+        [
+            registry.Wanted(f"Segment {n}", "VARCHAR", None, registry.POD)
+            for n in range(rule_schema.FLEX)
+        ],
+    )
+    with pytest.raises(registry.NoFlexSlot) as refused:
+        registry.ensure(
+            app_db,
+            ctx.workspace["id"],
+            component.id,
+            [registry.Wanted("One too many", "VARCHAR", None, registry.POD)],
+        )
+    assert "15 flexfields at most" in str(refused.value)
 
 
 # --------------------------------------------------------------------- DDL
@@ -200,11 +260,14 @@ def test_a_new_attribute_widens_the_table_and_never_renames_a_column(
         c["name"] for c in inspect(app_db.connection()).get_columns(table.name, schema=table.schema)
     }
 
+    # An attribute the catalog carries takes a column named after it, which
+    # the table has to grow to hold.
     registry.ensure(
         app_db,
         ctx.workspace["id"],
         component.id,
-        [registry.Wanted("PER_DFF_Alias", "VARCHAR", None, registry.POD)],
+        # One the workspace does not load, so it is not registered already.
+        [registry.Wanted("FirstName", "VARCHAR", None, registry.CATALOG)],
     )
     rows = registry.live(app_db, ctx.workspace["id"], component.id)
     staging.ensure_table(app_db, ctx.workspace["id"], component, rows)
@@ -215,7 +278,26 @@ def test_a_new_attribute_widens_the_table_and_never_renames_a_column(
     }
     assert after > before, "the table was widened"
     assert before <= after, "nothing was renamed or dropped"
-    assert "per_dff_alias" in after
+    assert "first_name" in after
+
+    # A flexfield does not widen anything: its slot was reserved when the
+    # table was created, which is the point of reserving them.
+    registry.ensure(
+        app_db,
+        ctx.workspace["id"],
+        component.id,
+        [registry.Wanted("PER_DFF_Alias", "VARCHAR", None, registry.POD)],
+    )
+    staging.ensure_table(
+        app_db,
+        ctx.workspace["id"],
+        component,
+        registry.live(app_db, ctx.workspace["id"], component.id),
+    )
+    app_db.commit()
+    assert {
+        c["name"] for c in inspect(app_db.connection()).get_columns(table.name, schema=table.schema)
+    } == after
 
 
 def test_every_column_a_rule_can_read_exists_in_the_table(
@@ -468,3 +550,32 @@ def test_a_rule_cannot_name_another_workspaces_table(app_db: Session) -> None:
     verdict = rule_schema.verify("SELECT 1 FROM ws_999.stg_person_name", schema)
     assert not verdict.ok
     assert any("does not exist here" in error for error in verdict.errors)
+
+
+def test_the_grid_says_which_column_a_flexfield_went_into(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    """A catalog attribute's column is named after it, so it tells you where
+    it is. A flexfield's does not - it is in whichever slot was free - which
+    is the one case the console has to say out loud."""
+    analyst = login("user")
+    _transform(ctx, analyst, maker, {"PersonName": [["LastName"], ["Smith"]]})
+    app_db.expire_all()
+    component = _component(app_db, "PersonName")
+    registry.ensure(
+        app_db,
+        ctx.workspace["id"],
+        component.id,
+        [registry.Wanted("PER_INFO_DFF_Cost_Centre", "VARCHAR", None, registry.POD)],
+    )
+    app_db.commit()
+
+    shown = analyst.get(f"{ctx.base}/components/{component.id}/attributes").json()
+    catalog = next(a for a in shown if a["name"] == "LastName")
+    assert catalog["column"] == "last_name" and catalog["flexfield"] is False
+
+    flex = next(a for a in shown if a["name"] == "PER_INFO_DFF_Cost_Centre")
+    assert flex["flexfield"] is True
+    assert flex["column"] == "flex1"
+    # It is not a catalog attribute, so nothing can address it by one's id.
+    assert flex["id"] < 0

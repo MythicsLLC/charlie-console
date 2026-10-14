@@ -75,6 +75,21 @@ LOAD_COLUMNS = (
     Column("unreadable", "jsonb", "{column: the text that would not convert}"),
 )
 
+# Every staging table also carries these, filled or not. A descriptive
+# flexfield is whatever one customer's instance adds to a component, so no
+# catalog can name it ahead of time and no column can be derived from a name
+# nobody has seen; fifteen slots are reserved instead, and what lands in each
+# is recorded per workspace (`charlie.services.registry`).
+#
+# They are text whatever the attribute's declared type is: a flexfield is
+# carried as the customer wrote it, and a slot cannot be a date for one
+# workspace and a number for the next.
+FLEX = 15
+FLEX_COLUMNS = tuple(
+    Column(f"flex{n}", "varchar(240)", "flexfield slot") for n in range(1, FLEX + 1)
+)
+FLEX_NAMES = tuple(c.name for c in FLEX_COLUMNS)
+
 # The staged rows under a name that does not say which component they are:
 # what a rule scoped to a business object, or to the whole catalog, reads. A
 # run exposes its component's rows under this name as well as their own
@@ -249,13 +264,25 @@ def staging_table(component: str, attributes: list[AttrShape]) -> Table:
 
 
 def staging_columns(attributes: list[AttrShape]) -> tuple[Column, ...]:
-    """The bookkeeping columns, then one per attribute, in order."""
-    columns = list(LOAD_COLUMNS)
+    """The bookkeeping columns, the flexfield slots, then one per attribute.
+
+    An attribute already sitting in a flexfield slot is not added twice: the
+    slot is the column it has.
+    """
+    columns = [*LOAD_COLUMNS, *FLEX_COLUMNS]
     seen = {c.name for c in columns}
     for attr in attributes:
         name = attr.column or column_for(attr.name, seen)
         if name in seen:
-            continue  # the registry guarantees this cannot happen
+            # A flexfield, whose slot is already declared above. Said once
+            # more in its note, so the DDL names what is in it.
+            columns = [
+                Column(c.name, c.type, f"flexfield: {attr.name}", attr.name, attr.data_type)
+                if c.name == name and name in FLEX_NAMES
+                else c
+                for c in columns
+            ]
+            continue
         seen.add(name)
         notes = [n for n, on in (("user key", attr.key), ("required by HDL", attr.required)) if on]
         if attr.note:

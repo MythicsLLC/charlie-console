@@ -60,6 +60,8 @@ export interface SqlVerdict {
    *  its columns fit. Both empty for a component rule. */
   reach: number;
   fits: string[];
+  /** The columns the SQL returns: the only ones a reason can fill in. */
+  outputs: string[];
 }
 
 export interface RuleSchema {

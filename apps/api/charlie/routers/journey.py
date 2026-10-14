@@ -337,9 +337,34 @@ def _clear_transform(db: Session, row: ComponentProgress) -> None:
 # ------------------------------------------------------------- attributes
 @router.get("/components/{component_id}/attributes")
 def attributes(workspace_id: int, component_id: int, db: Db, user: StaffUser) -> list[AttributeOut]:
+    """The catalog's attributes for this component, and the flexfields this
+    workspace stages beside them, each with the column it is written into."""
     workspace = require_workspace(db, user, workspace_id)
     _component(db, workspace, component_id)
-    return effective_attributes(db, workspace.id, component_id)
+    out = effective_attributes(db, workspace.id, component_id)
+    staged = {row.name: row for row in registry.live(db, workspace.id, component_id)}
+    for attr in out:
+        row = staged.get(attr.name)
+        attr.column = row.column_name if row else ""
+    # The flexfields, which are in no catalog and so in nothing above: the
+    # pod's extra segments, in the slots the registry put them in.
+    flex = [
+        AttributeOut(
+            id=-row.id,  # not a catalog attribute: nothing addresses it by id
+            name=row.name,
+            data_type=row.data_type,
+            required=False,
+            key=False,
+            included=True,
+            lookup="",
+            transformation="",
+            column=row.column_name,
+            flexfield=True,
+        )
+        for row in staged.values()
+        if row.source != registry.CATALOG
+    ]
+    return [*out, *flex]
 
 
 @router.get("/components/{component_id}/attributes/{attribute_id}/lookup-values")

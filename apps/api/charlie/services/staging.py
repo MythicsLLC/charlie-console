@@ -123,8 +123,15 @@ def table_of(
         Column("line_number", Integer, primary_key=True, autoincrement=False),
         Column("load_id", String(40), nullable=False, default=""),
         Column(UNREADABLE, Json, nullable=False, default=dict),
+        # The flexfield slots, in every table whether or not this workspace
+        # fills any of them: they are what an attribute the catalog cannot
+        # name is written into (`charlie.services.registry`).
+        *(Column(name, String(240)) for name in rule_schema.FLEX_NAMES),
     ]
+    reserved = {c.name for c in columns}
     for row in rows:
+        if row.column_name in reserved:
+            continue  # a flexfield: its slot is already declared above
         bank = banks.BANKS[banks.key_for(row.data_type)]
         columns.append(Column(_checked(row.column_name), BUILDERS[bank.sql_type]()))
     return Table(physical, MetaData(schema=schema), *columns)

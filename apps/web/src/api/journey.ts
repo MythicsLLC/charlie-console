@@ -77,6 +77,11 @@ export interface Attribute {
   helperText: string;
   instanceLoadedAt: string | null;
   overridden: boolean;
+  /** The staging-table column that holds it, once the first transform has
+   *  made the table. */
+  column: string;
+  /** A descriptive flexfield in a reserved slot, not a catalog attribute. */
+  flexfield: boolean;
 }
 
 /** What an uploaded transformation file did. `skipped` counts rows left with

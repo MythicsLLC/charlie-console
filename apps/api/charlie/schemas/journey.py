@@ -96,6 +96,15 @@ class AttributeOut(ApiModel):
     # The batch that loaded the pod's facts; null when it has loaded none.
     instance_loaded_at: datetime | None = None
     overridden: bool = False
+    # The column of this workspace's staging table that holds it, once the
+    # first transform has given it one. Empty before that: the table is made
+    # when there is data to put in it.
+    column: str = ""
+    # A descriptive flexfield - from the pod, the customer's workbook or the
+    # golden template - rather than something the catalog carries. It sits in
+    # a reserved slot, which is why the column is worth showing: nothing about
+    # its name says where it went.
+    flexfield: bool = False
 
 
 class AttributePatch(ApiModel):
