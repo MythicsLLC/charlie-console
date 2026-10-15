@@ -807,7 +807,12 @@ function Detail({
                   <ul className="lib-workspace-list">
                     {inWorkspaces.map((w) => (
                       <li key={w.id}>
-                        <Link to={`/workspaces/${w.id}`}>{w.name}</Link>
+                        {/* A new tab: the library is where someone is
+                            working, and opening a workspace should not take
+                            it away from them. */}
+                        <Link to={`/workspaces/${w.id}`} target="_blank" rel="noreferrer">
+                          {w.name}
+                        </Link>
                       </li>
                     ))}
                   </ul>
