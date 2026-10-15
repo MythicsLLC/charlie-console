@@ -4105,132 +4105,39 @@ button.dash-pod:hover {
   font-size: 11px;
 }
 
-/* The shelf: the moves that are not simply higher or lower in a list. It is
-   always on the page, quiet, so the moves can be found without discovering
-   them by accident; a drag brings the lane that takes that kind of row
-   forward and sends the other back. */
-.move-shelf {
-  padding: 12px 14px;
-  margin-bottom: 16px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-}
-
-.move-shelf-head {
+/* A row as a drop target for the level below it. Quiet until a row of the
+   kind it takes is in the air, then outlined; filled while it is over. */
+.lib-row-drop {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-  margin-bottom: 10px;
-  font-size: 13px;
-}
-
-.move-shelf-head .field-hint {
   flex: 1;
-  min-width: 240px;
-}
-
-.move-lane {
-  display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 6px 0;
-  transition:
-    opacity 120ms ease,
-    filter 120ms ease;
-}
-
-.move-shelf-says {
-  /* The room it needs is kept whether or not it is saying anything, so the
-     zones above it do not move when a drag starts. */
-  min-height: 17px;
-  margin: 8px 0 0;
-}
-
-.move-lane-label {
-  width: 170px;
-  color: var(--text-tertiary);
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.move-lane-zones {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  gap: 8px;
   min-width: 0;
+  padding: 1px 3px;
+  border: 1.5px dashed transparent;
+  border-radius: 7px;
 }
 
-/* Nothing is being dragged: the zones are legible but recede. */
-.move-shelf[data-dragging='none'] .move-lane {
-  opacity: 0.6;
+.lib-columns[data-dragging='bo'] .lib-column[data-takes='bo'] .lib-row-drop,
+.lib-columns[data-dragging='component'] .lib-column[data-takes='component'] .lib-row-drop {
+  border-color: var(--border-strong);
 }
 
-/* Something is: the lane that cannot take it goes out of the way, and the
-   one that can is at full strength with its borders live. */
-.move-shelf[data-dragging='bo'] .move-lane[data-accepts='component'],
-.move-shelf[data-dragging='component'] .move-lane[data-accepts='bo'],
-.move-shelf[data-dragging='module'] .move-lane {
-  opacity: 0.25;
-}
-
-.move-shelf[data-dragging='bo'] .move-lane[data-accepts='bo'] .drop-zone,
-.move-shelf[data-dragging='component'] .move-lane[data-accepts='component'] .drop-zone {
-  border-color: var(--accent);
-  background: var(--surface-2);
-}
-
-.drop-zone {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 128px;
-  padding: 7px 11px;
-  border: 1.5px dashed var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-}
-
-/* The row is over this one: solid, filled, and the only one lit. */
-.drop-zone.is-over {
+.lib-row-drop.is-over {
   border-style: solid;
   border-color: var(--accent);
   background: var(--accent-soft);
-  box-shadow: inset 0 0 0 2px var(--accent-soft);
 }
 
-.drop-zone-what {
-  color: var(--text-tertiary);
-  font-size: 10.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-}
-
-.drop-zone.is-over .drop-zone-what {
-  color: var(--accent-text);
-}
-
-.drop-zone-name {
-  font-size: 12.5px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.drop-zone-note {
-  color: var(--text-tertiary);
-  font-size: 11px;
-}
-
-/* The library insists on a placeholder in every drop target; a zone is a
-   target and not a list, so it is given no room to show. */
-.drop-zone-sink {
+.lib-drop-sink {
   display: none;
+}
+
+.lib-says {
+  /* Its room is kept whether or not it is saying anything, so the lists do
+     not move when a drag starts. */
+  min-height: 17px;
+  margin: 10px 0 16px;
 }
 
 .lib-detail {

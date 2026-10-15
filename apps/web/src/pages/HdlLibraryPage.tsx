@@ -16,23 +16,21 @@
  * they are written and read in the Rule Library, and this page is the
  * structures they are written against.
  *
- * Rearranging is drag and drop (@hello-pangea/dnd), and there are three
- * different moves, so the page says which one it is doing rather than leaving
- * it to be guessed from where the pointer is:
+ * Rearranging is drag and drop (@hello-pangea/dnd), and every move lands on
+ * one of the three lists themselves - there is no separate shelf of targets
+ * to aim at:
  *
  *   - up or down inside a list reorders it, and the list opens a gap where
  *     the row will land;
- *   - onto another component makes it a sub-component of that one, and the
- *     row it would nest under says so;
- *   - into one of the zones on the shelf below moves it somewhere else
- *     entirely - a business object to another module, a component to another
- *     business object or back out to the top level.
+ *   - a component dropped onto another component becomes a sub-component of
+ *     it, and the row it would nest under says so;
+ *   - a business object dropped onto a module row moves into that module;
+ *   - a component dropped onto a business object row moves into that object,
+ *     and dropping it onto the object it is already in takes it back out of
+ *     its parent to the top level.
  *
- * The shelf is always there, dim, so the moves are discoverable before
- * anything is dragged; the zones that can take what is being dragged light
- * up, and the others fade. It is also why the zones are never added or
- * removed mid-drag: the library measures its drop targets when a drag
- * starts, and a target that appeared afterwards would not be found. */
+ * Each row is therefore its own drop target, of the kind one level up from
+ * it, and lights up only while a row of that kind is being dragged. */
 
 import {
   Button,
@@ -239,105 +237,6 @@ function moved(ids: number[], from: number, to: number): number[] {
   return next;
 }
 
-/** A place a dragged row can be dropped that is not simply higher or lower in
- *  its own list. It says what it does before anything is dragged, highlights
- *  when the row is over it, and is only live for the kind it names. */
-function DropZone({
-  id,
-  type,
-  what,
-  name,
-  note,
-}: {
-  id: string;
-  type: string;
-  what: string;
-  name: string;
-  note?: string;
-}) {
-  return (
-    <Droppable droppableId={id} type={type}>
-      {(provided, snapshot) => (
-        <div
-          ref={provided.innerRef}
-          {...provided.droppableProps}
-          className={cx('drop-zone', snapshot.isDraggingOver && 'is-over')}
-        >
-          <span className="drop-zone-what">{what}</span>
-          <span className="drop-zone-name">{name}</span>
-          {note && <span className="drop-zone-note">{note}</span>}
-          {/* The library insists on rendering this; a zone is a target and
-              not a list, so it is given nowhere to show. */}
-          <span className="drop-zone-sink">{provided.placeholder}</span>
-        </div>
-      )}
-    </Droppable>
-  );
-}
-
-/** The shelf of those zones. Always mounted - the moves are worth knowing
- *  about before anything is dragged, and a zone that appeared only once a
- *  drag had started would be measured too late to be found. */
-function MoveShelf({
-  modules,
-  module,
-  bo,
-  dragging,
-}: {
-  modules: Module[];
-  module: Module | null;
-  bo: BusinessObject | null;
-  dragging: Kind | null;
-}) {
-  const elsewhere = modules.filter((m) => m.id !== module?.id);
-  const objects = modules.flatMap((m) => m.businessObjects.filter((b) => b.id !== bo?.id).map((b) => ({ m, b })));
-  return (
-    <section className="move-shelf" data-dragging={dragging ?? 'none'} aria-label="Places to move what you drag">
-      <div className="move-shelf-head">
-        <b>Move things by dragging</b>
-        <span className="field-hint">
-          Take a row by its ⠿ handle. Up or down reorders it, a component dropped onto another becomes a sub-component
-          of it, and these zones move it somewhere else.
-        </span>
-      </div>
-      {module && elsewhere.length > 0 && (
-        <div className="move-lane" data-accepts="bo">
-          <span className="move-lane-label">Drag a business object here</span>
-          <div className="move-lane-zones">
-            {elsewhere.map((m) => (
-              <DropZone key={m.id} id={`module:${m.id}`} type={TYPE.bo} what="Into module" name={m.name} />
-            ))}
-          </div>
-        </div>
-      )}
-      {bo && (
-        <div className="move-lane" data-accepts="component">
-          <span className="move-lane-label">Drag a component here</span>
-          <div className="move-lane-zones">
-            <DropZone id="top" type={TYPE.component} what="Out of its parent" name="Top level" note={bo.name} />
-            {objects.map(({ m, b }) => (
-              <DropZone key={b.id} id={`bo:${b.id}`} type={TYPE.component} what="Into" name={b.name} note={m.name} />
-            ))}
-          </div>
-        </div>
-      )}
-      {/* What dropping will do, said while it is being dragged. Below the
-          zones, never above them: the library measures a drop target when the
-          drag starts, and anything over it that changes size moves it out
-          from under the pointer. */}
-      <p className="move-shelf-says field-hint" role="status">
-        {dragging === 'module'
-          ? 'Drop it higher or lower to reorder the modules. A module sits under nothing, so there is nowhere else for it to go.'
-          : dragging === 'bo'
-            ? 'Drop it higher or lower to reorder it in this module, or in a zone above to move it to another module.'
-            : dragging === 'component'
-              ? 'Drop it higher or lower to reorder it, onto another component to nest it inside that one, or in a zone above to move it out.'
-              : ''}
-      </p>
-    </section>
-  );
-}
-
 // -------------------------------------------------------------- the catalog
 /** A component is ready once its template is in: the template is where
  *  its attributes come from, so without one there is nothing to load. */
@@ -370,6 +269,7 @@ function Column({
   onAdd,
   addLabel,
   drop,
+  takes,
   children,
 }: {
   step: number;
@@ -382,11 +282,14 @@ function Column({
   /** The list this column is, as a drop target: its id, the kind it takes,
    *  and whether a row dropped onto another row means something. */
   drop: { id: string; type: string; combine?: boolean };
+  /** The kind of row that can be dropped onto this column's rows, if any:
+   *  it is what lights them up while such a row is being dragged. */
+  takes?: Kind;
   children: React.ReactNode;
 }) {
   const id = `lib_search_${step}`;
   return (
-    <section className="lib-column" aria-label={title}>
+    <section className="lib-column" data-takes={takes} aria-label={title}>
       <header className="lib-column-head">
         <h2>
           <span className="lib-step">{step}.</span> {title}
@@ -423,6 +326,29 @@ function Column({
       </Droppable>
       {search && <span className="lib-filtered">Showing matches only — clear the search to rearrange this list.</span>}
     </section>
+  );
+}
+
+/** A row as a drop target for the level below it: a module row takes a
+ *  business object, a business object row takes a component. It is inside
+ *  the row rather than beside it, so the thing you aim at is the thing it
+ *  moves into. */
+function RowDrop({ id, type, children }: { id: string; type: string; children: React.ReactNode }) {
+  return (
+    <Droppable droppableId={id} type={type}>
+      {(provided, snapshot) => (
+        <div
+          ref={provided.innerRef}
+          {...provided.droppableProps}
+          className={cx('lib-row-drop', snapshot.isDraggingOver && 'is-over')}
+        >
+          {children}
+          {/* The library insists on a placeholder in every target; a row is
+              a target and not a list, so it is given nowhere to show. */}
+          <span className="lib-drop-sink">{provided.placeholder}</span>
+        </div>
+      )}
+    </Droppable>
   );
 }
 
@@ -522,6 +448,7 @@ export function HdlLibraryPage() {
     const [where, which] = to.droppableId.split(':');
     const id = Number(which);
     if (where === 'module' && item.kind === 'bo') {
+      if (id === module?.id) return;
       send(
         `/api/catalog/business-objects/${item.id}`,
         'PATCH',
@@ -530,6 +457,17 @@ export function HdlLibraryPage() {
       );
       setChosen({ module: id, bo: item.id });
     } else if (where === 'bo' && item.kind === 'component') {
+      // Onto the business object it is already in: it leaves its parent and
+      // goes back to the top level of that object.
+      if (id === bo?.id) {
+        send(
+          `/api/catalog/components/${item.id}`,
+          'PATCH',
+          { parentId: null },
+          `${nameOf('component', item.id)} is no longer a sub-component`,
+        );
+        return;
+      }
       send(
         `/api/catalog/components/${item.id}`,
         'PATCH',
@@ -539,13 +477,6 @@ export function HdlLibraryPage() {
       // Follow it, so it is still on the screen after it moves.
       const home = modules.find((m) => m.businessObjects.some((b) => b.id === id));
       setChosen({ module: home?.id, bo: id, component: item.id });
-    } else if (where === 'top' && item.kind === 'component') {
-      send(
-        `/api/catalog/components/${item.id}`,
-        'PATCH',
-        { parentId: null },
-        `${nameOf('component', item.id)} is no longer a sub-component`,
-      );
     }
   }
 
@@ -566,7 +497,7 @@ export function HdlLibraryPage() {
       />
 
       <DragDropContext onDragStart={(start) => setDragging(untag(start.draggableId).kind)} onDragEnd={onDragEnd}>
-        <div className="lib-columns">
+        <div className="lib-columns" data-dragging={dragging ?? 'none'}>
           <Column
             step={1}
             title="Modules"
@@ -576,6 +507,7 @@ export function HdlLibraryPage() {
             onAdd={() => setEdit({ kind: 'module' })}
             addLabel="New module"
             drop={{ id: LIST.module, type: TYPE.module }}
+            takes="bo"
           >
             {modules
               .filter((m) => hit(m.name, find.module))
@@ -591,9 +523,11 @@ export function HdlLibraryPage() {
                       role="button"
                       tabIndex={0}
                     >
-                      <Handle provided={provided} title={`Drag ${m.name} to reorder the modules`} />
-                      <span className="lib-row-name">{m.name}</span>
-                      <span className="lib-row-count">{m.businessObjects.length}</span>
+                      <RowDrop id={`module:${m.id}`} type={TYPE.bo}>
+                        <Handle provided={provided} title={`Drag ${m.name} to reorder the modules`} />
+                        <span className="lib-row-name">{m.name}</span>
+                        <span className="lib-row-count">{m.businessObjects.length}</span>
+                      </RowDrop>
                     </div>
                   )}
                 </Draggable>
@@ -610,6 +544,7 @@ export function HdlLibraryPage() {
             onAdd={module ? () => setEdit({ kind: 'bo', module }) : undefined}
             addLabel="New business object"
             drop={{ id: LIST.bo, type: TYPE.bo }}
+            takes="component"
           >
             {module ? (
               module.businessObjects
@@ -626,12 +561,14 @@ export function HdlLibraryPage() {
                         role="button"
                         tabIndex={0}
                       >
-                        <Handle
-                          provided={provided}
-                          title={`Drag ${b.name} to reorder it or move it to another module`}
-                        />
-                        <span className="lib-row-name">{b.name}</span>
-                        <span className="lib-row-count">{b.components.length}</span>
+                        <RowDrop id={`bo:${b.id}`} type={TYPE.component}>
+                          <Handle
+                            provided={provided}
+                            title={`Drag ${b.name} to reorder it, or onto a module to move it there`}
+                          />
+                          <span className="lib-row-name">{b.name}</span>
+                          <span className="lib-row-count">{b.components.length}</span>
+                        </RowDrop>
                       </div>
                     )}
                   </Draggable>
@@ -682,7 +619,7 @@ export function HdlLibraryPage() {
                       >
                         <Handle
                           provided={provided}
-                          title={`Drag ${c.name} to reorder it, nest it under another component, or move it out`}
+                          title={`Drag ${c.name} to reorder it, onto another component to nest it, or onto a business object to move it there`}
                         />
                         {/* A sub-component is indented, railed and marked:
                             indentation alone is a guess at this size. */}
@@ -702,8 +639,17 @@ export function HdlLibraryPage() {
             )}
           </Column>
         </div>
-
-        <MoveShelf modules={modules} module={module} bo={bo} dragging={dragging} />
+        {/* What a drop will do, said while the row is in the air. The room it
+            takes is kept either way, so nothing shifts when a drag starts. */}
+        <p className="lib-says field-hint" role="status">
+          {dragging === 'module'
+            ? 'Drop it higher or lower to reorder the modules. A module sits under nothing, so there is nowhere else for it to go.'
+            : dragging === 'bo'
+              ? 'Drop it higher or lower to reorder it, or onto a module to move it into that module.'
+              : dragging === 'component'
+                ? 'Drop it higher or lower to reorder it, onto another component to nest it inside that one, or onto a business object to move it there — its own object takes it back out of its parent.'
+                : 'Take a row by its ⠿ handle to reorder it, or drop it onto a row in the list to its left to move it there.'}
+        </p>
       </DragDropContext>
 
       <Detail

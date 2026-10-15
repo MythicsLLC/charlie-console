@@ -99,7 +99,6 @@ function show() {
 }
 
 const column = (name: string) => screen.getByRole('region', { name });
-const shelf = () => screen.getByRole('region', { name: 'Places to move what you drag' });
 const rows = (name: string) =>
   within(column(name))
     .getAllByRole('button')
@@ -176,27 +175,29 @@ describe('the HDL library', () => {
   });
 
   it('says what a drag can do before anything is dragged', async () => {
-    /* The three moves are reorder, nest, and re-home, and only the first two
-     * happen inside a list. The shelf is what makes the third findable: it
-     * names every place the row being dragged could go instead. */
+    /* The three moves are reorder, nest, and re-home, and all of them land on
+     * the lists themselves: each row is the target for the level below it, so
+     * what every handle does is said on the handle. */
     const user = userEvent.setup();
     show();
     await screen.findByText('Core HR');
 
-    // The handle says what dragging that particular row does.
     expect(screen.getByLabelText('Drag Core HR to reorder the modules')).toBeInTheDocument();
+    expect(screen.getByText(/drop it onto a row in the list to its left/)).toBeInTheDocument();
 
     await user.click(screen.getByText('Core HR'));
-    // A business object can go to another module, never to its own.
-    expect(within(shelf()).getByText('Recruiting')).toBeInTheDocument();
-    expect(within(shelf()).queryByText('Core HR')).not.toBeInTheDocument();
+    // A business object goes to another module by landing on its row.
+    expect(
+      screen.getByLabelText('Drag Worker to reorder it, or onto a module to move it there'),
+    ).toBeInTheDocument();
 
     await user.click(within(column('Business objects')).getByText('Worker'));
-    // A component can go to another business object, or back out of whatever
-    // it is nested under.
-    expect(within(shelf()).getByText('Top level')).toBeInTheDocument();
-    expect(within(shelf()).getByText('Person')).toBeInTheDocument();
-    expect(within(shelf()).getByText('JobRequisition')).toBeInTheDocument();
+    // A component nests, or moves to another business object, the same way.
+    expect(
+      screen.getByLabelText(
+        'Drag Legislative Info to reorder it, onto another component to nest it, or onto a business object to move it there',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('explains a module and a business object by what is under them', async () => {
