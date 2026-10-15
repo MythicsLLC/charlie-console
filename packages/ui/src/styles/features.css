@@ -4296,6 +4296,23 @@ button.dash-pod:hover {
   letter-spacing: 0.04em;
 }
 
+.lib-workspace-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lib-workspace-list a {
+  color: var(--text-secondary);
+}
+
+.lib-workspace-list a:hover {
+  color: var(--text-primary);
+}
+
 .lib-sub {
   margin: 16px 0 8px;
   font-size: 13px;

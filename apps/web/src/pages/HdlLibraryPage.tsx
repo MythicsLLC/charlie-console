@@ -49,11 +49,13 @@ import {
 } from '@charlie/ui';
 import { DragDropContext, Draggable, Droppable, type DraggableProvided, type DropResult } from '@hello-pangea/dnd';
 import { useRef, useState, type FormEvent } from 'react';
+import { Link } from 'react-router';
 
 import {
   useCatalog,
   useCatalogChange,
   useUploadTemplate,
+  useWorkspaces,
   type BusinessObject,
   type Component,
   type Module,
@@ -771,6 +773,11 @@ function Detail({
   onTemplate: (component: Component) => void;
   onRemove: (removal: Removal) => void;
 }) {
+  // The workspaces a component is used in, by name: the count alone says how
+  // much is riding on it, not what would have to change.
+  const workspaces = useWorkspaces();
+  const inWorkspaces = (component && workspaces.data?.filter((w) => w.componentIds.includes(component.id))) || [];
+
   if (!module) {
     return (
       <div className="lib-detail is-empty">
@@ -847,6 +854,20 @@ function Detail({
               }
             />
             <Fact label="Used in" value={usage(component) || <span className="dim">Nowhere yet</span>} />
+            {inWorkspaces.length > 0 && (
+              <Fact
+                label="Workspaces"
+                value={
+                  <ul className="lib-workspace-list">
+                    {inWorkspaces.map((w) => (
+                      <li key={w.id}>
+                        <Link to={`/workspaces/${w.id}`}>{w.name}</Link>
+                      </li>
+                    ))}
+                  </ul>
+                }
+              />
+            )}
           </section>
           {!isReady(component) && (
             <p className="field-hint">
