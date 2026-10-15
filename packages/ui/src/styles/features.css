@@ -2241,6 +2241,22 @@ button.wizard-step:focus-visible {
 }
 
 /* ---------------------------------------------------------------- runs */
+/* A run's detail: one row per kind of validation, each opening onto the
+   checks inside it, which open in turn onto their records or their SQL. */
+.run-categories {
+  margin-top: 14px;
+}
+
+.run-category-open > td {
+  padding: 0 10px 10px;
+  background: var(--surface-2);
+}
+
+.run-category-open .run-checks {
+  margin-top: 0;
+  background: var(--surface);
+}
+
 /* A run's checks: each row can open onto its flagged records or its SQL,
    full width under the row. */
 .run-checks {

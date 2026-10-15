@@ -1,14 +1,23 @@
 /* Runs, as a table and in detail. Shared by the Validate step, Run history
- * and the Overview. A run's detail lists every check with what it found;
- * a failed check opens to the flagged records (up to the row cap), with the
- * reason its rule gives for each one. A warning is a finding that does not
- * stop the load, so a run can pass with warnings against it. */
+ * and the Overview.
+ *
+ * A run's detail is one row per kind of validation, not one per check. A
+ * built-in check runs once per column it is about - Required Values alone is
+ * a check per mandatory attribute - so the old list repeated the same name
+ * twenty times and left the reader to add the findings up. Each kind is now a
+ * row carrying every column of the tally: what it is, how it came out, how
+ * many checks it was, what they flagged and what that keeps out of the .dat.
+ *
+ * Opening a row lists the checks inside it, and a failed one opens onto the
+ * flagged records (up to the row cap) with the reason its rule gives for each
+ * one. A warning is a finding that does not stop the load, so a run can pass
+ * with warnings against it. */
 
 import { Button, EmptyNote, Modal, StatePill, TableWrap, UserChip } from '@charlie/ui';
 import { useState } from 'react';
 
 import { downloadUrl } from '../../api/journey';
-import { useRunDetail, type Check, type Run, type RunSummary } from '../../api/runs';
+import { useRunDetail, type Check, type CheckStatus, type Run, type RunSummary } from '../../api/runs';
 import { plural, relTime } from '../../lib/format';
 
 const KIND = { validate: 'Validate', rules: 'Run rules' } as const;
@@ -141,6 +150,73 @@ function Findings({ check }: { check: Check }) {
   );
 }
 
+/* ------------------------------------------------------------ categories */
+/** How bad a status is. A kind of validation is reported as the worst of the
+ *  checks inside it: one failed column fails the kind. */
+const RANK: Record<CheckStatus, number> = { Error: 4, Failed: 3, Warning: 2, Skipped: 1, Passed: 0 };
+
+interface Category {
+  name: string;
+  status: CheckStatus;
+  checks: Check[];
+  findings: number;
+  excluded: number;
+}
+
+/** The run's checks as the kinds of validation they report under, worst
+ *  first: what needs reading comes before what passed. */
+function categorise(results: Check[]): Category[] {
+  const byName = new Map<string, Check[]>();
+  for (const check of results) {
+    const found = byName.get(check.name);
+    if (found) found.push(check);
+    else byName.set(check.name, [check]);
+  }
+  return [...byName]
+    .map(([name, checks]) => ({
+      name,
+      checks,
+      status: checks.reduce<CheckStatus>((worst, c) => (RANK[c.status] > RANK[worst] ? c.status : worst), 'Passed'),
+      findings: checks.reduce((n, c) => n + c.findings, 0),
+      excluded: checks.reduce((n, c) => n + c.excluded, 0),
+    }))
+    .sort((a, b) => RANK[b.status] - RANK[a.status] || a.name.localeCompare(b.name));
+}
+
+function CategoryRow({ category }: { category: Category }) {
+  const [open, setOpen] = useState(false);
+  const label = `${open ? 'Hide' : 'Show'} the checks in ${category.name}`;
+  return (
+    <>
+      <tr>
+        <td>{category.name}</td>
+        <td>
+          <StatePill label={category.status} />
+        </td>
+        <td className="num">{category.checks.length}</td>
+        <td className="num">{category.findings || <span className="dim">—</span>}</td>
+        <td className="num">{category.excluded || <span className="dim">—</span>}</td>
+        <td className="right">
+          <Button size="sm" aria-expanded={open} aria-label={label} onClick={() => setOpen(!open)}>
+            {open ? 'Hide checks' : 'Checks'}
+          </Button>
+        </td>
+      </tr>
+      {open && (
+        <tr className="run-category-open">
+          <td colSpan={6}>
+            <div className="row-list run-checks">
+              {category.checks.map((check, i) => (
+                <CheckRow key={i} check={check} />
+              ))}
+            </div>
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
 function CheckRow({ check }: { check: Check }) {
   const [open, setOpen] = useState<'records' | 'sql' | null>(null);
   const toggle = (what: 'records' | 'sql') => setOpen(open === what ? null : what);
@@ -204,13 +280,31 @@ export function RunDetail({ run }: { run: Run }) {
           </span>
         </p>
       )}
-      <div className="row-list run-checks">
-        {run.results.length ? (
-          run.results.map((check, i) => <CheckRow key={i} check={check} />)
-        ) : (
-          <EmptyNote>No approved, active rules ran for this component.</EmptyNote>
-        )}
-      </div>
+      {run.results.length ? (
+        <TableWrap label={`What ${run.componentName} was validated for`}>
+          <table className="table run-categories">
+            <thead>
+              <tr>
+                <th>Validation</th>
+                <th>Result</th>
+                <th>Checks</th>
+                <th>Records flagged</th>
+                <th>Kept out of .dat</th>
+                <th>
+                  <span className="visually-hidden">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {categorise(run.results).map((category) => (
+                <CategoryRow key={category.name} category={category} />
+              ))}
+            </tbody>
+          </table>
+        </TableWrap>
+      ) : (
+        <EmptyNote>No approved, active rules ran for this component.</EmptyNote>
+      )}
     </>
   );
 }
