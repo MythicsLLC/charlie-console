@@ -24,7 +24,7 @@ COPY infra/docker/nginx.conf infra/docker/csp.mjs infra/docker/
 RUN VITE_CLERK_PUBLISHABLE_KEY=$VITE_CLERK_PUBLISHABLE_KEY \
     node infra/docker/csp.mjs infra/docker/nginx.conf > /repo/nginx.conf
 
-FROM nginxinc/nginx-unprivileged:1.30-alpine
+FROM nginxinc/nginx-unprivileged:1.31-alpine
 # Pick up OS security fixes published since the base image was built.
 USER root
 RUN apk upgrade --no-cache
