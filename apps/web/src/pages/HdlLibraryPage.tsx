@@ -142,7 +142,8 @@ function EditModal({ edit, onClose }: { edit: Edit; onClose: () => void }) {
   const run = useRun();
   const existing = edit.kind === 'module' ? edit.module : edit.kind === 'bo' ? edit.bo : edit.component;
   const [name, setName] = useState(existing?.name ?? '');
-  const [mandatory, setMandatory] = useState(edit.kind === 'component' ? (edit.component?.mandatory ?? true) : true);
+  // A new component starts optional; an existing one keeps what it has.
+  const [mandatory, setMandatory] = useState(edit.kind === 'component' ? (edit.component?.mandatory ?? false) : false);
   const noun = edit.kind === 'bo' ? 'business object' : edit.kind;
 
   function submit(event?: FormEvent) {
@@ -372,6 +373,8 @@ export function HdlLibraryPage() {
   const [template, setTemplate] = useState<Component | null>(null);
   const [removal, setRemoval] = useState<Removal | null>(null);
   const [dragging, setDragging] = useState<Kind | null>(null);
+  // The components whose sub-components are folded away.
+  const [folded, setFolded] = useState<Set<number>>(new Set());
 
   if (!catalog.data) return <PageState error={catalog.error} />;
   const modules = catalog.data;
@@ -382,6 +385,38 @@ export function HdlLibraryPage() {
   const bo = module?.businessObjects.find((b) => b.id === chosen.bo) ?? null;
   const component = bo?.components.find((c) => c.id === chosen.component) ?? null;
   const flat = bo ? inOrder(bo.components) : [];
+
+  // Folding. How many sub-components each component has is what says whether
+  // it has a fold control at all, and a fold is ignored while the list is
+  // searched: a match nested under a folded row would have nowhere to appear.
+  const kids = new Map<number, number>();
+  for (const c of bo?.components ?? []) {
+    if (c.parentId !== null) kids.set(c.parentId, (kids.get(c.parentId) ?? 0) + 1);
+  }
+  const isFolded = (id: number): boolean => !find.component && folded.has(id);
+  const hidden = new Set<number>();
+  for (const [c] of flat) {
+    if (isFolded(c.id)) for (const [k] of inOrder(bo?.components ?? [], c.id)) hidden.add(k.id);
+  }
+  const shown = flat.filter(([c]) => !hidden.has(c.id));
+
+  const toggleFold = (id: number) =>
+    setFolded((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  const unfold = (id: number) =>
+    setFolded((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  /** The order a visible list stands for: a folded component brings the rows
+   *  it is hiding with it, because the route wants every sibling once. */
+  const withHidden = (ids: number[]): number[] =>
+    ids.flatMap((id) => (isFolded(id) ? [id, ...inOrder(bo?.components ?? [], id).map(([k]) => k.id)] : [id]));
 
   const components = (m: Module): number => m.businessObjects.reduce((n, b) => n + b.components.length, 0);
   const total = modules.reduce((n, m) => n + components(m), 0);
@@ -404,9 +439,10 @@ export function HdlLibraryPage() {
   };
 
   // Every list's order, as the ids the reorder route wants. The components
-  // are in the order they are shown - the flat tree - because that is the
-  // order the drop happened in; a child's position still only counts among
-  // its own siblings, which is what the list does with it.
+  // are in the order they are shown - the flat tree, less whatever a fold is
+  // hiding - because that is the order the drop happened in; a child's
+  // position still only counts among its own siblings, which is what the list
+  // does with it. The hidden rows go back in before the order is sent.
   const order: Record<Kind, { path: string; ids: number[] }> = {
     module: { path: '/api/catalog/modules/order', ids: modules.map((m) => m.id) },
     bo: {
@@ -415,7 +451,7 @@ export function HdlLibraryPage() {
     },
     component: {
       path: `/api/catalog/business-objects/${bo?.id}/components/order`,
-      ids: flat.map(([c]) => c.id),
+      ids: shown.map(([c]) => c.id),
     },
   };
 
@@ -428,6 +464,9 @@ export function HdlLibraryPage() {
     if (result.combine) {
       const parent = untag(result.combine.draggableId);
       if (item.kind !== 'component') return;
+      // Its new parent opens, so the row it just became part of is not
+      // dropped into a fold and out of sight.
+      unfold(parent.id);
       send(
         `/api/catalog/components/${item.id}`,
         'PATCH',
@@ -442,7 +481,8 @@ export function HdlLibraryPage() {
     if (to.droppableId === LIST[item.kind]) {
       if (to.index === result.source.index) return;
       const list = order[item.kind];
-      send(list.path, 'PUT', { ids: moved(list.ids, result.source.index, to.index) });
+      const ids = moved(list.ids, result.source.index, to.index);
+      send(list.path, 'PUT', { ids: item.kind === 'component' ? withHidden(ids) : ids });
       return;
     }
     const [where, which] = to.droppableId.split(':');
@@ -589,7 +629,7 @@ export function HdlLibraryPage() {
             drop={{ id: LIST.component, type: TYPE.component, combine: true }}
           >
             {bo ? (
-              flat
+              shown
                 .filter(([c]) => hit(c.name, find.component))
                 .map(([c, depth], index) => (
                   <Draggable
@@ -624,7 +664,28 @@ export function HdlLibraryPage() {
                         {/* A sub-component is indented, railed and marked:
                             indentation alone is a guess at this size. */}
                         {depth > 0 && <span className="lib-nest-mark">↳</span>}
+                        {/* A component with sub-components folds them away.
+                            Clicking it must not also select the row, which is
+                            what the row itself does. */}
+                        {kids.get(c.id) ? (
+                          <button
+                            type="button"
+                            className="lib-fold"
+                            aria-expanded={!isFolded(c.id)}
+                            aria-label={`${isFolded(c.id) ? 'Expand' : 'Collapse'} ${c.name}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleFold(c.id);
+                            }}
+                          >
+                            {isFolded(c.id) ? '›' : '⌄'}
+                          </button>
+                        ) : (
+                          <span className="lib-fold is-empty" aria-hidden="true" />
+                        )}
                         <span className="lib-row-name">{c.name}</span>
+                        {/* What it is hiding, so a fold is not a disappearance. */}
+                        {isFolded(c.id) && <span className="lib-row-count">{kids.get(c.id)}</span>}
                         {snapshot.combineTargetFor ? (
                           <span className="lib-nest-hint">↳ nest inside</span>
                         ) : (

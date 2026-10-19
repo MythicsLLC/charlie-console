@@ -47,6 +47,16 @@ const CATALOG = [
             ruleCount: 0,
             template: null,
           },
+          // Nested under Worker, which is what gives Worker a fold control.
+          {
+            id: 102,
+            name: 'Work Relationship',
+            mandatory: false,
+            parentId: 100,
+            workspaceCount: 0,
+            ruleCount: 0,
+            template: null,
+          },
         ],
       },
       { id: 11, name: 'Person', components: [] },
@@ -200,6 +210,27 @@ describe('the HDL library', () => {
     ).toBeInTheDocument();
   });
 
+  it('folds a component that has sub-components away, and back', async () => {
+    /* A business object with a deep component is a long list to read past, so
+     * what nests under a component can be put away - and the row says how
+     * many rows went with it, since a fold is not a disappearance. */
+    const user = userEvent.setup();
+    show();
+    await screen.findByText('Core HR');
+    await user.click(screen.getByText('Core HR'));
+    await user.click(within(column('Business objects')).getByText('Worker'));
+
+    const components = () => column('Components');
+    expect(within(components()).getByText('Work Relationship')).toBeInTheDocument();
+
+    await user.click(within(components()).getByRole('button', { name: 'Collapse Worker' }));
+    expect(within(components()).queryByText('Work Relationship')).not.toBeInTheDocument();
+    expect(within(components()).getByText('1')).toBeInTheDocument();
+
+    await user.click(within(components()).getByRole('button', { name: 'Expand Worker' }));
+    expect(within(components()).getByText('Work Relationship')).toBeInTheDocument();
+  });
+
   it('explains a module and a business object by what is under them', async () => {
     const user = userEvent.setup();
     show();
@@ -208,7 +239,7 @@ describe('the HDL library', () => {
     await user.click(screen.getByText('Core HR'));
     // The panel lists them too, with how many components each holds.
     const inside = screen.getByRole('region', { name: 'Business objects of Core HR' });
-    expect(within(inside).getByText('2 components')).toBeInTheDocument();
+    expect(within(inside).getByText('3 components')).toBeInTheDocument();
 
     await user.click(within(column('Business objects')).getByText('Person'));
     // A business object with nothing in it says so and offers to fix that.

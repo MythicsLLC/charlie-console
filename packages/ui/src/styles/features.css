@@ -4081,6 +4081,31 @@ button.dash-pod:hover {
   line-height: 1;
 }
 
+/* Folds a component's sub-components away. The empty one is a spacer: it
+   keeps the names of components without any in line with the rest. */
+.lib-fold {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 12px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-tertiary);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1;
+  text-align: center;
+  cursor: pointer;
+}
+
+.lib-fold:hover {
+  color: var(--text);
+}
+
+.lib-fold.is-empty {
+  cursor: inherit;
+}
+
 .lib-row.is-nested .lib-row-name {
   font-size: 12.5px;
 }

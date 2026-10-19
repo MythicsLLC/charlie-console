@@ -97,7 +97,9 @@ def seed_core(
         for b_pos, (bo_name, names) in enumerate(objects.items()):
             bo = CatalogBusinessObject(name=bo_name, position=b_pos)
             for c_pos, name in enumerate(names):
-                component = CatalogComponent(name=name, position=c_pos)
+                # The demo catalog is all mandatory; new components added in
+                # the console start optional.
+                component = CatalogComponent(name=name, position=c_pos, mandatory=True)
                 bo.components.append(component)
                 components[name] = component
             module.business_objects.append(bo)
