@@ -149,12 +149,13 @@ def test_catalog_editing(login: Callable[[str], Api]) -> None:
     tree = admin.send(
         "POST",
         f"/api/catalog/business-objects/{bo['id']}/components",
-        {"name": "Dependent", "mandatory": False},
+        {"name": "Dependent", "mandatory": True},
     ).json()
     comps = next(m for m in tree if m["id"] == module["id"])["businessObjects"][0]["components"]
+    # A new component is optional unless the caller asks for mandatory.
     assert [(c["name"], c["mandatory"]) for c in comps] == [
-        ("Election", True),
-        ("Dependent", False),
+        ("Election", False),
+        ("Dependent", True),
     ]
 
     # Reorder, rename, and the delete guards.

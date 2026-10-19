@@ -98,7 +98,7 @@ function EntityModal({ edit, onClose }: { edit: Edit; onClose: () => void }) {
   const run = useRun();
   const current = edit.kind === 'module' ? edit.module : edit.kind === 'bo' ? edit.bo : edit.component;
   const [name, setName] = useState(current?.name ?? '');
-  const [mandatory, setMandatory] = useState(edit.kind === 'component' ? (edit.component?.mandatory ?? true) : false);
+  const [mandatory, setMandatory] = useState(edit.kind === 'component' ? (edit.component?.mandatory ?? false) : false);
   const [parentId, setParentId] = useState<number | null>(
     edit.kind === 'component' ? (edit.component?.parentId ?? edit.parentId ?? null) : null,
   );
@@ -260,6 +260,32 @@ export function HdlLibraryPage() {
     setCollapsed(next);
   };
   const isOpen = (key: string) => !!needle || !collapsed.has(key);
+  // Adding a nested component to a folded parent would otherwise hide it.
+  const expand = (key: string) =>
+    setCollapsed((prev) => {
+      if (!prev.has(key)) return prev;
+      const next = new Set(prev);
+      next.delete(key);
+      return next;
+    });
+
+  /** Caret for a component that has nested components; a spacer keeps the
+   *  names of childless siblings in line with it. */
+  function caret(key: string, name: string, kids: number, spacer: boolean) {
+    if (!kids) return spacer ? <span className="tree-caret" aria-hidden="true" /> : null;
+    const open = isOpen(key);
+    return (
+      <button
+        type="button"
+        className="tree-caret tree-caret-btn catalog-caret"
+        aria-expanded={open}
+        aria-label={`${open ? 'Collapse' : 'Expand'} ${name}`}
+        onClick={() => toggle(key)}
+      >
+        {open ? '⌄' : '›'}
+      </button>
+    );
+  }
 
   const send = (path: string, method: 'PUT' | 'PATCH', body: unknown) =>
     quietly(run(() => change.mutateAsync({ path, method, body })));
@@ -344,6 +370,8 @@ export function HdlLibraryPage() {
   function subRow(bo: BusinessObject, c: Component, depth: number) {
     const kids = bo.components.filter((k) => k.parentId === c.id);
     const key = `c${c.id}`;
+    const foldKey = `k${c.id}`;
+    const open = isOpen(foldKey);
     const siblings = bo.components.map((x) => x.id);
     return (
       <div
@@ -359,8 +387,12 @@ export function HdlLibraryPage() {
       >
         <div className="catalog-subrow-head">
           {handle({ kind: 'component', id: c.id, boId: bo.id }, 'Drag to reorder or nest')}
+          {caret(foldKey, c.name, kids.length, true)}
           <span className="catalog-subrow-name">{c.name}</span>
           {!c.mandatory && <Pill>Optional</Pill>}
+          {kids.length > 0 && !open && (
+            <span className="catalog-nested-count">{plural(kids.length, 'nested component')}</span>
+          )}
           <div className="catalog-subrow-icons">
             <IconButton
               className="icon-btn-sm"
@@ -387,12 +419,18 @@ export function HdlLibraryPage() {
             <Button size="sm" variant="tint" onClick={() => setTemplate(c)}>
               {c.template ? 'Replace Template File' : '+ Add Template File'}
             </Button>
-            <Button size="sm" onClick={() => setEdit({ kind: 'component', bo, parentId: c.id })}>
+            <Button
+              size="sm"
+              onClick={() => {
+                expand(foldKey);
+                setEdit({ kind: 'component', bo, parentId: c.id });
+              }}
+            >
               + Add Component
             </Button>
           </div>
         </div>
-        {kids.map((k) => subRow(bo, k, depth + 1))}
+        {open && kids.map((k) => subRow(bo, k, depth + 1))}
       </div>
     );
   }
@@ -407,6 +445,8 @@ export function HdlLibraryPage() {
   function card(bo: BusinessObject, c: Component) {
     const kids = bo.components.filter((k) => k.parentId === c.id);
     const key = `c${c.id}`;
+    const foldKey = `k${c.id}`;
+    const open = isOpen(foldKey);
     const siblings = bo.components.map((x) => x.id);
     return (
       <div
@@ -425,7 +465,10 @@ export function HdlLibraryPage() {
               { kind: 'component', id: c.id, boId: bo.id },
               'Drag to reorder, or onto another component to nest it',
             )}{' '}
-            {c.name} {!c.mandatory && <Pill>Optional</Pill>}
+            {caret(foldKey, c.name, kids.length, false)} {c.name} {!c.mandatory && <Pill>Optional</Pill>}
+            {kids.length > 0 && !open && (
+              <span className="catalog-nested-count">{plural(kids.length, 'nested component')}</span>
+            )}
           </div>
           <div className="row-actions">
             <IconButton
@@ -456,11 +499,14 @@ export function HdlLibraryPage() {
         <Button
           size="sm"
           className="catalog-card-subbtn"
-          onClick={() => setEdit({ kind: 'component', bo, parentId: c.id })}
+          onClick={() => {
+            expand(foldKey);
+            setEdit({ kind: 'component', bo, parentId: c.id });
+          }}
         >
           + Add Component
         </Button>
-        {kids.length > 0 && <div className="catalog-subtree">{kids.map((k) => subRow(bo, k, 0))}</div>}
+        {kids.length > 0 && open && <div className="catalog-subtree">{kids.map((k) => subRow(bo, k, 0))}</div>}
       </div>
     );
   }

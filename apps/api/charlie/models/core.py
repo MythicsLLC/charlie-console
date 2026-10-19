@@ -146,9 +146,9 @@ class CatalogComponent(Timestamped, AppBase):
     )
     name: Mapped[str] = mapped_column(String(120))
     position: Mapped[int] = mapped_column(Integer, default=0)
-    # Mandatory unless marked optional (counts toward its business object's
-    # validated indicator; never blocks an upload).
-    mandatory: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Optional unless marked mandatory; a mandatory one counts toward its
+    # business object's validated indicator (and never blocks an upload).
+    mandatory: Mapped[bool] = mapped_column(Boolean, default=False)
     # Nesting inside the same business object (Work Terms under Work
     # Relationship). Deleting a parent is refused while it has children.
     parent_id: Mapped[int | None] = mapped_column(

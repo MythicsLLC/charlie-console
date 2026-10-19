@@ -116,7 +116,8 @@ class CatalogNameIn(ApiModel):
 
 class ComponentIn(ApiModel):
     name: Name
-    mandatory: bool = True
+    # A new component starts optional; it is marked mandatory deliberately.
+    mandatory: bool = False
     parent_id: int | None = None
 
 

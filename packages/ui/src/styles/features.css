@@ -981,6 +981,31 @@ button.wizard-step:focus-visible {
   align-self: flex-start;
 }
 
+/* Fold/unfold a component that has nested components. Takes its look from
+   .tree-caret / .tree-caret-btn; this only makes a <button> sit right. */
+.catalog-caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  vertical-align: middle;
+}
+
+/* What a folded component is hiding. */
+.catalog-nested-count {
+  margin-left: 4px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  font-weight: 400;
+}
+
 .catalog-subtree {
   display: flex;
   flex-direction: column;
