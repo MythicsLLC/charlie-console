@@ -5,9 +5,17 @@
 -- module, Level-6 the business object *and* its root component, Level-7..10 the
 -- components nested under it. Mandatory_Objects becomes catalog_components.mandatory.
 --
--- Safe to re-run: every insert is ON CONFLICT DO NOTHING, so it adds what is
--- missing and leaves existing rows (and their attributes, rules, workspaces and
--- positions) untouched. It never deletes.
+-- It writes the catalog itself: catalog_modules, catalog_business_objects and
+-- catalog_components, the three tables the HDL Library page reads. The one
+-- temporary table here (_hdl_seed) is only the sheet, staged so the inserts
+-- can read it; it is dropped at COMMIT and nothing reads it afterwards.
+--
+-- Safe to re-run: the inserts add what is missing (ON CONFLICT DO NOTHING) and
+-- step 3b then brings the rows the sheet names into line with the sheet - the
+-- parent each one hangs from, and the mandatory flag. Nothing the sheet does
+-- not name is touched, nothing is deleted, and attributes, rules, workspaces
+-- and the module and business object positions are left as they are. A second
+-- run finds nothing left to do.
 --
 -- Columns with no home in the schema: Level-5 (Setup/Transactional Data),
 -- Template Name, File Name, Required/Supported Action helper text, Description.
@@ -256,30 +264,32 @@ BEGIN
   END LOOP;
 END $$;
 
--- 3b. Optional. Step 3 never overwrites, so a component that was already in
---     the catalog keeps the parent and the mandatory flag it had. Uncomment
---     this to make the rows the sheet names match the sheet instead; it
---     touches nothing the sheet does not name. The last check below is what
---     tells you whether you need it (it lists components whose parent is
---     missing).
+-- 3b. The components that were already there. Step 3 never overwrites, so a
+--     component the catalog already had kept whatever parent and mandatory
+--     flag it was given - which, on a catalog that was half filled in by
+--     hand, is the half that is wrong. This brings the rows the sheet names
+--     into line with the sheet.
 --
--- WITH want AS (
---   SELECT c.id, p.id AS parent_id, s.mandatory
---   FROM _hdl_seed s
---   JOIN catalog_modules m ON m.name = s.module
---   JOIN catalog_business_objects b ON b.module_id = m.id AND b.name = s.bo
---   JOIN catalog_components c ON c.business_object_id = b.id
---                            AND c.name = s.path[array_length(s.path, 1)]
---   LEFT JOIN catalog_components p ON p.business_object_id = b.id
---                                AND array_length(s.path, 1) > 1
---                                AND p.name = s.path[array_length(s.path, 1) - 1]
--- )
--- UPDATE catalog_components c
---    SET parent_id = w.parent_id, mandatory = w.mandatory
---   FROM want w
---  WHERE c.id = w.id
---    AND (c.parent_id IS DISTINCT FROM w.parent_id
---         OR c.mandatory IS DISTINCT FROM w.mandatory);
+--     It changes only parent_id and mandatory, only on rows that disagree,
+--     and only on components the sheet names: a component somebody added
+--     themselves is left alone, and so are its attributes and rules.
+WITH want AS (
+  SELECT c.id, p.id AS parent_id, s.mandatory
+  FROM _hdl_seed s
+  JOIN catalog_modules m ON m.name = s.module
+  JOIN catalog_business_objects b ON b.module_id = m.id AND b.name = s.bo
+  JOIN catalog_components c ON c.business_object_id = b.id
+                           AND c.name = s.path[array_length(s.path, 1)]
+  LEFT JOIN catalog_components p ON p.business_object_id = b.id
+                               AND array_length(s.path, 1) > 1
+                               AND p.name = s.path[array_length(s.path, 1) - 1]
+)
+UPDATE catalog_components c
+   SET parent_id = w.parent_id, mandatory = w.mandatory
+  FROM want w
+ WHERE c.id = w.id
+   AND (c.parent_id IS DISTINCT FROM w.parent_id
+        OR c.mandatory IS DISTINCT FROM w.mandatory);
 
 -- 4. What the sheet asked for, and what is there now. Expect one row per
 --    module with counts matching the sheet, and no orphans below.
@@ -305,7 +315,7 @@ WHERE NOT EXISTS (
   WHERE m.name = s.module
 );
 
--- A non-root component whose parent went missing (should be empty).
+-- A non-root component with no parent (should be empty: 3b fixes these).
 SELECT b.name AS business_object, c.name AS component
 FROM _hdl_seed s
 JOIN catalog_modules m ON m.name = s.module

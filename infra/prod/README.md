@@ -52,14 +52,20 @@ docker compose exec -T postgres \
   psql -v ON_ERROR_STOP=1 -U charlie -d charlie < hdl_catalog_seed.sql
 ```
 
-It adds 7 modules, 31 business objects and 139 components (Core HR's Worker
-and its children, ORC's JobRequisition and Candidate, Payroll, Benefits,
-Absence, Talent, Time and Labor), each nested and marked mandatory as the
-hierarchy workbook has it. One transaction, and every insert is
-`ON CONFLICT DO NOTHING`: it adds what is missing, changes nothing that is
-already there, and never deletes, so running it twice is harmless. The three
-queries it prints at the end are its own check - per-module counts, then two
-result sets that should be empty.
+It fills the catalog the HDL Library page reads - `catalog_modules`,
+`catalog_business_objects` and `catalog_components` - with 7 modules, 31
+business objects and 139 components (Core HR's Worker and its children, ORC's
+JobRequisition and Candidate, Payroll, Benefits, Absence, Talent, Time and
+Labor), each nested and marked mandatory as the hierarchy workbook has it.
+
+It runs as one transaction, so a failure anywhere leaves the catalog as it
+was. On a catalog that is already half filled in it adds what is missing and
+then corrects the nesting and the mandatory flag of the components the
+workbook names; a component somebody added themselves is left alone, nothing
+is deleted, and attributes, rules and workspaces are untouched. Running it
+twice is harmless - the second run finds nothing left to do. The three
+queries it prints at the end are its own check: per-module counts, then two
+result sets that should both be empty.
 
 `hdl_catalog_seed.sql` is generated from the workbook by
 `hdl_catalog_seed.py`, which is next to it. When the workbook changes, run
