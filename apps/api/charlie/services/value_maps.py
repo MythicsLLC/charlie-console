@@ -34,6 +34,12 @@ from charlie.services.workbook import SheetData
 SHEET = "Transformations"
 HEADERS = ("BO Name", "Component", "Attribute", "Legacy Value", "Transformed Value")
 VALUE_LIMIT = 240
+# The three name columns are varchar(120) on `PodTransformation`, and a cell
+# longer than that is no name the catalog could hold. They are cut to their own
+# column rather than to VALUE_LIMIT: PostgreSQL refuses an over-long value
+# outright, so one long cell in the Attribute column answered the upload with a
+# 500. SQLite, which the local tests use, stores it and says nothing.
+NAME_LIMIT = 120
 
 
 def _key(name: str) -> str:
@@ -50,8 +56,8 @@ def _text(value: Any) -> str:
     return str(value).strip()
 
 
-def _cut(value: Any) -> str:
-    return _text(value)[:VALUE_LIMIT]
+def _cut(value: Any, limit: int = VALUE_LIMIT) -> str:
+    return _text(value)[:limit]
 
 
 # ------------------------------------------------------------- the mappings
@@ -143,12 +149,12 @@ def parse(sheet: SheetData) -> Parsed:
     parsed = Parsed()
     for row in sheet.rows:
 
-        def cell(name: str, row: list[Any] = row) -> str:
+        def cell(name: str, limit: int = VALUE_LIMIT, row: list[Any] = row) -> str:
             index = at[name]
-            return _cut(row[index] if index < len(row) else None)
+            return _cut(row[index] if index < len(row) else None, limit)
 
-        bo, component = cell("BO Name"), cell("Component")
-        attribute, legacy = cell("Attribute"), cell("Legacy Value")
+        bo, component = cell("BO Name", NAME_LIMIT), cell("Component", NAME_LIMIT)
+        attribute, legacy = cell("Attribute", NAME_LIMIT), cell("Legacy Value")
         mapped = cell("Transformed Value")
         if not (bo and component and attribute and legacy):
             continue  # a note row, or a blank one

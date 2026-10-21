@@ -130,6 +130,29 @@ def test_the_last_row_wins_and_the_duplicate_is_counted() -> None:
     assert parsed.rows[("Worker", "Worker")][("ActionCode", "HIRE_OLD")] == "HIRE2"
 
 
+def test_a_long_name_cell_is_cut_to_what_the_column_holds() -> None:
+    """A cell too long for its column used to answer with a 500.
+
+    bo_name, component_name and attribute_name are varchar(120), and the file
+    was cut to 240 for all five columns. PostgreSQL refuses the insert, so a
+    pasted note in the Attribute column took the upload down; SQLite, which
+    these tests run on by default, would have stored it happily. Cut to the
+    column instead - a name that long is no name the catalog holds, so it maps
+    nothing either way, and it no longer takes the request with it.
+    """
+    long = "A" * 300
+    data = filled([[long, long, long, "HIRE_OLD", "HIRE"]])
+    parsed = value_maps.parse(data)
+    bo, component = next(iter(parsed.rows))
+    attribute, _ = next(iter(parsed.rows[(bo, component)]))
+    assert len(bo) == len(component) == len(attribute) == value_maps.NAME_LIMIT
+    # The value columns are twice as wide, and keep being read that way.
+    wide = filled([["Worker", "Worker", "ActionCode", "B" * 300, "C" * 300]])
+    values = value_maps.parse(wide).rows[("Worker", "Worker")]
+    (_, legacy), mapped = next(iter(values.items()))
+    assert len(legacy) == len(mapped) == value_maps.VALUE_LIMIT
+
+
 def test_a_file_covering_several_components_names_them_all() -> None:
     data = filled(
         [
