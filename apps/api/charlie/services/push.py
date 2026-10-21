@@ -1,12 +1,14 @@
 """Pushing a business object's stored .dat into its pod (plan §5.1 steps 2-5).
 
-`start` checks every gate and queues an upload. The worker (charlie.workers)
-calls `advance`, which moves one upload on by one step and returns:
+`start` checks every gate, opens the load's archive and queues an upload. The
+worker (charlie.workers) calls `advance`, which moves one upload on by one
+step and returns:
 
     ucm     uploadFile        -> content_id    (retried: 3 tries, 2 s and 8 s apart)
     submit  createFileDataSet -> request_id    (never retried: see below)
     import  poll the data set until the import finishes
     load    poll until Oracle has loaded it    (every 5 s for a minute, then 30 s)
+    report  ask Oracle what it made of the file, and wipe
 
 Each step's result is saved before the next one starts, so a restarted worker
 carries on and never repeats a completed step. The one gap: if a worker dies
@@ -19,6 +21,17 @@ file twice. The upload fails and says to check the pod.
 
 Before anything is sent, the gates are checked again: pushing may have been
 turned off, or the pod's password cleared, while the upload waited.
+
+The last step is the one that has no effect on the pod. Oracle's messages for
+the data set become the load's error report, and then the customer's records
+are taken out of this server's database (`charlie.services.wipe`): they are in
+the pod now, and the three files in the archive are what anyone needs
+afterwards. Two things follow from the order. The report is asked for before
+the wipe, so a pod that will not answer costs the report and not the records;
+and the wipe happens whatever the data set's verdict, because a file Oracle
+has finished with has been loaded, in error or not. A push that never got that
+far - one that failed at UCM, or was cancelled - wipes nothing: Oracle never
+saw those records, and they are still the workspace's to work on.
 """
 
 from collections.abc import Callable
@@ -32,7 +45,9 @@ from charlie.config import Settings
 from charlie.models import (
     FINISHED,
     ApiCall,
+    CatalogBusinessObject,
     DatFile,
+    LoadArchive,
     Pod,
     PodEnv,
     PodStatus,
@@ -40,11 +55,21 @@ from charlie.models import (
     UploadPhase,
     UploadStatus,
     Workspace,
+    WorkspaceComponent,
 )
 from charlie.models.base import utcnow
 from charlie.oracle import hdl
 from charlie.oracle.client import OracleClient
-from charlie.services import dat_files, files, secrets
+from charlie.services import (
+    archive,
+    audit,
+    customer_data,
+    dat_files,
+    error_report,
+    files,
+    secrets,
+    wipe,
+)
 
 Connect = Callable[[Pod, str], OracleClient]
 
@@ -60,6 +85,10 @@ LABELS = {
     UploadPhase.submit: "Submit the data set",
     UploadPhase.import_: "Import",
     UploadPhase.load: "Load",
+    UploadPhase.report: "Error report",
+    # Still "Load" once it is over: this is the phase the console names in a
+    # line ("Stopped at Load"), and a push can only stop at the load - the
+    # report step never fails one.
     UploadPhase.done: "Load",
 }
 
@@ -155,6 +184,9 @@ def start(
     )
     db.add(upload)
     db.flush()
+    # Opened now, while which workbook the rows came from is still a fact
+    # about the workspace rather than something to reconstruct.
+    archive.open_for(db, upload, dat, started_by)
     return upload
 
 
@@ -176,6 +208,24 @@ def _stamp(upload: Upload, key: str, now: datetime) -> None:
 def _fail(upload: Upload, message: str, now: datetime) -> None:
     upload.status, upload.error = UploadStatus.failed, message
     upload.finished_at, upload.next_poll_at = now, None
+
+
+def _unreachable(db: Session, upload: Upload, why: str, now: datetime, label: str) -> None:
+    """The pod cannot be reached at all - no password, or none that opens.
+
+    A failure everywhere but the last step: at `report` the file has already
+    loaded, and a load that happened must not be recorded as a push that
+    failed because nobody could ask Oracle about it afterwards. The upload
+    finishes with the verdict the data set earned and the archive says why
+    there is no report.
+    """
+    if upload.phase is UploadPhase.report:
+        kept = archive.of(db, upload.id)
+        if kept is not None:
+            archive.no_report(kept, f"{label}: {why}", now)
+        _finish(db, upload, now)
+        return
+    _fail(upload, f"{label}: {why}", now)
 
 
 def _recorder(db: Session, upload: Upload, now: datetime) -> hdl.Recorder:
@@ -220,10 +270,10 @@ def advance(
     try:
         password = secrets.reveal(secrets.get_keyring(settings), pod)
     except secrets.SecretError as err:
-        _fail(upload, f"{label}: cannot open the pod's password ({err})", now)
+        _unreachable(db, upload, f"cannot open the pod's password ({err})", now, label)
         return
     if password is None:
-        _fail(upload, f"{label}: {pod.name} has no password", now)
+        _unreachable(db, upload, f"{pod.name} has no password", now, label)
         return
 
     record = _recorder(db, upload, now)
@@ -233,6 +283,8 @@ def advance(
             _upload(db, upload, client, record, now)
         elif upload.phase is UploadPhase.submit:
             _submit(upload, client, record, now)
+        elif upload.phase is UploadPhase.report:
+            _report(db, upload, client, record, now)
         else:
             _poll(upload, client, record, now)
 
@@ -329,16 +381,127 @@ def _poll(upload: Upload, client: OracleClient, record: hdl.Recorder, now: datet
     if not status.finished:
         upload.next_poll_at = next_poll
         return
-    upload.phase = UploadPhase.done
+    # Oracle has finished with the file. The verdict is not recorded yet: it
+    # is a FINISHED status, and `advance` stops at those, so the report step
+    # below would never run. `_finish` records it when the push is really over.
     _stamp(upload, "load", now)
+    upload.phase, upload.attempts = UploadPhase.report, 0
+    upload.next_poll_at = now
+
+
+# ------------------------------------------------- the report, and the wipe
+def _report(
+    db: Session, upload: Upload, client: OracleClient, record: hdl.Recorder, now: datetime
+) -> None:
+    """Oracle's messages for the data set, as this load's error report.
+
+    The load is over by now, so nothing here can fail it. A pod that will not
+    answer is retried like any other call and then given up on: the archive
+    says why there is no report, and the push finishes either way.
+    """
+    kept = archive.of(db, upload.id)
+    try:
+        messages, truncated = hdl.data_set_messages(client, record, upload.request_id)
+    except hdl.HdlError as err:
+        upload.attempts += 1
+        if err.retryable and upload.attempts < MAX_TRIES:
+            upload.next_poll_at = now + RETRY_AFTER[upload.attempts - 1]
+            return
+        tried = f" (tried {upload.attempts} times)" if err.retryable else ""
+        if kept is not None:
+            archive.no_report(kept, f"Oracle's messages could not be read: {err}{tried}", now)
+        _finish(db, upload, now)
+        return
+
+    bo = db.get(CatalogBusinessObject, upload.business_object_id)
+    name = bo.name if bo else "Load"
+    report = error_report.build(
+        messages, business_object=name, request_id=upload.request_id, truncated=truncated
+    )
+    if kept is not None:
+        archive.keep_report(
+            db, kept, report, business_object=name, request_id=upload.request_id, now=now
+        )
+    _finish(db, upload, now)
+
+
+def _verdict(upload: Upload) -> tuple[UploadStatus, str]:
+    """What the data set came to, from the counts the last poll recorded."""
+    if not upload.errors:
+        return UploadStatus.succeeded, ""
+    if upload.loaded:
+        return UploadStatus.completed_with_errors, ""
+    return UploadStatus.failed, f"Load: every record was in error ({upload.errors})"
+
+
+def _finish(db: Session, upload: Upload, now: datetime) -> None:
+    """Record the verdict, and take the customer's records out of the database."""
+    upload.phase = UploadPhase.done
+    _stamp(upload, "report", now)
+    upload.status, upload.error = _verdict(upload)
     upload.finished_at, upload.next_poll_at = now, None
-    if not status.errors:
-        upload.status = UploadStatus.succeeded
-    elif status.loaded:
-        upload.status = UploadStatus.completed_with_errors
-    else:
-        upload.status = UploadStatus.failed
-        upload.error = f"Load: every record was in error ({status.errors})"
+    _wipe(db, upload, now)
+
+
+def _components(db: Session, upload: Upload) -> list[int]:
+    """The components whose records the pod now has: the ones in the file.
+
+    Not the business object's components and not the workspace's. The wipe
+    exists because the records have gone to the pod, so it reaches exactly
+    what went. A component of another business object is somewhere in its own
+    journey. A component this file left out - unvalidated, or deliberately
+    not in this load (a0027) - keeps everything it has, which is what being
+    left out was promised.
+
+    The file's own list rather than the workspace as it now stands: that is
+    what was sent. If the .dat row has gone, nothing here can speak for what
+    was in it, and nothing is wiped.
+    """
+    dat = db.get(DatFile, upload.dat_file_id)
+    if dat is None:
+        return []
+    in_workspace = set(
+        db.scalars(
+            select(WorkspaceComponent.component_id).where(
+                WorkspaceComponent.workspace_id == upload.workspace_id
+            )
+        ).all()
+    )
+    return [int(c["id"]) for c in dat.components if int(c["id"]) in in_workspace]
+
+
+def _wipe(db: Session, upload: Upload, now: datetime) -> None:
+    """The second of the two events that take customer records out of the
+    database (`charlie.services.wipe`). The records are in the pod; the files
+    are in the archive; nothing of what this workspace decided is touched."""
+    components = _components(db, upload)
+    wiped = wipe.records(db, upload.workspace_id, components)
+    kept = archive.of(db, upload.id)
+    if kept is not None:
+        archive.record_wipe(kept, wiped, now)
+        # The workbook can still be in the landing queue: a push needs the
+        # components in its file landed, not every tab of the workbook. The
+        # wipe has just cleared the landing, which is what marks a tab as
+        # still to do, so these tabs would land straight back into the tables
+        # that were emptied. Only this load's components, and only the
+        # workbook it was built from - a workbook uploaded while the push was
+        # in flight is the next cycle's data.
+        book = archive.current_workbook(db, upload.workspace_id, upload.business_object_id)
+        if book is not None and book.file_key == kept.source_file_key:
+            customer_data.already_loaded(db, book, components)
+    audit.record(
+        db,
+        None,  # the worker, not a person: the trail says "system"
+        "wipe customer data",
+        "upload",
+        upload.id,
+        after={
+            "workspace": upload.workspace_id,
+            "businessObject": upload.business_object_id,
+            "status": upload.status.value,
+            **wiped.as_json(),
+        },
+    )
 
 
 # ------------------------------------------------------------ the snapshot
@@ -348,13 +511,19 @@ STEPS = [
     ("submit", "Submit the data set"),
     ("import", "Import"),
     ("load", "Load"),
+    ("report", "Error report"),
 ]
-ORDER = {"ucm": 1, "submit": 2, "import": 3, "load": 4, "done": 5}
+ORDER = {"ucm": 1, "submit": 2, "import": 3, "load": 4, "report": 5, "done": 6}
 
 
-def snapshot(upload: Upload) -> dict[str, Any]:
+def snapshot(upload: Upload, kept: LoadArchive | None = None) -> dict[str, Any]:
     """The upload as the console shows it: each step's state and the counts,
-    in the shape the mockup's push dialog reads (server/uploads.py)."""
+    in the shape the mockup's push dialog reads (server/uploads.py).
+
+    `kept` is the load's archive, for what the error report step has to say.
+    Without it that step shows its state and no detail, which is what an
+    upload from before the archive existed has to show anyway.
+    """
     times = upload.phase_times or {}
     at = ORDER[upload.phase.value]
     finished = upload.status in FINISHED
@@ -377,6 +546,7 @@ def snapshot(upload: Upload) -> dict[str, Any]:
             "submit": f"RequestId {upload.request_id}" if upload.request_id else "",
             "import": f"{upload.imported} of {upload.records} imported · {upload.import_percent}%",
             "load": f"{upload.loaded} loaded · {upload.errors} in error",
+            "report": archive.report_summary(kept) if kept else "",
         }[key]
         if state == "failed":
             detail = upload.error

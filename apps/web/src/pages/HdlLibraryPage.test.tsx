@@ -197,9 +197,7 @@ describe('the HDL library', () => {
 
     await user.click(screen.getByText('Core HR'));
     // A business object goes to another module by landing on its row.
-    expect(
-      screen.getByLabelText('Drag Worker to reorder it, or onto a module to move it there'),
-    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Drag Worker to reorder it, or onto a module to move it there')).toBeInTheDocument();
 
     await user.click(within(column('Business objects')).getByText('Worker'));
     // A component nests, or moves to another business object, the same way.

@@ -418,7 +418,7 @@ def test_the_backfill_moves_the_banks_into_the_table(
     # Put it back the way a0017 held it: the rows in the banks, no table.
     headers, rows = staging.read(app_db, ctx.workspace["id"], component)
     entries = {row.name: row for row in registry.live(app_db, ctx.workspace["id"], component.id)}
-    staging.invalidate(app_db, ctx.workspace["id"], component.id)
+    staging.clear(app_db, ctx.workspace["id"], component.id)
     _write_mapped_banks(app_db, ctx, component, headers, rows, entries)
     app_db.commit()
 

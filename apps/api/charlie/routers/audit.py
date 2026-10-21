@@ -114,7 +114,7 @@ def dashboard(db: Db, user: CurrentUser) -> DashboardOut:
         .order_by(Upload.started_at.desc(), Upload.id.desc())
         .limit(RECENT)
     )
-    return DashboardOut(pods=cards, uploads=[upload_out(db, u) for u in recent])
+    return DashboardOut(pods=cards, uploads=[upload_out(db, u, user) for u in recent])
 
 
 # --------------------------------------------------------------- pushes

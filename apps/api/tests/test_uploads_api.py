@@ -71,7 +71,14 @@ def test_an_analyst_pushes_and_watches_it_land(ready: dict[str, Any], app_db: Se
     upload = made.json()
     assert upload["status"] == "Queued" and upload["fileName"] == "Worker.dat"
     assert upload["canCancel"] is True
-    assert [s["key"] for s in upload["steps"]] == ["build", "ucm", "submit", "import", "load"]
+    assert [s["key"] for s in upload["steps"]] == [
+        "build",
+        "ucm",
+        "submit",
+        "import",
+        "load",
+        "report",
+    ]
 
     fake = FakePod()
     fake.statuses = [LOADED]
@@ -139,14 +146,15 @@ def test_logs_list_every_call_newest_first_without_secrets(
     run_to_the_end(app_db, upload["id"], fake)
 
     logs = analyst.get("/api/logs").json()
-    assert [c["method"] for c in logs] == ["GET", "GET", "POST", "POST"]
+    # The two status polls, the data set's messages, then the two POSTs.
+    assert [c["method"] for c in logs] == ["GET", "GET", "GET", "POST", "POST"]
     assert logs[-1]["path"].endswith("/action/uploadFile")
     assert logs[0]["fileName"] == "Worker.dat" and logs[0]["podName"]
     assert logs[0]["uploadId"] == upload["id"] and logs[0]["businessObject"] == "Worker"
     errors = analyst.get("/api/logs?errorsOnly=true").json()
     assert [c["status"] for c in errors] == [502]
     one = analyst.get(f"/api/logs?uploadId={upload['id']}").json()
-    assert len(one) == 4
+    assert len(one) == 5
     text = str(logs)
     assert PASSWORD not in text and "METADATA" not in text
 
@@ -162,3 +170,72 @@ def test_the_gate_can_be_asked_without_starting_anything(
     reason = analyst.get(path).json()["blockedReason"]
     assert "turned off on this server" in reason
     assert app_db.scalars(select(Upload)).all() == []
+
+
+# -------------------------------------------- what the load kept, and its files
+def test_the_three_files_a_load_kept_are_offered_and_downloadable(
+    ready: dict[str, Any], app_db: Session
+) -> None:
+    analyst: Api = ready["analyst"]
+    upload = analyst.send("POST", "/api/uploads", ready["body"]).json()
+    # Named from the moment it is queued: the workbook and the file going out.
+    opened = upload["archive"]
+    assert [part["kind"] for part in opened["parts"]] == ["source", "dat", "report"]
+    assert [part["available"] for part in opened["parts"]] == [True, True, False]
+    assert opened["wipedAt"] is None
+
+    fake = FakePod()
+    fake.statuses = [LOADED]
+    fake.messages = [
+        {
+            "DatFileName": "Worker.dat",
+            "FileLine": 2,
+            "MessageTypeCode": "ERROR",
+            "MessageText": "No legal employer exists for the date supplied.",
+        }
+    ]
+    run_to_the_end(app_db, upload["id"], fake)
+
+    done = analyst.get(f"/api/uploads/{upload['id']}").json()
+    assert [s["key"] for s in done["steps"]][-1] == "report"
+    archived = done["archive"]
+    assert all(part["available"] for part in archived["parts"])
+    assert archived["wipedAt"] is not None and archived["wipedRows"] > 0
+    report = next(part for part in archived["parts"] if part["kind"] == "report")
+    assert report["detail"] == "1 error"
+
+    for kind, head in (("source", b"PK"), ("dat", b"METADATA"), ("report", b"PK")):
+        got = analyst.client.get(f"/api/uploads/{upload['id']}/archive/{kind}")
+        assert got.status_code == 200, kind
+        assert got.content.startswith(head), kind
+        assert "attachment" in got.headers["content-disposition"]
+
+
+def test_an_archived_file_that_is_not_there_is_not_offered(
+    ready: dict[str, Any], app_db: Session
+) -> None:
+    analyst: Api = ready["analyst"]
+    upload = analyst.send("POST", "/api/uploads", ready["body"]).json()
+    # The report only exists once the load has finished.
+    assert analyst.client.get(f"/api/uploads/{upload['id']}/archive/report").status_code == 404
+    assert analyst.client.get(f"/api/uploads/{upload['id']}/archive/nonsense").status_code == 404
+
+
+def test_outsiders_cannot_download_what_a_load_kept(
+    ready: dict[str, Any], login: Callable[[str], Api]
+) -> None:
+    upload = ready["analyst"].send("POST", "/api/uploads", ready["body"]).json()
+    outsider = login("john.doe")
+    assert outsider.client.get(f"/api/uploads/{upload['id']}/archive/dat").status_code == 404
+    customer = login("acme.customer")
+    assert customer.client.get(f"/api/uploads/{upload['id']}/archive/dat").status_code == 403
+
+
+def test_a_customer_is_not_offered_what_it_cannot_download(
+    ready: dict[str, Any], login: Callable[[str], Api], app_db: Session
+) -> None:
+    """The console shows nothing the API would then refuse (plan §6)."""
+    upload = ready["analyst"].send("POST", "/api/uploads", ready["body"]).json()
+    customer = login("acme.customer")
+    seen = customer.get(f"/api/uploads/{upload['id']}")
+    assert seen.status_code == 200 and seen.json()["archive"] is None

@@ -34,7 +34,10 @@ HCM Data Loader (HDL).
   staged rows in a sandbox; Validate, run history and the AI SQL assistant.
 - **Phase 4 (Oracle integration):** done. Pod credentials and the handshake,
   BI Publisher reports and reference data, the business object's DAT file,
-  Push to cloud with live status, and Logs.
+  Push to cloud with live status, and Logs. A finished load brings back
+  Oracle's own messages as its error report, keeps the source workbook, the
+  .dat and that report, and takes the customer's records out of the database
+  ([design](docs/superpowers/specs/2026-10-20-wipe-and-load-archive-design.md)).
 - **Phase 5 (Audit and customer):** done. Audit with its exports, the
   activity trail, and the customer dashboard.
 - **Phase 6 (Hardening):** monitoring, alerts, runbooks, the load test and

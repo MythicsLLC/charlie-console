@@ -1,14 +1,32 @@
-"""The three HCM Data Loader REST calls a push makes (plan §5.1 steps 2-4):
+"""The HCM Data Loader REST calls a push makes (plan §5.1 steps 2-5):
 
     POST dataLoadDataSets/action/uploadFile        the zipped .dat -> ContentId
     POST dataLoadDataSets/action/createFileDataSet ContentId       -> RequestId
     GET  dataLoadDataSets/{RequestId}              import and load progress
+    GET  dataLoadDataSets/{RequestId}/child/messages  what Oracle made of it
 
 Each call is reported to a Recorder (method, path, status, summary, latency)
 for the Logs page. Bodies, the file and credentials are never reported.
 Oracle's answers differ between releases (`result` is a bare value on some,
 an object on others), so they are read tolerantly; anything this module does
 not recognise as finished is treated as still running, never as success.
+
+The counts are read tolerantly for a second reason. Oracle documents
+`FileLineImportSuccessCount`, `FileLineImportErrorCount`, `ObjectSuccessCount`
+and `ObjectLoadErrorCount` on the data set, and those are what a current pod
+answers with; releases have also answered with `ImportSuccessCount`,
+`LoadSuccessCount` and their error counterparts. Each count accepts both
+spellings, so a pod is never reported as having loaded nothing merely because
+it named the field differently.
+
+The messages are the error report (`charlie.services.error_report`). Oracle
+can also write the failed lines back as a .dat of their own
+(`action/generateFailedLinesFile`), but that file is delivered to the
+WebCenter account `hcm$/dataloader$/export$`, needs "Enable Oracle WebCenter
+Content Access to Error Files" set on the pod, and Oracle documents no way to
+fetch it back by content id. The messages endpoint needs no pod
+configuration and carries what the report has to say - the line, the object,
+the key and the text - so that is what is asked for.
 """
 
 import base64
@@ -16,6 +34,7 @@ import io
 import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 import httpx2 as httpx
@@ -38,6 +57,30 @@ class HdlError(Exception):
         self.retryable = retryable
 
 
+# The message fields the error report is built from, in Oracle's own names.
+# Asked for by name rather than taking the whole row: a message carries the
+# customer's key and nothing else of their data is wanted here.
+MESSAGE_FIELDS = (
+    "DatFileName",
+    "BusinessObjectDiscriminator",
+    "OriginatingProcessCode",
+    "FileLine",
+    "ConcatenatedUserKey",
+    "SourceSystemOwner",
+    "SourceSystemId",
+    "MessageTypeCode",
+    "MessageText",
+    "MessageUserDetails",
+)
+# A page of messages, and the most the report will hold. The client caps a
+# reply at 5 MB (`OracleClient.MAX_BYTES`), which a page of this size is
+# comfortably under even when every message is long.
+MESSAGE_PAGE = 200
+MAX_MESSAGES = 5_000
+ERROR_CODES = {"ERROR", "ORA_ERROR", "FAILURE"}
+WARNING_CODES = {"WARNING", "ORA_WARNING", "WARN"}
+
+
 @dataclass(frozen=True)
 class DataSetStatus:
     code: str
@@ -47,6 +90,30 @@ class DataSetStatus:
     imported: int
     loaded: int
     errors: int
+
+
+@dataclass(frozen=True)
+class Message:
+    """One thing Oracle has to say about one line of the file."""
+
+    dat_file: str
+    business_object: str
+    process: str
+    line: int
+    user_key: str
+    source_system_owner: str
+    source_system_id: str
+    kind: str  # MessageTypeCode: ERROR, WARNING, INFORMATION, ...
+    text: str
+    details: str
+
+    @property
+    def is_error(self) -> bool:
+        return self.kind.strip().upper() in ERROR_CODES
+
+    @property
+    def is_warning(self) -> bool:
+        return self.kind.strip().upper() in WARNING_CODES
 
 
 def zip_dat(file_name: str, data: bytes) -> bytes:
@@ -112,12 +179,28 @@ def create_data_set(client: OracleClient, record: Recorder, content_id: str) -> 
     return request_id
 
 
-def _int(payload: dict[str, Any], key: str) -> int:
+def _int(payload: dict[str, Any], *keys: str) -> int:
+    """The first of these fields the pod answered with, as a number.
+
+    Several names per count on purpose: see the module docstring. A field
+    that is present but not a number is passed over rather than read as zero,
+    so a release that answers "12 of 40" in one field and 12 in another is
+    read from the one that means it.
+    """
+    for key in keys:
+        value = payload.get(key)
+        if value is None:
+            continue
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            continue
+    return 0
+
+
+def _text(payload: dict[str, Any], key: str) -> str:
     value = payload.get(key)
-    try:
-        return int(value) if value is not None else 0
-    except (TypeError, ValueError):
-        return 0
+    return "" if value is None else str(value).strip()
 
 
 def data_set_status(client: OracleClient, record: Recorder, request_id: str) -> DataSetStatus:
@@ -131,9 +214,12 @@ def data_set_status(client: OracleClient, record: Recorder, request_id: str) -> 
         finished=code in FINISHED_CODES,
         import_percent=_int(payload, "ImportPercentageComplete"),
         load_percent=_int(payload, "LoadPercentageComplete"),
-        imported=_int(payload, "ImportSuccessCount"),
-        loaded=_int(payload, "LoadSuccessCount"),
-        errors=_int(payload, "LoadErrorCount") + _int(payload, "ImportErrorCount"),
+        imported=_int(payload, "FileLineImportSuccessCount", "ImportSuccessCount"),
+        loaded=_int(payload, "ObjectSuccessCount", "LoadSuccessCount"),
+        errors=(
+            _int(payload, "ObjectLoadErrorCount", "LoadErrorCount")
+            + _int(payload, "FileLineImportErrorCount", "ImportErrorCount")
+        ),
     )
     summary = f"DataSetStatusCode {code or 'unknown'}"
     if status.finished:
@@ -142,3 +228,71 @@ def data_set_status(client: OracleClient, record: Recorder, request_id: str) -> 
         summary += f" · import {status.import_percent}% · load {status.load_percent}%"
     record("GET", path, reply.status, summary, reply.elapsed_ms)
     return status
+
+
+def _message(row: dict[str, Any]) -> Message:
+    return Message(
+        dat_file=_text(row, "DatFileName"),
+        business_object=_text(row, "BusinessObjectDiscriminator"),
+        process=_text(row, "OriginatingProcessCode"),
+        line=_int(row, "FileLine"),
+        user_key=_text(row, "ConcatenatedUserKey"),
+        source_system_owner=_text(row, "SourceSystemOwner"),
+        source_system_id=_text(row, "SourceSystemId"),
+        kind=_text(row, "MessageTypeCode"),
+        text=_text(row, "MessageText"),
+        details=_text(row, "MessageUserDetails"),
+    )
+
+
+def data_set_messages(
+    client: OracleClient,
+    record: Recorder,
+    request_id: str,
+    *,
+    limit: int = MAX_MESSAGES,
+) -> tuple[list[Message], bool]:
+    """Everything Oracle had to say about this data set, and whether there was
+    more of it than `limit`.
+
+    A page at a time, in file order, until the pod says there is no more or
+    the cap is reached. Each page is one recorded call, so the Logs page shows
+    what was asked for and how long it took, the way every other HDL call
+    does.
+
+    A pod that answers something this cannot read is not an error: a load is
+    not undone by an unreadable report. The rows that did read come back, and
+    `charlie.services.push` says in the step's detail what happened.
+    """
+    path = f"{HDL_DATASETS}/{request_id}/child/messages"
+    found: list[Message] = []
+    truncated = False
+    while len(found) < limit:
+        page = min(MESSAGE_PAGE, limit - len(found))
+        params = {
+            "onlyData": "true",
+            "orderBy": "DatFileName,FileLine",
+            "fields": ",".join(MESSAGE_FIELDS),
+            "limit": str(page),
+            "offset": str(len(found)),
+        }
+        # partial, not a closure: the params are this page's, and a lambda
+        # would read whatever the variable held by the time it ran.
+        reply = _call(record, "GET", path, partial(client.get, path, params))
+        payload = reply.json()
+        payload = payload if isinstance(payload, dict) else {}
+        items = payload.get("items")
+        rows = [row for row in items if isinstance(row, dict)] if isinstance(items, list) else []
+        found.extend(_message(row) for row in rows)
+        more = bool(payload.get("hasMore")) and bool(rows)
+        record(
+            "GET",
+            path,
+            reply.status,
+            f"{len(rows)} message(s){' · more to come' if more else ''}",
+            reply.elapsed_ms,
+        )
+        if not more:
+            break
+        truncated = len(found) >= limit
+    return found, truncated

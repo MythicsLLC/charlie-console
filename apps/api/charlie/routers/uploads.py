@@ -1,14 +1,17 @@
 """Pushing a business object's .dat to its pod (Phase 4.3): start, watch,
-cancel, and every call made to pods (the Logs page). The worker does the
-pushing (charlie.workers); these routes only queue and report.
+cancel, download what the load kept, and every call made to pods (the Logs
+page). The worker does the pushing (charlie.workers); these routes only queue
+and report.
 
 Administrators see every upload; analysts those of workspaces they can
 open; customers, read-only, those pushed into their pods (Phase 5).
 """
 
+from dataclasses import asdict
 from typing import Annotated, Any
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import select, true
 from sqlalchemy.orm import Session
 
@@ -20,6 +23,7 @@ from charlie.models import (
     ApiCall,
     CatalogBusinessObject,
     CustomerPod,
+    LoadArchive,
     Pod,
     Role,
     Upload,
@@ -27,8 +31,15 @@ from charlie.models import (
     Workspace,
 )
 from charlie.models.base import utcnow
-from charlie.schemas.uploads import ApiCallOut, PushGate, UploadIn, UploadOut
-from charlie.services import audit, push
+from charlie.schemas.uploads import (
+    ApiCallOut,
+    ArchiveOut,
+    ArchivePart,
+    PushGate,
+    UploadIn,
+    UploadOut,
+)
+from charlie.services import archive, audit, files, push
 from charlie.services.access import require_workspace, workspaces_query
 from charlie.services.dat_files import aware
 
@@ -60,8 +71,21 @@ def _get(db: Session, user: Account, upload_id: int) -> Upload:
     return upload
 
 
-def upload_out(db: Session, upload: Upload) -> UploadOut:
-    snap = push.snapshot(upload)
+def archive_out(kept: LoadArchive | None) -> ArchiveOut | None:
+    """What this load kept, or None when it kept nothing: an upload queued
+    before `load_archives` existed has no row and never will."""
+    if kept is None:
+        return None
+    return ArchiveOut(
+        parts=[ArchivePart(**asdict(part)) for part in archive.parts(kept)],
+        wiped_at=aware(kept.wiped_at),
+        wiped_rows=kept.wiped_rows,
+    )
+
+
+def upload_out(db: Session, upload: Upload, user: Account) -> UploadOut:
+    kept = archive.of(db, upload.id)
+    snap = push.snapshot(upload, kept)
     workspace = db.get(Workspace, upload.workspace_id)
     bo = db.get(CatalogBusinessObject, upload.business_object_id)
     pod = db.get(Pod, upload.pod_id)
@@ -89,6 +113,9 @@ def upload_out(db: Session, upload: Upload) -> UploadOut:
         can_cancel=upload.status not in FINISHED
         and upload.phase is UploadPhase.ucm
         and not upload.request_id,
+        # Not to a customer: the files are downloaded through a staff-only
+        # route, and the console shows nothing it would then refuse (plan §6).
+        archive=archive_out(kept) if user.role is not Role.customer else None,
     )
 
 
@@ -110,7 +137,7 @@ def start_upload(
         after={"file": upload.file_name, "pod": workspace.pod.name, "records": upload.records},
         request=request,
     )
-    return upload_out(db, upload)
+    return upload_out(db, upload, user)
 
 
 @router.get("/uploads")
@@ -126,7 +153,7 @@ def list_uploads(
     if business_object_id is not None:
         query = query.where(Upload.business_object_id == business_object_id)
     rows = db.scalars(query.order_by(Upload.started_at.desc(), Upload.id.desc()).limit(LIST_LIMIT))
-    return [upload_out(db, u) for u in rows]
+    return [upload_out(db, u, user) for u in rows]
 
 
 @router.get("/uploads/gate")
@@ -145,7 +172,32 @@ def gate(
 
 @router.get("/uploads/{upload_id}")
 def get_upload(upload_id: int, db: Db, user: CurrentUser) -> UploadOut:
-    return upload_out(db, _get(db, user, upload_id))
+    return upload_out(db, _get(db, user, upload_id), user)
+
+
+@router.get("/uploads/{upload_id}/archive/{kind}")
+def download_archived(upload_id: int, kind: str, db: Db, user: StaffUser) -> Response:
+    """One of the three files this load kept: the workbook that came in, the
+    .dat that went out, or Oracle's error report.
+
+    The only way back to the customer's records once a load has finished:
+    they are taken out of the database by then (`charlie.services.wipe`), and
+    these files are what the archive holds instead.
+    """
+    upload = _get(db, user, upload_id)
+    kept = archive.of(db, upload.id)
+    held = archive.file_of(kept, kind) if kept else None
+    if held is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"This load has no {kind} file to download")
+    key, name, media_type = held
+    path = files.path_of(key)
+    if not path.is_file():
+        raise HTTPException(status.HTTP_410_GONE, f"{name} is no longer on the server")
+    return Response(
+        content=path.read_bytes(),
+        media_type=media_type,
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"},
+    )
 
 
 @router.post("/uploads/{upload_id}/cancel")
@@ -156,7 +208,7 @@ def cancel_upload(upload_id: int, db: Db, user: StaffUser, request: Request) -> 
     except push.Blocked as err:
         raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from err
     audit.record(db, user, "cancel push", "upload", upload.id, request=request)
-    return upload_out(db, upload)
+    return upload_out(db, upload, user)
 
 
 @router.get("/logs")

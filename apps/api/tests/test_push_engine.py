@@ -12,13 +12,18 @@ from typing import Any
 
 import httpx2 as httpx
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from charlie import workers
 from charlie.config import Settings, get_settings
 from charlie.models import (
     ApiCall,
+    AuditEvent,
+    CatalogComponent,
+    ComponentProgress,
+    CustomerWorkbook,
+    DatFile,
     Pod,
     PodEnv,
     PodStatus,
@@ -27,8 +32,10 @@ from charlie.models import (
     UploadStatus,
     Workspace,
 )
+from charlie.models.customer_data import customer_data_rows
+from charlie.oracle import hdl
 from charlie.oracle.client import OracleClient
-from charlie.services import push, secrets
+from charlie.services import archive, customer_data, push, registry, secrets, staging
 from charlie.services.dat_files import aware
 from charlie.services.secrets import DEV_KEYRING, Keyring
 from tests.conftest import Api
@@ -50,15 +57,27 @@ ON = Settings(env="test", hdl_push_enabled=True)
 
 
 class FakePod:
-    """Answers uploadFile, createFileDataSet and status polls; scripted failures
-    and status payloads are consumed in order."""
+    """Answers uploadFile, createFileDataSet, status polls and the data set's
+    messages; scripted failures and status payloads are consumed in order.
+
+    The messages are served a page at a time, from `offset` and `limit`, the
+    way Oracle serves them - so a report of more than one page is a real
+    pagination here and not a single answer pretending to be one.
+    """
 
     def __init__(self) -> None:
         self.uploads = 0
         self.submits = 0
         self.polls = 0
-        self.fail: dict[str, list[Any]] = {"upload": [], "submit": [], "status": []}
+        self.message_calls = 0
+        self.fail: dict[str, list[Any]] = {
+            "upload": [],
+            "submit": [],
+            "status": [],
+            "messages": [],
+        }
         self.statuses: list[dict[str, Any]] = []
+        self.messages: list[dict[str, Any]] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -67,6 +86,8 @@ class FakePod:
             if path.endswith("/uploadFile")
             else "submit"
             if path.endswith("/createFileDataSet")
+            else "messages"
+            if path.endswith("/child/messages")
             else "status"
         )
         if self.fail[kind]:
@@ -80,6 +101,19 @@ class FakePod:
         if kind == "submit":
             self.submits += 1
             return httpx.Response(200, json={"result": {"RequestId": 300100 + self.submits}})
+        if kind == "messages":
+            self.message_calls += 1
+            offset = int(request.url.params.get("offset", "0"))
+            limit = int(request.url.params.get("limit", "200"))
+            page = self.messages[offset : offset + limit]
+            return httpx.Response(
+                200,
+                json={
+                    "items": page,
+                    "count": len(page),
+                    "hasMore": offset + limit < len(self.messages),
+                },
+            )
         self.polls += 1
         payload = (
             self.statuses.pop(0) if self.statuses else {"DataSetStatusCode": "ORA_IN_PROGRESS"}
@@ -224,13 +258,15 @@ def test_a_clean_push_runs_every_step(app_db: Session, ready: tuple[Workspace, i
     assert (upload.content_id, upload.request_id) == ("UCMFA00001", "300101")
     assert (upload.imported, upload.loaded, upload.errors) == (ROWS, ROWS, 0)
     assert upload.finished_at is not None and upload.next_poll_at is None
-    assert (fake.uploads, fake.submits, fake.polls) == (1, 1, 3)
+    assert (fake.uploads, fake.submits, fake.polls, fake.message_calls) == (1, 1, 3, 1)
 
-    snap = push.snapshot(upload)
-    assert [s["state"] for s in snap["steps"]] == ["done"] * 5
+    snap = push.snapshot(upload, archive.of(app_db, upload.id))
+    assert [s["state"] for s in snap["steps"]] == ["done"] * 6
     assert snap["counts"] == {"records": ROWS, "imported": ROWS, "loaded": ROWS, "errors": 0}
+    assert snap["steps"][-1]["detail"] == "Oracle raised no messages"
     logged = calls(app_db, upload)
-    assert [c.method for c in logged] == ["POST", "POST", "GET", "GET", "GET"]
+    # The three polls, then the one call for the data set's messages.
+    assert [c.method for c in logged] == ["POST", "POST", "GET", "GET", "GET", "GET"]
     text = json.dumps([[c.path, c.summary] for c in logged])
     assert PASSWORD not in text and "METADATA" not in text
 
@@ -385,7 +421,7 @@ def test_cancel_before_submitting(app_db: Session, ready: tuple[Workspace, int])
     upload = started(app_db, ready)
     push.cancel(upload, "user", now=T0)
     assert upload.status is UploadStatus.cancelled and upload.next_poll_at is None
-    assert [s["state"] for s in push.snapshot(upload)["steps"]][1:] == ["skipped"] * 4
+    assert [s["state"] for s in push.snapshot(upload)["steps"]][1:] == ["skipped"] * 5
 
 
 def test_no_cancel_once_oracle_has_it(app_db: Session, ready: tuple[Workspace, int]) -> None:
@@ -470,3 +506,275 @@ def test_a_file_that_goes_stale_while_queued_is_not_sent(
     run(app_db, upload, fake, T0)
     assert upload.status is UploadStatus.failed
     assert "out of date" in upload.error and fake.uploads == 0
+
+
+# ------------------------------------------- the error report, and the wipe
+def landed_rows(app_db: Session, workspace_id: int, component_id: int) -> int:
+    return (
+        app_db.scalar(
+            select(func.count())
+            .select_from(customer_data_rows)
+            .where(
+                customer_data_rows.c.workspace_id == workspace_id,
+                customer_data_rows.c.component_id == component_id,
+            )
+        )
+        or 0
+    )
+
+
+MESSAGES = [
+    {
+        "DatFileName": "Worker.dat",
+        "BusinessObjectDiscriminator": "Worker",
+        "OriginatingProcessCode": "LOAD",
+        "FileLine": 3,
+        "ConcatenatedUserKey": "100024",
+        "SourceSystemOwner": "LEGACY",
+        "SourceSystemId": "P100024",
+        "MessageTypeCode": "ERROR",
+        "MessageText": "No legal employer exists for the date supplied.",
+        "MessageUserDetails": "Check LegalEmployerName.",
+    },
+    {
+        "DatFileName": "Worker.dat",
+        "FileLine": 2,
+        "MessageTypeCode": "WARNING",
+        "MessageText": "A name of this type already exists; it was replaced.",
+    },
+]
+
+
+def test_the_load_asks_oracle_what_it_made_of_the_file(
+    app_db: Session,
+    ready: tuple[Workspace, int],
+    files_dir: Path,
+) -> None:
+    """Plan §5.1 step 5: the messages come back as this load's error report,
+    and the archive names it."""
+    fake = FakePod()
+    fake.statuses = [{**LOADED, "DataSetStatusCode": "ORA_WARNING", "LoadErrorCount": 1}]
+    fake.messages = MESSAGES
+    upload = started(app_db, ready)
+    to_the_end(app_db, upload, fake)
+    app_db.expire_all()
+
+    assert upload.status is UploadStatus.completed_with_errors
+    kept = archive.of(app_db, upload.id)
+    assert kept is not None
+    assert (kept.report_rows, kept.report_errors, kept.report_warnings) == (2, 1, 1)
+    assert kept.report_error == ""
+    assert kept.report_file_name == "Worker_300101_errors.xlsx"
+    assert (files_dir / kept.report_file_key).is_file()
+
+    # The workbook that came in and the file that went out, by key: both are
+    # still the files the workspace already has, not copies of them.
+    assert kept.source_file_name == "worker.xlsx" and kept.source_file_key
+    assert kept.dat_file_name == "Worker.dat" and kept.dat_records == ROWS
+    assert [part.kind for part in archive.parts(kept)] == ["source", "dat", "report"]
+    assert all(part.available for part in archive.parts(kept))
+
+    snap = push.snapshot(upload, kept)
+    report = snap["steps"][-1]
+    assert report["label"] == "Error report" and report["state"] == "done"
+    assert report["detail"] == "1 error · 1 warning"
+
+
+def test_a_finished_load_takes_the_customers_records_out_of_the_database(
+    app_db: Session,
+    ready: tuple[Workspace, int],
+    space: Space,  # noqa: F811 (the fixture)
+) -> None:
+    """The second of the two wipe events. The records are in the pod now, the
+    three files are in the archive, and nothing the workspace decided moves."""
+    workspace, _ = ready
+    person = app_db.get(CatalogComponent, space.person)
+    assert person is not None
+    assert staging.count(app_db, workspace.id, person) == ROWS
+    columns = {row.column_name for row in registry.live(app_db, workspace.id, space.person)}
+
+    fake = FakePod()
+    fake.statuses = [LOADED]
+    upload = started(app_db, ready)
+    to_the_end(app_db, upload, fake)
+    app_db.expire_all()
+
+    assert upload.status is UploadStatus.succeeded
+    assert staging.count(app_db, workspace.id, person) == 0
+    progress = app_db.get(ComponentProgress, (workspace.id, space.person))
+    assert progress is not None
+    assert (progress.transformed_at, progress.validated_at) == (None, None)
+
+    # The shape of the workspace is untouched: the same columns, in the same
+    # table, ready for the next workbook.
+    after = {row.column_name for row in registry.live(app_db, workspace.id, space.person)}
+    assert after == columns
+    kept = archive.of(app_db, upload.id)
+    assert kept is not None and kept.wiped_at is not None
+    assert kept.wiped_rows == ROWS  # the staged rows; test_wipe covers the landed
+    trail = app_db.scalars(
+        select(AuditEvent).where(AuditEvent.action == "wipe customer data")
+    ).all()
+    assert len(trail) == 1 and trail[0].actor_name == "system"
+
+
+def test_a_push_that_never_reached_oracle_wipes_nothing(
+    app_db: Session,
+    ready: tuple[Workspace, int],
+    space: Space,  # noqa: F811 (the fixture)
+) -> None:
+    """Oracle never saw these records, so they are still the workspace's."""
+    workspace, _ = ready
+    person = app_db.get(CatalogComponent, space.person)
+    assert person is not None
+    fake = FakePod()
+    fake.fail["upload"] = [401]
+    upload = started(app_db, ready)
+    to_the_end(app_db, upload, fake)
+    app_db.expire_all()
+
+    assert upload.status is UploadStatus.failed
+    assert staging.count(app_db, workspace.id, person) == ROWS
+    kept = archive.of(app_db, upload.id)
+    assert kept is not None and kept.wiped_at is None
+
+
+def test_a_pod_that_will_not_say_what_went_wrong_still_finishes_the_load(
+    app_db: Session,
+    ready: tuple[Workspace, int],
+    space: Space,  # noqa: F811 (the fixture)
+) -> None:
+    """A report is not worth failing a load over, and not worth keeping the
+    records for: the file loaded either way."""
+    workspace, _ = ready
+    person = app_db.get(CatalogComponent, space.person)
+    assert person is not None
+    fake = FakePod()
+    fake.statuses = [LOADED]
+    fake.fail["messages"] = [503, 503, 503]
+    upload = started(app_db, ready)
+    to_the_end(app_db, upload, fake)
+    app_db.expire_all()
+
+    assert upload.status is UploadStatus.succeeded and upload.error == ""
+    kept = archive.of(app_db, upload.id)
+    assert kept is not None
+    assert "could not be read" in kept.report_error and "tried 3 times" in kept.report_error
+    assert kept.report_file_key == ""
+    assert kept.wiped_at is not None
+    assert staging.count(app_db, workspace.id, person) == 0
+    assert push.snapshot(upload, kept)["steps"][-1]["detail"] == kept.report_error
+
+
+def test_a_report_of_more_than_one_page_is_fetched_whole(
+    app_db: Session, ready: tuple[Workspace, int]
+) -> None:
+    fake = FakePod()
+    fake.statuses = [LOADED]
+    fake.messages = [
+        {"DatFileName": "Worker.dat", "FileLine": line, "MessageTypeCode": "ERROR"}
+        for line in range(2, 2 + hdl.MESSAGE_PAGE + 5)
+    ]
+    upload = started(app_db, ready)
+    to_the_end(app_db, upload, fake)
+    app_db.expire_all()
+
+    kept = archive.of(app_db, upload.id)
+    assert kept is not None
+    assert kept.report_rows == hdl.MESSAGE_PAGE + 5
+    assert fake.message_calls == 2
+
+
+def test_the_counts_are_read_from_the_fields_oracle_documents(
+    app_db: Session, ready: tuple[Workspace, int]
+) -> None:
+    """A pod answering with Oracle's own field names is read as exactly as one
+    answering with the names earlier releases used (LOADED, above)."""
+    fake = FakePod()
+    fake.statuses = [
+        {
+            "DataSetStatusCode": "ORA_ERROR",
+            "ImportPercentageComplete": 100,
+            "LoadPercentageComplete": 100,
+            "FileLineImportSuccessCount": 6,
+            "ObjectSuccessCount": 4,
+            "ObjectLoadErrorCount": 2,
+        }
+    ]
+    upload = started(app_db, ready)
+    to_the_end(app_db, upload, fake)
+    assert (upload.imported, upload.loaded, upload.errors) == (6, 4, 2)
+    assert upload.status is UploadStatus.completed_with_errors
+
+
+def test_a_workbook_still_landing_does_not_land_into_the_emptied_table(
+    app_db: Session,
+    ready: tuple[Workspace, int],
+    space: Space,  # noqa: F811 (the fixture)
+    maker: sessionmaker[Session],
+) -> None:
+    """A push needs the components in its file landed, not every tab of the
+    workbook, so the workbook can still be in the queue when the load
+    finishes. The wipe clears the landing, which is what marks a tab as still
+    to do, so the loaded component's tab must not be landed again - and the
+    tabs of the components that were *not* in the file still must be."""
+    workspace, _ = ready
+    person = app_db.get(CatalogComponent, space.person)
+    assert person is not None
+    assignment = app_db.get(CatalogComponent, space.assignment)
+    assert assignment is not None
+    book = app_db.scalars(
+        select(CustomerWorkbook).where(CustomerWorkbook.workspace_id == workspace.id)
+    ).one()
+    assert book.status == customer_data.QUEUED  # the worker has not run yet
+
+    fake = FakePod()
+    fake.statuses = [LOADED]
+    upload = started(app_db, ready)
+    to_the_end(app_db, upload, fake)
+    app_db.expire_all()
+    # Assignment was never validated, so it was not in the file and was not
+    # loaded; PersonName was both.
+    assert [c["name"] for c in app_db.get(DatFile, upload.dat_file_id).components] == ["PersonName"]
+
+    while customer_data.land_one(maker):
+        pass
+    app_db.expire_all()
+    loaded = app_db.get(ComponentProgress, (workspace.id, space.person))
+    assert loaded is not None and loaded.landed_rows == 0
+    assert "was loaded into the pod" in loaded.land_notes[0]
+    assert landed_rows(app_db, workspace.id, space.person) == 0
+    assert staging.count(app_db, workspace.id, person) == 0
+    # And the tab of the component that was not loaded landed as normal.
+    assert landed_rows(app_db, workspace.id, space.assignment) == 1
+
+
+def test_a_pod_that_loses_its_password_after_the_load_still_finishes(
+    app_db: Session,
+    ready: tuple[Workspace, int],
+    space: Space,  # noqa: F811 (the fixture)
+) -> None:
+    """The file loaded. A push must not be recorded as failed because nobody
+    could ask Oracle about it afterwards."""
+    workspace, _ = ready
+    person = app_db.get(CatalogComponent, space.person)
+    assert person is not None
+    fake = FakePod()
+    fake.statuses = [LOADED]
+    upload = started(app_db, ready)
+    for _ in range(10):  # up to the point where the data set has finished
+        run(app_db, upload, fake, T0)
+        if upload.phase is UploadPhase.report:
+            break
+    assert upload.phase is UploadPhase.report and upload.status is UploadStatus.in_progress
+
+    secrets.clear(workspace.pod)
+    app_db.commit()
+    run(app_db, upload, fake, T0)
+    app_db.expire_all()
+
+    assert upload.status is UploadStatus.succeeded and upload.error == ""
+    kept = archive.of(app_db, upload.id)
+    assert kept is not None and kept.report_file_key == ""
+    assert "has no password" in kept.report_error
+    assert kept.wiped_at is not None and staging.count(app_db, workspace.id, person) == 0

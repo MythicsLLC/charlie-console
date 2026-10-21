@@ -5,6 +5,11 @@ The uploads table is also the worker's queue (ADR 0008): a row is claimed
 with SELECT ... FOR UPDATE SKIP LOCKED when its next_poll_at is due. Each
 step's result (content_id, request_id) is saved before the next step starts,
 so a restarted worker carries on where the last one stopped.
+
+`LoadArchive` is what survives the load: the workbook that came in, the .dat
+that went out and Oracle's error report, kept because the customer's records
+themselves are taken out of the database once the load finishes
+(`charlie.services.wipe`).
 """
 
 import enum
@@ -40,6 +45,7 @@ class UploadPhase(enum.StrEnum):
     submit = "submit"  # createFileDataSet
     import_ = "import"  # Oracle imports the file
     load = "load"  # Oracle loads the imported rows
+    report = "report"  # Oracle's messages for the data set -> the error report
     done = "done"
 
 
@@ -101,3 +107,66 @@ class ApiCall(AppBase):
     summary: Mapped[str] = mapped_column(Text, default="")
     latency_ms: Mapped[int] = mapped_column(Integer, default=0)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class LoadArchive(AppBase):
+    """What one load leaves behind once the workspace's copy of the customer's
+    records is gone: the file that came in, the file that went out, and what
+    Oracle said about it.
+
+    A load is the second of the two events that take customer records out of
+    the database (`charlie.services.wipe`). The records go, so the three files
+    are what is left to answer "what did we send, and what came back" - and
+    they are the only place that can answer it afterwards.
+
+    The source workbook and the .dat are held by key, not by copy: nothing
+    deletes either file, and a second copy of the customer's data on disk is
+    the last thing this wants. The error report is this row's own file, built
+    from Oracle's messages when the load finished.
+
+    One row per upload, written when the push is queued and finished when the
+    data set is. A field is empty when there was nothing to put in it: a
+    business object pushed without a workbook has no source file, and a load
+    whose messages could not be read has `report_error` instead of a report.
+    """
+
+    __tablename__ = "load_archives"
+
+    upload_id: Mapped[int] = mapped_column(
+        ForeignKey("uploads.id", ondelete="CASCADE"), primary_key=True, autoincrement=False
+    )
+    workspace_id: Mapped[int] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), index=True
+    )
+    business_object_id: Mapped[int] = mapped_column(
+        ForeignKey("catalog_business_objects.id", ondelete="CASCADE"), index=True
+    )
+    # The Customer Data workbook the rows came from, as it stood at the push.
+    source_file_name: Mapped[str] = mapped_column(String(255), default="")
+    source_file_key: Mapped[str] = mapped_column(String(255), default="")
+    source_size: Mapped[int] = mapped_column(Integer, default=0)
+    source_sha256: Mapped[str] = mapped_column(String(64), default="")
+    source_uploaded_by: Mapped[str] = mapped_column(String(120), default="")
+    source_uploaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The .dat that was sent.
+    dat_file_name: Mapped[str] = mapped_column(String(255), default="")
+    dat_file_key: Mapped[str] = mapped_column(String(255), default="")
+    dat_size: Mapped[int] = mapped_column(Integer, default=0)
+    dat_sha256: Mapped[str] = mapped_column(String(64), default="")
+    dat_records: Mapped[int] = mapped_column(Integer, default=0)
+    # Oracle's messages for the data set, as a workbook.
+    report_file_name: Mapped[str] = mapped_column(String(255), default="")
+    report_file_key: Mapped[str] = mapped_column(String(255), default="")
+    report_size: Mapped[int] = mapped_column(Integer, default=0)
+    report_rows: Mapped[int] = mapped_column(Integer, default=0)
+    report_errors: Mapped[int] = mapped_column(Integer, default=0)
+    report_warnings: Mapped[int] = mapped_column(Integer, default=0)
+    # Why there is no report, in a sentence. Never fails the load: the file
+    # has loaded by the time this is asked for.
+    report_error: Mapped[str] = mapped_column(Text, default="")
+    report_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # What the wipe took, so the trail says the records went and how many.
+    wiped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    wiped_rows: Mapped[int] = mapped_column(Integer, default=0)
+    created_by: Mapped[str] = mapped_column(String(120), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

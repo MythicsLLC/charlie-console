@@ -17,6 +17,11 @@ one transaction and stamps what it wrote on `WorkspaceComponent`, so a run can
 tell a complete set from a partial one instead of reporting a short record
 count as though it were the whole of it.
 
+Two statements take rows out: `clear`, which only `charlie.services.wipe`
+calls, and the delete inside `write`, which replaces them with the next
+transform's. Everything else that stops trusting the rows calls `unstamp`
+instead and leaves them where they are.
+
 A rule run never reads this table directly and the sandbox role is granted
 nothing on these schemas. The run creates a view over the table in its own
 schema instead, owned by the application, which is what lets a rule read the
@@ -274,27 +279,56 @@ def source_of(db: Session, workspace_id: int, component: CatalogComponent) -> st
     return _sql_name(table)
 
 
-def invalidate(db: Session, workspace_id: int, component_id: int) -> None:
-    """Forget what the last transform staged, rows and all.
+def unstamp(db: Session, workspace_id: int, component_id: int) -> None:
+    """Forget that the staged rows stand for anything, and leave them there.
 
-    Called when the transform stops standing for the data: a new workbook
-    supersedes the one these rows came from, or the source keys that built
-    them changed. The rows must go rather than merely be unstamped - they
-    would otherwise still be a complete set as far as `completeness` can
-    tell, and both a rule run and the .dat would use them.
+    Called when the transform stops standing for the data without the data
+    itself being in question: the source keys that built these rows changed,
+    so they have to be built again, but the customer has sent nothing new.
+    Taking the rows out of the database is not this function's business -
+    there are two events that do that and no others
+    (`charlie.services.wipe`).
 
-    The table itself stays. Columns are never dropped, so the next transform
-    finds it and fills it again.
+    Unstamped is as good as gone to every reader. `completeness` says the
+    component has not been transformed, which is what a rule run checks; the
+    .dat asks the same question through `ComponentProgress.validated_at`; and
+    `staged_columns` is what `_text_rows` reads the row by, so with it
+    emptied `read` and `rows_at` return nothing. The next transform replaces
+    the rows whole (`write`), so nothing beneath this is ever read again.
     """
     link = db.get(WorkspaceComponent, (workspace_id, component_id))
-    if link is None or not link.table_name:
+    if link is None:
         return
-    rows = registry.live(db, workspace_id, component_id)
-    table = table_of(workspace_id, link.table_name, rows, postgres=_postgres(db))
-    if _columns_present(db, table) is not None:
-        db.connection().execute(delete(table))
     link.staged_rows, link.staged_at, link.staged_load_id = 0, None, ""
-    link.staged_columns, link.staged_unreadable, link.staged_unreadable_sample = [], 0, []
+    link.staged_columns = []
+    # These hold the customer's own cells - the values that would not convert
+    # - and they describe a transform that no longer stands.
+    link.staged_unreadable, link.staged_unreadable_sample = 0, []
+
+
+def clear(db: Session, workspace_id: int, component_id: int) -> int:
+    """Take the staged rows out of the database. Returns how many went.
+
+    One of the two things a wipe does to a component (`clear_landing` is the
+    other). Only `charlie.services.wipe` calls it, which is what keeps the
+    number of events that destroy customer data at two.
+
+    The table itself stays, and so does every column in it. Columns are never
+    dropped - a workspace's flexfield columns least of all - so the next
+    workbook lands into the shape this workspace already agreed on.
+    """
+    link = db.get(WorkspaceComponent, (workspace_id, component_id))
+    if link is None:
+        return 0
+    held = 0
+    if link.table_name:
+        rows = registry.live(db, workspace_id, component_id)
+        table = table_of(workspace_id, link.table_name, rows, postgres=_postgres(db))
+        if _columns_present(db, table) is not None:
+            held = db.connection().scalar(select(func.count()).select_from(table)) or 0
+            db.connection().execute(delete(table))
+    unstamp(db, workspace_id, component_id)
+    return held
 
 
 def count(db: Session, workspace_id: int, component: CatalogComponent) -> int | None:

@@ -10,11 +10,13 @@ import { Link } from 'react-router';
 import type { BusinessObject, Pod } from '../../api/core';
 import type { DatFile } from '../../api/journey';
 import {
+  archiveUrl,
   isLive,
   usePushGate,
   useUpload,
   useUploadActions,
   useUploads,
+  type Archive,
   type StepState,
   type Upload,
 } from '../../api/uploads';
@@ -29,6 +31,7 @@ const SIDE: Record<string, string> = {
   submit: 'Instance',
   import: 'Instance',
   load: 'Instance',
+  report: 'Instance',
 };
 
 const time = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString() : '');
@@ -48,6 +51,44 @@ function Meter({ label, value, total, tone }: { label: string; value: number; to
         <i style={{ width: `${pct}%` }} />
       </div>
     </div>
+  );
+}
+
+/* What the load kept. The customer's records are taken out of the workspace
+ * when a load finishes, so these three files are the only way back to what
+ * was sent: the workbook that came in, the .dat that went out, and Oracle's
+ * own account of what it made of it. */
+function Archived({ uploadId, archive }: { uploadId: number; archive: Archive }) {
+  return (
+    <section>
+      <h4 className="push-h">What this load kept</h4>
+      {archive.parts.map((part) => (
+        <div key={part.kind} className={cx('push-ready', !part.available && 'is-empty')}>
+          <span className="push-ready-icon" aria-hidden="true">
+            ⤓
+          </span>
+          <div className="push-ready-text">
+            <b className={part.fileName ? 'mono' : undefined}>{part.fileName || part.label}</b>
+            <span>
+              {part.label}
+              {part.size ? ` · ${Math.max(1, Math.round(part.size / 1024))} KB` : ''}
+              {part.detail ? ` · ${part.detail}` : ''}
+            </span>
+          </div>
+          {part.available && (
+            <a className="btn btn-sm" href={archiveUrl(uploadId, part.kind)}>
+              Download
+            </a>
+          )}
+        </div>
+      ))}
+      {archive.wipedAt && (
+        <p className="push-note">
+          The workspace&apos;s copy of the customer&apos;s records was cleared {relTime(archive.wipedAt)} —{' '}
+          {plural(archive.wipedRows, 'row')}. Attribute settings and flexfields were kept.
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -110,6 +151,7 @@ export function StatusPanel({ upload, logLink = true }: { upload: Upload; logLin
           ))}
         </ol>
       </section>
+      {upload.archive && <Archived uploadId={upload.id} archive={upload.archive} />}
       <div className="push-foot">
         <span className="push-note">Every call made to the pod is on the Logs page.</span>
         {logLink && (

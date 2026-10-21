@@ -58,7 +58,14 @@ from charlie.models.runs import (
     RunStatus,
 )
 from charlie.models.session import AuthSession, LoginAttempt, UserRevision
-from charlie.models.uploads import FINISHED, ApiCall, Upload, UploadPhase, UploadStatus
+from charlie.models.uploads import (
+    FINISHED,
+    ApiCall,
+    LoadArchive,
+    Upload,
+    UploadPhase,
+    UploadStatus,
+)
 from charlie.models.user import Role, Theme, User
 
 __all__ = [
@@ -86,6 +93,7 @@ __all__ = [
     "DatFile",
     "IdentityBase",
     "ItemStatus",
+    "LoadArchive",
     "LoadKind",
     "LoadStatus",
     "LoginAttempt",

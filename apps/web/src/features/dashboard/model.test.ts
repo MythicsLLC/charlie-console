@@ -41,6 +41,7 @@ function push(status: UploadStatus, over: Partial<Upload> = {}): Upload {
     finishedAt: null,
     durationSeconds: 22,
     canCancel: false,
+    archive: null,
     ...over,
   };
 }

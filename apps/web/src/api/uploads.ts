@@ -3,17 +3,36 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { api } from './client';
+import { api, withBase } from './client';
 
 export type UploadStatus = 'Queued' | 'In progress' | 'Succeeded' | 'Completed with errors' | 'Failed' | 'Cancelled';
 export type StepState = 'done' | 'running' | 'waiting' | 'failed' | 'skipped';
 
 export interface UploadStep {
-  key: 'build' | 'ucm' | 'submit' | 'import' | 'load';
+  key: 'build' | 'ucm' | 'submit' | 'import' | 'load' | 'report';
   label: string;
   state: StepState;
   finishedAt: string | null;
   detail: string;
+}
+
+/** One of the three files a load keeps. The customer's records are taken out
+ *  of the database when the load finishes, so these are what is left of it. */
+export interface ArchivePart {
+  kind: 'source' | 'dat' | 'report';
+  label: string;
+  fileName: string;
+  size: number;
+  sha256: string;
+  detail: string;
+  available: boolean;
+}
+
+export interface Archive {
+  parts: ArchivePart[];
+  /** When the workspace's copy of the customer's records was cleared. */
+  wipedAt: string | null;
+  wipedRows: number;
 }
 
 export interface Upload {
@@ -39,6 +58,8 @@ export interface Upload {
   finishedAt: string | null;
   durationSeconds: number | null;
   canCancel: boolean;
+  /** null for a push queued before loads kept their files. */
+  archive: Archive | null;
 }
 
 export interface ApiCall {
@@ -60,6 +81,11 @@ export interface ApiCall {
 export const isLive = (u: Upload | undefined): boolean => !!u && (u.status === 'Queued' || u.status === 'In progress');
 
 export const POLL_MS = 2000;
+
+/** Download one of a load's archived files. A link, not fetch, so the browser
+ *  sends the session cookie and names the file as the server does. */
+export const archiveUrl = (uploadId: number, kind: ArchivePart['kind']): string =>
+  withBase(`/api/uploads/${uploadId}/archive/${kind}`);
 
 export const uploadKeys = {
   list: (ws: number, bo: number) => ['uploads', ws, bo] as const,

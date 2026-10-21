@@ -61,6 +61,7 @@ from charlie.services import (
     rule_schema,
     staging,
     value_maps,
+    wipe,
     workbook,
 )
 from charlie.services import transform as tx
@@ -325,16 +326,19 @@ def update_progress(
 
 
 def _clear_transform(db: Session, row: ComponentProgress) -> None:
-    files.delete(row.transformed_key)
-    row.transformed_key, row.transformed_rows, row.transformed_by = "", 0, ""
-    row.transformed_at, row.transform_notes = None, []
-    # The staged rows were built from data that no longer stands, so they are
-    # neither validatable nor shippable: both read the table, and it is the
-    # one place that has to be right.
-    staging.invalidate(db, row.workspace_id, row.component_id)
-    # Later steps were confirmed against data that no longer exists.
-    row.validated_at = None
-    row.dat_reviewed_at, row.dat_reviewed_by = None, ""
+    """The transform no longer stands for the data, but the data stands.
+
+    The source keys changed, so the rows have to be built again from the ones
+    that landed. They are not the customer's problem and the customer has
+    sent nothing new, so they stay in the table, unstamped: neither
+    validatable nor shippable, because both ask whether a transform stamped
+    them, and both get no for an answer.
+
+    Taking rows out of the database happens on two events and no others
+    (`charlie.services.wipe`); this is not one of them.
+    """
+    wipe.forget_transform(db, row)
+    staging.unstamp(db, row.workspace_id, row.component_id)
 
 
 # ------------------------------------------------------------- attributes
@@ -501,16 +505,14 @@ def upload_workbook(
     )
     customer_data.enqueue(book, utcnow())
     db.add(book)
-    # A new workbook means every transformed file in the BO is out of date,
-    # and so is everything the previous one landed.
-    landed = [c.id for c in bo.components if c.id in in_workspace]
-    for component in bo.components:
-        if component.id in in_workspace:
-            existing = db.get(ComponentProgress, (workspace.id, component.id))
-            if existing is not None:
-                _clear_transform(db, existing)
-    db.flush()  # the progress rows exist before their landing is cleared
-    customer_data.clear_landing(db, workspace.id, landed)
+    db.flush()  # the progress rows exist before their records are taken out
+    # The first of the two events that take the customer's records out of the
+    # database: what the last workbook landed, what was transformed from it
+    # and what a validation quoted of it are all about a file that has just
+    # been superseded. Every attribute decision and every flexfield column
+    # this workspace has stands, which is the whole point of the one function
+    # doing it (`charlie.services.wipe`).
+    wiped = wipe.records(db, workspace.id, [c.id for c in bo.components if c.id in in_workspace])
     audit.record(
         db,
         user,
@@ -522,6 +524,7 @@ def upload_workbook(
             "file": name,
             "size": stored.size,
             "sha256": stored.sha256,
+            "wiped": wiped.as_json(),
         },
         request=request,
     )

@@ -22,6 +22,26 @@ class UploadStep(ApiModel):
     detail: str = ""
 
 
+class ArchivePart(ApiModel):
+    """One of the three files a load keeps (charlie.services.archive)."""
+
+    kind: str  # source | dat | report
+    label: str
+    file_name: str
+    size: int
+    sha256: str
+    detail: str
+    available: bool
+
+
+class ArchiveOut(ApiModel):
+    """What a load left behind, and what it took out of the database."""
+
+    parts: list[ArchivePart]
+    wiped_at: datetime | None = None
+    wiped_rows: int = 0
+
+
 class UploadCounts(ApiModel):
     records: int
     imported: int
@@ -51,6 +71,8 @@ class UploadOut(ApiModel):
     finished_at: datetime | None
     duration_seconds: float | None
     can_cancel: bool
+    # None for an upload queued before the archive existed.
+    archive: ArchiveOut | None = None
 
 
 class ApiCallOut(ApiModel):

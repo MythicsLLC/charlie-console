@@ -379,20 +379,28 @@ def mapped_rows(
     return [a.name for a in attributes], rows
 
 
-def clear_landing(db: Session, workspace_id: int, component_ids: list[int]) -> None:
-    """Forget what a previous workbook landed for these components, rows and
-    all. Called when a new workbook is uploaded: until the worker reaches a
-    tab, the rows still in the table belong to the workbook that was just
-    superseded, and a validate run would check them and report them as
-    current."""
+def clear_landing(db: Session, workspace_id: int, component_ids: list[int]) -> int:
+    """Forget what a workbook landed for these components, rows and all.
+    Returns how many rows went.
+
+    One of the two things a wipe does to a component (`staging.clear` is the
+    other), and called from nowhere else: `charlie.services.wipe` holds both
+    events that destroy customer data, and there are no others.
+
+    A new workbook is one of them, and would need this even if nothing else
+    did: until the worker reaches a tab, the rows still in the table belong to
+    the workbook that was just superseded, and a validate run would check them
+    and report them as current.
+    """
     if not component_ids:
-        return
-    db.execute(
+        return 0
+    result = db.execute(
         delete(customer_data_rows).where(
             customer_data_rows.c.workspace_id == workspace_id,
             customer_data_rows.c.component_id.in_(component_ids),
         )
     )
+    gone = int(getattr(result, "rowcount", 0) or 0)
     for progress in db.scalars(
         select(ComponentProgress).where(
             ComponentProgress.workspace_id == workspace_id,
@@ -403,3 +411,38 @@ def clear_landing(db: Session, workspace_id: int, component_ids: list[int]) -> N
         progress.landed_rows = 0
         progress.landed_at = None
         progress.land_notes = []
+    return max(gone, 0)
+
+
+def already_loaded(db: Session, book: CustomerWorkbook, component_ids: list[int]) -> int:
+    """Tell the worker these tabs are done, without landing them.
+
+    One caller: a load has just finished, and the rows these components held
+    have been taken out of the database (`charlie.services.wipe`). The wipe
+    clears `landed_workbook_id`, which is exactly what tells the worker a tab
+    is still to do - so a workbook still in the queue would land these tabs
+    straight back into the emptied tables.
+
+    Only these components, and only for the workbook the load was built from.
+    The same workbook's other tabs belong to components that were *not* in
+    the file and so were not loaded and not wiped: those still have to land.
+    A workbook uploaded while the push was in flight is the next cycle's data
+    and lands in full.
+    """
+    if book.status not in (QUEUED, LANDING) or not component_ids:
+        return 0
+    rows = db.scalars(
+        select(ComponentProgress).where(
+            ComponentProgress.workspace_id == book.workspace_id,
+            ComponentProgress.component_id.in_(component_ids),
+        )
+    ).all()
+    for progress in rows:
+        progress.landed_workbook_id = book.id
+        progress.landed_rows = 0
+        progress.landed_at = utcnow()
+        progress.land_notes = [
+            "This component was loaded into the pod and its rows were cleared, "
+            "so this workbook's tab was not landed again."
+        ]
+    return len(rows)
