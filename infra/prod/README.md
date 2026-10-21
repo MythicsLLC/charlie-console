@@ -40,6 +40,31 @@ docker login ghcr.io        # user: your GitHub name; password: the read:package
 Open `https://<your domain>` and sign in with SSO. The first sign-in links
 your IdP account to the user you added, matched by email.
 
+## Filling the HDL library
+
+A new install's catalog is empty: administrators keep it themselves, and no
+migration arrives with somebody else's objects in it. Oracle's own object tree
+is long enough that typing it in by hand is a day's work, so it is kept here
+as SQL:
+
+```bash
+docker compose exec -T postgres \
+  psql -v ON_ERROR_STOP=1 -U charlie -d charlie < hdl_catalog_seed.sql
+```
+
+It adds 7 modules, 31 business objects and 139 components (Core HR's Worker
+and its children, ORC's JobRequisition and Candidate, Payroll, Benefits,
+Absence, Talent, Time and Labor), each nested and marked mandatory as the
+hierarchy workbook has it. One transaction, and every insert is
+`ON CONFLICT DO NOTHING`: it adds what is missing, changes nothing that is
+already there, and never deletes, so running it twice is harmless. The three
+queries it prints at the end are its own check - per-module counts, then two
+result sets that should be empty.
+
+`hdl_catalog_seed.sql` is generated from the workbook by
+`hdl_catalog_seed.py`, which is next to it. When the workbook changes, run
+that again and commit what it writes rather than editing the SQL.
+
 ## Everyday operations
 
 | Task | Command |
