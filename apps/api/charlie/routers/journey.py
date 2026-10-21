@@ -594,7 +594,12 @@ def run_transform(
     # template does not carry. Nothing partial survives the call, so a run
     # never has to guess whether the set it reads is all of it.
     wanted = loaded_shape(db, workspace.id, component)
-    columns = registry.ensure(db, workspace.id, component.id, wanted)
+    try:
+        columns = registry.ensure(db, workspace.id, component.id, wanted)
+    except registry.NoFlexSlot as err:
+        # The message already says what to do about it. It escaped as a 500
+        # until this caught it, which told the analyst nothing at all.
+        raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from err
     by_name = {w.name for w in wanted}
     staging.write(
         db,

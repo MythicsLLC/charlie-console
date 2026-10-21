@@ -210,6 +210,56 @@ def test_a_flexfield_is_carried_as_text_whatever_it_calls_itself(ctx: Ctx, app_d
     assert segment.column_name == "flex1" and segment.data_type == "VARCHAR"
 
 
+def test_a_flexfield_keeps_its_slot_however_the_pod_types_it(ctx: Ctx, app_db: Session) -> None:
+    """A slot is text and the pod calls the segment a DATE. That is not a type
+    that changed - it is what a flexfield is - so it must not take a new slot.
+
+    Read as a change, every run retired the row and took the next slot along:
+    a component with one DATE or NUMBER segment worked through all fifteen in
+    fifteen transforms, and the sixteenth answered Transform with a 500.
+    """
+    component = _component(app_db, "PersonName")
+    wanted = [registry.Wanted("Joined On", "DATE", None, registry.POD)]
+    for _ in range(3):
+        registry.ensure(app_db, ctx.workspace["id"], component.id, wanted)
+    rows = registry.live(app_db, ctx.workspace["id"], component.id)
+    assert [row.column_name for row in rows if row.name == "Joined On"] == ["flex1"]
+    # Nothing was retired, so nothing is quietly holding a slot it cannot use.
+    assert registry.all_rows(app_db, ctx.workspace["id"], component.id) == rows
+
+
+def test_a_transform_with_no_slot_left_says_what_to_do(
+    login: Callable[[str], Api],
+    ctx: Ctx,
+    maker: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """NoFlexSlot already carries the sentence an analyst needs. It escaped the
+    endpoint as an internal server error, which carries nothing."""
+    from charlie.routers import journey as journey_router
+
+    analyst = login("user")
+    upload(
+        analyst,
+        f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook",
+        xlsx({"PersonName": [["LastName"], ["Smith"]]}),
+        "w.xlsx",
+    )
+    while customer_data.land_one(maker):
+        pass
+
+    def full(*args: Any, **kwargs: Any) -> Any:
+        raise registry.NoFlexSlot(
+            "A component carries 15 flexfields at most, and this one already has "
+            "that many. Drop one before adding another."
+        )
+
+    monkeypatch.setattr(journey_router.registry, "ensure", full)
+    sent = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/transform")
+    assert sent.status_code == 409, sent.text
+    assert "15 flexfields at most" in sent.json()["detail"]
+
+
 def test_a_sixteenth_flexfield_is_refused_with_what_to_do(ctx: Ctx, app_db: Session) -> None:
     component = _component(app_db, "PersonName")
     registry.ensure(

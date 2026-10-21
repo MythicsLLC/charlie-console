@@ -115,14 +115,20 @@ def ensure(
     position = max((row.position for row in rows), default=-1)
     added = False
     for item in wanted:
-        data_type = banks.key_for(item.data_type)
+        flex = item.source != CATALOG
+        # A slot is text whatever the pod calls the segment, so VARCHAR is what
+        # the row holds - and so what a later run has to compare against. This
+        # compared the segment's own type, which never equals the VARCHAR
+        # stored for it: every run retired the row and took a fresh slot, so a
+        # component with one NUMBER or DATE segment worked through all fifteen
+        # in fifteen transforms and answered the sixteenth with a 500.
+        data_type = "VARCHAR" if flex else banks.key_for(item.data_type)
         seen = by_name.get(item.name)
         if seen is not None:
             if seen.data_type == data_type:
                 continue
             seen.retired_at = utcnow()
         position += 1
-        flex = item.source != CATALOG
         column = _slot(taken) if flex else rule_schema.column_for(item.name, taken)
         taken.add(column)
         fresh = WorkspaceAttribute(
@@ -131,7 +137,7 @@ def ensure(
             attribute_id=item.attribute_id,
             name=item.name,
             column_name=column,
-            data_type="VARCHAR" if flex else data_type,
+            data_type=data_type,
             source=item.source,
             position=position,
         )
