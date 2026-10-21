@@ -183,8 +183,9 @@ test('the AI assistant page says what it needs, and only administrators see it',
   await page.goto('/ai');
   await expect(page.getByRole('heading', { name: 'AI assistant', level: 1 })).toBeVisible();
   // The library says what it needs in the API key card now, and the models
-  // live in the one table on the page.
-  await expect(page.getByText('ANTHROPIC_API_KEY')).toBeVisible();
+  // live in the one table on the page. The key belongs to the model, so the
+  // card points at the active model rather than at the server's .env.
+  await expect(page.getByText('Set one on the active model')).toBeVisible();
   const models = page.getByRole('table');
   await expect(models).toContainText('claude-opus-5');
   await expect(models.getByRole('row', { name: /SQL Author/ })).toContainText('Active');

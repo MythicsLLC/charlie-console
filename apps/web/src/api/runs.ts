@@ -86,9 +86,15 @@ export interface AiModel {
   createdBy: string;
   createdAt: string;
   supportsEffort: boolean;
+  /** Whether this model's API key is stored. Never the key itself. */
+  keySet: boolean;
 }
 
-export type AiModelInput = Omit<AiModel, 'id' | 'active' | 'supportsEffort' | 'createdBy' | 'createdAt'>;
+/** What the model form sends. `apiKey` is write-only: sent once to be sealed,
+ * never read back, and left out entirely to keep the stored one. */
+export type AiModelInput = Omit<AiModel, 'id' | 'active' | 'supportsEffort' | 'createdBy' | 'createdAt' | 'keySet'> & {
+  apiKey?: string;
+};
 
 /** What a model answered when it was tried. Nothing is saved. */
 export interface AiTry {

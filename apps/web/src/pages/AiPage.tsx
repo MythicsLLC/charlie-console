@@ -3,7 +3,11 @@
  * try and delete — because Anthropic releases models faster than Charlie
  * ships, so adding one must not need a new build.
  *
- * The API key lives in the server's .env and never reaches the browser. */
+ * Each model carries its own API key, typed when the model is added or edited.
+ * It is sealed in the database and used for that model's requests - the SQL the
+ * assistant writes for validation goes out under the active model's key. The
+ * key is never read back to the browser: the form shows only whether one is
+ * stored, and a blank key box leaves it as it is. */
 
 import { Button, ConfirmModal, cx, Modal, PageHeader, Panel, Pill, StatCard, TableWrap } from '@charlie/ui';
 import { useState, type FormEvent } from 'react';
@@ -54,13 +58,18 @@ function ModelForm({ model, onClose }: { model?: AiModel; onClose: () => void })
         }
       : EMPTY,
   );
+  // Its own state, like the pod password: never prefilled, and only sent when
+  // something was typed.
+  const [apiKey, setApiKey] = useState('');
   const set = <K extends keyof AiModelInput>(key: K, value: AiModelInput[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    const key = apiKey.trim();
+    const body: AiModelInput = key ? { ...form, apiKey: key } : form;
     quietly(
-      run(() => save.mutateAsync({ id: model?.id, ...form }), model ? `Saved ${form.name}` : `Added ${form.name}`).then(
+      run(() => save.mutateAsync({ id: model?.id, ...body }), model ? `Saved ${form.name}` : `Added ${form.name}`).then(
         onClose,
       ),
     );
@@ -138,6 +147,23 @@ function ModelForm({ model, onClose }: { model?: AiModel; onClose: () => void })
             onChange={(e) => set('maxTokens', Number(e.target.value))}
           />
           <span className="field-hint">Thinking models need room: 16000 is a good start.</span>
+        </div>
+        <div className="form-field full">
+          <label htmlFor="m_key">API key</label>
+          <input
+            id="m_key"
+            type="password"
+            autoComplete="new-password"
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+            placeholder={model?.keySet ? 'Leave empty to keep the stored key' : 'sk-ant-…'}
+            maxLength={400}
+          />
+          <span className="field-hint secret-state">{model?.keySet ? 'Stored' : 'No key stored'}</span>
+          <span className="field-hint">
+            This model&apos;s own key. Stored encrypted on this server, never shown again, and used for the SQL it
+            writes while it is the active model.
+          </span>
         </div>
       </form>
     </Modal>
@@ -236,7 +262,7 @@ export function AiPage() {
         <StatCard
           title="API key"
           value={s.apiKeySet ? 'Set' : 'Not set'}
-          sub={s.apiKeySet ? undefined : 'ANTHROPIC_API_KEY in the server’s .env'}
+          sub={s.apiKeySet ? 'On the active model' : 'Set one on the active model'}
         />
         <StatCard
           title="Last added"
@@ -293,6 +319,11 @@ export function AiPage() {
                   <td>
                     <div className="rl-name">{m.name}</div>
                     <div className="rl-path mono">{m.modelId}</div>
+                    {!m.keySet && (
+                      <Pill tone="warning" dot>
+                        No API key
+                      </Pill>
+                    )}
                   </td>
                   <td>
                     {m.role || <span className="dim">—</span>}
