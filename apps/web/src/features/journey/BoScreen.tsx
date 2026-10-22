@@ -27,6 +27,7 @@ import { useUploads } from '../../api/uploads';
 import { PushDialog } from './PushDialog';
 import { resultLine } from './pushText';
 import { factsFor, stateOf, treeOrder, workbookOf } from './model';
+import { generateBlocked, inFile } from './datGate';
 import { progress } from './status';
 
 function Card({
@@ -62,23 +63,6 @@ function Card({
       <div className="bo-card-actions">{actions}</div>
     </article>
   );
-}
-
-/** Whether a component takes part in its business object's output. Unsaid is
- *  in: a component is in the workspace to be loaded, and only somebody saying
- *  otherwise changes that. */
-const inFile = (journey: Journey | undefined, c: Component): boolean => stateOf(journey, c.id)?.included !== false;
-
-/** Why Generate HDL can't run yet, or undefined when it can. Only what is in
- *  the file is asked about: a component left out is not waiting on anybody. */
-function generateBlocked(bo: BusinessObject, components: Component[], journey: Journey | undefined) {
-  const ok = (c: Component) => !!stateOf(journey, c.id)?.validatedAt;
-  const included = components.filter((c) => inFile(journey, c));
-  if (!included.length) return `No component of ${bo.name} is in this file. Choose at least one.`;
-  const missing = included.filter((c) => c.mandatory && !ok(c)).map((c) => c.name);
-  if (missing.length) return `Validate the mandatory components first: ${missing.join(', ')}`;
-  if (!included.some(ok)) return `Validate a component of ${bo.name} first`;
-  return undefined;
 }
 
 /** Which of a business object's components take part in this load: their rows

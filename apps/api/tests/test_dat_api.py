@@ -147,14 +147,20 @@ def test_a_mandatory_component_must_be_validated(
     app_db.commit()
     refused = analyst.send("POST", space.dat)
     assert refused.status_code == 409
-    assert refused.json()["detail"] == "Validate the mandatory components first: Assignment"
+    assert refused.json()["detail"] == (
+        "Validate the mandatory components first: Assignment. "
+        "A component this load does not carry can be left out of the file instead."
+    )
 
 
 def test_nothing_validated_is_refused(login: Callable[[str], Api], space: Space) -> None:
     refused = login("user").send("POST", space.dat)
     assert refused.status_code == 409
     # PersonName is mandatory, so that is what it asks for first.
-    assert refused.json()["detail"] == "Validate the mandatory components first: PersonName"
+    assert refused.json()["detail"] == (
+        "Validate the mandatory components first: PersonName. "
+        "A component this load does not carry can be left out of the file instead."
+    )
 
 
 def test_no_file_yet_is_an_empty_answer_not_an_error(

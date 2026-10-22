@@ -83,9 +83,13 @@ def generate(
 
     missing = [c.name for c in components if c.mandatory and not _ready(progress.get(c.id))]
     if missing:
+        # The second sentence is the way out people miss. Mandatory is the
+        # catalog's word about the object, not about this load, and a
+        # component left out at the business object is not asked about above.
         raise HTTPException(
             status.HTTP_409_CONFLICT,
-            f"Validate the mandatory components first: {', '.join(missing)}",
+            f"Validate the mandatory components first: {', '.join(missing)}. "
+            "A component this load does not carry can be left out of the file instead.",
         )
     included = [c for c in components if _ready(progress.get(c.id))]
     if not included:
