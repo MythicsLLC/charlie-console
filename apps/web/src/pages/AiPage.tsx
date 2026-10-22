@@ -1,7 +1,11 @@
-/* AI assistant (admin): the library of Claude models that may write rule SQL,
- * and which one does it. Kept the way the Report Library is kept — add, edit,
- * try and delete — because Anthropic releases models faster than Charlie
+/* AI assistant (admin): the library of models that may write rule SQL, and
+ * which one does it. Kept the way the Report Library is kept — add, edit, try
+ * and delete — because the providers release models faster than Charlie
  * ships, so adding one must not need a new build.
+ *
+ * A model belongs to a provider (Anthropic, OpenAI, Google Gemini), and the
+ * server shapes the request for whichever it is. An endpoint of its own takes
+ * a model through a gateway, a proxy or a self-hosted copy without a release.
  *
  * Each model carries its own API key, typed when the model is added or edited.
  * It is sealed in the database and used for that model's requests - the SQL the
@@ -21,6 +25,7 @@ import {
   type AiModel,
   type AiModelCategory,
   type AiModelInput,
+  type AiProvider,
   type AiTry,
 } from '../api/runs';
 import { relTime } from '../lib/format';
@@ -34,6 +39,17 @@ const CATEGORY_TABS: Array<{ id: AiModelCategory; label: string; one: string }> 
   { id: 'review', label: 'Review', one: 'Review' },
 ];
 
+/** The providers the server can talk to, with what each one's model ids and
+ *  keys look like - so the form says what to type rather than assuming
+ *  everything is a Claude model. */
+const PROVIDERS: Array<{ id: AiProvider; label: string; model: string; key: string }> = [
+  { id: 'anthropic', label: 'Anthropic', model: 'claude-opus-5', key: 'sk-ant-…' },
+  { id: 'openai', label: 'OpenAI', model: 'gpt-…', key: 'sk-…' },
+  { id: 'gemini', label: 'Google Gemini', model: 'gemini-…', key: 'AIza…' },
+];
+
+const providerLabel = (id: string) => PROVIDERS.find((p) => p.id === id)?.label ?? id;
+
 const EMPTY: AiModelInput = {
   name: '',
   modelId: '',
@@ -41,6 +57,8 @@ const EMPTY: AiModelInput = {
   category: 'writing',
   effort: 'medium',
   maxTokens: 8000,
+  provider: 'anthropic',
+  baseUrl: '',
 };
 
 function ModelForm({ model, onClose }: { model?: AiModel; onClose: () => void }) {
@@ -55,9 +73,16 @@ function ModelForm({ model, onClose }: { model?: AiModel; onClose: () => void })
           category: model.category,
           effort: model.effort,
           maxTokens: model.maxTokens,
+          provider: model.provider,
+          baseUrl: model.baseUrl,
         }
       : EMPTY,
   );
+  // What this provider's ids and keys look like, for the boxes below.
+  const shape = PROVIDERS.find((p) => p.id === form.provider) ?? PROVIDERS[0]!;
+  // Headers are not edited here. They came from a pasted curl, and leaving
+  // them out of the body is what keeps them.
+  const extra = Object.keys(model?.headers ?? {});
   // Its own state, like the pod password: never prefilled, and only sent when
   // something was typed.
   const [apiKey, setApiKey] = useState('');
@@ -101,11 +126,11 @@ function ModelForm({ model, onClose }: { model?: AiModel; onClose: () => void })
             id="m_id"
             className="mono"
             value={form.modelId}
-            placeholder="claude-opus-5"
+            placeholder={shape.model}
             onChange={(e) => set('modelId', e.target.value)}
           />
           <span className="field-hint">
-            Sent to Claude exactly as written. Try the model after saving to find out whether it was right.
+            Sent to {shape.label} exactly as written. Try the model after saving to find out whether it was right.
           </span>
         </div>
         <div className="form-field full">
@@ -116,6 +141,17 @@ function ModelForm({ model, onClose }: { model?: AiModel; onClose: () => void })
             placeholder="English to PostgreSQL"
             onChange={(e) => set('role', e.target.value)}
           />
+        </div>
+        <div className="form-field">
+          <label htmlFor="m_provider">Provider</label>
+          <select id="m_provider" value={form.provider} onChange={(e) => set('provider', e.target.value as AiProvider)}>
+            {PROVIDERS.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+          <span className="field-hint">Which API its requests are shaped for.</span>
         </div>
         <div className="form-field">
           <label htmlFor="m_cat">Kind</label>
@@ -149,6 +185,27 @@ function ModelForm({ model, onClose }: { model?: AiModel; onClose: () => void })
           <span className="field-hint">Thinking models need room: 16000 is a good start.</span>
         </div>
         <div className="form-field full">
+          <label htmlFor="m_base">Endpoint</label>
+          <input
+            id="m_base"
+            className="mono"
+            value={form.baseUrl}
+            placeholder={`Default: ${shape.label}’s own`}
+            onChange={(e) => set('baseUrl', e.target.value)}
+            maxLength={300}
+          />
+          <span className="field-hint">
+            Leave it empty for {shape.label}’s own API. Set it to reach the model through a gateway, a proxy or a
+            self-hosted copy.
+          </span>
+          {extra.length > 0 && (
+            <span className="field-hint">
+              Also sending {extra.length === 1 ? 'the header' : `${extra.length} headers`}{' '}
+              <span className="mono">{extra.join(', ')}</span>, kept from the curl this model was read from.
+            </span>
+          )}
+        </div>
+        <div className="form-field full">
           <label htmlFor="m_key">API key</label>
           <input
             id="m_key"
@@ -156,7 +213,7 @@ function ModelForm({ model, onClose }: { model?: AiModel; onClose: () => void })
             autoComplete="new-password"
             value={apiKey}
             onChange={(e) => setApiKey(e.target.value)}
-            placeholder={model?.keySet ? 'Leave empty to keep the stored key' : 'sk-ant-…'}
+            placeholder={model?.keySet ? 'Leave empty to keep the stored key' : shape.key}
             maxLength={400}
           />
           <span className="field-hint secret-state">{model?.keySet ? 'Stored' : 'No key stored'}</span>
@@ -319,6 +376,10 @@ export function AiPage() {
                   <td>
                     <div className="rl-name">{m.name}</div>
                     <div className="rl-path mono">{m.modelId}</div>
+                    <div className="rl-path dim">
+                      {providerLabel(m.provider)}
+                      {m.baseUrl && ` · ${m.baseUrl}`}
+                    </div>
                     {!m.keySet && (
                       <Pill tone="warning" dot>
                         No API key

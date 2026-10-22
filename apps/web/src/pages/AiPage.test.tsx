@@ -1,9 +1,13 @@
-/* The model library's API key.
+/* The model library: a model's API key, and whose model it is.
  *
  * A model's key is typed here and nowhere else, so what matters is that adding
  * a model sends the key it was given, that editing one does not wipe the stored
  * key just because the box was left alone, and that a model without a key says
- * so in the table rather than failing later when it is asked for SQL. */
+ * so in the table rather than failing later when it is asked for SQL.
+ *
+ * The provider and the endpoint are the same kind of promise: a model is not
+ * assumed to be Anthropic's, and the headers a pasted curl left behind survive
+ * an edit that never saw them. */
 
 import { ToastProvider } from '@charlie/ui';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -26,9 +30,23 @@ const KEYED = {
   createdAt: new Date().toISOString(),
   supportsEffort: true,
   keySet: true,
+  provider: 'anthropic',
+  baseUrl: '',
+  headers: {},
 };
 
-const UNKEYED = { ...KEYED, id: 2, name: 'Fast Drafter', modelId: 'claude-haiku-5-5', active: false, keySet: false };
+/** Somebody else's model, reached through a gateway that wants a header. */
+const UNKEYED = {
+  ...KEYED,
+  id: 2,
+  name: 'Fast Drafter',
+  modelId: 'gemini-draft',
+  active: false,
+  keySet: false,
+  provider: 'gemini',
+  baseUrl: 'https://gateway.internal/v1',
+  headers: { 'x-tenant': 'acme' },
+};
 
 const STATUS = {
   configured: true,
@@ -130,6 +148,54 @@ describe('a model’s API key', () => {
     expect(call.body).toMatchObject({ role: 'Rewriting' });
     // No key was typed, so none is sent: the sealed one stays as it is.
     expect(call.body).not.toHaveProperty('apiKey');
+  });
+
+  it('goes out under the provider and endpoint it was given', async () => {
+    const user = userEvent.setup();
+    show();
+    await screen.findByText('SQL Author');
+
+    await user.click(screen.getByRole('button', { name: '+ Add model' }));
+    await user.type(screen.getByLabelText('Name'), 'Reviewer');
+    await user.selectOptions(screen.getByLabelText('Provider'), 'openai');
+    await user.type(screen.getByLabelText('Model id'), 'gpt-test');
+    await user.type(screen.getByLabelText('Endpoint'), 'https://gateway.internal/v1');
+    await user.type(keyBox(), 'sk-openai');
+    await user.click(screen.getByRole('button', { name: 'Add model' }));
+
+    const call = await write();
+    expect(call.body).toMatchObject({
+      provider: 'openai',
+      modelId: 'gpt-test',
+      baseUrl: 'https://gateway.internal/v1',
+      apiKey: 'sk-openai',
+    });
+  });
+
+  it('keeps the headers a curl left behind through an edit', async () => {
+    const user = userEvent.setup();
+    show();
+    await screen.findByText('Fast Drafter');
+
+    await user.click(within(screen.getByRole('row', { name: /Fast Drafter/ })).getByRole('button', { name: 'Edit' }));
+    // The form has no editor for them, so it says what it is carrying...
+    expect(screen.getByText('x-tenant')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save model' }));
+
+    const call = await write();
+    expect(call.method).toBe('PATCH');
+    expect(call.body).toMatchObject({ provider: 'gemini', baseUrl: 'https://gateway.internal/v1' });
+    // ...and keeps them by not sending them at all.
+    expect(call.body).not.toHaveProperty('headers');
+  });
+
+  it('says whose model each one is, where it is chosen', async () => {
+    show();
+    await screen.findByText('Fast Drafter');
+
+    const row = screen.getByRole('row', { name: /Fast Drafter/ });
+    expect(within(row).getByText(/Google Gemini/)).toBeInTheDocument();
+    expect(within(row).getByText(/gateway\.internal/)).toBeInTheDocument();
   });
 
   it('is asked for on a model that has none', async () => {

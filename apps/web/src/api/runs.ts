@@ -74,6 +74,10 @@ export interface RuleSchema {
 
 export type AiModelCategory = 'writing' | 'drafting' | 'review';
 
+/** Which API a model is spoken to through. The server adds one by shipping
+ *  code that can talk to it, so this mirrors `llm.PROVIDERS`. */
+export type AiProvider = 'anthropic' | 'openai' | 'gemini';
+
 export interface AiModel {
   id: number;
   name: string;
@@ -88,12 +92,26 @@ export interface AiModel {
   supportsEffort: boolean;
   /** Whether this model's API key is stored. Never the key itself. */
   keySet: boolean;
+  /** Which API its requests are shaped for. */
+  provider: AiProvider;
+  /** Where they go. Empty means the provider's own endpoint. */
+  baseUrl: string;
+  /** Whatever a gateway needs besides the key. */
+  headers: Record<string, string>;
 }
 
-/** What the model form sends. `apiKey` is write-only: sent once to be sealed,
- * never read back, and left out entirely to keep the stored one. */
-export type AiModelInput = Omit<AiModel, 'id' | 'active' | 'supportsEffort' | 'createdBy' | 'createdAt' | 'keySet'> & {
+/** What the model form sends.
+ *
+ * `apiKey` is write-only: sent once to be sealed, never read back, and left
+ * out entirely to keep the stored one. `headers` is the same bargain for a
+ * different reason - the form has no editor for them, so it sends them only
+ * when something supplied a new set, and omitting them keeps what is stored. */
+export type AiModelInput = Omit<
+  AiModel,
+  'id' | 'active' | 'supportsEffort' | 'createdBy' | 'createdAt' | 'keySet' | 'headers'
+> & {
   apiKey?: string;
+  headers?: Record<string, string>;
 };
 
 /** What a model answered when it was tried. Nothing is saved. */
