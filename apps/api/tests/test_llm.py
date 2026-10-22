@@ -6,6 +6,8 @@ from typing import Any
 import httpx2 as httpx
 import pytest
 
+from google.genai import errors as genai_errors
+
 from charlie.models import AiModel
 from charlie.services import llm
 
@@ -74,30 +76,151 @@ def test_an_openai_model_is_asked_and_read(monkeypatch: pytest.MonkeyPatch) -> N
 
 
 # ------------------------------------------------------------------- Gemini
-def test_a_gemini_model_is_asked_its_own_way(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The model goes in the path, the key in a header, the prompt in
-    systemInstruction, and the answer comes back under candidates."""
-    sent = Sent(
-        {
-            "candidates": [
-                {
-                    "content": {"parts": [{"text": json.dumps(ANSWER)}]},
-                    "finishReason": "STOP",
-                }
-            ],
-            "usageMetadata": {"promptTokenCount": 3, "candidatesTokenCount": 5},
-        }
-    )
-    with_transport(monkeypatch, sent)
+class FakeUsage:
+    def __init__(self) -> None:
+        self.total_input_tokens, self.total_output_tokens = 3, 5
+
+
+class FakeInteraction:
+    """What `client.interactions.create` answers with, as far as this reads it."""
+
+    def __init__(self, text: str, status: str = "completed") -> None:
+        self.output_text, self.status = text, status
+        self.model, self.usage = "gemini-2.5-flash", FakeUsage()
+
+
+class FakeInteractions:
+    def __init__(self, answer: Any) -> None:
+        self.answer, self.body = answer, {}
+
+    def create(self, **body: Any) -> Any:
+        self.body = body
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+class FakeGemini:
+    """A stand-in for the SDK client, put in through the `gemini_client` seam."""
+
+    def __init__(self, answer: Any) -> None:
+        self.interactions = FakeInteractions(answer)
+        self.key, self.base, self.headers = "", "", {}
+
+
+def with_gemini(monkeypatch: pytest.MonkeyPatch, answer: Any) -> FakeGemini:
+    fake = FakeGemini(answer)
+
+    def seam(key: str, base: str, headers: dict[str, str]) -> Any:
+        fake.key, fake.base, fake.headers = key, base, headers
+        return fake
+
+    monkeypatch.setattr(llm, "gemini_client", seam)
+    return fake
+
+
+def test_a_gemini_model_is_asked_through_the_interactions_api(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Google is asked through its own SDK, not by hand: generateContent with
+    a responseSchema refused the schema the assistant asks for, and all the
+    console could say about the 400 was that Gemini couldn't answer."""
+    fake = with_gemini(monkeypatch, FakeInteraction(json.dumps(ANSWER)))
     reply = llm.ask(model("gemini", model_id="gemini-2.5-flash"), "k", "be brief", MESSAGES, SCHEMA)
 
-    assert sent.url.endswith("/models/gemini-2.5-flash:generateContent")
-    assert sent.headers["x-goog-api-key"] == "k"
-    assert "authorization" not in sent.headers, "Gemini does not take a bearer"
-    assert sent.body["systemInstruction"]["parts"][0]["text"] == "be brief"
-    assert sent.body["generationConfig"]["responseSchema"] == SCHEMA
+    body = fake.interactions.body
+    assert fake.key == "k"
+    assert body["model"] == "gemini-2.5-flash"
+    assert body["system_instruction"] == "be brief"
+    assert body["input"] == "write it"
+    # Where the Interactions API keeps responseMimeType and responseSchema.
+    assert body["response_format"] == {
+        "type": "text",
+        "mime_type": "application/json",
+        "schema": SCHEMA,
+    }
+    assert body["generation_config"] == {"max_output_tokens": 4096}
+    # The console holds the exchange, so the provider keeps nothing.
+    assert body["store"] is False
     assert json.loads(reply.text) == ANSWER
     assert reply.usage == {"input_tokens": 3, "output_tokens": 5}
+
+
+def test_a_retry_carries_the_whole_exchange(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An interaction's own history is kept by its id, and nothing here holds
+    one, so the turns go together in one labelled input."""
+    fake = with_gemini(monkeypatch, FakeInteraction("{}"))
+    llm.ask(
+        model("gemini"),
+        "k",
+        "s",
+        [
+            {"role": "user", "content": "write it"},
+            {"role": "assistant", "content": "SELECT 1"},
+            {"role": "user", "content": "that column does not exist"},
+        ],
+        SCHEMA,
+    )
+    assert fake.interactions.body["input"].split("\n\n") == [
+        "USER: write it",
+        "ASSISTANT: SELECT 1",
+        "USER: that column does not exist",
+    ]
+
+
+def test_a_gemini_gateway_reaches_the_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A model with an endpoint of its own still goes through it, headers and
+    all, which is what the SDK takes http_options for."""
+    fake = with_gemini(monkeypatch, FakeInteraction("{}"))
+    llm.ask(
+        model("gemini", base_url="https://gw.example/v1", headers={"x-tenant": "acme"}),
+        "k",
+        "s",
+        MESSAGES,
+        SCHEMA,
+    )
+    assert fake.base == "https://gw.example/v1"
+    assert fake.headers == {"x-tenant": "acme"}
+
+
+def test_a_cut_off_gemini_answer_is_named_the_way_assistant_checks_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with_gemini(monkeypatch, FakeInteraction("{}", status="incomplete"))
+    reply = llm.ask(model("gemini"), "k", "s", MESSAGES, SCHEMA)
+    assert reply.stop_reason == "max_tokens"
+
+
+@pytest.mark.parametrize(
+    ("code", "status", "says"),
+    [
+        (401, 503, "rejected the API key"),
+        (404, 503, "doesn't recognise the active model"),
+        (429, 429, "is busy right now"),
+        (400, 502, "couldn't answer that request"),
+    ],
+)
+def test_what_gemini_said_no_with_is_what_the_console_answers(
+    monkeypatch: pytest.MonkeyPatch, code: int, status: int, says: str
+) -> None:
+    """The SDK carries the HTTP status on the error as `code`; the console's
+    own statuses and wording are the ones every provider already gets."""
+    with_gemini(monkeypatch, genai_errors.APIError(code, {"error": {"message": "no"}}))
+    with pytest.raises(llm.LlmError) as refused:
+        llm.ask(model("gemini"), "k", "s", MESSAGES, SCHEMA)
+    assert refused.value.status_code == status
+    assert says in refused.value.message
+
+
+def test_a_gemini_call_that_never_landed_is_a_server_to_reach(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """No status means no answer, which is not the same as being refused."""
+    with_gemini(monkeypatch, genai_errors.APIError(0, {}))
+    with pytest.raises(llm.LlmError) as refused:
+        llm.ask(model("gemini"), "k", "s", MESSAGES, SCHEMA)
+    assert refused.value.status_code == 503
+    assert "Couldn't reach Gemini" in refused.value.message
 
 
 def test_a_base_url_is_used_as_given(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -127,8 +250,6 @@ def test_a_fenced_answer_is_unwrapped() -> None:
     [
         ("openai", {"choices": [{"finish_reason": "length"}]}, "max_tokens"),
         ("openai", {"choices": [{"finish_reason": "content_filter"}]}, "refusal"),
-        ("gemini", {"candidates": [{"finishReason": "MAX_TOKENS"}]}, "max_tokens"),
-        ("gemini", {"candidates": [{"finishReason": "SAFETY"}]}, "refusal"),
     ],
 )
 def test_a_cut_off_or_refused_answer_is_named_the_way_assistant_checks_it(

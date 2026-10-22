@@ -22,7 +22,11 @@ from typing import Any
 from urllib.parse import urlsplit
 
 import anthropic
+import httpx as genai_httpx  # what google-genai posts with; `httpx` below is httpx2
 import httpx2 as httpx
+from google import genai
+from google.genai import errors as genai_errors
+from google.genai import types as genai_types
 
 from charlie.models import AiModel
 
@@ -172,13 +176,10 @@ def base_url(model: AiModel) -> str:
 
 # ------------------------------------------------------------- what came back
 def _text_of(payload: dict[str, Any], provider: str) -> str:
-    """Where each provider keeps the answer."""
-    if provider == OPENAI:
-        choices = payload.get("choices") or [{}]
-        return str((choices[0].get("message") or {}).get("content") or "")
-    candidates = payload.get("candidates") or [{}]
-    parts = (candidates[0].get("content") or {}).get("parts") or [{}]
-    return str(parts[0].get("text") or "")
+    """Where the answer is kept. OpenAI-shaped: the two providers with an SDK
+    read their own answers."""
+    choices = payload.get("choices") or [{}]
+    return str((choices[0].get("message") or {}).get("content") or "")
 
 
 def unwrap(text: str) -> str:
@@ -196,16 +197,10 @@ def unwrap(text: str) -> str:
 
 
 def _usage_of(payload: dict[str, Any], provider: str) -> dict[str, int]:
-    if provider == OPENAI:
-        usage = payload.get("usage") or {}
-        return {
-            "input_tokens": int(usage.get("prompt_tokens") or 0),
-            "output_tokens": int(usage.get("completion_tokens") or 0),
-        }
-    usage = payload.get("usageMetadata") or {}
+    usage = payload.get("usage") or {}
     return {
-        "input_tokens": int(usage.get("promptTokenCount") or 0),
-        "output_tokens": int(usage.get("candidatesTokenCount") or 0),
+        "input_tokens": int(usage.get("prompt_tokens") or 0),
+        "output_tokens": int(usage.get("completion_tokens") or 0),
     }
 
 
@@ -283,34 +278,77 @@ def openai_body(
     }
 
 
-def gemini_body(
+# ------------------------------------------------------------------- Gemini
+# Google is asked through its own SDK and its Interactions API, not by hand:
+# `generateContent` with a responseSchema is the older shape, and the schema
+# the assistant asks for was refused by it (a 400, which the console could
+# only report as "Gemini couldn't answer that request"). The SDK also keeps
+# up with a shape that is still beta.
+def gemini_client(key: str, base: str, headers: dict[str, str]) -> Any:
+    """The SDK client for one Gemini model.
+
+    A seam, the way `anthropic_client` is one: the tests put a stand-in here
+    rather than reaching Google. `base` is passed on when the model carries
+    one, so a gateway or a proxy still works; empty leaves the SDK its own
+    endpoint.
+    """
+    options: genai_types.HttpOptionsDict = {}
+    if base:
+        options["base_url"] = base
+    if headers:
+        options["headers"] = headers
+    if options:
+        return genai.Client(api_key=key, http_options=options)
+    return genai.Client(api_key=key)
+
+
+def gemini_input(messages: list[Any]) -> str:
+    """The exchange as one input.
+
+    The Interactions API keeps a conversation on its own side, named by the
+    id of the interaction before it. Nothing here holds that id - a retry
+    arrives as the whole exchange again - so the turns are labelled and sent
+    together, which is also what lets every ask be `store=False`.
+    """
+    if len(messages) == 1:
+        return str(messages[0].get("content", ""))
+    return "\n\n".join(
+        f"{'ASSISTANT' if m.get('role') == 'assistant' else 'USER'}: {m.get('content', '')}"
+        for m in messages
+    )
+
+
+def gemini_request(
     model: AiModel, system: str, messages: list[Any], schema: dict[str, Any]
 ) -> dict[str, Any]:
+    """One ask, as `client.interactions.create` takes it.
+
+    `response_format` is where the Interactions API keeps what
+    generateContent called responseMimeType and responseSchema.
+    """
     return {
-        "systemInstruction": {"parts": [{"text": system}]},
-        "contents": [
-            {
-                "role": "model" if m.get("role") == "assistant" else "user",
-                "parts": [{"text": str(m.get("content", ""))}],
-            }
-            for m in messages
-        ],
-        "generationConfig": {
-            "maxOutputTokens": model.max_tokens,
-            "responseMimeType": "application/json",
-            "responseSchema": schema,
-        },
+        "model": model.model_id,
+        "system_instruction": system,
+        "input": gemini_input(messages),
+        "response_format": {"type": "text", "mime_type": "application/json", "schema": schema},
+        "generation_config": {"max_output_tokens": model.max_tokens},
+        # The console holds the exchange itself, so nothing of a customer's
+        # data needs to stay with the provider between asks.
+        "store": False,
     }
 
 
+# What an interaction's status says about why it stopped, under the names
+# `assistant._answer` looks for. A finished one says nothing: it answered.
+GEMINI_STOP = {"incomplete": "max_tokens", "failed": "refusal"}
+
+
 def _endpoint(model: AiModel, key: str) -> tuple[str, dict[str, str]]:
-    """Where to post, and what to sign it with."""
+    """Where to post, and what to sign it with. OpenAI-shaped: Anthropic and
+    Gemini each go through their own SDK."""
     base = base_url(model)
     headers = {str(k): str(v) for k, v in (model.headers or {}).items()}
     headers["content-type"] = "application/json"
-    if model.provider == GEMINI:
-        headers["x-goog-api-key"] = key
-        return f"{base}/models/{model.model_id}:generateContent", headers
     headers["authorization"] = f"Bearer {key}"
     return f"{base}/chat/completions", headers
 
@@ -332,6 +370,8 @@ def ask(
         raise LlmError(400, f"{model.name} has no API key. Set one on the model.")
     if model.provider == ANTHROPIC:
         return _ask_anthropic(model, key, system, messages, schema)
+    if model.provider == GEMINI:
+        return _ask_gemini(model, key, system, messages, schema)
     if model.provider not in PROVIDERS:
         raise LlmError(400, f"{model.name} has an unknown provider, {model.provider!r}.")
     return _ask_http(model, key, system, messages, schema)
@@ -364,16 +404,54 @@ def _ask_anthropic(
     )
 
 
+def from_genai(err: Exception) -> LlmError:
+    """A google-genai failure as one of ours.
+
+    `code` is the HTTP status the SDK read off the response; a call that never
+    got an answer carries none, which is a server to reach rather than one
+    that said no.
+    """
+    code = getattr(err, "code", None)
+    if isinstance(code, int) and code:
+        return LlmError(*describe(code, GEMINI))
+    return LlmError(503, "Couldn't reach Gemini. Try again shortly.")
+
+
+def _ask_gemini(
+    model: AiModel, key: str, system: str, messages: list[Any], schema: dict[str, Any]
+) -> Reply:
+    check_base_url(base_url(model))  # a name can be repointed after it was saved
+    client = gemini_client(key, model.base_url, model.headers or {})
+    try:
+        answer = client.interactions.create(
+            **gemini_request(model, system, messages, schema), timeout=TIMEOUT
+        )
+    except ValueError as err:  # check_base_url, on a name repointed since
+        raise LlmError(400, str(err)) from err
+    except genai_errors.APIError as err:
+        raise from_genai(err) from err
+    except genai_httpx.HTTPError as err:
+        raise LlmError(503, "Couldn't reach Gemini. Try again shortly.") from err
+    # Read off the interaction defensively: the Interactions API is beta, and
+    # a field it stops sending must not become a 500 here.
+    usage = getattr(answer, "usage", None)
+    return Reply(
+        model=str(getattr(answer, "model", "") or model.model_id),
+        text=unwrap(str(getattr(answer, "output_text", "") or "")),
+        stop_reason=GEMINI_STOP.get(str(getattr(answer, "status", "") or ""), ""),
+        usage={
+            "input_tokens": int(getattr(usage, "total_input_tokens", 0) or 0),
+            "output_tokens": int(getattr(usage, "total_output_tokens", 0) or 0),
+        },
+    )
+
+
 def _ask_http(
     model: AiModel, key: str, system: str, messages: list[Any], schema: dict[str, Any]
 ) -> Reply:
     check_base_url(base_url(model))  # a name can be repointed after it was saved
     url, headers = _endpoint(model, key)
-    body = (
-        gemini_body(model, system, messages, schema)
-        if model.provider == GEMINI
-        else openai_body(model, system, messages, schema)
-    )
+    body = openai_body(model, system, messages, schema)
     try:
         # No redirects: a 302 to a metadata address would walk past every
         # check above.
@@ -406,12 +484,6 @@ def _ask_http(
 
 def _stop_of(payload: dict[str, Any], provider: str) -> str:
     """Normalised to the words `assistant` already checks for."""
-    if provider == OPENAI:
-        choices = payload.get("choices") or [{}]
-        reason = str(choices[0].get("finish_reason") or "")
-        return {"length": "max_tokens", "content_filter": "refusal"}.get(reason, reason)
-    candidates = payload.get("candidates") or [{}]
-    reason = str(candidates[0].get("finishReason") or "")
-    return {"MAX_TOKENS": "max_tokens", "SAFETY": "refusal", "RECITATION": "refusal"}.get(
-        reason, reason.lower()
-    )
+    choices = payload.get("choices") or [{}]
+    reason = str(choices[0].get("finish_reason") or "")
+    return {"length": "max_tokens", "content_filter": "refusal"}.get(reason, reason)
