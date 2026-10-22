@@ -34,6 +34,11 @@ def _now() -> float:
 # Models with server-side refusal fallbacks: a declined request is re-run on
 # Anthropic's recommended fallback model inside the same call.
 
+# The prompt asks for the JSON shape in words as well as through each
+# provider's own structured-output mechanism. Anthropic and OpenAI are held
+# to a schema; a model that ignores the one it is given has still been told,
+# and an answer in prose is what `_answer` can only report as a shape it did
+# not expect.
 SYSTEM_PROMPT = """You write PostgreSQL validation queries for Oracle HCM Data Loader (HDL) data.
 
 A validation rule is a single read-only SELECT. Every row it returns is shown to \
@@ -52,7 +57,11 @@ test the joined side for NULL.
 - One statement, no trailing semicolon, nothing that writes.
 - Uppercase keywords, one clause per line.
 
-In the explanation, say in one plain sentence what the rule flags."""
+In the explanation, say in one plain sentence what the rule flags.
+
+Answer with one JSON object and nothing else: no prose around it and no
+code fence. {"sql": "the SELECT", "explanation": "one sentence"}.
+"""
 
 OUTPUT_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -99,16 +108,39 @@ def _ask(key: str, model: AiModel, ddl: str, messages: list[Any]) -> llm.Reply:
     return llm.ask(model, key, system, messages, OUTPUT_SCHEMA)
 
 
+def _snippet(text: str) -> str:
+    """The start of what came back, on one line.
+
+    An answer that will not parse is the one failure a person cannot do
+    anything about without seeing it: a model apologising in prose, or asking
+    a question back, is a different problem from one returning broken JSON.
+    """
+    flat = " ".join(text.split())
+    return flat[:120] + ("…" if len(flat) > 120 else "")
+
+
 def _answer(response: llm.Reply) -> dict[str, str]:
+    # Whoever answered, named as `llm.describe` names them: the model library
+    # holds Anthropic, OpenAI and Gemini models, and a Gemini answer reported
+    # as Claude's sends an administrator looking in the wrong place.
+    who = llm.provider_name(response.provider)
     if response.stop_reason == "refusal":
-        raise AssistantError(422, "Claude declined to write this rule. Try rewording it.")
+        raise AssistantError(422, f"{who} declined to write this rule. Try rewording it.")
     if response.stop_reason == "max_tokens":
-        raise AssistantError(502, "Claude's answer was cut off. Try a shorter request.")
+        raise AssistantError(502, f"{who}'s answer was cut off. Try a shorter request.")
     text = llm.unwrap(response.text)
+    if not text.strip():
+        raise AssistantError(502, f"{who} answered with nothing at all. Try the model again.")
     try:
         payload = json.loads(text)
     except json.JSONDecodeError as err:
-        raise AssistantError(502, "Claude's answer wasn't in the expected shape.") from err
+        raise AssistantError(
+            502, f"{who}'s answer wasn't in the expected shape. It began: {_snippet(text)}"
+        ) from err
+    if not isinstance(payload, dict):
+        raise AssistantError(
+            502, f"{who}'s answer wasn't in the expected shape. It began: {_snippet(text)}"
+        )
     return {
         "sql": str(payload.get("sql", "")).strip(),
         "explanation": str(payload.get("explanation", "")),

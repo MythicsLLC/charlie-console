@@ -63,6 +63,9 @@ class Reply:
     text: str
     stop_reason: str = ""
     usage: dict[str, int] = field(default_factory=dict)
+    # Who answered, so a failure further up can name them. Empty only on a
+    # Reply built by something that predates this.
+    provider: str = ""
 
 
 def supports_effort(model_id: str) -> bool:
@@ -205,6 +208,12 @@ def _usage_of(payload: dict[str, Any], provider: str) -> dict[str, int]:
 
 
 # ------------------------------------------------------------------- errors
+def provider_name(provider: str) -> str:
+    """A provider as a person reads it. `assistant` names them the same way,
+    so one failure does not blame Anthropic for Google's answer."""
+    return provider.title() or "The provider"
+
+
 def describe(status: int, provider: str) -> tuple[int, str]:
     """A provider's status as (what the console answers, what a person reads).
 
@@ -213,7 +222,7 @@ def describe(status: int, provider: str) -> tuple[int, str]:
     by each kind of failure; only the provider's name is new, since "Claude"
     is wrong for a Gemini model.
     """
-    who = provider.title() or "The provider"
+    who = provider_name(provider)
     if status in (401, 403):
         return 503, f"{who} rejected the API key for this model."
     if status == 429:
@@ -397,11 +406,35 @@ def _ask_anthropic(
         model=response.model,
         text=text,
         stop_reason=str(response.stop_reason or ""),
+        provider=ANTHROPIC,
         usage={
             "input_tokens": response.usage.input_tokens,
             "output_tokens": response.usage.output_tokens,
         },
     )
+
+
+def gemini_text(answer: Any) -> str:
+    """The text of an interaction.
+
+    `output_text` is the SDK's own joining of the trailing text blocks, and it
+    leaves the field unset when it finds none - which cannot be told apart
+    from an answer of "". So the steps are read directly when it is missing,
+    and an answer that arrived in a shape the helper walked past is still
+    found rather than reported as a model that said nothing.
+    """
+    text = str(getattr(answer, "output_text", "") or "")
+    if text:
+        return text
+    parts: list[str] = []
+    for step in getattr(answer, "steps", None) or []:
+        if str(getattr(step, "type", "")) != "model_output":
+            continue
+        for item in getattr(step, "content", None) or []:
+            part = getattr(item, "text", None)
+            if isinstance(part, str) and part:
+                parts.append(part)
+    return "".join(parts)
 
 
 def from_genai(err: Exception) -> LlmError:
@@ -437,8 +470,9 @@ def _ask_gemini(
     usage = getattr(answer, "usage", None)
     return Reply(
         model=str(getattr(answer, "model", "") or model.model_id),
-        text=unwrap(str(getattr(answer, "output_text", "") or "")),
+        text=unwrap(gemini_text(answer)),
         stop_reason=GEMINI_STOP.get(str(getattr(answer, "status", "") or ""), ""),
+        provider=GEMINI,
         usage={
             "input_tokens": int(getattr(usage, "total_input_tokens", 0) or 0),
             "output_tokens": int(getattr(usage, "total_output_tokens", 0) or 0),
@@ -478,6 +512,7 @@ def _ask_http(
         model=str(payload.get("model") or model.model_id),
         text=text,
         stop_reason=_stop_of(payload, model.provider),
+        provider=model.provider,
         usage=_usage_of(payload, model.provider),
     )
 

@@ -168,6 +168,58 @@ def test_a_retry_carries_the_whole_exchange(monkeypatch: pytest.MonkeyPatch) -> 
     ]
 
 
+class FakeItem:
+    def __init__(self, text: str) -> None:
+        self.text = text
+
+
+class FakeStep:
+    def __init__(self, kind: str, *texts: str) -> None:
+        self.type = kind
+        self.content = [FakeItem(t) for t in texts]
+
+
+class FakeSteps:
+    """An interaction the SDK's own helper found no text in: it leaves
+    output_text unset rather than empty, so the steps are all there is."""
+
+    def __init__(self, *steps: FakeStep) -> None:
+        self.steps = list(steps)
+        self.output_text, self.status, self.model, self.usage = None, "completed", "m", None
+
+
+def test_an_answer_the_sdk_found_no_text_in_is_read_from_the_steps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`output_text` is the SDK joining the trailing text blocks, and it sets
+    nothing when it finds none - which an answer of "" would look like too."""
+    answer = FakeSteps(
+        FakeStep("user_input", "write it"),
+        FakeStep("thought", "thinking"),
+        FakeStep("model_output", json.dumps(ANSWER)),
+    )
+    with_gemini(monkeypatch, answer)
+    reply = llm.ask(model("gemini"), "k", "s", MESSAGES, SCHEMA)
+    assert json.loads(reply.text) == ANSWER
+    # Nothing was sent about tokens, so nothing is claimed about them.
+    assert reply.usage == {"input_tokens": 0, "output_tokens": 0}
+
+
+def test_a_reply_says_who_answered(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`assistant` names the provider in what it tells a person, so a Gemini
+    answer is never reported as Claude's."""
+    with_gemini(monkeypatch, FakeInteraction("{}"))
+    assert llm.ask(model("gemini"), "k", "s", MESSAGES, SCHEMA).provider == "gemini"
+    sent = Sent({"choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}]})
+    with_transport(monkeypatch, sent)
+    assert llm.ask(model("openai"), "k", "s", MESSAGES, SCHEMA).provider == "openai"
+
+
+def test_a_provider_is_named_the_way_a_person_reads_it() -> None:
+    assert llm.provider_name("gemini") == "Gemini"
+    assert llm.provider_name("") == "The provider"
+
+
 def test_a_gemini_gateway_reaches_the_client(monkeypatch: pytest.MonkeyPatch) -> None:
     """A model with an endpoint of its own still goes through it, headers and
     all, which is what the SDK takes http_options for."""
