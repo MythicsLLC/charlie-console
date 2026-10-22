@@ -1,10 +1,15 @@
 /* The HDL structure pane of an opened workspace (§B4 "HDL structure tree"):
  * modules > business objects > components, each component with a progress
  * ring, each business object with its mandatory-validated count. Folds to a
- * slim rail. Only the selected module and business object are expanded. */
+ * slim rail. Only the selected module and business object are expanded.
+ *
+ * Its width is dragged by the edge it shares with the journey, because a
+ * deep tree of Oracle's own names does not fit 250px and the names are what
+ * the pane is for. Where it is left is remembered in this browser, the way
+ * the fold already is. */
 
 import { cx, IconButton, PodChip } from '@charlie/ui';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 
 import type { Component, Pod, Workspace } from '../../api/core';
@@ -14,12 +19,30 @@ import { childrenOf, factsFor, stateOf, topLevel, type TreeModule } from './mode
 import { progress } from './status';
 
 const TREE_KEY = 'charlie-tree-collapsed';
+const WIDTH_KEY = 'charlie-tree-width';
+/** How far the pane may be dragged, and where a double-click puts it back.
+ *  The floor keeps a component's name and its ring on one line; the ceiling
+ *  leaves the journey the larger half of a 1100px screen. */
+const WIDTH = { min: 190, max: 520, start: 250 };
+
+const clamp = (px: number) => Math.min(WIDTH.max, Math.max(WIDTH.min, Math.round(px)));
 
 function readCollapsed(): boolean {
   try {
     return localStorage.getItem(TREE_KEY) === '1';
   } catch {
     return false;
+  }
+}
+
+function readWidth(): number {
+  try {
+    const kept = Number(localStorage.getItem(WIDTH_KEY));
+    // Clamped on the way in too: a width kept before these bounds changed,
+    // or edited by hand, must not leave the pane unusable.
+    return kept ? clamp(kept) : WIDTH.start;
+  } catch {
+    return WIDTH.start;
   }
 }
 
@@ -50,10 +73,45 @@ export function TreePane({
   onEditStructure: () => void;
 }) {
   const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [width, setWidth] = useState(readWidth);
+  // Where a drag began: the pointer's x, and the width it started from. Null
+  // whenever nothing is being dragged.
+  const [from, setFrom] = useState<{ x: number; width: number } | null>(null);
   const [closedNodes, setClosedNodes] = useState<Set<number>>(new Set());
   const selectedModule = tree.find((m) => m.bos.some((b) => b.bo.id === selection.boId))?.module.id ?? null;
   const [openModule, setOpenModule] = useState<number | null>(selectedModule);
   const shownModule = openModule ?? selectedModule;
+
+  // The drag is followed on the window, not on the handle: the pointer leaves
+  // a 12px strip at the first quick movement, and a capture the handle owns
+  // would be lost with it.
+  useEffect(() => {
+    if (!from) return;
+    const move = (e: PointerEvent) => setWidth(clamp(from.width + e.clientX - from.x));
+    const stop = () => setFrom(null);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', stop);
+    window.addEventListener('pointercancel', stop);
+    // The pointer is over the journey while it drags, which would otherwise
+    // select the text under it.
+    document.body.classList.add('is-col-resizing');
+    return () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', stop);
+      window.removeEventListener('pointercancel', stop);
+      document.body.classList.remove('is-col-resizing');
+    };
+  }, [from]);
+
+  // Kept once the drag is over rather than on every pixel of it.
+  useEffect(() => {
+    if (from) return;
+    try {
+      localStorage.setItem(WIDTH_KEY, String(width));
+    } catch {
+      /* this browser only, like the fold */
+    }
+  }, [from, width]);
 
   function toggleCollapsed() {
     const next = !collapsed;
@@ -140,7 +198,34 @@ export function TreePane({
   }
 
   return (
-    <aside className="tree-panel" aria-label="HDL structure">
+    <aside className="tree-panel" aria-label="HDL structure" style={cssVar('--tree-w', `${width}px`)}>
+      <div
+        className={cx('tree-resize', from && 'is-dragging')}
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize HDL structure"
+        aria-valuenow={width}
+        aria-valuemin={WIDTH.min}
+        aria-valuemax={WIDTH.max}
+        tabIndex={0}
+        title="Drag to resize · double-click to reset"
+        onPointerDown={(e) => {
+          e.preventDefault(); // nothing is selected by a drag
+          setFrom({ x: e.clientX, width });
+        }}
+        onDoubleClick={() => setWidth(WIDTH.start)}
+        onKeyDown={(e) => {
+          const step = e.shiftKey ? 48 : 16;
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+            e.preventDefault();
+            setWidth((w) => clamp(w + (e.key === 'ArrowLeft' ? -step : step)));
+          }
+          if (e.key === 'Home') {
+            e.preventDefault();
+            setWidth(WIDTH.start);
+          }
+        }}
+      />
       <IconButton
         className="icon-btn-sm tree-toggle"
         label="Hide HDL structure"

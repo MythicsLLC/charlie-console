@@ -1283,7 +1283,10 @@ button.wizard-step:focus-visible {
 }
 .tree-panel {
   position: relative;
-  width: 250px;
+  /* Dragged by `.tree-resize`, which sets the property on the element. A
+     custom property rather than the width itself, so the stacked layout
+     below can still take the pane to full width. */
+  width: var(--tree-w, 250px);
   flex-shrink: 0;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -1329,6 +1332,41 @@ button.wizard-step:focus-visible {
 .tree-panel.is-collapsed .tree-toggle {
   position: static;
 }
+/* The edge the pane is resized by. It reaches into the grid's gap, so the
+   grab area is wider than the line it draws and nothing of the tree moves
+   under the cursor. */
+.tree-resize {
+  position: absolute;
+  top: 0;
+  right: -7px;
+  width: 12px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 2;
+}
+.tree-resize::after {
+  content: '';
+  position: absolute;
+  inset: 10px auto 10px 5px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+  transition: background 120ms ease;
+}
+.tree-resize:hover::after,
+.tree-resize:focus-visible::after,
+.tree-resize.is-dragging::after {
+  background: var(--accent);
+}
+.tree-resize:focus-visible {
+  outline: none;
+}
+/* Mid-drag the pointer is over the journey, not the handle. */
+body.is-col-resizing {
+  cursor: col-resize;
+  user-select: none;
+}
 @media (max-width: 1100px) {
   .workspace-grid {
     flex-direction: column;
@@ -1341,6 +1379,10 @@ button.wizard-step:focus-visible {
     width: 100%;
     flex-direction: row;
     padding: 6px 10px;
+  }
+  /* Stacked: the pane is as wide as the page and there is nothing to drag. */
+  .tree-resize {
+    display: none;
   }
   .tree-rail-label {
     writing-mode: horizontal-tb;

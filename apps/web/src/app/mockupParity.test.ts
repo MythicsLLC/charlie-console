@@ -29,6 +29,14 @@ const DEVIATIONS: Record<string, string> = {
   '@media(max-width:560px)|.dash-kpis': 'dead in the mockup',
 };
 
+/** One property of one rule that deliberately differs, keyed "<rule> <property>".
+ *  The rest of the rule is still held to the mockup, which `DEVIATIONS` above
+ *  cannot do: naming a rule there stops checking all of it. */
+const PROPERTY_DEVIATIONS: Record<string, string> = {
+  '|.tree-panel width':
+    'the pane is dragged wider, so the width is var(--tree-w) and the mockup’s 250px is its fallback',
+};
+
 type Rules = Map<string, Map<string, string>>;
 
 const squash = (s: string): string => s.toLowerCase().replace(/\s+/g, '');
@@ -157,7 +165,8 @@ describe('the ported CSS against the mockup', () => {
       for (const [property, theirs] of declarations) {
         const mine = ours.get(property);
         if (mine === undefined) findings.push(`${key} lacks ${property}: ${theirs}`);
-        else if (!same(theirs, mine)) findings.push(`${key} ${property}: mockup ${theirs}, port ${mine}`);
+        else if (!same(theirs, mine) && !(`${key} ${property}` in PROPERTY_DEVIATIONS))
+          findings.push(`${key} ${property}: mockup ${theirs}, port ${mine}`);
       }
     }
     expect(findings).toEqual([]);
