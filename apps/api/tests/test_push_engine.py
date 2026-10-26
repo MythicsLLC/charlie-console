@@ -44,6 +44,9 @@ from tests.test_dat_api import Space, space, validated  # noqa: F401 (fixtures)
 
 PASSWORD = "Pod-Pässword-1"
 T0 = datetime(2026, 9, 29, 9, 0, tzinfo=UTC)
+# What the FakePod puts in `detail` when it refuses, which is the one thing
+# that says why and the thing a status code on its own does not.
+REFUSAL = "HDL_USER does not have the Load Data From File privilege."
 
 
 @pytest.fixture(autouse=True)
@@ -79,6 +82,9 @@ class FakePod:
         }
         self.statuses: list[dict[str, Any]] = []
         self.messages: list[dict[str, Any]] = []
+        # A pod that refuses without saying why: some do, and the console
+        # still has to carry the status code.
+        self.silent = False
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -94,7 +100,18 @@ class FakePod:
         if self.fail[kind]:
             failure = self.fail[kind].pop(0)
             if isinstance(failure, int):
-                return httpx.Response(failure, json={"title": "no"})
+                if self.silent:
+                    return httpx.Response(failure, content=b"")
+                # Shaped like an Oracle ADF REST error, because what the
+                # console does with the body is part of what is being tested.
+                return httpx.Response(
+                    failure,
+                    json={
+                        "title": "Not Authorized",
+                        "status": str(failure),
+                        "detail": REFUSAL,
+                    },
+                )
             raise failure
         if kind == "upload":
             self.uploads += 1
@@ -340,7 +357,7 @@ def test_upload_gives_up_after_three_tries(app_db: Session, ready: tuple[Workspa
     upload = started(app_db, ready)
     to_the_end(app_db, upload, fake)
     assert upload.status is UploadStatus.failed
-    assert upload.error == "Upload to UCM: The pod answered 503 (tried 3 times)"
+    assert upload.error == (f"Upload to UCM: The pod answered 503 — {REFUSAL} (tried 3 times)")
     assert fake.submits == 0
 
 
@@ -350,7 +367,38 @@ def test_a_refusal_fails_at_once(app_db: Session, ready: tuple[Workspace, int]) 
     upload = started(app_db, ready)
     run(app_db, upload, fake, T0)
     assert upload.status is UploadStatus.failed
-    assert upload.error == "Upload to UCM: The pod answered 401"
+    # The code and what the pod said was wrong with it. A status on its own
+    # is a dead end: it is the pod's sentence that says what to go and fix.
+    assert upload.error == f"Upload to UCM: The pod answered 401 — {REFUSAL}"
+
+
+def test_the_pods_own_reason_reaches_the_logs_page_too(
+    app_db: Session, ready: tuple[Workspace, int]
+) -> None:
+    """Both places somebody looks: the step that failed, and the call that
+    failed under it."""
+    fake = FakePod()
+    fake.fail["upload"] = [403]
+    upload = started(app_db, ready)
+    run(app_db, upload, fake, T0)
+
+    call = app_db.scalars(
+        select(ApiCall).where(ApiCall.upload_id == upload.id).order_by(ApiCall.id.desc())
+    ).first()
+    assert call is not None and call.status == 403
+    assert call.summary == f"403 from the pod: {REFUSAL}"
+
+
+def test_a_pod_that_says_nothing_still_says_the_code(
+    app_db: Session, ready: tuple[Workspace, int]
+) -> None:
+    """An empty body is not a reason to lose the status."""
+    fake = FakePod()
+    fake.fail["upload"] = [404]
+    fake.silent = True
+    upload = started(app_db, ready)
+    run(app_db, upload, fake, T0)
+    assert upload.error == "Upload to UCM: The pod answered 404"
 
 
 def test_submit_is_never_retried(app_db: Session, ready: tuple[Workspace, int]) -> None:

@@ -6,7 +6,11 @@
     GET  dataLoadDataSets/{RequestId}/child/messages  what Oracle made of it
 
 Each call is reported to a Recorder (method, path, status, summary, latency)
-for the Logs page. Bodies, the file and credentials are never reported.
+for the Logs page. The file, the credentials and the body of a reply that
+worked are never reported. The body of a reply that *failed* is, trimmed to
+`WHY_LIMIT` and to the fields Oracle puts its reason in: it is the only place
+the pod says what was wrong, and "the pod answered 404" on its own has sent
+more than one person to read a worker log.
 Oracle's answers differ between releases (`result` is a bare value on some,
 an object on others), so they are read tolerantly; anything this module does
 not recognise as finished is treated as still running, never as success.
@@ -31,6 +35,7 @@ the key and the text - so that is what is asked for.
 
 import base64
 import io
+import re
 import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -127,6 +132,68 @@ def zip_dat(file_name: str, data: bytes) -> bytes:
     return buffer.getvalue()
 
 
+# How much of Oracle's reason is carried into the message and the log. Long
+# enough for a sentence and a code, short enough that a stack trace in a body
+# does not become the error.
+WHY_LIMIT = 300
+# Where Oracle ADF REST puts its sentence, best first: `detail` is the one
+# that says something, and `title` is usually only the HTTP reason again.
+WHY_FIELDS = ("detail", "message", "title")
+
+
+def _flat(value: object) -> str:
+    return " ".join(str(value).split())
+
+
+def _why(reply: Reply) -> str:
+    """What the pod said was wrong, in one line, or "" if it said nothing.
+
+    Read field by field rather than passed through whole: an error body is
+    the one body worth reporting, and it is still a body. One sentence, then
+    anything Oracle listed under it, then its error code - a code is worth
+    carrying because it is what an Oracle support note is indexed by.
+
+    A reply that is not JSON contributes its text, flattened and trimmed the
+    same way: some pods answer a 401 with an HTML sign-in page, and the
+    sentence in that is more use than none of it.
+    """
+    payload = reply.json()
+    if not isinstance(payload, dict):
+        # `json()` gives None for a body that is not JSON at all; a body that
+        # is JSON but not an object says nothing this knows how to read.
+        if payload is not None:
+            return ""
+        # Not JSON: a pod answering with its sign-in page is the common one.
+        # The tags are dropped so what is left is the sentence in it.
+        text = _flat(re.sub(r"<[^>]*>", " ", reply.body.decode("utf-8", "replace")))
+        return text[: WHY_LIMIT - 1] + "…" if len(text) > WHY_LIMIT else text
+
+    said: list[str] = []
+    for field in WHY_FIELDS:
+        value = payload.get(field)
+        if isinstance(value, (str, int)) and _flat(value):
+            said.append(_flat(value))
+            break
+    # Several things wrong with one request arrive as a list of them.
+    details = payload.get("o:errorDetails")
+    if isinstance(details, list):
+        said.extend(
+            _flat(item["detail"])
+            for item in details
+            if isinstance(item, dict) and _flat(item.get("detail", ""))
+        )
+    code = payload.get("o:errorCode")
+    if isinstance(code, (str, int)) and _flat(code):
+        said.append(_flat(code))
+
+    seen: list[str] = []
+    for line in said:  # `title` can repeat `detail`, and a list can repeat both
+        if line not in seen:
+            seen.append(line)
+    why = " · ".join(seen)
+    return why[: WHY_LIMIT - 1] + "…" if len(why) > WHY_LIMIT else why
+
+
 def _call(record: Recorder, method: str, path: str, send: Callable[[], Reply]) -> Reply:
     try:
         reply = send()
@@ -143,9 +210,13 @@ def _call(record: Recorder, method: str, path: str, send: Callable[[], Reply]) -
         record(method, path, None, "Could not connect", 0)
         raise HdlError("Could not connect to the pod", retryable=True) from err
     if reply.status >= 400:
-        record(method, path, reply.status, f"{reply.status} from the pod", reply.elapsed_ms)
+        why = _why(reply)
+        said = f"{reply.status} from the pod" + (f": {why}" if why else "")
+        record(method, path, reply.status, said, reply.elapsed_ms)
         retryable = reply.status == 429 or reply.status >= 500
-        raise HdlError(f"The pod answered {reply.status}", retryable=retryable)
+        raise HdlError(
+            f"The pod answered {reply.status}" + (f" — {why}" if why else ""), retryable=retryable
+        )
     return reply
 
 
