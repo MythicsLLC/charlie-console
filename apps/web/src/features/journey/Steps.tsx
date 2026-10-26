@@ -565,14 +565,15 @@ export function ReportMapStep({ component }: StepProps) {
 }
 
 // ----------------------------------------------------------------- Rules
-/* What a rule does to the load, beside its name: whether its findings stop
- * the component, and whether the records it flags reach the .dat. An error
- * that keeps every record is the default, and says nothing. */
+/* What a rule does to the load, beside its name. The severity says it: an
+ * error leaves the records it flags out of the .dat, a warning loads them.
+ * Only the pairing that is not what the severity means is worth a tag. */
 function RuleEffect({ rule }: { rule: Rule }) {
   return (
     <>
       {rule.severity === 'warning' && <Tag>warning</Tag>}
-      {!rule.includeInDat && <Tag>not in .dat</Tag>}
+      {rule.severity === 'warning' && !rule.includeInDat && <Tag>not in .dat</Tag>}
+      {rule.severity === 'error' && rule.includeInDat && <Tag>loads anyway</Tag>}
     </>
   );
 }
@@ -982,8 +983,8 @@ export function ReviewStep({ workspaceId, component, state, goStep }: StepProps)
       </div>
       {excluded > 0 && (
         <p className="field-hint">
-          {plural(excluded, 'record')} left out: a rule the validation ran says they must not load. The rest of the file
-          loads without them.
+          {plural(excluded, 'record')} left out: the validation rejected them. The rest of the file loads without them,
+          and every one of them is on the Failed records workbook with the reason it was rejected.
         </p>
       )}
       <div className="hdl-action-row">

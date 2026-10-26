@@ -404,15 +404,16 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
           </select>
           <span className="field-hint">
             {severity === 'error'
-              ? `A flagged record is left out of the .dat and listed on the error report as an error. The SQL has to
-                 return line_number, which is how the record is identified. The component cannot be validated while
-                 this rule flags anything.`
+              ? `A flagged record is left out of the .dat and listed on the error report as an error. The rest of the
+                 component loads without it and the validation still passes, saying how many it left out. The SQL has
+                 to return line_number, which is how the record is identified.`
               : 'A flagged record loads, and is listed on the error report as information. Validation still passes.'}
           </span>
           {rule && rule.severity === 'error' && rule.includeInDat && (
             <span className="field-hint">
-              This rule was saved when the two were separate choices, and still loads the records it flags. Saving now
-              leaves them out, which is what Error means.
+              This rule was saved when the two were separate choices, and still loads the records it flags — which is
+              why it stops the component being validated at all. Saving now leaves them out, which is what Error means,
+              and the rest of the load goes ahead.
             </span>
           )}
         </div>
@@ -707,7 +708,11 @@ export function RulesPage() {
                       <div className="row-title">
                         {rule.name} {rule.scope === 'common' && <Tag>common</Tag>}
                         {rule.severity === 'warning' && <Tag>warning</Tag>}
-                        {!rule.includeInDat && <Tag>not in .dat</Tag>}
+                        {/* Only the pairing that is not what the severity
+                            means: an error leaves its records out and a
+                            warning keeps them, so neither is worth a tag. */}
+                        {rule.severity === 'warning' && !rule.includeInDat && <Tag>not in .dat</Tag>}
+                        {rule.severity === 'error' && rule.includeInDat && <Tag>loads anyway</Tag>}
                         <StatePill label={STATE_LABEL[rule.status]} />
                       </div>
                       <div className="row-meta">{rule.description || 'No description'}</div>

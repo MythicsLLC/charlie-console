@@ -53,6 +53,7 @@ from charlie.models import (
     Role,
     Rule,
     RuleScope,
+    RuleSeverity,
     RuleStatus,
     WorkspaceRule,
 )
@@ -254,8 +255,8 @@ def _require_sql(
     if not include_in_dat and output is not None and sandbox.LINE not in output:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
-            f"This rule keeps the records it flags out of the .dat, so it has to return "
-            f"{sandbox.LINE}. Add it to the SELECT.",
+            f"This rule rejects the records it flags, so it has to be able to name them: "
+            f"return {sandbox.LINE}. Add it to the SELECT, or make the rule a warning.",
         )
     if scope is not RuleScope.component and not fitting(
         db, sql, in_reach(db, scope, business_object_id)
@@ -300,8 +301,19 @@ def list_rules(db: Db, user: StaffUser) -> list[RuleOut]:
     return [_out(r, usage) for r in db.scalars(select(Rule).order_by(Rule.id))]
 
 
+def _loads_anyway(severity: RuleSeverity, asked: bool | None) -> bool:
+    """Whether the records this rule flags still go into the .dat.
+
+    Unsaid, the severity decides: an error rejects its records, a warning
+    keeps them. That is the whole of what severity means to the file, so
+    writing a rule is choosing one thing and not two.
+    """
+    return (severity is not RuleSeverity.error) if asked is None else asked
+
+
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_rule(body: RuleIn, db: Db, user: StaffUser, request: Request) -> RuleOut:
+    include_in_dat = _loads_anyway(body.severity, body.include_in_dat)
     _require_sql(
         db,
         body.scope,
@@ -309,7 +321,7 @@ def create_rule(body: RuleIn, db: Db, user: StaffUser, request: Request) -> Rule
         body.business_object_id,
         body.sql,
         reason=body.reason,
-        include_in_dat=body.include_in_dat,
+        include_in_dat=include_in_dat,
     )
     rule = Rule(
         name=body.name,
@@ -323,7 +335,7 @@ def create_rule(body: RuleIn, db: Db, user: StaffUser, request: Request) -> Rule
         generated_by=body.generated_by,
         status=RuleStatus.draft,
         severity=body.severity,
-        include_in_dat=body.include_in_dat,
+        include_in_dat=include_in_dat,
         reason=body.reason,
         author_id=user.id,
         author_name=user.username,
@@ -365,7 +377,15 @@ def update_rule(
         rule.component_id = body.component_id
         rule.business_object_id = body.business_object_id
     severity = rule.severity if body.severity is None else body.severity
-    include_in_dat = rule.include_in_dat if body.include_in_dat is None else body.include_in_dat
+    # Unsent, the flag is unchanged - except when the severity itself is
+    # changing, where keeping it would quietly make the new severity mean
+    # something it does not: an error that loads its failures. Changing the
+    # severity and the flag together still says exactly what was sent.
+    include_in_dat = (
+        _loads_anyway(severity, body.include_in_dat)
+        if severity is not rule.severity
+        else (rule.include_in_dat if body.include_in_dat is None else body.include_in_dat)
+    )
     reason = rule.reason if body.reason is None else body.reason
     sql_changed = body.sql is not None and body.sql.strip() != rule.sql
     # The settings are checked against whichever SQL will be in force, which

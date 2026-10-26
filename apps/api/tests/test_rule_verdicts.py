@@ -1,10 +1,11 @@
 """A rule's three verdicts: what its findings mean, whether the records it
-flags still load, and what to tell the analyst about each one (a0024).
+flags still load, and what to tell the analyst about each one (a0024, a0029).
 
-The .dat is the point of all three. An error stops the file being built at
-all; a warning lets it be built; and a rule that keeps its own failures out
-of it changes what the file holds, record by record. So these tests check the
-file as well as the run.
+The .dat is the point of all three. An error rejects the records it flags and
+the rest of the component loads without them; a warning reports and keeps
+nothing out; and the flag overrules either, which on an error means "load
+them anyway" and is the one case where a finding still stops everything. So
+these tests check the file as well as the run.
 """
 
 from collections.abc import Callable
@@ -211,48 +212,91 @@ def test_a_warning_reports_its_records_and_the_load_goes_ahead(
     assert state_of(journey, ctx.person)["validatedAt"] is not None
 
 
-def test_an_error_still_stops_the_component(login: Callable[[str], Api], ctx: Ctx) -> None:
-    """The default, and what every rule written before a0024 does."""
+def test_an_error_rejects_its_records_and_the_rest_of_the_component_loads(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """The default, and the point of saying error at all (a0029).
+
+    An error used to fail its run, and a failed run clears `validated_at`,
+    which took the whole component out of the .dat - the good records with
+    the bad. One flagged row held back the other nine thousand, and the only
+    way to load them was to call the rule a warning, which says the opposite
+    of what its author meant.
+    """
     admin, analyst = login("admin"), login("user")
     rule_id = library_rule(admin, ctx)
-    assert admin.get("/api/rules").json()[-1]["severity"] == "error"
+    written = admin.get("/api/rules").json()[-1]
+    # Written as an error with nothing said about the file: the records it
+    # flags are rejected, because that is what the severity now decides.
+    assert written["severity"] == "error" and written["includeInDat"] is False
+    transformed(analyst, ctx, ROWS)
+
+    run = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate").json()
+    check = check_of(run, rule_id)
+    # The check failed and the run did not. Leaving the record out is what
+    # the failure means, so there is nothing left for it to stop.
+    assert check["status"] == "Failed" and check["findings"] == 1 and check["excluded"] == 1
+    assert run["status"] == "Passed" and run["excluded"] == 1 and run["warnings"] == 0
+    journey = analyst.get(f"{ctx.base}/journey").json()
+    assert state_of(journey, ctx.person)["validatedAt"] is not None
+
+    records = dat_records(analyst, ctx)
+    assert len(records) == 2
+    assert not any("100025" in line for line in records)
+
+
+# ----------------------------------------------------------- out of the .dat
+def test_an_error_that_loads_its_records_anyway_still_stops_the_component(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """The override, and the one finding that still fails a run.
+
+    `includeInDat` on an error says "flag these and load them anyway". The
+    file would then carry records the rule rejected and nothing further on
+    would say so, so this is where a finding has to stop everything.
+    """
+    admin, analyst = login("admin"), login("user")
+    rule_id = library_rule(admin, ctx, include_in_dat=True)  # an error, overruled
     transformed(analyst, ctx, ROWS)
 
     run = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate").json()
     assert check_of(run, rule_id)["status"] == "Failed"
-    assert run["status"] == "Failed" and run["warnings"] == 0
+    assert run["status"] == "Failed" and run["excluded"] == 0
     journey = analyst.get(f"{ctx.base}/journey").json()
     assert state_of(journey, ctx.person)["validatedAt"] is None
 
 
-# ----------------------------------------------------------- out of the .dat
-def test_an_error_rule_keeps_its_records_out_of_the_file_too(
+def test_an_error_that_cannot_name_its_records_is_refused_when_it_is_written(
     login: Callable[[str], Api], ctx: Ctx
 ) -> None:
-    """A rule whose records must not load is usually an error, and an error
-    fails its own run.
-
-    Exclusion used to wait for a run that passed, so such a rule never
-    excluded anything - the one thing it exists to do - and the analyst read a
-    .dat preview holding the records their rule had just rejected.
-    """
-    admin, analyst = login("admin"), login("user")
-    rule_id = library_rule(admin, ctx, include_in_dat=False)  # an error, by default
-    transformed(analyst, ctx, ROWS)
-
-    run = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate").json()
-    assert run["status"] == "Failed"  # it is an error, so the component is not validated
-    assert check_of(run, rule_id)["excluded"] == 1
-    journey = analyst.get(f"{ctx.base}/journey").json()
-    assert state_of(journey, ctx.person)["validatedAt"] is None
-
-    # The rejected record is out of the file all the same: what the rule said
-    # about these rows does not depend on what the rest of the run said.
-    records = dat_records(analyst, ctx)
-    assert len(records) == 2
-    assert not any("100025" in line for line in records)
-    preview = analyst.get(f"{ctx.base}/components/{ctx.person}/dat").json()
-    assert preview["totalRecords"] == 2 and preview["excluded"] == 1
+    """Rejecting records needs the list of them, not the count, so the SQL
+    has to return `line_number`. Said at the moment it can be fixed."""
+    admin = login("admin")
+    blind = admin.send(
+        "POST",
+        "/api/rules",
+        {
+            "name": "Counts them but cannot name them",
+            "componentId": ctx.person,
+            "sql": "SELECT person_number FROM stg_person_name WHERE legislation_code = 'US'",
+        },
+    )
+    assert blind.status_code == 400
+    assert "has to be able to name them" in blind.text
+    # As a warning it keeps nothing out, so it has nothing to name.
+    assert (
+        admin.send(
+            "POST",
+            "/api/rules",
+            {
+                "name": "Counts them, and that is all it claims",
+                "componentId": ctx.person,
+                "sql": "SELECT person_number FROM stg_person_name WHERE legislation_code = 'US'",
+                "severity": "warning",
+            },
+        ).status_code
+        == 201
+    )
 
 
 def test_the_records_a_rule_rejects_are_left_out_of_the_file(
@@ -354,7 +398,7 @@ def test_a_run_refuses_to_exclude_records_it_cannot_identify(
     )
     check = outcome.checks[0]
     assert check.status is CheckStatus.error
-    assert "has to return line_number" in check.message
+    assert "has to be able to name them: return line_number" in check.message
     assert check.excluded == []
     assert outcome.status is RunStatus.failed  # nothing is shipped on a guess
 

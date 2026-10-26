@@ -1,8 +1,7 @@
 """Stored business-object .dat files (Phase 4.2): the newest one, and whether
 what it was built from has changed since. Shared by the .dat routes and the
 push (4.3), which only sends a file that is still current. Also which records
-the validation left out of the file, for the rules that keep their failures
-out of it."""
+the validation rejected, which are the ones the file is built without."""
 
 from datetime import UTC, datetime
 
@@ -41,8 +40,9 @@ def latest(db: Session, workspace_id: int, bo_id: int) -> DatFile | None:
 def excluded_lines(db: Session, workspace_id: int, component_id: int) -> set[int]:
     """Line numbers the latest validation keeps out of the .dat.
 
-    A rule may say that the records it flags must not load - the rest of the
-    file goes ahead without them. The lines come from the run that decided it,
+    An error rejects the records it flags and the rest of the component
+    loads without them, so on a component that validated this is most of
+    what the run has to say. The lines come from the run that decided it,
     not from the library as it stands now: a rule edited since then did not
     judge these rows.
 
@@ -51,10 +51,10 @@ def excluded_lines(db: Session, workspace_id: int, component_id: int) -> set[int
     run from before the rows were transformed again is ignored - the new rows
     have those line numbers too, and nothing has looked at them.
 
-    Whether the run passed is a different question and not this one. A rule
-    whose records must not load is usually an error, and an error fails its
-    own run: tying this to a passing run meant such a rule never excluded
-    anything, which is the one thing it exists to do.
+    Whether the run passed is a different question and not this one. A run
+    that passed did so *because* these records are being left out, and one
+    that failed - a finding that would load anyway, or a check that could
+    not run - left the component unvalidated, where the caller never asks.
     """
     progress = db.get(ComponentProgress, (workspace_id, component_id))
     transformed = aware(progress.transformed_at if progress else None)

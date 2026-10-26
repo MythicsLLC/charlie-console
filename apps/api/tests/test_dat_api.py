@@ -216,6 +216,62 @@ def test_the_records_a_rule_rejects_are_not_in_the_file(
     assert "100023" in download.text and "100024" not in download.text
 
 
+def test_a_component_whose_every_record_was_rejected_is_left_out_of_the_file(
+    login: Callable[[str], Api], space: Space
+) -> None:
+    """The file goes without it rather than carrying an empty block.
+
+    A METADATA line with no records under it is not a load: HDL is handed a
+    component to do nothing about, and whoever reads the file sees one that
+    looks included. It is recorded as left out, with the reason.
+
+    Assignment is the one emptied here, and nothing contrived does it: the
+    sheet carries one row that the built-in HDL checks flag, and a check
+    that flags a record now rejects it (a0029).
+    """
+    analyst = login("user")
+    validated(analyst, space)  # PersonName: two records, both clean
+    assert (
+        analyst.send("POST", f"{space.base}/components/{space.assignment}/transform").status_code
+        == 200
+    )
+    run = analyst.send("POST", f"{space.base}/components/{space.assignment}/validate")
+    assert run.status_code == 201, run.text
+    assert run.json()["status"] == "Passed" and run.json()["excluded"] == 1
+
+    generated = analyst.send("POST", space.dat)
+    assert generated.status_code == 201, generated.text
+    row = generated.json()
+    assert [c["name"] for c in row["components"]] == ["PersonName"]
+    assert row["records"] == 2
+    left = next(c for c in row["skipped"] if c["name"] == "Assignment")
+    assert left["reason"] == "every record was rejected"
+
+    got = analyst.client.get(f"{space.dat}/{row['id']}/download")
+    assert b"Assignment" not in got.content
+
+
+def test_a_file_with_every_record_rejected_is_refused(
+    login: Callable[[str], Api], space: Space
+) -> None:
+    """A .dat built from nothing is not a load, and an empty one quietly
+    accepted is worse: it pushes clean and changes nothing in the pod.
+
+    PersonName is the only validated component here, so rejecting both of
+    its records leaves the file with no component to write. The 409 names
+    the step that says which rule did it.
+    """
+    admin, analyst = login("admin"), login("user")
+    rejecting_rule(admin, space, "100023")
+    rejecting_rule(admin, space, "100024")
+    validated(analyst, space)
+
+    refused = analyst.send("POST", space.dat)
+    assert refused.status_code == 409, refused.text
+    assert "Every record of Worker was rejected" in refused.text
+    assert "Validate step" in refused.text
+
+
 def chosen(api: Api, space: Space) -> list[int]:
     """The components of Worker this workspace includes in its output."""
     journey = api.get(f"{space.base}/journey").json()

@@ -279,12 +279,18 @@ class RuleStatus(enum.StrEnum):
 
 
 class RuleSeverity(enum.StrEnum):
-    """What a rule's findings mean for the load.
+    """What a rule's findings mean for the load, and what becomes of the
+    record (a0029).
 
-    An error stops the component: it cannot be validated, so no .dat is built
-    from it. A warning is reported and counted but does not stop anything -
-    the business accepts the records as they are, or the rule excludes them
-    from the file and lets the rest load.
+    An error **rejects** the records it flags: they are left out of the .dat
+    and the rest of the component loads without them. A warning is reported
+    and counted and keeps nothing out - the business accepts those records as
+    they are.
+
+    `Rule.include_in_dat` overrules either. On an error it means "flag these
+    and load them anyway", and a rule saying that is the one whose findings
+    still stop the component: the file would otherwise carry records the rule
+    rejected.
     """
 
     error = "error"
@@ -329,9 +335,13 @@ class Rule(Timestamped, AppBase):
         default=RuleSeverity.error,
         server_default="error",
     )
-    # Whether a record this rule flags still goes into the .dat. Every record
-    # does by default; a rule turns it off to keep its own failures out of the
-    # file while the rest of the load goes ahead.
+    # Whether a record this rule flags still goes into the .dat. The default
+    # follows the severity and is set when the rule is written
+    # (`routers.rules`): an error rejects its records, a warning keeps them.
+    # Set on an error it is the override - "flag these and load them anyway"
+    # - and such a rule fails its run, because the file would carry records
+    # the rule rejected. The column default is the cautious one: a row
+    # written by anything that does not know about this keeps its records.
     include_in_dat: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # Why the record failed, in the analyst's words, with {AttributeName}
     # standing for that attribute's value in the flagged record

@@ -54,7 +54,11 @@ def test_a_value_the_pods_lookup_does_not_permit_is_flagged(
     assert found["status"] == "Failed"
     assert found["findings"] == 1  # ZZ only; US and GB are permitted
     assert "LegislationCode" in found["message"]
-    assert run["status"] == "Failed"
+    # A value Oracle would reject is a record the file is better off without
+    # (a0029), so the check fails, the record is left out, and the other two
+    # load: the run passes and the component is validated.
+    assert found["excluded"] == 1
+    assert run["status"] == "Passed" and run["excluded"] == 1
 
 
 def test_the_reason_names_the_column_and_the_value(

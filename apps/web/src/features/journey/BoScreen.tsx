@@ -168,7 +168,7 @@ function DatStatus({ dat }: { dat: DatFile }) {
     <>
       <span className="mono">{dat.fileName}</span> · {plural(dat.components.length, 'component')} ·{' '}
       {plural(dat.records, 'record')}
-      {excluded > 0 && ` (${plural(excluded, 'record')} left out by a rule)`} ·{' '}
+      {excluded > 0 && ` (${plural(excluded, 'record')} rejected by validation)`} ·{' '}
       {Math.max(1, Math.round(dat.size / 1024))} KB · by {dat.createdBy} {relTime(dat.createdAt)}
       <div className="bo-dat-meta">
         <span className="mono" title={`SHA-256 ${dat.sha256}`}>

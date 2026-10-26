@@ -498,7 +498,11 @@ def test_rule_workflow_draft_configured_approved(login: Callable[[str], Api]) ->
     assert admin.send("POST", f"/api/rules/{rule['id']}/reject", {"note": ""}).status_code == 400
     back = admin.send("POST", f"/api/rules/{rule['id']}/reject", {"note": "Trim first"}).json()
     assert back["status"] == "draft" and back["reviewNote"] == "Trim first"
-    analyst.send("PATCH", f"/api/rules/{rule['id']}", {"sql": "SELECT 1 FROM stg_person_name"})
+    analyst.send(
+        "PATCH",
+        f"/api/rules/{rule['id']}",
+        {"sql": "SELECT line_number FROM stg_person_name WHERE first_name = ''"},
+    )
     analyst.send("POST", f"/api/rules/{rule['id']}/test")
     approved = admin.send("POST", f"/api/rules/{rule['id']}/approve", {}).json()
     assert approved["status"] == "approved" and approved["reviewedBy"] == "admin"
@@ -507,8 +511,15 @@ def test_rule_workflow_draft_configured_approved(login: Callable[[str], Api]) ->
     assert analyst.send("PATCH", f"/api/rules/{rule['id']}", {"name": "x"}).status_code == 403
     unknown = admin.send("PATCH", f"/api/rules/{rule['id']}", {"sql": "SELECT 2 FROM t"})
     assert unknown.status_code == 400 and "Table t does not exist" in unknown.text
-    reset = admin.send(
+    # An error rejects the records it flags, so its SQL has to name them.
+    blind = admin.send(
         "PATCH", f"/api/rules/{rule['id']}", {"sql": "SELECT 2 FROM stg_person_name"}
+    )
+    assert blind.status_code == 400 and "has to be able to name them" in blind.text
+    reset = admin.send(
+        "PATCH",
+        f"/api/rules/{rule['id']}",
+        {"sql": "SELECT line_number FROM stg_person_name WHERE last_name = ''"},
     ).json()
     assert reset["status"] == "draft"
     wording = admin.send("PATCH", f"/api/rules/{rule['id']}", {"description": "Clearer"}).json()

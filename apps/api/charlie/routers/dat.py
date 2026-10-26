@@ -3,9 +3,11 @@ components, keep it, and serve exactly those bytes. Anyone who can work in
 the workspace may generate; a push (4.3) sends a stored file, never a rebuilt
 one, so what was reviewed is what loads.
 
-A record a rule rejected is left out of the file when that rule says so
-(`charlie.services.dat_files.excluded_lines`), and each component's entry
-records how many its validation left out.
+A record its validation rejected is left out of the file
+(`charlie.services.dat_files.excluded_lines`) and the rest of the component
+loads without it; each component's entry records how many it left out. A
+component with nothing left is left out of the file itself rather than
+written as a METADATA line with no records under it.
 """
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
@@ -97,15 +99,28 @@ def generate(
 
     parts = []
     left_out: dict[int, int] = {}
+    emptied: list[CatalogComponent] = []
     for c in included:
         # The rows that were validated, from the workspace's own table, so the
         # file the pod is given holds the records the console checked - less
-        # the ones a rule rejected and keeps out of the file.
+        # the ones its validation rejected.
         skip = dat_files.excluded_lines(db, workspace.id, c.id)
         left_out[c.id] = len(skip)
         headers, rows = staging.read(db, workspace.id, c, skip=skip)
+        if not rows:
+            # Every record was rejected. A METADATA line with nothing under
+            # it is not a load, and HDL would be given a component to do
+            # nothing about; the file says it was left out and why instead.
+            emptied.append(c)
+            continue
         shape = tx.dat_shape(c.name, list(progress[c.id].source_keys))
         parts.append(builder.Part(c.id, c.name, c.parent_id, c.position, headers, rows, shape))
+    if not parts:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Every record of {bo.name} was rejected by its validation, so there is nothing "
+            "to load. Open a component's Validate step to see what flagged them.",
+        )
     built = builder.build(parts)
     stored = files.save_bytes(built.data, f"workspaces/{workspace.id}/dat", ".dat")
 
@@ -132,6 +147,7 @@ def generate(
                 for c in components
                 if c not in included
             ),
+            *({"id": c.id, "name": c.name, "reason": "every record was rejected"} for c in emptied),
             *({"id": c.id, "name": c.name, "reason": "left out of this file"} for c in left_at_bo),
         ],
         created_by=user.username,

@@ -273,10 +273,11 @@ class RuleIn(ApiModel):
     # "claude" when the SQL assistant wrote it (the library shows which).
     generated_by: Literal["manual", "claude"] = "manual"
     # What a finding means, what happens to the record, and what to tell the
-    # analyst about it. An error that keeps nothing out of the file is the
-    # default, which is what every rule written before this did.
+    # analyst about it. Left unsaid, what happens to the record follows the
+    # severity: an error rejects it, a warning keeps it. Say it to overrule
+    # that - on an error, "flag these and load them anyway".
     severity: RuleSeverity = RuleSeverity.error
-    include_in_dat: bool = True
+    include_in_dat: bool | None = None
     reason: Reason = ""
 
     @model_validator(mode="after")

@@ -10,13 +10,21 @@ they stand rather than staging a copy of them. It runs a list of checks:
   are readable. Then come the rules attached to the component.
 * **Run rules** runs only the attached rules.
 
-Each rule says what its findings mean. An **error** stops the component: the
-run fails and nothing is built from it. A **warning** is reported and counted
-and stops nothing. Either kind may keep the records it flags **out of the
-.dat**, in which case the run reads back every line it flagged rather than a
-sample of them, and the file is built from what is left. A rule may also carry
-a **reason**, which is rendered per flagged record
+Each rule says what its findings mean. An **error** rejects the records it
+flags: they are kept out of the .dat and the rest of the component loads
+without them, which is what the console is for - one bad row must not hold
+back the other nine thousand. A **warning** is reported and counted and
+keeps nothing out. Either can be overruled by its rule (`include_in_dat`),
+which on an error means "flag these and load them anyway"; a rule that keeps
+records out reads back every line it flagged rather than a sample of them. A
+rule may also carry a **reason**, which is rendered per flagged record
 (`charlie.services.reasons`).
+
+What still **fails a run** is therefore not "something was flagged". It is a
+finding whose records would load anyway, and a check that could not run at
+all: in the first the file would carry records the rule rejected, and in the
+second nothing judged those rows, so none of them can be called passed. A run
+that fails leaves the component unvalidated and out of every .dat.
 
 Rules are the approved ones attached and switched on in the workspace. A
 common rule's SQL is generated for this component; a rule that reads
@@ -49,8 +57,11 @@ class RuleToRun:
     # the attribute whose column it tests. It tells two checks of the same
     # rule apart in a run; the name they report under stays the rule's.
     subject: str = ""
-    # The library's three settings for it. A built-in HDL check is an error
-    # that keeps nothing out of the file, which is these defaults.
+    # The library's three settings for it, as the rule holds them. The
+    # defaults are the cautious pair - an error that loads its records
+    # anyway - because a caller that says nothing about a rule has said
+    # nothing about leaving records out either; `execute` passes
+    # include_in_dat=False for the built-ins it generates itself.
     severity: RuleSeverity = RuleSeverity.error
     include_in_dat: bool = True
     reason: str = ""
@@ -157,6 +168,15 @@ def _said(check: "Check", message: str) -> str:
 
 
 def _types_check(staging: Staging) -> Check:
+    """The one failure that still stops a component.
+
+    Every other check names the lines it flagged and the file is built
+    without them. This one is counted at transform time and kept as a sample
+    of fifty (`staging.SAMPLE`), so on a bad workbook it cannot say which
+    records it failed - and leaving records out needs the list, not the
+    count. It keeps `include_in_dat`, so it fails the run the way it always
+    did: the dates have to be made readable, not loaded around.
+    """
     if not staging.unreadable_count:
         return Check("Dates and numbers are readable", CheckStatus.passed, message="All readable.")
     return Check(
@@ -217,7 +237,19 @@ def execute(
                 continue
             for part in common_rules.parts_for(kind, schema.staging, lookups):
                 queue(
-                    Check(name, CheckStatus.passed, subject=part.subject, reason=part.reason),
+                    Check(
+                        name,
+                        CheckStatus.passed,
+                        subject=part.subject,
+                        reason=part.reason,
+                        # A record HDL itself would reject - no mandatory
+                        # value, a lookup the pod does not hold, a duplicate
+                        # user key - is a record the file is better off
+                        # without. Every generated check names its lines
+                        # (`common_rules` selects line_number), so it can
+                        # say which.
+                        include_in_dat=False,
+                    ),
                     part.sql,
                 )
         checks.append(_types_check(staging))
@@ -294,38 +326,64 @@ def execute(
         else:
             check.message = _said(check, "Nothing flagged.")
 
-    failed = any(c.status in (CheckStatus.failed, CheckStatus.error) for c in checks)
-    return Outcome(RunStatus.failed if failed else RunStatus.passed, staging.records, checks)
+    return Outcome(_verdict(checks), staging.records, checks)
+
+
+def _verdict(checks: list[Check]) -> RunStatus:
+    """Passed, or failed - see the module docstring for which is which.
+
+    A failure whose records the file leaves out is not a reason to stop. The
+    whole point of leaving them out is that everything else can go, and a run
+    that failed over them would clear `validated_at` and take the component
+    out of the file altogether, records and all.
+    """
+    return (
+        RunStatus.failed
+        if any(
+            check.status is CheckStatus.error
+            or (check.status is CheckStatus.failed and check.include_in_dat)
+            for check in checks
+        )
+        else RunStatus.passed
+    )
 
 
 def _exclusion(check: Check, result: sandbox.Outcome) -> None:
     """The lines this check keeps out of the .dat, or why it cannot say.
 
-    A rule that excludes its failures has to name the records it failed, and
+    A rule that rejects its failures has to name the records it failed, and
     `line_number` is how the .dat is built: a run that could not read them
     would leave records in the file that the rule rejected, which is worse
     than refusing the rule. So the check errors instead, and says what to fix.
+    An errored check fails the run, so nothing loads on a rule nobody can
+    act on.
     """
     if sandbox.LINE not in result.columns:
         check.status = CheckStatus.error
         check.message = (
-            f"This rule keeps the records it flags out of the .dat, so it has to return "
-            f"{sandbox.LINE}. Add it to the SELECT."
+            f"This rule rejects the records it flags, so it has to be able to name "
+            f"them: return {sandbox.LINE}. Add it to the SELECT, or make it a warning."
         )
         check.columns, check.sample, check.reasons = [], [], []
         check.flagged = []
         return
     if result.lines_capped:
         check.status = CheckStatus.error
-        check.message = (
+        check.message = _said(
+            check,
             f"{_plural(result.total, 'record')} flagged: more than "
             f"{sandbox.LINES_CAP:,} cannot be kept out of the .dat one by one. "
-            "Fix the data at source."
+            "Fix the data at source.",
         )
         return
     check.excluded = result.lines
     kept = _plural(len(result.lines), "record")
-    check.message = f"{_plural(result.total, 'record')} flagged; {kept} left out of the .dat."
+    # Through `_said`, like every other message a check gives: the built-in
+    # checks all come through here now, and a run that said "1 record left
+    # out" four times over would not say which column each one was about.
+    check.message = _said(
+        check, f"{_plural(result.total, 'record')} flagged; {kept} left out of the .dat."
+    )
 
 
 def test_rule(

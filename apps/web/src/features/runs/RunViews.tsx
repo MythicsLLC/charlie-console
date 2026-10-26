@@ -143,7 +143,8 @@ function Findings({ check }: { check: Check }) {
       )}
       {check.excluded > 0 && (
         <p className="field-hint">
-          {plural(check.excluded, 'record')} left out of the .dat: this rule says they must not load.
+          {plural(check.excluded, 'record')} left out of the .dat: this rule rejects what it flags, so the component
+          loads without them.
         </p>
       )}
     </div>
@@ -253,17 +254,26 @@ export function RunDetail({ run }: { run: Run }) {
   const passed = run.status === 'Passed';
   const skipped = run.results.filter((c) => c.status === 'Skipped').length;
   // A run that passed can still have findings against it: warnings are
-  // reported and do not stop the load, so saying "nothing flagged" would
-  // be wrong.
+  // reported and do not stop the load, and an error rejects its records and
+  // lets the rest go. So saying "nothing flagged" would be wrong, and so
+  // would a plain green tick over several hundred rejected records.
   const clean = passed && run.findings === 0;
+  const kept = passed && run.excluded > 0;
+  const verdict = !passed
+    ? 'Needs attention'
+    : kept
+      ? 'Validated, with records left out'
+      : run.kind === 'validate'
+        ? 'Validation successful'
+        : 'Rules passed';
   return (
     <>
-      <div className={`verdict ${passed ? (run.warnings > 0 ? 'warn' : 'ok') : 'err'}`} role="status">
-        <b>{passed ? (run.kind === 'validate' ? 'Validation successful' : 'Rules passed') : 'Needs attention'}</b>
+      <div className={`verdict ${passed ? (run.warnings > 0 || kept ? 'warn' : 'ok') : 'err'}`} role="status">
+        <b>{verdict}</b>
         {plural(run.records, 'record')} checked by {run.executedBy} {relTime(run.startedAt)}
         {clean ? ', nothing flagged.' : `: ${plural(run.findings, 'finding')}.`}
         {passed && run.warnings > 0 && ` ${plural(run.warnings, 'warning')}, which do not stop the load.`}
-        {run.excluded > 0 && ` ${plural(run.excluded, 'record')} left out of the .dat.`}
+        {run.excluded > 0 && ` ${plural(run.excluded, 'record')} rejected and left out of the .dat; the rest load.`}
         {skipped > 0 && ` ${plural(skipped, 'check')} skipped.`}
       </div>
       {/* Reading the findings is where someone decides to send them back, so
