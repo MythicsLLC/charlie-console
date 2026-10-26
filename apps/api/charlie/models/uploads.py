@@ -9,7 +9,9 @@ so a restarted worker carries on where the last one stopped.
 `LoadArchive` is what survives the load: the workbook that came in, the .dat
 that went out and Oracle's error report, kept because the customer's records
 themselves are taken out of the database once the load finishes
-(`charlie.services.wipe`).
+(`charlie.services.wipe`). `LoadMessage` is that report row by row, so what
+Oracle said about one record can be read in the console instead of only in
+the workbook.
 """
 
 import enum
@@ -170,3 +172,45 @@ class LoadArchive(AppBase):
     wiped_rows: Mapped[int] = mapped_column(Integer, default=0)
     created_by: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class LoadMessage(AppBase):
+    """One thing Oracle had to say about one line of the file.
+
+    The same messages the error report workbook is built from, kept rather
+    than thrown away once it is written. The workbook answers "send me what
+    came back"; this answers "what went wrong with record 100024", which is
+    the question somebody actually has, and it should not need Excel.
+
+    Written once, when the load finishes, and never updated: this is what
+    Oracle said, not a view of it. Capped at `hdl.MAX_MESSAGES` per upload,
+    the same cap that applies to fetching them, and deleted with the upload.
+
+    It holds the customer's own keys, so it is served to staff only, like
+    the archived files.
+    """
+
+    __tablename__ = "load_messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    upload_id: Mapped[int] = mapped_column(
+        ForeignKey("uploads.id", ondelete="CASCADE"), index=True
+    )
+    # Oracle's own order: by .dat file, then by line. Kept so the console can
+    # show them as the report does without sorting on text.
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    dat_file: Mapped[str] = mapped_column(String(255), default="")
+    business_object: Mapped[str] = mapped_column(String(120), default="")
+    process: Mapped[str] = mapped_column(String(120), default="")
+    line: Mapped[int] = mapped_column(Integer, default=0)
+    user_key: Mapped[str] = mapped_column(String(400), default="")
+    source_system_owner: Mapped[str] = mapped_column(String(120), default="")
+    source_system_id: Mapped[str] = mapped_column(String(255), default="")
+    # Oracle's MessageTypeCode as it sent it, for the reader, and what this
+    # server makes of it, for the filter. The second is settled when the row
+    # is written: the codes differ between releases, and a filter that has to
+    # know all of them is a filter that quietly misses one.
+    kind: Mapped[str] = mapped_column(String(40), default="")
+    severity: Mapped[str] = mapped_column(String(10), default="info")  # error|warning|info
+    text: Mapped[str] = mapped_column(Text, default="")
+    details: Mapped[str] = mapped_column(Text, default="")

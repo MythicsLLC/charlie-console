@@ -2699,6 +2699,68 @@ body.is-col-resizing {
   color: var(--text-tertiary);
 }
 
+/* What Oracle said: the error report read in the page rather than in Excel. */
+.push-said {
+  margin-top: 18px;
+}
+.push-said-counts {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.push-said-tally {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.push-said-tally.is-bad {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.push-said-tally.is-warn {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.push-said-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+/* Oracle's own MessageTypeCode, coloured by what this server made of it. */
+.push-said-kind {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.push-said-kind.is-error {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.push-said-kind.is-warning {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+.push-said-pager {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
 .push-history {
   margin-top: 18px;
 }

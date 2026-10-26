@@ -39,9 +39,9 @@ HCM Data Loader (HDL).
   that ships, so a workspace pushes to the pod it points at; a pod marked
   Production needs `HDL_PUSH_TO_PRODUCTION` as well, which stays off until
   the go-live ([runbook](docs/runbooks/first-push-to-a-pod.md)). A finished
-  load brings back Oracle's own messages as its error report, keeps the
-  source workbook, the .dat and that report, and takes the customer's
-  records out of the database
+  load brings back Oracle's own messages - readable in the console record by
+  record, and kept as its error report - keeps the source workbook, the .dat
+  and that report, and takes the customer's records out of the database
   ([design](docs/superpowers/specs/2026-10-20-wipe-and-load-archive-design.md)).
 - **Phase 5 (Audit and customer):** done. Audit with its exports, the
   activity trail, and the customer dashboard.

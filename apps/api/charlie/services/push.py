@@ -23,7 +23,8 @@ Before anything is sent, the gates are checked again: pushing may have been
 turned off, or the pod's password cleared, while the upload waited.
 
 The last step is the one that has no effect on the pod. Oracle's messages for
-the data set become the load's error report, and then the customer's records
+the data set are kept as rows and as the load's error report, and then the
+customer's records
 are taken out of this server's database (`charlie.services.wipe`): they are in
 the pod now, and the three files in the archive are what anyone needs
 afterwards. Two things follow from the order. The report is asked for before
@@ -415,6 +416,10 @@ def _report(
 
     bo = db.get(CatalogBusinessObject, upload.business_object_id)
     name = bo.name if bo else "Load"
+    # The rows first, then the workbook built from the same list. They are
+    # kept whether or not there is an archive to name the file on: what
+    # Oracle said is worth having even when the file is not.
+    archive.keep_messages(db, upload.id, messages)
     report = error_report.build(
         messages, business_object=name, request_id=upload.request_id, truncated=truncated
     )

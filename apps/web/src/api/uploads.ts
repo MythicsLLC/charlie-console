@@ -1,7 +1,7 @@
 /* Pushing a business object's .dat to its pod (Phase 4.3), and the calls made
  * to pods (the Logs page). Types mirror apps/api/charlie/schemas/uploads.py. */
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api, withBase } from './client';
 
@@ -62,6 +62,35 @@ export interface Upload {
   archive: Archive | null;
 }
 
+/** One thing Oracle had to say about one line of the file. The same messages
+ *  the error report workbook is built from, kept so they can be read here. */
+export interface LoadMessage {
+  id: number;
+  line: number;
+  datFile: string;
+  businessObject: string;
+  process: string;
+  userKey: string;
+  sourceSystemOwner: string;
+  sourceSystemId: string;
+  /** Oracle's own MessageTypeCode, e.g. ERROR, WARNING, INFORMATION. */
+  kind: string;
+  severity: 'error' | 'warning' | 'info';
+  text: string;
+  details: string;
+}
+
+export interface LoadMessages {
+  items: LoadMessage[];
+  /** Of the whole load, not of this page. */
+  total: number;
+  errors: number;
+  warnings: number;
+  offset: number;
+  /** Oracle had more than the load was willing to fetch. */
+  truncated: boolean;
+}
+
 export interface ApiCall {
   id: number;
   uploadId: number;
@@ -87,9 +116,13 @@ export const POLL_MS = 2000;
 export const archiveUrl = (uploadId: number, kind: ArchivePart['kind']): string =>
   withBase(`/api/uploads/${uploadId}/archive/${kind}`);
 
+/** A page of Oracle's messages, matching the server's own page size. */
+export const MESSAGE_PAGE = 100;
+
 export const uploadKeys = {
   list: (ws: number, bo: number) => ['uploads', ws, bo] as const,
   one: (id: number) => ['upload', id] as const,
+  messages: (id: number, errorsOnly: boolean, offset: number) => ['upload-messages', id, errorsOnly, offset] as const,
   gate: (ws: number, bo: number) => ['upload-gate', ws, bo] as const,
   logs: (errorsOnly: boolean, uploadId: number | null) => ['logs', errorsOnly, uploadId] as const,
 };
@@ -107,6 +140,19 @@ export const useUpload = (id: number | null) =>
     queryFn: () => api<Upload>(`/api/uploads/${id}`),
     enabled: id !== null,
     refetchInterval: (query) => (isLive(query.state.data) ? POLL_MS : false),
+  });
+
+/** What Oracle said about a finished load, a page at a time. Asked for only
+ *  once the push is over: the messages are read in its last step, so there is
+ *  nothing to show before that. The previous page is kept while the next one
+ *  loads, so paging does not blink. */
+export const useLoadMessages = (id: number | null, errorsOnly: boolean, offset: number, enabled: boolean) =>
+  useQuery({
+    queryKey: uploadKeys.messages(id ?? 0, errorsOnly, offset),
+    queryFn: () =>
+      api<LoadMessages>(`/api/uploads/${id}/messages?errorsOnly=${errorsOnly}&offset=${offset}&limit=${MESSAGE_PAGE}`),
+    enabled: id !== null && enabled,
+    placeholderData: keepPreviousData,
   });
 
 /** Why Start upload would be refused right now (null: it would start). */

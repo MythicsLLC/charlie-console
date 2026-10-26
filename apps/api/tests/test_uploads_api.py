@@ -211,6 +211,107 @@ def test_the_three_files_a_load_kept_are_offered_and_downloadable(
         assert "attachment" in got.headers["content-disposition"]
 
 
+def _loaded_with_messages(
+    ready: dict[str, Any], app_db: Session, messages: list[dict[str, Any]]
+) -> int:
+    upload = ready["analyst"].send("POST", "/api/uploads", ready["body"]).json()
+    fake = FakePod()
+    fake.statuses = [LOADED]
+    fake.messages = messages
+    run_to_the_end(app_db, upload["id"], fake)
+    return int(upload["id"])
+
+
+def _message(line: int, kind: str, text: str) -> dict[str, Any]:
+    return {
+        "DatFileName": "Worker.dat",
+        "BusinessObjectDiscriminator": "Worker",
+        "FileLine": line,
+        "ConcatenatedUserKey": f"1000{line:02d}",
+        "MessageTypeCode": kind,
+        "MessageText": text,
+    }
+
+
+def test_what_oracle_said_is_readable_without_opening_the_workbook(
+    ready: dict[str, Any], app_db: Session
+) -> None:
+    analyst: Api = ready["analyst"]
+    said = [
+        _message(2, "ERROR", "No legal employer exists for the date supplied."),
+        _message(3, "WARNING", "A name of this type already exists; it was replaced."),
+        _message(4, "INFORMATION", "Loaded."),
+    ]
+    upload_id = _loaded_with_messages(ready, app_db, said)
+
+    got = analyst.get(f"/api/uploads/{upload_id}/messages").json()
+    assert (got["total"], got["errors"], got["warnings"]) == (3, 1, 1)
+    assert got["truncated"] is False and got["offset"] == 0
+    assert [(m["line"], m["severity"], m["kind"]) for m in got["items"]] == [
+        (2, "error", "ERROR"),
+        (3, "warning", "WARNING"),
+        (4, "info", "INFORMATION"),
+    ]
+    first = got["items"][0]
+    assert first["userKey"] == "100002" and first["businessObject"] == "Worker"
+    assert first["text"] == "No legal employer exists for the date supplied."
+
+
+def test_the_messages_filter_to_the_errors_without_moving_the_totals(
+    ready: dict[str, Any], app_db: Session
+) -> None:
+    """The heading counts the load, not the page: a reader filtering down to
+    the errors is still told how many of each there were."""
+    analyst: Api = ready["analyst"]
+    upload_id = _loaded_with_messages(
+        ready,
+        app_db,
+        [
+            _message(2, "ERROR", "Bad."),
+            _message(3, "WARNING", "Odd."),
+            _message(4, "ERROR", "Bad."),
+        ],
+    )
+
+    got = analyst.get(f"/api/uploads/{upload_id}/messages?errorsOnly=true").json()
+    assert [m["line"] for m in got["items"]] == [2, 4]
+    assert (got["total"], got["errors"], got["warnings"]) == (3, 2, 1)
+
+
+def test_the_messages_come_back_a_page_at_a_time(ready: dict[str, Any], app_db: Session) -> None:
+    analyst: Api = ready["analyst"]
+    upload_id = _loaded_with_messages(
+        ready, app_db, [_message(line, "ERROR", f"Bad {line}.") for line in range(2, 8)]
+    )
+
+    page = analyst.get(f"/api/uploads/{upload_id}/messages?offset=2&limit=3").json()
+    assert [m["line"] for m in page["items"]] == [4, 5, 6]
+    assert page["total"] == 6 and page["offset"] == 2
+
+
+def test_a_load_nobody_can_see_says_nothing_about_what_oracle_said(
+    ready: dict[str, Any], app_db: Session, login: Callable[[str], Api]
+) -> None:
+    """A message carries the customer's own key, so it goes no further than
+    the archived files do."""
+    upload_id = _loaded_with_messages(ready, app_db, [_message(2, "ERROR", "Bad.")])
+    assert login("john.doe").client.get(f"/api/uploads/{upload_id}/messages").status_code == 404
+    assert (
+        login("acme.customer").client.get(f"/api/uploads/{upload_id}/messages").status_code == 403
+    )
+
+
+def test_a_load_from_before_the_messages_were_kept_has_none(
+    ready: dict[str, Any], app_db: Session
+) -> None:
+    """Not an error: the workbook is still there, and the console says so
+    rather than showing an empty table as if Oracle had been silent."""
+    analyst: Api = ready["analyst"]
+    upload = analyst.send("POST", "/api/uploads", ready["body"]).json()
+    got = analyst.get(f"/api/uploads/{upload['id']}/messages").json()
+    assert got["items"] == [] and got["total"] == 0
+
+
 def test_an_archived_file_that_is_not_there_is_not_offered(
     ready: dict[str, Any], app_db: Session
 ) -> None:

@@ -12,7 +12,7 @@ from typing import Annotated, Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
-from sqlalchemy import select, true
+from sqlalchemy import func, select, true
 from sqlalchemy.orm import Session
 
 from charlie.auth.deps import CurrentUser, Db, StaffUser
@@ -24,6 +24,7 @@ from charlie.models import (
     CatalogBusinessObject,
     CustomerPod,
     LoadArchive,
+    LoadMessage,
     Pod,
     Role,
     Upload,
@@ -31,10 +32,13 @@ from charlie.models import (
     Workspace,
 )
 from charlie.models.base import utcnow
+from charlie.oracle import hdl
 from charlie.schemas.uploads import (
     ApiCallOut,
     ArchiveOut,
     ArchivePart,
+    LoadMessageOut,
+    LoadMessagesOut,
     PushGate,
     UploadIn,
     UploadOut,
@@ -48,6 +52,10 @@ router = APIRouter(prefix="/api", tags=["uploads"])
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 LOG_LIMIT = 1000
 LIST_LIMIT = 200
+# A page of Oracle's messages. Enough to read down without asking again on
+# every scroll, small enough that a load with thousands of them is not one
+# response.
+MESSAGE_PAGE = 100
 
 
 def _visible(user: Account) -> Any:
@@ -197,6 +205,64 @@ def download_archived(upload_id: int, kind: str, db: Db, user: StaffUser) -> Res
         content=path.read_bytes(),
         media_type=media_type,
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"},
+    )
+
+
+@router.get("/uploads/{upload_id}/messages")
+def load_messages(
+    upload_id: int,
+    db: Db,
+    user: StaffUser,
+    errors_only: Annotated[bool, Query(alias="errorsOnly")] = False,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=MESSAGE_PAGE * 5)] = MESSAGE_PAGE,
+) -> LoadMessagesOut:
+    """What Oracle said about this load, a page at a time.
+
+    Staff only, like the archived files: a message carries the customer's own
+    key. The totals are of the whole set rather than the page, so a reader
+    paging through them is not told a different story each time.
+    """
+    upload = _get(db, user, upload_id)
+    by_severity = dict(
+        db.execute(
+            select(LoadMessage.severity, func.count())
+            .where(LoadMessage.upload_id == upload.id)
+            .group_by(LoadMessage.severity)
+        ).all()
+    )
+    total = sum(by_severity.values())
+    query = select(LoadMessage).where(LoadMessage.upload_id == upload.id)
+    if errors_only:
+        query = query.where(LoadMessage.severity == "error")
+    rows = db.scalars(
+        query.order_by(LoadMessage.position, LoadMessage.id).offset(offset).limit(limit)
+    )
+    return LoadMessagesOut(
+        items=[
+            LoadMessageOut(
+                id=row.id,
+                line=row.line,
+                dat_file=row.dat_file,
+                business_object=row.business_object,
+                process=row.process,
+                user_key=row.user_key,
+                source_system_owner=row.source_system_owner,
+                source_system_id=row.source_system_id,
+                kind=row.kind,
+                severity=row.severity,
+                text=row.text,
+                details=row.details,
+            )
+            for row in rows
+        ],
+        total=total,
+        errors=by_severity.get("error", 0),
+        warnings=by_severity.get("warning", 0),
+        offset=offset,
+        # Not stored: the fetch stops at this many, so holding exactly that
+        # many is what being cut short looks like.
+        truncated=total >= hdl.MAX_MESSAGES,
     )
 
 

@@ -24,6 +24,7 @@ from charlie.models import (
     ComponentProgress,
     CustomerWorkbook,
     DatFile,
+    LoadMessage,
     Pod,
     PodEnv,
     PodStatus,
@@ -578,6 +579,45 @@ def test_the_load_asks_oracle_what_it_made_of_the_file(
     report = snap["steps"][-1]
     assert report["label"] == "Error report" and report["state"] == "done"
     assert report["detail"] == "1 error · 1 warning"
+
+
+def test_the_messages_are_kept_as_rows_as_well_as_a_workbook(
+    app_db: Session, ready: tuple[Workspace, int]
+) -> None:
+    """The workbook answers "send me what came back". These answer "what
+    went wrong with record 100024", which is the question somebody has, and
+    the records themselves are out of the database by now."""
+    fake = FakePod()
+    fake.statuses = [{**LOADED, "DataSetStatusCode": "ORA_WARNING", "LoadErrorCount": 1}]
+    fake.messages = MESSAGES
+    upload = started(app_db, ready)
+    to_the_end(app_db, upload, fake)
+    app_db.expire_all()
+
+    kept = app_db.scalars(
+        select(LoadMessage).where(LoadMessage.upload_id == upload.id).order_by(LoadMessage.position)
+    ).all()
+    # `position` is the order the pod answered in, which a real one sorts by
+    # DatFileName and FileLine because `data_set_messages` asks it to. The
+    # console reads them back in it; the workbook does its own ordering, with
+    # the errors first.
+    assert [(m.line, m.severity) for m in kept] == [(3, "error"), (2, "warning")]
+    first, second = kept
+    assert first.kind == "ERROR" and first.user_key == "100024"
+    assert first.business_object == "Worker" and first.source_system_id == "P100024"
+    assert first.details == "Check LegalEmployerName."
+    assert second.kind == "WARNING" and "already exists" in second.text
+
+
+def test_a_load_with_nothing_to_say_keeps_no_messages(
+    app_db: Session, ready: tuple[Workspace, int]
+) -> None:
+    fake = FakePod()
+    fake.statuses = [LOADED]
+    upload = started(app_db, ready)
+    to_the_end(app_db, upload, fake)
+
+    assert app_db.scalars(select(LoadMessage).where(LoadMessage.upload_id == upload.id)).all() == []
 
 
 def test_a_finished_load_takes_the_customers_records_out_of_the_database(

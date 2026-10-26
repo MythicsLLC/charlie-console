@@ -11,12 +11,21 @@
  * the button and pushes nothing while it has one. Calls made to the pod are
  * on the Logs page. */
 
-import { Button, cx, Panel, PanelHeader, StatePill } from '@charlie/ui';
+import { Button, cx, Panel, PanelHeader, StatePill, TableWrap } from '@charlie/ui';
+import { useState } from 'react';
 import { Link } from 'react-router';
 
 import type { BusinessObject, Pod } from '../../api/core';
 import type { DatFile } from '../../api/journey';
-import { archiveUrl, isLive, type Archive, type StepState, type Upload } from '../../api/uploads';
+import {
+  archiveUrl,
+  isLive,
+  MESSAGE_PAGE,
+  useLoadMessages,
+  type Archive,
+  type StepState,
+  type Upload,
+} from '../../api/uploads';
 import { plural, relTime } from '../../lib/format';
 import { duration, resultLine } from './pushText';
 import type { PushState } from './usePush';
@@ -93,6 +102,109 @@ function Archived({ uploadId, archive }: { uploadId: number; archive: Archive })
   );
 }
 
+/* What Oracle made of the file, record by record. The error report workbook
+ * holds the same messages and is what gets sent on to a customer; this is
+ * for the question somebody actually has in front of the screen - what went
+ * wrong with this record - at a point where the records themselves have been
+ * taken out of the database and cannot be looked at.
+ *
+ * A load from before the messages were kept has none, and shows nothing: its
+ * workbook is still on the archive above, and an empty table would read as
+ * Oracle having been silent. */
+function WhatOracleSaid({ upload }: { upload: Upload }) {
+  const [errorsOnly, setErrorsOnly] = useState(false);
+  const [offset, setOffset] = useState(0);
+  const said = useLoadMessages(upload.id, errorsOnly, offset, !isLive(upload));
+  const page = said.data;
+  if (!page || !page.total) return null;
+
+  const shown = errorsOnly ? page.errors : page.total;
+  const from = Math.min(offset + 1, shown);
+  const to = Math.min(offset + page.items.length, shown);
+  const filter = (on: boolean) => {
+    setErrorsOnly(on);
+    setOffset(0);
+  };
+  return (
+    <section className="push-said">
+      <h4 className="push-h">
+        What Oracle said
+        <span className="push-said-counts">
+          {page.errors > 0 && <span className="push-said-tally is-bad">{plural(page.errors, 'error')}</span>}
+          {page.warnings > 0 && <span className="push-said-tally is-warn">{plural(page.warnings, 'warning')}</span>}
+          <span className="push-said-tally">{plural(page.total, 'message')}</span>
+        </span>
+      </h4>
+      <div className="push-said-bar">
+        {/* The Logs page's own filter, so the two read the same. */}
+        <div className="view-toggle" role="group" aria-label="Which messages to show">
+          <button
+            type="button"
+            className={cx('view-opt', !errorsOnly && 'active')}
+            aria-pressed={!errorsOnly}
+            onClick={() => filter(false)}
+          >
+            All
+          </button>
+          <button
+            type="button"
+            className={cx('view-opt', errorsOnly && 'active')}
+            aria-pressed={errorsOnly}
+            disabled={!page.errors}
+            onClick={() => filter(true)}
+          >
+            Errors only
+          </button>
+        </div>
+        <span className="push-note">
+          {shown ? `Showing ${from}–${to} of ${shown}` : 'No errors in this load'}
+          {page.truncated && ' · Oracle had more than this load fetched; the workbook says so too'}
+        </span>
+      </div>
+      <TableWrap label={`What Oracle said about ${upload.fileName}`}>
+        <table className="table">
+          <thead>
+            <tr>
+              <th className="num">Line</th>
+              <th>Record</th>
+              <th>Type</th>
+              <th>Message</th>
+            </tr>
+          </thead>
+          <tbody>
+            {page.items.map((m) => (
+              <tr key={m.id}>
+                <td className="num mono">{m.line || <span className="dim">—</span>}</td>
+                <td>
+                  <span className="mono">{m.userKey || <span className="dim">—</span>}</span>
+                  {m.businessObject && <div className="dim">{m.businessObject}</div>}
+                </td>
+                <td>
+                  <span className={cx('push-said-kind', `is-${m.severity}`)}>{m.kind || m.severity}</span>
+                </td>
+                <td>
+                  {m.text}
+                  {m.details && <div className="dim">{m.details}</div>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+      {shown > MESSAGE_PAGE && (
+        <div className="push-said-pager">
+          <Button size="sm" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - MESSAGE_PAGE))}>
+            ‹ Previous
+          </Button>
+          <Button size="sm" disabled={to >= shown} onClick={() => setOffset(offset + MESSAGE_PAGE)}>
+            Next ›
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}
+
 export function StatusPanel({ upload, logLink = true }: { upload: Upload; logLink?: boolean }) {
   const live = isLive(upload);
   const c = upload.counts;
@@ -152,6 +264,7 @@ export function StatusPanel({ upload, logLink = true }: { upload: Upload; logLin
           ))}
         </ol>
       </section>
+      <WhatOracleSaid upload={upload} />
       {upload.archive && <Archived uploadId={upload.id} archive={upload.archive} />}
       <div className="push-foot">
         <span className="push-note">Every call made to the pod is on the Logs page.</span>

@@ -19,7 +19,7 @@ import { PushActions, PushPanel } from './CloudUpload';
 import { usePushState } from './usePush';
 import type { BusinessObject, Pod } from '../../api/core';
 import type { DatFile } from '../../api/journey';
-import type { Upload } from '../../api/uploads';
+import { MESSAGE_PAGE, type LoadMessage, type LoadMessages, type Upload } from '../../api/uploads';
 
 const BO: BusinessObject = { id: 7, name: 'Worker', components: [] };
 
@@ -89,6 +89,23 @@ let history: Upload[] = [];
 /** Every write the dialog made, so a test can say what it sent - and, when it
  *  is blocked, that it sent nothing at all. */
 let sent: Array<{ method: string; url: string; body: unknown }> = [];
+/** What Oracle said about the load being shown, as the server pages it. */
+let said: LoadMessage[] = [];
+
+const messagePage = (url: string): LoadMessages => {
+  const query = new URLSearchParams(url.split('?')[1] ?? '');
+  const offset = Number(query.get('offset') ?? 0);
+  const limit = Number(query.get('limit') ?? MESSAGE_PAGE);
+  const wanted = query.get('errorsOnly') === 'true' ? said.filter((m) => m.severity === 'error') : said;
+  return {
+    items: wanted.slice(offset, offset + limit),
+    total: said.length,
+    errors: said.filter((m) => m.severity === 'error').length,
+    warnings: said.filter((m) => m.severity === 'warning').length,
+    offset,
+    truncated: false,
+  };
+};
 
 function fakeApi(input: string | URL | Request, init?: RequestInit): Promise<Response> {
   const url = String(typeof input === 'string' ? input : input instanceof URL ? input : input.url);
@@ -96,11 +113,13 @@ function fakeApi(input: string | URL | Request, init?: RequestInit): Promise<Res
   if (method !== 'GET') sent.push({ method, url, body: JSON.parse(String(init?.body ?? 'null')) });
   const body = url.includes('/api/uploads/gate')
     ? { blockedReason: reason }
-    : method === 'POST'
-      ? RUNNING
-      : /\/api\/uploads\/\d+$/.test(url)
-        ? history[0]
-        : history;
+    : url.includes('/messages')
+      ? messagePage(url)
+      : method === 'POST'
+        ? RUNNING
+        : /\/api\/uploads\/\d+$/.test(url)
+          ? history[0]
+          : history;
   return Promise.resolve(
     new Response(JSON.stringify(body ?? null), { status: 200, headers: { 'content-type': 'application/json' } }),
   );
@@ -139,6 +158,7 @@ beforeEach(() => {
   reason = null;
   history = [];
   sent = [];
+  said = [];
   vi.stubGlobal('fetch', vi.fn(fakeApi));
 });
 
@@ -219,5 +239,68 @@ describe('starting a push', () => {
     show();
     await waitFor(() => expect(startButton()).toHaveAttribute('title', 'A push is running'));
     expect(screen.queryByRole('button', { name: 'Cancel push' })).not.toBeInTheDocument();
+  });
+});
+
+describe('what Oracle said', () => {
+  const message = (line: number, severity: LoadMessage['severity'], text: string): LoadMessage => ({
+    id: line,
+    line,
+    datFile: 'Worker.dat',
+    businessObject: 'Worker',
+    process: 'LOAD',
+    userKey: `1000${line}`,
+    sourceSystemOwner: 'LEGACY',
+    sourceSystemId: `P1000${line}`,
+    kind: severity === 'error' ? 'ERROR' : severity === 'warning' ? 'WARNING' : 'INFORMATION',
+    severity,
+    text,
+    details: '',
+  });
+
+  const DONE: Upload = { ...RUNNING, status: 'Completed with errors', finishedAt: new Date().toISOString() };
+
+  it('shows the messages a finished load brought back, so nobody opens Excel', async () => {
+    history = [DONE];
+    said = [message(2, 'error', 'No legal employer exists for the date supplied.'), message(3, 'warning', 'Replaced.')];
+    show();
+
+    expect(await screen.findByRole('heading', { name: /What Oracle said/ })).toBeInTheDocument();
+    expect(screen.getByText('No legal employer exists for the date supplied.')).toBeInTheDocument();
+    expect(screen.getByText('1 error')).toBeInTheDocument();
+    expect(screen.getByText('1 warning')).toBeInTheDocument();
+  });
+
+  it('filters down to the errors without changing what it says the load held', async () => {
+    const user = userEvent.setup();
+    history = [DONE];
+    said = [message(2, 'error', 'Bad.'), message(3, 'warning', 'Odd.')];
+    show();
+
+    await user.click(await screen.findByRole('button', { name: 'Errors only' }));
+    await waitFor(() => expect(screen.queryByText('Odd.')).not.toBeInTheDocument());
+    expect(screen.getByText('Bad.')).toBeInTheDocument();
+    // The tallies are the load's, not the page's.
+    expect(screen.getByText('1 warning')).toBeInTheDocument();
+  });
+
+  it('says nothing at all for a load that brought none back', async () => {
+    // A load from before the messages were kept, or one Oracle was happy
+    // with. An empty table would read as Oracle having been silent.
+    history = [DONE];
+    said = [];
+    show();
+
+    await waitFor(() => expect(screen.getByText('Worker.dat')).toBeInTheDocument());
+    expect(screen.queryByRole('heading', { name: /What Oracle said/ })).not.toBeInTheDocument();
+  });
+
+  it('does not ask while the push is still running', async () => {
+    history = [RUNNING];
+    said = [message(2, 'error', 'Bad.')];
+    show();
+
+    await waitFor(() => expect(screen.getByText('Worker.dat')).toBeInTheDocument());
+    expect(screen.queryByRole('heading', { name: /What Oracle said/ })).not.toBeInTheDocument();
   });
 });

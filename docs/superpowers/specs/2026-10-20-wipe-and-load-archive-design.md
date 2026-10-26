@@ -115,6 +115,33 @@ The counts are now read from Oracle's documented field names
 a pod is never reported as having loaded nothing merely because it named the
 field differently.
 
+### Read in the console, not only in Excel (a0030)
+
+The workbook answers "send me what came back". It does not answer "what went
+wrong with record 100024", which is the question somebody has in front of the
+screen - and by then the records themselves are out of the database, so there
+is nothing else to look at. Downloading a spreadsheet to find out was the
+whole of the answer.
+
+So the messages are kept as rows as well (`LoadMessage`), written in the same
+step from the same list, in the order Oracle returned them (it is asked for
+`DatFileName,FileLine`). `hdl.data_set_messages` has already capped how many
+were fetched, so nothing caps them again here: the rows and the workbook hold
+exactly the same set. Each row keeps Oracle's own `MessageTypeCode` for the
+reader and this server's reading of it - error, warning or info - for the
+filter, because the codes differ between releases and a filter that has to
+know all of them is one that quietly misses one.
+
+`GET /api/uploads/{id}/messages?errorsOnly=&offset=&limit=` serves them a page
+of 100 at a time, with the totals of the whole load rather than of the page,
+so a reader paging down is not told a different story each time. Staff only,
+like the archived files: a message carries the customer's own key.
+
+The Upload to Cloud panel shows them between the steps and the archive, with
+the Logs page's own All / Errors only toggle. A load that brought none back -
+one Oracle was happy with, or one from before this - shows nothing rather than
+an empty table, which would read as Oracle having been silent.
+
 ## The push gains a step
 
 `UploadPhase` gains `report`, between `load` and `done`:

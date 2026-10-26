@@ -9,6 +9,11 @@ as it is queued and the load finishes it:
     dat      the file that was sent to the pod
     report   Oracle's messages for the data set, as a workbook
 
+The messages behind that last file are kept as rows too (`LoadMessage`), so
+the console can show what Oracle said about one record without anybody
+opening a spreadsheet. Same messages, same order; the workbook is still what
+gets sent on to a customer.
+
 The workbook and the .dat are held by key rather than copied. Both files are
 already on this server's disk and nothing deletes either - a new workbook does
 not delete the one before it (`routers/journey`), and a .dat is kept per
@@ -27,8 +32,9 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from charlie.models import CustomerWorkbook, DatFile, LoadArchive, Upload
+from charlie.models import CustomerWorkbook, DatFile, LoadArchive, LoadMessage, Upload
 from charlie.models.base import utcnow
+from charlie.oracle import hdl
 from charlie.services import error_report, files, wipe
 from charlie.services.dat_files import aware
 
@@ -96,6 +102,34 @@ def open_for(db: Session, upload: Upload, dat: DatFile, by: str) -> LoadArchive:
     db.add(archive)
     db.flush()
     return archive
+
+
+def keep_messages(db: Session, upload_id: int, messages: list[hdl.Message]) -> None:
+    """Oracle's messages as rows, in the order it sent them.
+
+    Written once, when the load finishes. `hdl.data_set_messages` has already
+    capped how many were fetched, so there is no second cap here - what was
+    asked for is what is kept, and the workbook holds exactly the same set.
+    """
+    db.add_all(
+        LoadMessage(
+            upload_id=upload_id,
+            position=position,
+            dat_file=message.dat_file,
+            business_object=message.business_object,
+            process=message.process,
+            line=message.line,
+            user_key=message.user_key,
+            source_system_owner=message.source_system_owner,
+            source_system_id=message.source_system_id,
+            kind=message.kind,
+            severity=("error" if message.is_error else "warning" if message.is_warning else "info"),
+            text=message.text,
+            details=message.details,
+        )
+        for position, message in enumerate(messages)
+    )
+    db.flush()
 
 
 def keep_report(
