@@ -1,28 +1,25 @@
-/* Push to cloud (Part B §B4 "Push to cloud dialog", mockup views/pushStatus.js):
- * the .dat waiting to go, the latest push's live status, and the pushes
- * before it. The server does the pushing; this polls it every two seconds
- * while a push is live. Calls made to the pod are on the Logs page. */
+/* Upload to Cloud (Part B §B4 "Push to cloud"), in place on the business
+ * object's screen: the .dat waiting to go, the live status of the push, and
+ * the pushes before it. The one thing in the console that writes into a
+ * customer's Oracle HCM, so it is not behind a dialog anybody has to find —
+ * it sits under the cards, beside the file it sends.
+ *
+ * The server does the pushing; this polls it every two seconds while a push
+ * is live. Every reason a push may not start is the server's
+ * (`/api/uploads/gate`): the feature flags, the pod's password and last
+ * Test, a stale .dat, a push already running. This carries that sentence to
+ * the button and pushes nothing while it has one. Calls made to the pod are
+ * on the Logs page. */
 
-import { Button, cx, Modal, StatePill } from '@charlie/ui';
-import { useState } from 'react';
+import { Button, cx, Panel, PanelHeader, StatePill } from '@charlie/ui';
 import { Link } from 'react-router';
 
 import type { BusinessObject, Pod } from '../../api/core';
 import type { DatFile } from '../../api/journey';
-import {
-  archiveUrl,
-  isLive,
-  usePushGate,
-  useUpload,
-  useUploadActions,
-  useUploads,
-  type Archive,
-  type StepState,
-  type Upload,
-} from '../../api/uploads';
+import { archiveUrl, isLive, type Archive, type StepState, type Upload } from '../../api/uploads';
 import { plural, relTime } from '../../lib/format';
 import { duration, resultLine } from './pushText';
-import { quietly, useRun } from '../../lib/useRun';
+import type { PushState } from './usePush';
 
 const MARK: Record<StepState, string> = { done: '✓', failed: '✕', running: '', waiting: '', skipped: '–' };
 const SIDE: Record<string, string> = {
@@ -33,6 +30,10 @@ const SIDE: Record<string, string> = {
   load: 'Instance',
   report: 'Instance',
 };
+
+/* The panel's anchor, so a link can name the upload itself: the journey's
+   last step scrolls to it, and ?bo=<id>#upload-to-cloud opens it. */
+const PUSH_ANCHOR = 'upload-to-cloud';
 
 const time = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString() : '');
 
@@ -164,120 +165,108 @@ export function StatusPanel({ upload, logLink = true }: { upload: Upload; logLin
   );
 }
 
-export function PushDialog({
-  workspaceId,
+/** The Push to cloud card's buttons. The upload starts here, on the card:
+ *  nothing opens first, so what the server allows is what the card offers. */
+export function PushActions({ push }: { push: PushState }) {
+  return (
+    <>
+      <Button variant="primary" blockedReason={push.blocked} disabled={push.starting} onClick={push.start}>
+        {push.live || push.starting ? 'Uploading…' : 'Start upload'}
+      </Button>
+      {push.canCancel && (
+        <Button variant="danger" disabled={push.cancelling} onClick={push.cancel}>
+          Cancel push
+        </Button>
+      )}
+    </>
+  );
+}
+
+/** The upload itself, under the cards: what is waiting to go, how the push
+ *  in hand is doing, and the ones before it. */
+export function PushPanel({
+  push,
   bo,
   pod,
   dat,
-  onClose,
 }: {
-  workspaceId: number;
+  push: PushState;
   bo: BusinessObject;
   pod: Pod | undefined;
   dat: DatFile | null;
-  onClose: () => void;
 }) {
-  const uploads = useUploads(workspaceId, bo.id);
-  const [picked, setPicked] = useState<number | null>(null);
-  const shownId = picked ?? uploads.data?.[0]?.id ?? null;
-  const shown = useUpload(shownId);
-  const gate = usePushGate(workspaceId, bo.id, true);
-  const actions = useUploadActions(workspaceId, bo.id);
-  const run = useRun();
-  const live = isLive(shown.data);
   const podName = pod?.name ?? 'the pod';
-  const blocked = live ? 'A push is running' : (gate.data?.blockedReason ?? (gate.isPending ? 'Checking…' : undefined));
-
-  function start() {
-    quietly(
-      run(
-        () => actions.start.mutateAsync(),
-        (u) => `Pushing ${u.fileName} to ${u.podName}`,
-      ).then((u) => setPicked(u.id)),
-    );
-  }
-
   return (
-    <Modal
-      open
-      onOpenChange={(open) => !open && onClose()}
-      title={`Upload to Cloud · ${bo.name} → ${podName}`}
-      size="large"
-      foot={
-        <>
-          {shown.data && (
-            <Link className="btn foot-left" to={`/logs/${shown.data.id}`}>
+    <Panel className="bo-push">
+      <PanelHeader
+        title={
+          <span id={PUSH_ANCHOR}>
+            Upload to Cloud · {bo.name} → {podName}
+          </span>
+        }
+        intro="The .dat goes to the pod through HCM Data Loader. Every call made to the pod is on the Logs page."
+        actions={
+          push.shown ? (
+            <Link className="btn btn-sm" to={`/logs/${push.shown.id}`}>
               Open Logs
             </Link>
-          )}
-          {shown.data?.canCancel && (
-            <Button
-              variant="danger"
-              disabled={actions.cancel.isPending}
-              onClick={() => quietly(run(() => actions.cancel.mutateAsync(shown.data!.id), 'Push cancelled'))}
-            >
-              Cancel push
-            </Button>
-          )}
-          <Button onClick={onClose}>Close</Button>
-          <Button variant="primary" blockedReason={blocked} disabled={actions.start.isPending} onClick={start}>
-            {live || actions.start.isPending ? 'Uploading…' : 'Start upload'}
-          </Button>
-        </>
-      }
-    >
-      <section className="push-waiting">
-        <h4 className="push-h">Ready to push</h4>
-        {dat && !dat.outOfDate ? (
-          <div className="push-ready">
-            <span className="push-ready-icon" aria-hidden="true">
-              ⇪
-            </span>
-            <div className="push-ready-text">
-              <b className="mono">{dat.fileName}</b>
-              <span>
-                {plural(dat.components.length, 'component')} · {plural(dat.records, 'record')} · generated by{' '}
-                {dat.createdBy} {relTime(dat.createdAt)} → {podName}
+          ) : undefined
+        }
+      />
+      <div className="bo-push-body">
+        <section className="push-waiting">
+          <h4 className="push-h">Ready to push</h4>
+          {dat && !dat.outOfDate ? (
+            <div className="push-ready">
+              <span className="push-ready-icon" aria-hidden="true">
+                ⇪
               </span>
+              <div className="push-ready-text">
+                <b className="mono">{dat.fileName}</b>
+                <span>
+                  {plural(dat.components.length, 'component')} · {plural(dat.records, 'record')} · generated by{' '}
+                  {dat.createdBy} {relTime(dat.createdAt)} → {podName}
+                </span>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="push-ready is-empty">
+              {dat
+                ? `${dat.fileName} is out of date (${dat.staleComponents.join(', ')} changed). Generate it again first.`
+                : 'No DAT file waiting. Generate HDL on the Create DAT file card first.'}
+            </div>
+          )}
+        </section>
+
+        {push.shown ? (
+          <StatusPanel upload={push.shown} />
         ) : (
-          <div className="push-ready is-empty">
-            {dat
-              ? `${dat.fileName} is out of date (${dat.staleComponents.join(', ')} changed). Generate it again first.`
-              : 'No DAT file waiting. Generate HDL on the Create DAT file card first.'}
+          <div className="push-empty">
+            {push.loadingList ? 'Asking the server for the latest status…' : `Nothing pushed to ${podName} yet.`}
           </div>
         )}
-      </section>
 
-      {shown.data ? (
-        <StatusPanel upload={shown.data} />
-      ) : (
-        <div className="push-empty">
-          {uploads.isPending ? 'Asking the server for the latest status…' : `Nothing pushed to ${podName} yet.`}
-        </div>
-      )}
-
-      {uploads.data && uploads.data.length > 1 && (
-        <section className="push-history">
-          <h4 className="push-h">Earlier pushes</h4>
-          <div className="push-history-list">
-            {uploads.data.map((u) => (
-              <button
-                type="button"
-                key={u.id}
-                className={cx('push-history-row', u.id === shownId && 'is-active')}
-                onClick={() => setPicked(u.id)}
-              >
-                <span className="mono">#{u.id}</span>
-                <StatePill label={u.status} />
-                <span className="push-history-result">{resultLine(u)}</span>
-                <span className="dim">{relTime(u.startedAt)}</span>
-              </button>
-            ))}
-          </div>
-        </section>
-      )}
-    </Modal>
+        {push.uploads && push.uploads.length > 1 && (
+          <section className="push-history">
+            <h4 className="push-h">Earlier pushes</h4>
+            <div className="push-history-list">
+              {push.uploads.map((u) => (
+                <button
+                  type="button"
+                  key={u.id}
+                  className={cx('push-history-row', u.id === push.shownId && 'is-active')}
+                  onClick={() => push.pick(u.id)}
+                >
+                  <span className="mono">#{u.id}</span>
+                  <StatePill label={u.status} />
+                  <span className="push-history-result">{resultLine(u)}</span>
+                  <span className="dim">{relTime(u.startedAt)}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+    </Panel>
   );
 }

@@ -79,6 +79,9 @@ export function WorkspaceDetailPage() {
   const step = pinned ?? opening ?? 1;
 
   const pickBo = (bo: number) => setParams({ bo: String(bo) });
+  // The journey's last step hands over to the business object's screen, at
+  // its cloud upload; `push` in the URL is what tells the screen to show it.
+  const goToUpload = (bo: number) => setParams({ bo: String(bo), push: '1' });
   const pickComponent = (c: number) => setParams({ c: String(c) });
   const goStep = (n: number) => picked && setParams({ c: String(picked.component.id), step: String(n) });
 
@@ -106,6 +109,7 @@ export function WorkspaceDetailPage() {
               facts={facts}
               step={step}
               onStep={goStep}
+              onGoToUpload={() => goToUpload(picked.bo.id)}
               panelProps={{
                 workspaceId,
                 state: stateOf(journey.data, picked.component.id),
@@ -123,6 +127,7 @@ export function WorkspaceDetailPage() {
               components={boEntry.components}
               journey={journey.data}
               pod={pod}
+              focusUpload={params.get('push') === '1'}
               onUpload={() => setUploadFor(boEntry.bo.id)}
               onPickComponent={pickComponent}
             />

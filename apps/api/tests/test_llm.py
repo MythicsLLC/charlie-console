@@ -5,7 +5,6 @@ from typing import Any
 
 import httpx2 as httpx
 import pytest
-
 from google.genai import errors as genai_errors
 
 from charlie.models import AiModel

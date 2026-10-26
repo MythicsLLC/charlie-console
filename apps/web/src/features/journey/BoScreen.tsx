@@ -1,6 +1,7 @@
 /* The business-object screen (§B4): clicking a business object in the tree
  * opens this in place of a component's steps. Three cards — Upload Customer
- * Data, Create DAT file, Push to cloud — then the components with progress.
+ * Data, Create DAT file, Push to cloud — then Upload to Cloud in place
+ * under them, and the components with progress.
  *
  * Which components take part is a choice made here: a component the customer
  * has nothing for yet, or one being handled separately, is left out of the
@@ -9,7 +10,7 @@
  * the file it decides. */
 
 import { Button, Checkbox, cx, EmptyNote, Modal, Panel, PanelHeader, Pill, StatePill, Tag } from '@charlie/ui';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { BusinessObject, Component, Module, Pod } from '../../api/core';
 import {
@@ -23,8 +24,8 @@ import {
 import { cssVar, widthPct } from '../../lib/css';
 import { plural, relTime } from '../../lib/format';
 import { quietly, useRun } from '../../lib/useRun';
-import { useUploads } from '../../api/uploads';
-import { PushDialog } from './PushDialog';
+import { PushActions, PushPanel } from './CloudUpload';
+import { usePushState } from './usePush';
 import { resultLine } from './pushText';
 import { factsFor, stateOf, treeOrder, workbookOf } from './model';
 import { generateBlocked, inFile } from './datGate';
@@ -194,6 +195,7 @@ export function BoScreen({
   components,
   journey,
   pod,
+  focusUpload,
   onUpload,
   onPickComponent,
 }: {
@@ -203,6 +205,10 @@ export function BoScreen({
   components: Component[];
   journey: Journey | undefined;
   pod: Pod | undefined;
+  /** Arrived here from the last step of a component's journey, which asked
+   *  for the cloud upload: bring it into view rather than leave it below
+   *  the fold on a business object with many components. */
+  focusUpload?: boolean;
   onUpload: () => void;
   onPickComponent: (id: number) => void;
 }) {
@@ -220,9 +226,17 @@ export function BoScreen({
   const run = useRun();
   const dat = latest.data ?? null;
   const blocked = generateBlocked(bo, components, journey);
-  const pushes = useUploads(workspaceId, bo.id);
-  const lastPush = pushes.data?.[0];
-  const [pushing, setPushing] = useState(false);
+  const push = usePushState(workspaceId, bo.id);
+  const lastPush = push.uploads?.[0];
+  const upload = useRef<HTMLElement>(null);
+
+  // Only on arrival, and only when asked: the panel polls while a push runs,
+  // and a page that scrolls itself on every refresh is unusable.
+  useEffect(() => {
+    // `?.` on the call too: jsdom has no scrollIntoView, and a test that
+    // renders this screen must not fail over where the page is scrolled.
+    if (focusUpload) upload.current?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  }, [focusUpload, bo.id]);
 
   return (
     <div className="bo-screen">
@@ -361,13 +375,13 @@ export function BoScreen({
               <Pill>Not pushed</Pill>
             )
           }
-          actions={<Button onClick={() => setPushing(true)}>Open Upload to Cloud</Button>}
+          actions={<PushActions push={push} />}
         />
       </section>
 
-      {pushing && (
-        <PushDialog workspaceId={workspaceId} bo={bo} pod={pod} dat={dat} onClose={() => setPushing(false)} />
-      )}
+      <section ref={upload} aria-label={`Upload ${bo.name} to the cloud`}>
+        <PushPanel push={push} bo={bo} pod={pod} dat={dat} />
+      </section>
 
       {choosing && (
         <ChooseComponents

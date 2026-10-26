@@ -10,6 +10,11 @@ The password is read from the environment only; nothing is recorded.
 Pushing a file really loads data into the pod, so that test needs two more
 deliberate opt-ins: ORACLE_TEST_POD_ALLOW_LOAD=1 and ORACLE_TEST_POD_DAT, the
 path of a .dat you chose for that pod. It never makes up data to load.
+
+That one test walks the whole push the worker walks - upload, submit, poll,
+and then Oracle's messages for the data set, which is what a finished load
+keeps as its error report. The messages are read here and nowhere else
+against a real pod: every other test answers them from a fake.
 """
 
 import os
@@ -21,6 +26,7 @@ import pytest
 from charlie.models import PodStatus
 from charlie.oracle import hdl
 from charlie.oracle.client import OracleClient, handshake
+from charlie.services import error_report
 
 pytestmark = pytest.mark.live_pod
 
@@ -71,5 +77,26 @@ def test_the_live_pod_loads_a_chosen_file(pod: tuple[str, str, str]) -> None:
         while not status.finished and time.monotonic() < deadline:
             time.sleep(10)
             status = hdl.data_set_status(client, record, request_id)
-    assert status.finished, f"still {status.code} after 15 minutes (RequestId {request_id})"
-    assert status.loaded + status.errors > 0, status
+        assert status.finished, f"still {status.code} after 15 minutes (RequestId {request_id})"
+        assert status.loaded + status.errors > 0, status
+        # What the push does last, and the step a fake can only pretend at:
+        # the pod's own account of the file, read the way the report is
+        # built from it. A clean load answers with no messages at all, which
+        # is a report saying so - not a failure.
+        messages, truncated = hdl.data_set_messages(client, record, request_id)
+
+    assert len(messages) >= status.errors, (
+        f"Oracle reported {status.errors} record(s) in error but returned "
+        f"{len(messages)} message(s) for RequestId {request_id}"
+    )
+    report = error_report.build(
+        messages, business_object=dat.stem, request_id=request_id, truncated=truncated
+    )
+    assert report.rows == len(messages)
+    assert report.data[:2] == b"PK", "the error report did not come out as a workbook"
+    # Shown with pytest -s, so a run against a real pod says what it found.
+    name = error_report.file_name(dat.stem, request_id)
+    print(
+        f"{report.rows} message(s), {report.errors} error(s), "
+        f"{report.warnings} warning(s) -> {name}"
+    )

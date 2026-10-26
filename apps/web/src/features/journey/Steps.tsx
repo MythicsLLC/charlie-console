@@ -41,7 +41,11 @@ export interface StepProps {
   blockers: Blocker[];
 }
 
-const PHASE_4_ORACLE = 'Fetching from Oracle arrives with the Oracle integration (Phase 4)';
+/* The two steps the Oracle integration did not bring with it. Both are
+   placeholders in the mockup as well, and neither has a design yet, so the
+   reason names what is missing rather than a phase that has shipped. */
+const NO_DELTA_REPORT =
+  "Comparing with what the pod already holds has not been built yet. The pod's reference data is on the Report Library page.";
 
 // ------------------------------------------------------------ Customer Data
 export function CustomerDataStep({
@@ -530,7 +534,7 @@ export function OracleStep({ component }: StepProps) {
   return (
     <div className="panel-pad">
       <div className="hdl-action-row">
-        <Button variant="primary" blockedReason={applies ? PHASE_4_ORACLE : `Not needed for ${component.name}`}>
+        <Button variant="primary" blockedReason={applies ? NO_DELTA_REPORT : `Not needed for ${component.name}`}>
           Fetch delta report
         </Button>
         {!applies && (
@@ -552,7 +556,9 @@ export function ReportMapStep({ component }: StepProps) {
             Map {component.name}&apos;s key attributes to a BI Publisher report&apos;s columns. Optional.
           </div>
         </div>
-        <Button blockedReason="Report mapping arrives with BI Publisher (Phase 4)">Map report columns</Button>
+        <Button blockedReason="Mapping a report's columns to attributes has not been built yet. The reports themselves are on the Report Library page.">
+          Map report columns
+        </Button>
       </div>
     </div>
   );

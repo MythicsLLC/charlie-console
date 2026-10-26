@@ -15,7 +15,7 @@ load, with live counts. Every call made to the pod is on the **Logs** page.
 
 | Gate | Default | Where |
 | --- | --- | --- |
-| `HDL_PUSH_ENABLED` | **false** | Settings; `true` in local/test and the CI stack's own `.env` only if a test needs it (it does not: CI never reaches Oracle) |
+| `HDL_PUSH_ENABLED` | **false** in Settings, **true** in every shipped environment (`.env.example`, `infra/compose.yaml`, `infra/prod/.env.example`) | A server told nothing must not push; a server that was set up is meant to. Turning it back off freezes every push, and a running one fails at its next step saying so |
 | `HDL_PUSH_TO_PRODUCTION` | **false** | Pods whose environment is *Production* also need this |
 | The file | must be the business object's **newest** `.dat` and **not out of date** | 4.2 staleness |
 | The pod | must have a password and its last Test must be **Connected** | 4.1 |
@@ -53,7 +53,8 @@ The UI shows each gate as the Start upload button's blocked reason.
 
 ## Web
 
-- **Push to cloud** card: last push's status pill and result line; **Open Upload to Cloud** opens the push dialog (Part B §B4 "Push to cloud dialog"): the waiting file, the live step list polled every 2 s while running, **Start upload** (blocked with the gate's reason), Close.
+- **Push to cloud** card: last push's status pill and result line, and **Start upload** itself (blocked with the gate's reason) — the push is started from the card, not from behind a dialog.
+- **Upload to Cloud** panel, in place under the cards (Part B §B4 "Push to cloud dialog", on the page rather than over it): the waiting file, the live step list polled every 2 s while running, what the load kept, and the earlier pushes. The last step of a component's journey hands over to it.
 - **Logs** page (`/logs`, `/logs/:uploadId`): method chip, status coloured 2xx vs 4xx+, **Errors only** toggle with count, newest first.
 
 ## Testing

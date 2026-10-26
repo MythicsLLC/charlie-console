@@ -1,0 +1,63 @@
+/* What the business object's screen knows about pushing it to the pod: what
+ * the server allows, what is running, and the two writes. One hook, read by
+ * the card's buttons and by the panel under them, so the button and the
+ * status it drives can never disagree. */
+
+import { useState } from 'react';
+
+import { isLive, usePushGate, useUpload, useUploadActions, useUploads, type Upload } from '../../api/uploads';
+import { quietly, useRun } from '../../lib/useRun';
+
+export interface PushState {
+  /** Every push of this business object, newest first. */
+  uploads: Upload[] | undefined;
+  loadingList: boolean;
+  /** The one being shown: the newest, or whichever was picked from history. */
+  shown: Upload | undefined;
+  shownId: number | null;
+  pick: (id: number) => void;
+  live: boolean;
+  /** The server's sentence for why Start upload is refused, or undefined. */
+  blocked: string | undefined;
+  starting: boolean;
+  cancelling: boolean;
+  canCancel: boolean;
+  start: () => void;
+  cancel: () => void;
+}
+
+export function usePushState(workspaceId: number, boId: number): PushState {
+  const uploads = useUploads(workspaceId, boId);
+  const [picked, setPicked] = useState<number | null>(null);
+  const shownId = picked ?? uploads.data?.[0]?.id ?? null;
+  const shown = useUpload(shownId);
+  const gate = usePushGate(workspaceId, boId, true);
+  const actions = useUploadActions(workspaceId, boId);
+  const run = useRun();
+  const live = isLive(shown.data);
+  return {
+    uploads: uploads.data,
+    loadingList: uploads.isPending,
+    shown: shown.data,
+    shownId,
+    pick: setPicked,
+    live,
+    // "A push is running" first: the gate says the same thing, but this page
+    // knows it the moment the push starts, without waiting for a refetch.
+    blocked: live ? 'A push is running' : (gate.data?.blockedReason ?? (gate.isPending ? 'Checking…' : undefined)),
+    starting: actions.start.isPending,
+    cancelling: actions.cancel.isPending,
+    canCancel: !!shown.data?.canCancel,
+    start: () =>
+      quietly(
+        run(
+          () => actions.start.mutateAsync(),
+          (u) => `Pushing ${u.fileName} to ${u.podName}`,
+        ).then((u) => setPicked(u.id)),
+      ),
+    cancel: () => {
+      const id = shown.data?.id;
+      if (id !== undefined) quietly(run(() => actions.cancel.mutateAsync(id), 'Push cancelled'));
+    },
+  };
+}

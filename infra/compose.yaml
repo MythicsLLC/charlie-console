@@ -15,6 +15,10 @@ x-api-env: &api-env
   COOKIE_SECURE: 'false'
   WEB_ORIGIN: http://localhost:8080
   SEED_PATH: /seed/seed.json
+  # The worker pushes .dat files to the pods the workspaces point at. A pod
+  # marked Production needs HDL_PUSH_TO_PRODUCTION as well, which this stack
+  # does not set.
+  HDL_PUSH_ENABLED: 'true'
 
 services:
   postgres:

@@ -153,8 +153,8 @@ deletes either, so copying them would only put a second copy of someone's
 personal data on disk. The error report is the row's own file.
 
 `GET /api/uploads/{id}/archive/{source|dat|report}` serves them to staff, and
-the push dialog lists all three under *What this load kept*, with a line
-saying when the workspace's copy of the records was cleared and that the
+the Upload to Cloud panel lists all three under *What this load kept*, with a
+line saying when the workspace's copy of the records was cleared and that the
 attribute settings and flexfields were not.
 
 Deleting the workspace takes its uploads, their archives and their pod logs

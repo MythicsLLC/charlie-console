@@ -32,11 +32,16 @@ HCM Data Loader (HDL).
   workspace. Golden templates set component attributes in the HDL Library.
 - **Phase 3 (Rules and validation):** done. Approved rules run against the
   staged rows in a sandbox; Validate, run history and the AI SQL assistant.
-- **Phase 4 (Oracle integration):** done. Pod credentials and the handshake,
-  BI Publisher reports and reference data, the business object's DAT file,
-  Push to cloud with live status, and Logs. A finished load brings back
-  Oracle's own messages as its error report, keeps the source workbook, the
-  .dat and that report, and takes the customer's records out of the database
+- **Phase 4 (Oracle integration):** done, and on. Pod credentials and the
+  handshake, BI Publisher reports and reference data, the business object's
+  DAT file, Upload to Cloud with live status in place on the business
+  object's screen, and Logs. `HDL_PUSH_ENABLED` is on in every environment
+  that ships, so a workspace pushes to the pod it points at; a pod marked
+  Production needs `HDL_PUSH_TO_PRODUCTION` as well, which stays off until
+  the go-live ([runbook](docs/runbooks/first-push-to-a-pod.md)). A finished
+  load brings back Oracle's own messages as its error report, keeps the
+  source workbook, the .dat and that report, and takes the customer's
+  records out of the database
   ([design](docs/superpowers/specs/2026-10-20-wipe-and-load-archive-design.md)).
 - **Phase 5 (Audit and customer):** done. Audit with its exports, the
   activity trail, and the customer dashboard.

@@ -81,7 +81,11 @@ class Settings(BaseSettings):
     pod_secret_keys: str = DEV_KEYRING
 
     # Pushing .dat files into customers' pods (Phase 4.3, plan §9 feature
-    # flags). Off unless turned on; pods marked Production need both.
+    # flags). The default is off, so a server told nothing about itself
+    # cannot write into anyone's Oracle HCM; every environment that ships
+    # turns it on (.env.example, infra/compose.yaml, infra/prod/.env.example).
+    # Turning it back off freezes every push: queued ones fail at their next
+    # step and say why. Pods marked Production need both.
     hdl_push_enabled: bool = False
     hdl_push_to_production: bool = False
 

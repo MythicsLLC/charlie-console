@@ -1,10 +1,12 @@
-/* Push to cloud, the one dialog that writes into a customer's Oracle HCM.
+/* Upload to Cloud, the one thing in the console that writes into a
+ * customer's Oracle HCM. It is in place on the business object's screen: the
+ * button on the card starts the push, the panel under the cards shows it.
  *
  * Every reason a push may not start is decided on the server (`/api/uploads/
  * gate`): the feature flags, the pod's password and last Test, a stale .dat,
- * a push already running. The dialog's job is to carry that sentence to the
- * button and to not push when it has one - so that is what is tested here,
- * rather than any opinion of its own about what is allowed. */
+ * a push already running. Its job is to carry that sentence to the button
+ * and to not push when it has one - so that is what is tested here, rather
+ * than any opinion of its own about what is allowed. */
 
 import { ToastProvider } from '@charlie/ui';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -13,7 +15,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PushDialog } from './PushDialog';
+import { PushActions, PushPanel } from './CloudUpload';
+import { usePushState } from './usePush';
 import type { BusinessObject, Pod } from '../../api/core';
 import type { DatFile } from '../../api/journey';
 import type { Upload } from '../../api/uploads';
@@ -103,13 +106,27 @@ function fakeApi(input: string | URL | Request, init?: RequestInit): Promise<Res
   );
 }
 
+/* The two halves as the business-object screen puts them on the page: the
+ * card's buttons and the panel below, off one `usePushState`. */
+function Screen({ dat }: { dat: DatFile | null }) {
+  const push = usePushState(1, BO.id);
+  return (
+    <>
+      <div className="bo-card-actions">
+        <PushActions push={push} />
+      </div>
+      <PushPanel push={push} bo={BO} pod={POD} dat={dat} />
+    </>
+  );
+}
+
 function show(dat: DatFile | null = DAT) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <MemoryRouter>
       <QueryClientProvider client={client}>
         <ToastProvider>
-          <PushDialog workspaceId={1} bo={BO} pod={POD} dat={dat} onClose={() => {}} />
+          <Screen dat={dat} />
         </ToastProvider>
       </QueryClientProvider>
     </MemoryRouter>,
@@ -130,6 +147,21 @@ afterEach(() => {
 });
 
 describe('starting a push', () => {
+  it('shows the file waiting to go without anything being opened first', async () => {
+    show();
+    // No dialog, no "open" step: the panel is on the page with the cards.
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(await screen.findByText('Worker.dat')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Upload to Cloud · Worker → Acme DEV/ })).toBeInTheDocument();
+  });
+
+  it('says why there is nothing to push when no .dat has been generated', async () => {
+    show(null);
+    expect(
+      await screen.findByText('No DAT file waiting. Generate HDL on the Create DAT file card first.'),
+    ).toBeInTheDocument();
+  });
+
   it('sends the waiting file once the server allows it', async () => {
     const user = userEvent.setup();
     show();
@@ -138,7 +170,7 @@ describe('starting a push', () => {
 
     await waitFor(() => expect(sent).toHaveLength(1));
     const [only] = sent;
-    if (!only) throw new Error('the dialog sent nothing');
+    if (!only) throw new Error('the card sent nothing');
     expect(only.method).toBe('POST');
     expect(only.url).toContain('/api/uploads');
     expect(only.body).toEqual({ workspaceId: 1, businessObjectId: BO.id });
@@ -169,6 +201,16 @@ describe('starting a push', () => {
     history = [{ ...RUNNING, canCancel: true }];
     show();
     expect(await screen.findByRole('button', { name: 'Cancel push' })).toBeInTheDocument();
+  });
+
+  it('shows the push that is running, and the ones before it', async () => {
+    const earlier: Upload = { ...RUNNING, id: 88, status: 'Succeeded', canCancel: false };
+    history = [RUNNING, earlier];
+    show();
+    // The newest is the one shown; the earlier one is offered to switch to.
+    expect(await screen.findByRole('heading', { name: /What's happening/ })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Earlier pushes' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /#88/ })).toBeInTheDocument();
   });
 
   it('stops offering Cancel once the data set is submitted', async () => {

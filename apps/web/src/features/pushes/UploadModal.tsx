@@ -3,7 +3,7 @@
 import { Button, EmptyNote, Modal } from '@charlie/ui';
 
 import { useUpload } from '../../api/uploads';
-import { StatusPanel } from '../journey/PushDialog';
+import { StatusPanel } from '../journey/CloudUpload';
 
 export function UploadModal({ id, onClose, logLink = false }: { id: number; onClose: () => void; logLink?: boolean }) {
   const upload = useUpload(id);

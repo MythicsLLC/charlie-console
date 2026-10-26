@@ -1,7 +1,8 @@
 # A push is stuck
 
 **Signs:** the monitor says `worker: N pushes have waited over 5 minutes`, or
-a push stays *In progress* in the push dialog with no step moving.
+a push stays *In progress* on the business object's Upload to Cloud panel
+with no step moving.
 
 1. Is the worker running? `./deploy.sh status` — `worker` must be *Up*.
    - Not running: `./deploy.sh up` starts it. It carries on where it stopped:

@@ -822,7 +822,10 @@ Failed, In progress, Succeeded, Uploaded, Not yet).
 - **The three cards, in order:**
   1. **Upload Customer Data**
   2. **Create DAT file** (featured; button "Generate HDL")
-  3. **Push to cloud** (button "Open Upload to Cloud")
+  3. **Push to cloud** (button "Start upload": the push begins on the card)
+- **Upload to Cloud**, in place under the cards: the .dat waiting to go, the
+  live step list, what the load kept, and the earlier pushes. The last step
+  of a component's journey hands over to it ("Open Upload to Cloud").
 - **Components list.** Grid columns `1fr 190px 110px 14px`; padding 12px 22px,
   plus 20px indent per depth level; each row ends in a chevron.
 
@@ -927,8 +930,8 @@ button to toast.
 | Generate HDL | Queue |
 | Download HDL file | Download .dat file |
 | Push to cloud | Cloud queue |
-| Open Upload to Cloud | |
-| Start upload / Uploading… | |
+| Open Upload to Cloud (the journey's last step, which goes to the panel) | |
+| Start upload / Uploading… (on the card, and what the panel shows) | |
 | Audit | Upload audit, Cloud upload |
 | Logs | API log |
 | + Add BO · + Add Component · + Add Template File | +BO, +Component |

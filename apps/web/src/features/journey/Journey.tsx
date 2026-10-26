@@ -57,6 +57,7 @@ export function Journey({
   facts,
   step,
   onStep,
+  onGoToUpload,
   panelProps,
 }: {
   module: Module;
@@ -65,6 +66,10 @@ export function Journey({
   facts: Facts;
   step: number;
   onStep: (step: number) => void;
+  /** The end of the journey: the business object's screen, at its cloud
+   *  upload. One component is never pushed on its own - the .dat carries
+   *  the whole business object - so the last step hands over to it. */
+  onGoToUpload: () => void;
   panelProps: Omit<StepProps, 'goStep' | 'blockers' | 'bo' | 'component'>;
 }) {
   const index = Math.min(Math.max(step, 1), STEPS.length) - 1;
@@ -136,7 +141,7 @@ export function Journey({
         <div className="jr-foot">
           {index > 0 ? <Button onClick={() => onStep(index)}>← Back</Button> : <span />}
           {isLast ? (
-            <Button variant="primary" blockedReason="Upload to Cloud arrives with the Oracle integration (Phase 4)">
+            <Button variant="primary" onClick={onGoToUpload}>
               Open Upload to Cloud
             </Button>
           ) : (

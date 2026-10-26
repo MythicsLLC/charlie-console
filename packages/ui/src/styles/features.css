@@ -2120,6 +2120,17 @@ body.is-col-resizing {
   border-radius: inherit;
   background: var(--success);
 }
+/* Upload to Cloud, in place under the cards: the panel it lives in. What is
+   inside it (.push-*) is unchanged - the same status, steps and history that
+   the Logs and Audit pages show in a dialog. */
+.bo-push {
+  margin: 0;
+}
+.bo-push-body {
+  /* The 22px gutter the panel header and the components list below both
+     keep, so the three line up down the page. */
+  padding: 18px 22px 22px;
+}
 .bo-comps {
   margin: 0;
 }
