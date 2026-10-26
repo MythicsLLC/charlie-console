@@ -1296,6 +1296,13 @@ button.wizard-step:focus-visible {
   display: flex;
   flex-direction: column;
   overflow-y: auto;
+  /* It still scrolls; it just does so without the browser's bar. The edge it
+     scrolls beside is the one the pane is dragged by, and a track sitting in
+     the same strip as the grip reads as two handles. */
+  scrollbar-width: none;
+}
+.tree-panel::-webkit-scrollbar {
+  display: none;
 }
 .detail-pane {
   flex: 1;
@@ -1361,6 +1368,43 @@ button.wizard-step:focus-visible {
 }
 .tree-resize:focus-visible {
   outline: none;
+}
+/* The grip: what says the edge can be dragged at all. Small and quiet until
+   it is reached for, and inert to the pointer so every press, drag and
+   double-click on it belongs to the handle around it. */
+.tree-resize-grip {
+  position: absolute;
+  top: 50%;
+  left: 1px;
+  translate: 0 -50%;
+  width: 10px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background-color: var(--surface);
+  /* Four dots down the middle, drawn rather than typed, so they stay centred
+     at any zoom. */
+  background-image: radial-gradient(circle at center, var(--text-tertiary) 1px, transparent 1.3px);
+  background-size: 100% 7px;
+  background-position: center;
+  background-repeat: repeat-y;
+  box-shadow: var(--shadow-sm);
+  opacity: 0.55;
+  pointer-events: none;
+  transition:
+    opacity 120ms ease,
+    border-color 120ms ease;
+}
+.tree-resize:hover .tree-resize-grip,
+.tree-resize:focus-visible .tree-resize-grip,
+.tree-resize.is-dragging .tree-resize-grip {
+  opacity: 1;
+  border-color: var(--accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tree-resize-grip {
+    transition: none;
+  }
 }
 /* Mid-drag the pointer is over the journey, not the handle. */
 body.is-col-resizing {

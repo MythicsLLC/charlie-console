@@ -4,8 +4,9 @@
  * and remembers where it was left. What matters here is that the width lands
  * on the element as a custom property (the stacked layout under 1100px has to
  * be able to override it), that it cannot be dragged to a width nothing fits
- * in, and that the keyboard reaches it too - a separator nobody can move
- * without a mouse is not finished. */
+ * in, that the grip on that edge drags it rather than swallowing the press,
+ * and that the keyboard reaches it too - a separator nobody can move without
+ * a mouse is not finished. */
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react';
@@ -130,6 +131,20 @@ describe('the HDL structure pane', () => {
     expect(widthOf()).toBe('218px');
     await user.keyboard('{Home}');
     expect(widthOf()).toBe('250px');
+  });
+
+  it('carries a grip on that edge, and a press on it is the edge being pressed', () => {
+    show();
+    // The icon is what says the edge can be dragged; it must not take the
+    // press for itself, or the pane would only move when the 2px of handle
+    // beside it was hit.
+    const grip = pane().querySelector('.tree-resize-grip');
+    expect(grip).not.toBeNull();
+    expect(edge()).toContainElement(grip as HTMLElement);
+    fireEvent(grip as HTMLElement, new MouseEvent('pointerdown', { bubbles: true, clientX: 300 }));
+    fireEvent(window, new MouseEvent('pointermove', { bubbles: true, clientX: 360 }));
+    fireEvent(window, new MouseEvent('pointerup', { bubbles: true }));
+    expect(widthOf()).toBe('310px');
   });
 
   it('goes back to where it started on a double click', async () => {

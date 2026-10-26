@@ -3,10 +3,10 @@
  * ring, each business object with its mandatory-validated count. Folds to a
  * slim rail. Only the selected module and business object are expanded.
  *
- * Its width is dragged by the edge it shares with the journey, because a
- * deep tree of Oracle's own names does not fit 250px and the names are what
- * the pane is for. Where it is left is remembered in this browser, the way
- * the fold already is. */
+ * Its width is dragged by the edge it shares with the journey, by a grip
+ * sitting on it, because a deep tree of Oracle's own names does not fit 250px
+ * and the names are what the pane is for. Where it is left is remembered in
+ * this browser, the way the fold already is. */
 
 import { cx, IconButton, PodChip } from '@charlie/ui';
 import { useEffect, useState } from 'react';
@@ -225,7 +225,11 @@ export function TreePane({
             setWidth(WIDTH.start);
           }
         }}
-      />
+      >
+        {/* The grip is what makes the edge look draggable. It is inert to the
+            pointer, so the press lands on the separator around it. */}
+        <span className="tree-resize-grip" aria-hidden="true" />
+      </div>
       <IconButton
         className="icon-btn-sm tree-toggle"
         label="Hide HDL structure"
