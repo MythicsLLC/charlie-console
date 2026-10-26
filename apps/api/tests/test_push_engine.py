@@ -189,9 +189,15 @@ LOADED = {
 
 
 # ------------------------------------------------------------------ gates
+# Said outright rather than left to the default, which follows the
+# environment and is on in test (a0030's config change): what these two are
+# about is the flag being off, so the flag is what they set.
+OFF = Settings(env="test", hdl_push_enabled=False)
+
+
 def test_nothing_starts_while_pushing_is_off(app_db: Session, ready: tuple[Workspace, int]) -> None:
     with pytest.raises(push.Blocked, match="turned off on this server"):
-        started(app_db, ready, Settings(env="test"))
+        started(app_db, ready, OFF)
 
 
 def test_production_pods_need_the_second_flag(
@@ -413,7 +419,7 @@ def test_turning_pushing_off_stops_queued_uploads(
 ) -> None:
     fake = FakePod()
     upload = started(app_db, ready)
-    push.advance(app_db, Settings(env="test"), upload, fake.connect, now=T0)
+    push.advance(app_db, OFF, upload, fake.connect, now=T0)
     assert upload.status is UploadStatus.failed and fake.uploads == 0
 
 

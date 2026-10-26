@@ -193,9 +193,7 @@ class LoadMessage(AppBase):
     __tablename__ = "load_messages"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    upload_id: Mapped[int] = mapped_column(
-        ForeignKey("uploads.id", ondelete="CASCADE"), index=True
-    )
+    upload_id: Mapped[int] = mapped_column(ForeignKey("uploads.id", ondelete="CASCADE"), index=True)
     # Oracle's own order: by .dat file, then by line. Kept so the console can
     # show them as the report does without sorting on text.
     position: Mapped[int] = mapped_column(Integer, default=0)

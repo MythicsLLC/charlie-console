@@ -15,7 +15,7 @@ load, with live counts. Every call made to the pod is on the **Logs** page.
 
 | Gate | Default | Where |
 | --- | --- | --- |
-| `HDL_PUSH_ENABLED` | **false** in Settings, **true** in every shipped environment (`.env.example`, `infra/compose.yaml`, `infra/prod/.env.example`) | A server told nothing must not push; a server that was set up is meant to. Turning it back off freezes every push, and a running one fails at its next step saying so |
+| `HDL_PUSH_ENABLED` | Follows `ENV` when nothing says: **on** in local, test and dev; **off** in staging and prod, which are asked. Saying it either way is final | The value lives in a `.env` copied from the example once, so a default of off meant changing the example changed nothing anybody was running. A server set up for a customer's instance is meant to push to it; the one that must not is a production one |
 | `HDL_PUSH_TO_PRODUCTION` | **false** | Pods whose environment is *Production* also need this |
 | The file | must be the business object's **newest** `.dat` and **not out of date** | 4.2 staleness |
 | The pod | must have a password and its last Test must be **Connected** | 4.1 |

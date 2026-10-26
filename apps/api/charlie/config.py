@@ -1,7 +1,7 @@
 """Runtime configuration, read from environment variables (see .env.example)."""
 
 from functools import lru_cache
-from typing import Literal
+from typing import Any, ClassVar, Literal
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -81,11 +81,20 @@ class Settings(BaseSettings):
     pod_secret_keys: str = DEV_KEYRING
 
     # Pushing .dat files into customers' pods (Phase 4.3, plan §9 feature
-    # flags). The default is off, so a server told nothing about itself
-    # cannot write into anyone's Oracle HCM; every environment that ships
-    # turns it on (.env.example, infra/compose.yaml, infra/prod/.env.example).
-    # Turning it back off freezes every push: queued ones fail at their next
-    # step and say why. Pods marked Production need both.
+    # flags). Unset, it follows the environment: on in local, test and dev,
+    # off in staging and prod, which have to say so. Setting it either way
+    # is final - `HDL_PUSH_ENABLED=false` turns it off in local too.
+    #
+    # It followed nothing and defaulted to off, and that is worse than it
+    # sounds: the value lives in a `.env` copied from the example once, so
+    # changing the example changed nothing anybody was running, and every
+    # console came up unable to do the thing the Oracle integration is for.
+    # A server that has been set up for a customer's instance is a server
+    # meant to push to it; one that must not is a production one, and that
+    # one is asked.
+    #
+    # Turning it off freezes every push: queued ones fail at their next step
+    # and say why. Pods marked Production need both of these.
     hdl_push_enabled: bool = False
     hdl_push_to_production: bool = False
 
@@ -108,6 +117,24 @@ class Settings(BaseSettings):
     # (120s, infra/docker/nginx.conf) or the connection is dropped with
     # the work already paid for, so no new round starts past this.
     ai_rule_budget_seconds: float = Field(default=100.0, ge=10.0, le=110.0)
+
+    # Where pushing to pods is on unless the environment says otherwise.
+    # Not `is_local`: a dev server exists to be pushed from.
+    PUSHES_BY_DEFAULT: ClassVar[tuple[str, ...]] = ("local", "test", "dev")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _pushing_follows_the_environment(cls, data: Any) -> Any:
+        """Fill in HDL_PUSH_ENABLED when nothing said.
+
+        Before the field is read rather than after it, so "nobody said" and
+        "somebody said false" stay different things: an explicit false has to
+        keep working, including in local.
+        """
+        if isinstance(data, dict) and data.get("hdl_push_enabled") is None:
+            env = str(data.get("env") or "local").strip().lower()
+            data = {**data, "hdl_push_enabled": env in cls.PUSHES_BY_DEFAULT}
+        return data
 
     @property
     def is_local(self) -> bool:

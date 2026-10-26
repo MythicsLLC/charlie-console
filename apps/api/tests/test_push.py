@@ -14,11 +14,55 @@ from charlie.models import Upload, UploadStatus
 from charlie.oracle import hdl
 from charlie.oracle.client import HDL_DATASETS, OracleClient
 
+# A prod-shaped environment, so Settings' production guards are satisfied and
+# the only thing these tests are reading is the push flag.
+PRODUCTION: dict[str, Any] = {
+    "env": "prod",
+    "auth_mode": "oidc",
+    "oidc_issuer": "https://idp.example",
+    "oidc_client_id": "charlie",
+    "oidc_client_secret": "s3cret",
+    "session_secret": "x" * 40,
+    "cookie_secure": True,
+    "database_url": "postgresql+psycopg://u:p@h:5432/charlie",
+    "identity_database_url": "postgresql+psycopg://u:p@h:5432/charlie_identity",
+    "sandbox_password": "sandbox-pw-1",
+    "pod_secret_keys": "v1:" + base64.b64encode(b"k" * 32).decode(),
+}
 
-def test_pushing_is_off_unless_turned_on() -> None:
-    settings = Settings(env="test")
-    assert settings.hdl_push_enabled is False
-    assert settings.hdl_push_to_production is False
+
+def configured(env: str, **said: Any) -> Settings:
+    """Settings for one environment, with whatever that environment insists
+    on so these tests are only reading the push flag. Dev login is refused
+    outside local and test, so everything else signs in through the IdP."""
+    if env in ("local", "test"):
+        return Settings(env=env, **said)
+    return Settings(**{**PRODUCTION, "env": env, **said})
+
+
+def test_pushing_follows_the_environment_when_nothing_says_otherwise() -> None:
+    """The value lives in a `.env` copied from the example once, so a default
+    of off meant every console that had ever been set up came up unable to
+    push, whatever the example said afterwards."""
+    for env in ("local", "test", "dev"):
+        assert configured(env).hdl_push_enabled is True, env
+
+    # Not in the two that face a customer's real instance: those are asked.
+    for env in ("staging", "prod"):
+        assert configured(env).hdl_push_enabled is False, env
+
+
+def test_saying_so_beats_the_environment_both_ways() -> None:
+    """ "Nobody said" and "somebody said false" are different things."""
+    assert configured("test", hdl_push_enabled=False).hdl_push_enabled is False
+    assert configured("prod", hdl_push_enabled=True).hdl_push_enabled is True
+
+
+def test_production_pods_are_never_pushed_to_unless_asked() -> None:
+    """The second switch follows nothing: it is the one that writes into a
+    live instance."""
+    for env in ("local", "test", "dev", "staging", "prod"):
+        assert configured(env).hdl_push_to_production is False, env
 
 
 def test_upload_statuses_read_as_the_console_shows_them() -> None:
