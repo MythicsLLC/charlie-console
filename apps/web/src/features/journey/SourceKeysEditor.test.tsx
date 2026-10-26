@@ -2,6 +2,7 @@
 
 import { ToastProvider } from '@charlie/ui';
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 
 import type { Attribute } from '../../api/journey';
@@ -53,4 +54,46 @@ it('offers every field of the METADATA line, the entity included', () => {
     .getAllByRole('option')
     .map((o) => o.textContent);
   expect(options).toEqual(['METADATA', 'Worker', 'SourceSystemOwner', 'SourceSystemId']);
+});
+
+it('brings up what an attribute is already filled with, rather than an empty box', async () => {
+  // Without this an existing source key can only be replaced from memory:
+  // the box is blank and Save on a blank box is refused.
+  const user = userEvent.setup();
+  render(
+    <ToastProvider>
+      <SourceKeysEditor
+        component="Worker"
+        attributes={ATTRIBUTES}
+        initial={[{ key: 'SourceSystemId', value: '{PersonNumber}_{Iterator}' }]}
+        saving={false}
+        onSave={vi.fn()}
+        onClose={vi.fn()}
+      />
+    </ToastProvider>,
+  );
+  await user.selectOptions(screen.getByLabelText('Select source key attribute'), 'SourceSystemId');
+  expect(screen.getByLabelText('Value for SourceSystemId')).toHaveValue('{PersonNumber}_{Iterator}');
+
+  // And one with nothing on it clears the box for what is typed next.
+  await user.selectOptions(screen.getByLabelText('Select source key attribute'), 'SourceSystemOwner');
+  expect(screen.getByLabelText('Value for SourceSystemOwner')).toHaveValue('');
+});
+
+it('opens a filled value for editing when it is clicked', async () => {
+  const user = userEvent.setup();
+  render(
+    <ToastProvider>
+      <SourceKeysEditor
+        component="Worker"
+        attributes={ATTRIBUTES}
+        initial={[{ key: 'SourceSystemOwner', value: 'LEGACY' }]}
+        saving={false}
+        onSave={vi.fn()}
+        onClose={vi.fn()}
+      />
+    </ToastProvider>,
+  );
+  await user.click(screen.getByRole('button', { name: 'Edit SourceSystemOwner' }));
+  expect(screen.getByLabelText('Value for SourceSystemOwner')).toHaveValue('LEGACY');
 });

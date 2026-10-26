@@ -257,6 +257,36 @@ def _date_orders(
     }
 
 
+def _template_order(templates: dict[str, str]) -> tuple[list[str], list[str]]:
+    """The order to fill the templated attributes in, and the ones in a cycle.
+
+    A source key may name another attribute a source key fills - the whole
+    point of SourceSystemOwner and SourceSystemId is that the second is built
+    from the first - so the one it names has to be filled before it is read,
+    or it reads as blank.
+
+    A template naming its *own* attribute is not a cycle: `{PersonNumber}`
+    inside PersonNumber's template means the value that came in on the sheet,
+    which is how a key is prefixed. So an attribute never waits for itself.
+
+    A real cycle cannot be filled at all. Those attributes come back in the
+    second list, for the caller to leave empty and say so.
+    """
+    waiting = {
+        key: ({normalize(t) for t in TOKEN.findall(value)} & set(templates)) - {key}
+        for key, value in templates.items()
+    }
+    order: list[str] = []
+    while waiting:
+        ready = sorted(key for key, on in waiting.items() if not (on & waiting.keys()))
+        if not ready:
+            return order, sorted(waiting)
+        order.extend(ready)
+        for key in ready:
+            del waiting[key]
+    return order, []
+
+
 def transform(
     component: str,
     attributes: list[Attr],
@@ -292,6 +322,34 @@ def transform(
         if attr.required and key not in column and key not in templates:
             notes.append(f"Required attribute {attr.name} has no column in the sheet.")
 
+    # Settled once: it follows from the templates, not from the data.
+    filling, cycled = _template_order(templates)
+    if cycled:
+        notes.append(
+            f"{_plural(len(cycled), 'source key')} are built from each other and from "
+            f"nothing else ({', '.join(names.get(k, k) for k in cycled)}), so none of "
+            "them could be filled. Break the loop in the Source Keys editor."
+        )
+    # A token naming nothing - a misspelt attribute, or one whose column is
+    # not in this sheet - fills as blank, which is the one way a source key
+    # goes wrong without saying anything. So it says something.
+    known = {"Iterator", "MERGE", component}
+    for key in sorted(templates):
+        unknown = sorted(
+            token
+            for token in {t for t in TOKEN.findall(templates[key])}
+            if token not in known
+            and normalize(token) != normalize(component)
+            and normalize(token) not in column
+            and normalize(token) not in templates
+        )
+        if unknown:
+            named = ", ".join(f"{{{token}}}" for token in unknown)
+            notes.append(
+                f"The source key for {names.get(key, key)} names {named}, which is neither "
+                "a column in the sheet nor another source key, so it fills as blank."
+            )
+
     unreadable: dict[str, int] = {}
     blank_required: dict[str, int] = {}
     rows: list[list[str]] = []
@@ -322,13 +380,19 @@ def transform(
             if not ok:
                 unreadable[header] = unreadable.get(header, 0) + 1
             by_name[header] = text
+        # In dependency order, and written back as each one is filled: a
+        # source key that names another is reading the filled value, and so
+        # is every later reference. An attribute that has both a column and a
+        # template must not be two different values in the same row - the
+        # .dat carrying `P100023` while the id built from it says `100023`
+        # is a key that identifies nothing.
+        for key in filling:
+            by_name[key] = fill_template(templates[key], by_name, index, component)
+        for key in cycled:
+            by_name[key] = ""
         out: list[str] = []
         for attr in attributes:
-            key = normalize(attr.name)
-            if key in templates:
-                value = fill_template(templates[key], by_name, index, component)
-            else:
-                value = by_name.get(key, "")
+            value = by_name.get(normalize(attr.name), "")
             if attr.required and not value:
                 blank_required[attr.name] = blank_required.get(attr.name, 0) + 1
             out.append(value)

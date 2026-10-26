@@ -34,6 +34,14 @@ export function SourceKeysEditor({
     setValue((v) => `${v}{${token}}`);
     input.current?.focus();
   };
+  /* Picking an attribute brings up what it is already filled with, so an
+     existing source key can be read and edited rather than remembered and
+     retyped. Picking one with nothing on it clears the box, which is what
+     the placeholder then describes. */
+  const pick = (key: string) => {
+    setSelected(key);
+    setValue(keys.find((k) => k.key === key)?.value ?? '');
+  };
   const add = () => {
     const v = value.trim();
     if (!v) return toast('Enter a value first');
@@ -67,10 +75,17 @@ export function SourceKeysEditor({
             <div className="row-list picker-list">
               {keys.map((kv) => (
                 <div className="row-item" key={kv.key}>
-                  <div className="mono">
+                  {/* The filled value is the thing someone looks at to decide
+                      it is wrong, so it is also the thing they click. */}
+                  <button
+                    type="button"
+                    className="src-key-edit mono"
+                    aria-label={`Edit ${kv.key}`}
+                    onClick={() => pick(kv.key)}
+                  >
                     <b>{`{${kv.key}}`}</b>
                     <div className="dim">{kv.value}</div>
-                  </div>
+                  </button>
                   <IconButton
                     className="icon-btn-sm"
                     label={`Remove ${kv.key}`}
@@ -89,12 +104,7 @@ export function SourceKeysEditor({
           <label className="src-keys-head" htmlFor="srcKeyAttr">
             Select source key attribute
           </label>
-          <select
-            id="srcKeyAttr"
-            className="src-key-select"
-            value={selected}
-            onChange={(e) => setSelected(e.target.value)}
-          >
+          <select id="srcKeyAttr" className="src-key-select" value={selected} onChange={(e) => pick(e.target.value)}>
             {/* The METADATA line in order: the action, the entity, then its
              * attributes. METADATA sets the action each data line starts with,
              * the component's own name the entity the line names. */}

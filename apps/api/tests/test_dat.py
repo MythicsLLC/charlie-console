@@ -122,3 +122,91 @@ def test_the_entity_entry_does_not_fill_an_attribute_of_the_same_name() -> None:
     sheet = SheetData(headers=["Department", "Name"], rows=[["Sales", "HQ"]])
     keys = [{"key": "Department", "value": "DeptTree"}]
     assert transform("Department", attrs, sheet, keys).rows == [["Sales", "HQ"]]
+
+
+# ------------------------------------------------- source keys fill each other
+# A source key is a template over the row, and the row is not only the sheet:
+# the point of SourceSystemOwner and SourceSystemId is that the second is
+# built from the first. So what the source keys fill is part of what they can
+# read.
+
+KEYED = [
+    Attr("PersonNumber", "VARCHAR", True),
+    Attr("SourceSystemOwner", "VARCHAR", False),
+    Attr("SourceSystemId", "VARCHAR", False),
+]
+ONE_ROW = SheetData(headers=["Person Number"], rows=[["100023"]])
+
+
+def filled(keys: list[dict[str, str]], sheet: SheetData = ONE_ROW) -> dict[str, str]:
+    result = transform("PersonName", KEYED, sheet, keys)
+    return dict(zip(result.headers, result.rows[0], strict=True))
+
+
+def test_a_source_key_reads_what_another_source_key_filled() -> None:
+    row = filled(
+        [
+            {"key": "SourceSystemOwner", "value": "LEGACY"},
+            {"key": "SourceSystemId", "value": "{SourceSystemOwner}_{PersonNumber}"},
+        ]
+    )
+    assert row["SourceSystemId"] == "LEGACY_100023"
+
+
+def test_the_order_they_were_written_in_does_not_matter() -> None:
+    """The editor appends the one just edited, so the list's order is the
+    order somebody happened to type in."""
+    row = filled(
+        [
+            {"key": "SourceSystemId", "value": "{SourceSystemOwner}-X"},
+            {"key": "SourceSystemOwner", "value": "LEGACY"},
+        ]
+    )
+    assert row["SourceSystemOwner"] == "LEGACY" and row["SourceSystemId"] == "LEGACY-X"
+
+
+def test_an_attribute_with_a_column_and_a_template_is_one_value_everywhere() -> None:
+    """`{PersonNumber}` in PersonNumber's own template is the value that came
+    in on the sheet - that is how a key is prefixed - but every other
+    reference reads the prefixed one. A .dat carrying P100023 whose id says
+    100023 is a key that identifies nothing."""
+    row = filled(
+        [
+            {"key": "PersonNumber", "value": "P{PersonNumber}"},
+            {"key": "SourceSystemId", "value": "{PersonNumber}"},
+        ]
+    )
+    assert row["PersonNumber"] == "P100023" and row["SourceSystemId"] == "P100023"
+
+
+def test_source_keys_built_from_each_other_fill_blank_and_say_so() -> None:
+    result = transform(
+        "PersonName",
+        KEYED,
+        ONE_ROW,
+        [
+            {"key": "SourceSystemOwner", "value": "{SourceSystemId}"},
+            {"key": "SourceSystemId", "value": "{SourceSystemOwner}"},
+        ],
+    )
+    assert result.rows[0][1:] == ["", ""]
+    assert any("built from each other" in note for note in result.notes)
+
+
+def test_a_token_that_names_nothing_says_so_instead_of_filling_blank() -> None:
+    """The one way a source key goes wrong without a word: a misspelt
+    attribute resolves empty and the .dat looks finished."""
+    result = transform(
+        "PersonName", KEYED, ONE_ROW, [{"key": "SourceSystemId", "value": "{PersonNmber}_X"}]
+    )
+    assert result.rows[0][2] == "_X"
+    assert any("{PersonNmber}" in note and "fills as blank" in note for note in result.notes)
+
+
+def test_the_iterator_and_the_component_are_not_mistaken_for_attributes() -> None:
+    sheet = SheetData(headers=["Person Number"], rows=[["100023"], ["100024"]])
+    result = transform(
+        "PersonName", KEYED, sheet, [{"key": "SourceSystemId", "value": "{PersonName}{Iterator}"}]
+    )
+    assert [r[2] for r in result.rows] == ["PersonName1", "PersonName2"]
+    assert not result.notes

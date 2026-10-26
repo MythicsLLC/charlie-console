@@ -1698,6 +1698,23 @@ body.is-col-resizing {
   grid-template-columns: 220px 1fr;
   gap: 20px;
 }
+/* The filled value, as the way back into editing it: a button that keeps
+   the plain look of the row it sits in. */
+.src-key-edit {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+.src-key-edit:hover b {
+  color: var(--accent-text);
+}
 .src-keys-head {
   font-size: 11px;
   font-weight: 700;
