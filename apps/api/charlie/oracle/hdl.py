@@ -53,7 +53,17 @@ ACTION = "application/vnd.oracle.adf.action+json"
 Recorder = Callable[[str, str, int | None, str, int], None]
 
 # DataSetStatusCode values that mean Oracle has finished with the data set.
-FINISHED_CODES = {"ORA_SUCCESS", "ORA_ERROR", "ORA_WARNING", "ORA_STOPPED", "ORA_CANCELLED"}
+# ORA_IN_ERROR reads like a state and is a verdict: Oracle's own REST tutorial
+# shows it on a finished data set, meaning "Error". Leaving it out was a load
+# that polled a finished data set until the six-hour watch gave up on it.
+FINISHED_CODES = {
+    "ORA_SUCCESS",
+    "ORA_ERROR",
+    "ORA_IN_ERROR",
+    "ORA_WARNING",
+    "ORA_STOPPED",
+    "ORA_CANCELLED",
+}
 
 
 class HdlError(Exception):
@@ -95,6 +105,13 @@ class DataSetStatus:
     imported: int
     loaded: int
     errors: int
+    # The import's own errors, apart from the load's. What tells "nothing
+    # imported, so nothing can load" from "still importing".
+    import_errors: int = 0
+    # Set when the counts said it was over and the status code did not, so
+    # the Logs page says which decided it and an unrecognised code is seen
+    # rather than waited on.
+    finished_by_counts: bool = False
 
 
 @dataclass(frozen=True)
@@ -280,19 +297,32 @@ def data_set_status(client: OracleClient, record: Recorder, request_id: str) -> 
     payload = reply.json()
     payload = payload if isinstance(payload, dict) else {}
     code = str(payload.get("DataSetStatusCode") or "")
+    import_percent = _int(payload, "ImportPercentageComplete")
+    imported = _int(payload, "FileLineImportSuccessCount", "ImportSuccessCount")
+    import_errors = _int(payload, "FileLineImportErrorCount", "ImportErrorCount")
+    # A file whose every line failed to import has nothing left that could
+    # load, whatever the status code says. The codes are an allow-list on
+    # purpose - a data set wrongly called finished is one whose customer
+    # records get wiped while Oracle is still loading them - so this is the
+    # one case that does not need the list to be right, because there is
+    # provably nothing left to wait for.
+    spent = import_percent >= 100 and imported == 0 and import_errors > 0
     status = DataSetStatus(
         code=code,
-        finished=code in FINISHED_CODES,
-        import_percent=_int(payload, "ImportPercentageComplete"),
+        finished=code in FINISHED_CODES or spent,
+        import_percent=import_percent,
         load_percent=_int(payload, "LoadPercentageComplete"),
-        imported=_int(payload, "FileLineImportSuccessCount", "ImportSuccessCount"),
+        imported=imported,
         loaded=_int(payload, "ObjectSuccessCount", "LoadSuccessCount"),
-        errors=(
-            _int(payload, "ObjectLoadErrorCount", "LoadErrorCount")
-            + _int(payload, "FileLineImportErrorCount", "ImportErrorCount")
-        ),
+        errors=_int(payload, "ObjectLoadErrorCount", "LoadErrorCount") + import_errors,
+        import_errors=import_errors,
+        finished_by_counts=spent and code not in FINISHED_CODES,
     )
     summary = f"DataSetStatusCode {code or 'unknown'}"
+    if status.finished_by_counts:
+        summary += (
+            f" · not a finished code, but {import_errors} of {import_errors} lines failed to import"
+        )
     if status.finished:
         summary += f" · LoadSuccessCount {status.loaded} · errors {status.errors}"
     else:

@@ -431,11 +431,23 @@ def _report(
 
 
 def _verdict(upload: Upload) -> tuple[UploadStatus, str]:
-    """What the data set came to, from the counts the last poll recorded."""
+    """What the data set came to, from the counts the last poll recorded.
+
+    Which stage it died at matters to whoever reads it: a file Oracle would
+    not even import is a file problem - the .dat's own shape, its METADATA
+    line, a column the object does not have - and a file that imported and
+    then would not load is a data problem. Saying "Load" for both sent
+    people looking in the wrong place.
+    """
     if not upload.errors:
         return UploadStatus.succeeded, ""
     if upload.loaded:
         return UploadStatus.completed_with_errors, ""
+    if not upload.imported:
+        return UploadStatus.failed, (
+            f"Import: Oracle could not import any line of the file ({upload.errors} in error), "
+            "so nothing was loaded. The error report says what it made of each line."
+        )
     return UploadStatus.failed, f"Load: every record was in error ({upload.errors})"
 
 

@@ -312,6 +312,85 @@ def test_load_errors(
     assert (upload.loaded, upload.errors) == (loaded, errors)
 
 
+def test_a_data_set_oracle_calls_in_error_is_finished_with(
+    app_db: Session, ready: tuple[Workspace, int]
+) -> None:
+    """ORA_IN_ERROR reads like a state and is a verdict - Oracle's own REST
+    tutorial shows it on a finished data set, meaning "Error".
+
+    It was not in FINISHED_CODES, so a load whose every line failed to
+    import was polled as if it were still going: the console showed it
+    running for six hours and then said it had stopped watching.
+    """
+    fake = FakePod()
+    fake.statuses = [
+        {
+            "DataSetStatusCode": "ORA_IN_ERROR",
+            "ImportPercentageComplete": 100,
+            "FileLineImportSuccessCount": 0,
+            "FileLineImportErrorCount": ROWS,
+        }
+    ]
+    upload = started(app_db, ready)
+    to_the_end(app_db, upload, fake)
+
+    assert upload.status is UploadStatus.failed
+    assert upload.phase is UploadPhase.done
+    assert (upload.imported, upload.loaded, upload.errors) == (0, 0, ROWS)
+    # The stage it died at, because a file Oracle would not import is a
+    # different problem from one it imported and would not load.
+    assert upload.error.startswith("Import: Oracle could not import any line")
+
+
+def test_a_file_with_nothing_left_to_load_is_finished_whatever_the_code_says(
+    app_db: Session, ready: tuple[Workspace, int]
+) -> None:
+    """The codes are an allow-list on purpose, and an allow-list is only ever
+    as right as the last release. A file whose every line failed to import
+    has provably nothing left that could load, so that one case does not
+    need the list."""
+    fake = FakePod()
+    fake.statuses = [
+        {
+            "DataSetStatusCode": "ORA_SOMETHING_NOBODY_HAS_SEEN",
+            "ImportPercentageComplete": 100,
+            "FileLineImportSuccessCount": 0,
+            "FileLineImportErrorCount": ROWS,
+        }
+    ]
+    upload = started(app_db, ready)
+    to_the_end(app_db, upload, fake)
+
+    assert upload.status is UploadStatus.failed
+    # And the Logs page says the counts decided it, not the code, so an
+    # unrecognised code is seen rather than waited on.
+    said = app_db.scalars(
+        select(ApiCall).where(ApiCall.upload_id == upload.id, ApiCall.method == "GET")
+    ).all()
+    assert any("not a finished code" in call.summary for call in said)
+
+
+def test_an_unknown_code_with_lines_still_importing_is_not_called_finished(
+    app_db: Session, ready: tuple[Workspace, int]
+) -> None:
+    """The other side of it. A data set wrongly called finished is one whose
+    customer records are wiped while Oracle is still loading them, so an
+    unknown code on its own never ends the watch."""
+    fake = FakePod()
+    fake.statuses = [
+        {
+            "DataSetStatusCode": "ORA_SOMETHING_NOBODY_HAS_SEEN",
+            "ImportPercentageComplete": 50,
+            "FileLineImportSuccessCount": 1,
+            "FileLineImportErrorCount": 0,
+        }
+    ]
+    upload = started(app_db, ready)
+    push.advance(app_db, ON, upload, fake.connect, now=T0)
+    assert upload.status is UploadStatus.in_progress
+    assert upload.next_poll_at is not None
+
+
 def test_polling_every_5_s_for_a_minute_then_every_30_s(
     app_db: Session, ready: tuple[Workspace, int]
 ) -> None:
