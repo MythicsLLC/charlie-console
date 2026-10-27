@@ -35,11 +35,12 @@ HCM Data Loader (HDL).
 - **Phase 4 (Oracle integration):** done, and on. Pod credentials and the
   handshake, BI Publisher reports and reference data, the business object's
   DAT file, Upload to Cloud with live status in place on the business
-  object's screen, and Logs. `HDL_PUSH_ENABLED` follows `ENV` unless it is
-  set - on in local, test and dev, off in staging and prod - so a workspace
-  pushes to the pod it points at; a pod marked Production needs
-  `HDL_PUSH_TO_PRODUCTION` as well, which follows nothing and stays off
-  until the go-live ([runbook](docs/runbooks/first-push-to-a-pod.md)). A finished
+  object's screen, and Logs. `HDL_PUSH_ENABLED` is on wherever the console
+  runs, without a `.env` saying so, so a workspace pushes to the pod it
+  points at; `HDL_PUSH_ENABLED=false` is what turns it off. A pod marked
+  Production needs `HDL_PUSH_TO_PRODUCTION` as well, which follows nothing
+  and stays off until the go-live
+  ([runbook](docs/runbooks/first-push-to-a-pod.md)). A finished
   load brings back Oracle's own messages - readable in the console record by
   record, and kept as its error report - keeps the source workbook, the .dat
   and that report, and takes the customer's records out of the database

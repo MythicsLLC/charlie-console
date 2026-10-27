@@ -40,22 +40,20 @@ def configured(env: str, **said: Any) -> Settings:
     return Settings(**{**PRODUCTION, "env": env, **said})
 
 
-def test_pushing_follows_the_environment_when_nothing_says_otherwise() -> None:
-    """The value lives in a `.env` copied from the example once, so a default
-    of off meant every console that had ever been set up came up unable to
-    push, whatever the example said afterwards."""
-    for env in ("local", "test", "dev"):
+def test_pushing_is_on_wherever_nothing_says_otherwise() -> None:
+    """The value lives in a `.env` copied from the example once, so anything
+    but on left a console unable to do what it was set up for. The ENV it
+    runs in does not change what that was: the switch that keeps a live
+    instance safe is HDL_PUSH_TO_PRODUCTION, below."""
+    for env in ("local", "test", "dev", "staging", "prod"):
         assert configured(env).hdl_push_enabled is True, env
 
-    # Not in the two that face a customer's real instance: those are asked.
-    for env in ("staging", "prod"):
-        assert configured(env).hdl_push_enabled is False, env
 
-
-def test_saying_so_beats_the_environment_both_ways() -> None:
-    """ "Nobody said" and "somebody said false" are different things."""
-    assert configured("test", hdl_push_enabled=False).hdl_push_enabled is False
-    assert configured("prod", hdl_push_enabled=True).hdl_push_enabled is True
+def test_a_server_can_still_say_no() -> None:
+    """Off is the one thing a `.env` has to say out loud, and it freezes
+    every push on that server."""
+    for env in ("local", "test", "dev", "staging", "prod"):
+        assert configured(env, hdl_push_enabled=False).hdl_push_enabled is False, env
 
 
 def test_production_pods_are_never_pushed_to_unless_asked() -> None:

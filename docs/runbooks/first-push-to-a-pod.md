@@ -10,11 +10,12 @@ once per pod.
 
 ## 1. The server allows pushing
 
-`HDL_PUSH_ENABLED=true` in the server's `.env`. `infra/prod/.env.example`
-ships it on, but a server set up before that kept the `.env` it was given:
-check the file on the server itself, not the example. Then
-`./deploy.sh status` — `worker` must be *Up*; nothing moves without it, and
-`./deploy.sh logs worker` says on its first line whether pushing is on.
+Pushing is on unless the server's `.env` says `HDL_PUSH_ENABLED=false`, so
+there is nothing to set here — only something to check for: a `.env` carried
+over from an older server may still say false, and that is final. Look at the
+file on the server itself, not the example. Then `./deploy.sh status` —
+`worker` must be *Up*; nothing moves without it, and `./deploy.sh logs worker`
+says on its first line whether pushing is on.
 
 A pod whose environment is **Production** needs `HDL_PUSH_TO_PRODUCTION=true`
 as well. Leave that off until the go-live itself: with it off, a mistyped

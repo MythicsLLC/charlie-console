@@ -15,7 +15,7 @@ load, with live counts. Every call made to the pod is on the **Logs** page.
 
 | Gate | Default | Where |
 | --- | --- | --- |
-| `HDL_PUSH_ENABLED` | Follows `ENV` when nothing says: **on** in local, test and dev; **off** in staging and prod, which are asked. Saying it either way is final | The value lives in a `.env` copied from the example once, so a default of off meant changing the example changed nothing anybody was running. A server set up for a customer's instance is meant to push to it; the one that must not is a production one |
+| `HDL_PUSH_ENABLED` | **on** everywhere; `HDL_PUSH_ENABLED=false` is what turns it off | The value lives in a `.env` copied from the example once, so anything but on left a console unable to do what the Oracle integration is for, and changing the example afterwards changed nothing anybody was running. A server set up for a customer's instance is meant to push to it, whatever its `ENV`; what guards a live instance is `HDL_PUSH_TO_PRODUCTION` |
 | `HDL_PUSH_TO_PRODUCTION` | **false** | Pods whose environment is *Production* also need this |
 | The file | must be the business object's **newest** `.dat` and **not out of date** | 4.2 staleness |
 | The pod | must have a password and its last Test must be **Connected** | 4.1 |
