@@ -8,6 +8,11 @@ import { useRef, useState } from 'react';
 import type { Attribute, SourceKey } from '../../api/journey';
 import { plural } from '../../lib/format';
 
+/** Loosely, the way the server compares these names (services/workbook.normalize):
+ *  case, spaces, underscores and dashes don't matter. */
+const same = (a: string, b: string) =>
+  a.replace(/[\s_-]+/g, '').toLowerCase() === b.replace(/[\s_-]+/g, '').toLowerCase();
+
 export function SourceKeysEditor({
   component,
   attributes,
@@ -24,7 +29,21 @@ export function SourceKeysEditor({
   onClose: () => void;
 }) {
   const toast = useToast();
-  const [keys, setKeys] = useState<SourceKey[]>(initial);
+  /* The component's own line, there from the start and filled with the
+     component's name.
+
+     The entity in METADATA|<entity>|… is the component's name unless a source
+     key under that name says otherwise (services/transform.dat_shape), and
+     that default was silent: the editor opened with nothing on the component,
+     so the one field of the .dat that is not an attribute looked unmapped and
+     had to be typed in by hand before it could be read. Seeded here rather
+     than on the server, because a component with nothing mapped must not be
+     read as a component whose source keys are done (features/journey/status).
+     Nothing about the .dat changes either way: this is the fallback, written
+     down. */
+  const [keys, setKeys] = useState<SourceKey[]>(() =>
+    initial.some((k) => same(k.key, component)) ? initial : [...initial, { key: component, value: component }],
+  );
   const [selected, setSelected] = useState('METADATA');
   const [value, setValue] = useState('');
   const [filter, setFilter] = useState('');

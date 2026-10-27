@@ -49,6 +49,34 @@ function open() {
   return screen.getByLabelText('Select source key attribute');
 }
 
+it('starts with the component mapped to its own name, which is what the .dat uses', () => {
+  // The entity in METADATA|<entity>|… falls back to the component's name on
+  // the server whether or not anybody says so here. Said here, it can be read
+  // and changed instead of being a default nobody can see.
+  open();
+  const line = screen.getByRole('button', { name: 'Edit Worker' });
+  expect(within(line).getByText('{Worker}')).toBeInTheDocument();
+  expect(within(line).getByText('Worker')).toBeInTheDocument();
+});
+
+it('does not overwrite an entity somebody has already chosen', () => {
+  render(
+    <ToastProvider>
+      <SourceKeysEditor
+        component="Worker"
+        attributes={ATTRIBUTES}
+        initial={[{ key: 'Worker', value: 'Contingent Worker' }]}
+        saving={false}
+        onSave={vi.fn()}
+        onClose={vi.fn()}
+      />
+    </ToastProvider>,
+  );
+  const line = screen.getByRole('button', { name: 'Edit Worker' });
+  expect(within(line).getByText('Contingent Worker')).toBeInTheDocument();
+  expect(within(line).queryByText('Worker')).not.toBeInTheDocument();
+});
+
 it('offers every field of the METADATA line, the entity included', () => {
   const options = within(open())
     .getAllByRole('option')
