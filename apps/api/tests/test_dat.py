@@ -43,11 +43,11 @@ def test_one_blank_line_between_components() -> None:
     built = build([part(1, "Worker", rows=1), part(2, "PersonName", 1, rows=2)])
     assert built.text == (
         "METADATA|Worker|Id|Name\n"
-        "MERGE|1-0|Worker\n"
+        "MERGE|Worker|1-0|Worker\n"
         "\n"
         "METADATA|PersonName|Id|Name\n"
-        "MERGE|2-0|PersonName\n"
-        "MERGE|2-1|PersonName\n"
+        "MERGE|PersonName|2-0|PersonName\n"
+        "MERGE|PersonName|2-1|PersonName\n"
     )
     assert built.records == 3
     assert names(built.order) == ["Worker", "PersonName"]
@@ -55,7 +55,21 @@ def test_one_blank_line_between_components() -> None:
 
 def test_values_are_escaped_like_the_preview() -> None:
     odd = Part(1, "PersonName", None, 0, ["LastName"], [["O|Brien\\x\nJr"]])
-    assert build([odd]).text.splitlines()[1] == "MERGE|O\\|Brien\\\\x Jr"
+    assert build([odd]).text.splitlines()[1] == "MERGE|PersonName|O\\|Brien\\\\x Jr"
+
+
+def test_every_data_line_carries_the_entity() -> None:
+    """Oracle reads the block by position: METADATA|<entity>|<attrs> and
+    <action>|<entity>|<values>, "the MERGE line uses the same pattern with
+    MERGE in place of METADATA". Without the entity every data line is one
+    field short of the header it belongs to."""
+    lines = build([part(1, "Worker", rows=2)]).text.splitlines()
+    header, *data = [line for line in lines if line]
+
+    assert header.split("|")[:2] == ["METADATA", "Worker"]
+    for line in data:
+        assert line.split("|")[:2] == ["MERGE", "Worker"], line
+        assert len(line.split("|")) == len(header.split("|"))
 
 
 def test_a_component_with_no_rows_keeps_its_metadata() -> None:
@@ -113,7 +127,10 @@ def test_a_delimiter_in_either_value_is_refused() -> None:
 def test_the_block_uses_the_chosen_entity_and_action() -> None:
     chosen = DatShape(entity="ContingentWorker", action="DELETE")
     built = build([Part(1, "Worker", None, 0, ["Id"], [["1"], ["2"]], chosen)])
-    assert built.text == "METADATA|ContingentWorker|Id\nDELETE|1\nDELETE|2\n"
+    assert (
+        built.text
+        == "METADATA|ContingentWorker|Id\nDELETE|ContingentWorker|1\nDELETE|ContingentWorker|2\n"
+    )
 
 
 def test_the_entity_entry_does_not_fill_an_attribute_of_the_same_name() -> None:

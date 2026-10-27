@@ -184,7 +184,7 @@ def test_transform_and_dat(login: Callable[[str], Api], ctx: Ctx, app_db: Sessio
 
     preview = analyst.get(f"{path}/dat").json()
     assert preview["lines"][0].startswith("METADATA|PersonName|LegislationCode|NameType")
-    assert preview["lines"][1].startswith("MERGE|GB|GLOBAL|P100023|2024-01-15|Whitfield")
+    assert preview["lines"][1].startswith("MERGE|PersonName|GB|GLOBAL|P100023|2024-01-15|Whitfield")
     assert preview["totalRecords"] == 2
     dat = analyst.get(f"{path}/dat/download")
     assert dat.headers["content-disposition"].endswith("PersonName.dat")

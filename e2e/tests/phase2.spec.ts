@@ -62,7 +62,7 @@ test('an analyst uploads Customer Data and works PersonName through to Review', 
     else for (let step = 4; step < 9; step++) await page.getByRole('button', { name: /^Next: / }).click();
     const dat = page.getByLabel('PersonName.dat preview');
     await expect(dat).toContainText('METADATA|PersonName|LegislationCode');
-    await expect(dat).toContainText('MERGE|GB|GLOBAL|P100023|2024-01-15|Whitfield');
+    await expect(dat).toContainText('MERGE|PersonName|GB|GLOBAL|P100023|2024-01-15|Whitfield');
     const download = page.waitForEvent('download');
     await page.getByRole('link', { name: 'Download .dat' }).click();
     expect((await download).suggestedFilename()).toBe('PersonName.dat');

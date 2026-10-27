@@ -426,11 +426,16 @@ def escape(value: str) -> str:
 
 @dataclass(frozen=True)
 class DatShape:
-    """The two fields of an HDL block that are not attributes: the entity in
-    METADATA|<entity>|<attrs…> and the action starting each <action>|<values…>
-    line. Both are chosen in the Source Keys editor under reserved names — the
-    component's own name for the entity, METADATA for the action — and both
-    fall back to what HDL loads by default."""
+    """The two fields of an HDL block that are not attributes: the entity, and
+    the action each data line starts with. Both are chosen in the Source Keys
+    editor under reserved names — the component's own name for the entity,
+    METADATA for the action — and both fall back to what HDL loads by default.
+
+    The entity is on every line of the block, not only the first:
+
+        METADATA|<entity>|<attrs…>
+        <action>|<entity>|<values…>
+    """
 
     entity: str
     action: str
@@ -461,7 +466,14 @@ def dat_lines(
 ) -> list[str]:
     shape = shape or DatShape(component, "MERGE")
     lines = [f"METADATA|{shape.entity}|{'|'.join(headers)}"]
-    lines.extend(f"{shape.action}|" + "|".join(escape(v) for v in row) for row in rows)
+    # The entity is on every line, not only the METADATA one. Oracle's format
+    # is METADATA|<entity>|<attrs…> and <action>|<entity>|<values…> - "the
+    # MERGE line uses the same pattern with MERGE in place of METADATA" - so a
+    # data line without it is one field short of the header it belongs to, and
+    # HDL reads the file by position.
+    lines.extend(
+        f"{shape.action}|{shape.entity}|" + "|".join(escape(v) for v in row) for row in rows
+    )
     return lines
 
 
