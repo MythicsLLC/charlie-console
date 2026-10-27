@@ -111,15 +111,40 @@ class LoadMessagesOut(ApiModel):
 
 
 class ApiCallOut(ApiModel):
+    """One row of the Logs page. The answer's size and type travel with the
+    row; the answer itself is asked for a row at a time (`ApiCallBodyOut`),
+    because a thousand rows holding a quarter of a megabyte each is not a
+    page anybody wants to load."""
+
     id: int
     upload_id: int
     method: str
     path: str
     status: int | None
     summary: str
+    response_bytes: int
+    content_type: str
+    has_response: bool
     latency_ms: int
     at: datetime
     file_name: str
     pod_name: str
     business_object: str
     workspace_name: str
+
+
+class ApiCallBodyOut(ApiModel):
+    """What one call's answer was, whole as it was kept.
+
+    `cut` is an answer longer than `hdl.RESPONSE_LIMIT`: `text` is its first
+    characters and `size` is how many there were. `wiped` is an answer that
+    was kept and has since been taken out with the customer's records, which
+    is a different thing from a call that never had one.
+    """
+
+    id: int
+    text: str
+    size: int
+    content_type: str
+    cut: bool
+    wiped: bool

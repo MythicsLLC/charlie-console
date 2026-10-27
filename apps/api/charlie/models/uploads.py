@@ -95,8 +95,23 @@ class Upload(AppBase):
 
 
 class ApiCall(AppBase):
-    """One request made to a pod, for the Logs page. Method, path, status and
-    a one-line summary only: never a body, the file, or a credential."""
+    """One request made to a pod, for the Logs page: method, path, status, a
+    one-line summary, and what the pod answered.
+
+    The answer is kept whole, because the summary is a reading of it and a
+    reading is no use when the question is why Oracle said what it said. What
+    is never kept is the request: the body sent to `uploadFile` is the
+    customer's .dat in base64, and the Authorization header is the pod's
+    password.
+
+    `response` is the answer as text, cut at `hdl.RESPONSE_LIMIT`; `response_bytes`
+    is how big it was before the cut, so the console can say that it cut it.
+    An empty `response` with a `response_bytes` above zero is an answer that
+    was here and has been taken out: a finished load wipes the customer's
+    records (`charlie.services.push`), and the bodies that quoted them go the
+    same way. What is left of a finished load is its `LoadMessage` rows and
+    its error report.
+    """
 
     __tablename__ = "api_calls"
 
@@ -107,6 +122,9 @@ class ApiCall(AppBase):
     path: Mapped[str] = mapped_column(String(500))
     status: Mapped[int | None] = mapped_column(Integer)  # None: no answer
     summary: Mapped[str] = mapped_column(Text, default="")
+    response: Mapped[str] = mapped_column(Text, default="")
+    response_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    content_type: Mapped[str] = mapped_column(String(100), default="")
     latency_ms: Mapped[int] = mapped_column(Integer, default=0)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
 

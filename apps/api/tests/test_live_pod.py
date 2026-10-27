@@ -64,9 +64,19 @@ def test_the_live_pod_loads_a_chosen_file(pod: tuple[str, str, str]) -> None:
     dat = Path(os.environ["ORACLE_TEST_POD_DAT"])
     calls: list[tuple[str, str, int | None, str]] = []
 
-    def record(method: str, path: str, status: int | None, summary: str, ms: int) -> None:
+    def record(
+        method: str,
+        path: str,
+        status: int | None,
+        summary: str,
+        ms: int,
+        answer: hdl.Answer | None,
+    ) -> None:
         calls.append((method, path, status, summary))
         print(method, path, status, summary)  # shown with pytest -s
+        if answer:  # the whole of what the pod said, for a live run read by eye
+            print(f"    {answer.size} bytes of {answer.content_type or 'unknown type'}")
+            print(f"    {answer.text}")
 
     with OracleClient(url, user, password) as client:
         zipped = hdl.zip_dat(dat.name, dat.read_bytes())

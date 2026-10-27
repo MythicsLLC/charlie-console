@@ -2904,6 +2904,70 @@ body.is-col-resizing {
   white-space: normal !important;
   min-width: 260px;
 }
+
+/* What the pod answered, under the row that asked for it. The Response column
+ * carries the console's reading of the answer; this is the answer. */
+.log-summary-text {
+  display: block;
+}
+.log-body-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 5px;
+  padding: 1px 8px 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+.log-body-toggle:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+.log-body-chevron {
+  transition: transform 0.15s ease;
+}
+.log-body-toggle.is-open .log-body-chevron {
+  transform: rotate(90deg);
+}
+.log-row.is-open {
+  background: var(--surface-2);
+}
+.log-body-row td {
+  padding: 0;
+  background: var(--surface-2);
+  border-top: 0;
+}
+.log-body {
+  display: grid;
+  gap: 8px;
+  padding: 10px 14px 14px;
+}
+.log-body-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11.5px;
+}
+.log-body-head .btn {
+  margin-left: auto;
+}
+.log-body-text {
+  /* Oracle's messages for a big load run to thousands of lines: the answer is
+   * all there, and the page does not become it. */
+  max-height: 420px;
+  overflow: auto;
+  margin: 0;
+}
+.log-body-note {
+  font-size: 12px;
+  color: var(--text-secondary);
+  max-width: 70ch;
+}
 .log-count {
   margin-left: 4px;
   padding: 0 6px;

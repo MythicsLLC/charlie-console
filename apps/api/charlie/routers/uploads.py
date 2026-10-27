@@ -34,6 +34,7 @@ from charlie.models import (
 from charlie.models.base import utcnow
 from charlie.oracle import hdl
 from charlie.schemas.uploads import (
+    ApiCallBodyOut,
     ApiCallOut,
     ArchiveOut,
     ArchivePart,
@@ -306,6 +307,9 @@ def logs(
             path=call.path,
             status=call.status,
             summary=call.summary,
+            response_bytes=call.response_bytes,
+            content_type=call.content_type,
+            has_response=bool(call.response),
             latency_ms=call.latency_ms,
             at=aware(call.at) or call.at,
             file_name=upload.file_name,
@@ -315,3 +319,31 @@ def logs(
         )
         for call, upload, pod_name, bo_name, workspace_name in rows
     ]
+
+
+@router.get("/logs/{call_id}/response")
+def log_response(call_id: int, db: Db, user: StaffUser) -> ApiCallBodyOut:
+    """What the pod answered one call with, whole.
+
+    A row at a time rather than with the list: every call a push makes keeps
+    its answer, and a thousand of them in one response would be megabytes
+    nobody asked to download. Scoped exactly as the list is - the call has to
+    belong to an upload in a workspace this account can see - and a call it
+    cannot see is a 404, not a 403, so the log cannot be used to find out
+    which uploads exist.
+    """
+    row = db.execute(
+        select(ApiCall)
+        .join(Upload, ApiCall.upload_id == Upload.id)
+        .where(ApiCall.id == call_id, Upload.workspace_id.in_(_visible(user)))
+    ).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such call")
+    return ApiCallBodyOut(
+        id=row.id,
+        text=row.response,
+        size=row.response_bytes,
+        content_type=row.content_type,
+        cut=bool(row.response) and len(row.response) < row.response_bytes,
+        wiped=not row.response and row.response_bytes > 0,
+    )

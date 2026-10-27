@@ -39,7 +39,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from charlie.config import Settings
@@ -230,7 +230,14 @@ def _unreachable(db: Session, upload: Upload, why: str, now: datetime, label: st
 
 
 def _recorder(db: Session, upload: Upload, now: datetime) -> hdl.Recorder:
-    def record(method: str, path: str, status: int | None, summary: str, ms: int) -> None:
+    def record(
+        method: str,
+        path: str,
+        status: int | None,
+        summary: str,
+        ms: int,
+        answer: hdl.Answer | None,
+    ) -> None:
         db.add(
             ApiCall(
                 upload_id=upload.id,
@@ -239,6 +246,9 @@ def _recorder(db: Session, upload: Upload, now: datetime) -> hdl.Recorder:
                 path=path,
                 status=status,
                 summary=summary,
+                response=answer.text if answer else "",
+                response_bytes=answer.size if answer else 0,
+                content_type=answer.content_type if answer else "",
                 latency_ms=ms,
                 at=now,
             )
@@ -487,12 +497,31 @@ def _components(db: Session, upload: Upload) -> list[int]:
     return [int(c["id"]) for c in dat.components if int(c["id"]) in in_workspace]
 
 
+def _wipe_logged_answers(db: Session, upload: Upload) -> None:
+    """The bodies Oracle answered this load with, taken out when its records
+    are.
+
+    A load's answers quote the records it loaded - the messages name the line,
+    the key and the person - so leaving them in `api_calls` would be a second
+    copy of the customer's data outliving the wipe that was meant to take it.
+    `response_bytes` stays, so the console can say the answer was here rather
+    than show nothing and look broken.
+
+    What survives a finished load is what was always meant to: its
+    `LoadMessage` rows and its error report. Only a *finished* load comes
+    through here, so a push that failed or was cancelled keeps every answer it
+    got - which is the push someone is going to want to read.
+    """
+    db.execute(update(ApiCall).where(ApiCall.upload_id == upload.id).values(response=""))
+
+
 def _wipe(db: Session, upload: Upload, now: datetime) -> None:
     """The second of the two events that take customer records out of the
     database (`charlie.services.wipe`). The records are in the pod; the files
     are in the archive; nothing of what this workspace decided is touched."""
     components = _components(db, upload)
     wiped = wipe.records(db, upload.workspace_id, components)
+    _wipe_logged_answers(db, upload)
     kept = archive.of(db, upload.id)
     if kept is not None:
         archive.record_wipe(kept, wiped, now)
@@ -567,6 +596,13 @@ def snapshot(upload: Upload, kept: LoadArchive | None = None) -> dict[str, Any]:
         }[key]
         if state == "failed":
             detail = upload.error
+        elif state == "skipped":
+            # A step the push never got to. Its own line is a reading of
+            # counts that stayed at zero because nothing happened, and under a
+            # greyed-out step "0 loaded · 0 in error" reads as a load that ran
+            # and found nothing - or, on the last step, as an error report
+            # that exists. Neither does. The step says what is true of it.
+            detail = "Not reached"
         steps.append(
             {
                 "key": key,

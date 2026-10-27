@@ -5,12 +5,17 @@
     GET  dataLoadDataSets/{RequestId}              import and load progress
     GET  dataLoadDataSets/{RequestId}/child/messages  what Oracle made of it
 
-Each call is reported to a Recorder (method, path, status, summary, latency)
-for the Logs page. The file, the credentials and the body of a reply that
-worked are never reported. The body of a reply that *failed* is, trimmed to
-`WHY_LIMIT` and to the fields Oracle puts its reason in: it is the only place
-the pod says what was wrong, and "the pod answered 404" on its own has sent
-more than one person to read a worker log.
+Each call is reported to a Recorder - method, path, status, summary, latency,
+and what the pod answered - for the Logs page. The answer is carried whole, at
+every step and whatever the status, because the summary is this module's
+reading of it and a reading is no use when the question is why Oracle said
+what it said: "the pod answered 404" on its own has sent more than one person
+to read a worker log. `_why` below still reduces an error to one line for the
+summary; the line no longer stands in for the body behind it.
+
+What is never reported is the request. The body sent to `uploadFile` is the
+customer's .dat in base64 and the Authorization header is the pod's password,
+and neither has any business in a log.
 Oracle's answers differ between releases (`result` is a bare value on some,
 an object on others), so they are read tolerantly; anything this module does
 not recognise as finished is treated as still running, never as success.
@@ -50,7 +55,42 @@ from charlie.oracle.net import UnsafeTarget
 # Oracle ADF REST custom actions take this media type, not application/json.
 ACTION = "application/vnd.oracle.adf.action+json"
 
-Recorder = Callable[[str, str, int | None, str, int], None]
+# What one answer takes in the log. Characters, not bytes: the cut is made
+# after decoding so it can never land inside a character. A pod may answer up
+# to OracleClient.MAX_BYTES (5 MB), which is a great deal of log for the
+# hundredth poll of one data set; this keeps the whole of everything a push
+# normally sees and the head of the rare answer that is enormous.
+RESPONSE_LIMIT = 256 * 1024
+
+
+@dataclass(frozen=True)
+class Answer:
+    """What the pod said, for the log: the text, what it called it, and how
+    much of it there was before `RESPONSE_LIMIT` took any of it off."""
+
+    text: str
+    content_type: str
+    size: int
+
+    @property
+    def cut(self) -> bool:
+        return len(self.text) < self.size
+
+
+def answer_of(reply: Reply) -> Answer:
+    """`reply` as it goes into the log. Decoded with replacement, so a pod
+    answering something that is not UTF-8 is still readable rather than an
+    exception in the middle of a push."""
+    return Answer(
+        text=reply.body.decode("utf-8", "replace")[:RESPONSE_LIMIT],
+        content_type=reply.headers.get("content-type", "")[:100],
+        size=len(reply.body),
+    )
+
+
+# method, path, status, summary, latency, and the answer - None when there
+# was no answer at all (nothing connected, nothing arrived in time).
+Recorder = Callable[[str, str, int | None, str, int, "Answer | None"], None]
 
 # DataSetStatusCode values that mean Oracle has finished with the data set.
 # ORA_IN_ERROR reads like a state and is a verdict: Oracle's own REST tutorial
@@ -215,21 +255,21 @@ def _call(record: Recorder, method: str, path: str, send: Callable[[], Reply]) -
     try:
         reply = send()
     except UnsafeTarget as err:
-        record(method, path, None, str(err), 0)
+        record(method, path, None, str(err), 0, None)
         raise HdlError(str(err), retryable=False) from err
     except OracleError as err:
-        record(method, path, None, str(err), 0)
+        record(method, path, None, str(err), 0, None)
         raise HdlError(str(err), retryable=False) from err
     except httpx.TimeoutException as err:
-        record(method, path, None, "No answer in time", 0)
+        record(method, path, None, "No answer in time", 0, None)
         raise HdlError("The pod did not answer in time", retryable=True) from err
     except httpx.TransportError as err:
-        record(method, path, None, "Could not connect", 0)
+        record(method, path, None, "Could not connect", 0, None)
         raise HdlError("Could not connect to the pod", retryable=True) from err
     if reply.status >= 400:
         why = _why(reply)
         said = f"{reply.status} from the pod" + (f": {why}" if why else "")
-        record(method, path, reply.status, said, reply.elapsed_ms)
+        record(method, path, reply.status, said, reply.elapsed_ms, answer_of(reply))
         retryable = reply.status == 429 or reply.status >= 500
         raise HdlError(
             f"The pod answered {reply.status}" + (f" — {why}" if why else ""), retryable=retryable
@@ -252,7 +292,9 @@ def upload_file(client: OracleClient, record: Recorder, zip_name: str, zipped: b
     body = {"content": base64.b64encode(zipped).decode(), "fileName": zip_name}
     reply = _call(record, "POST", path, lambda: client.post_action(path, body, ACTION))
     content_id = _result(reply, "ContentId")
-    record("POST", path, reply.status, f"ContentId {content_id}", reply.elapsed_ms)
+    record(
+        "POST", path, reply.status, f"ContentId {content_id}", reply.elapsed_ms, answer_of(reply)
+    )
     return content_id
 
 
@@ -262,7 +304,12 @@ def create_data_set(client: OracleClient, record: Recorder, content_id: str) -> 
     reply = _call(record, "POST", path, lambda: client.post_action(path, body, ACTION))
     request_id = _result(reply, "RequestId")
     record(
-        "POST", path, reply.status, f"RequestId {request_id} · IMPORT_AND_LOAD", reply.elapsed_ms
+        "POST",
+        path,
+        reply.status,
+        f"RequestId {request_id} · IMPORT_AND_LOAD",
+        reply.elapsed_ms,
+        answer_of(reply),
     )
     return request_id
 
@@ -327,7 +374,7 @@ def data_set_status(client: OracleClient, record: Recorder, request_id: str) -> 
         summary += f" · LoadSuccessCount {status.loaded} · errors {status.errors}"
     else:
         summary += f" · import {status.import_percent}% · load {status.load_percent}%"
-    record("GET", path, reply.status, summary, reply.elapsed_ms)
+    record("GET", path, reply.status, summary, reply.elapsed_ms, answer_of(reply))
     return status
 
 
@@ -392,6 +439,7 @@ def data_set_messages(
             reply.status,
             f"{len(rows)} message(s){' · more to come' if more else ''}",
             reply.elapsed_ms,
+            answer_of(reply),
         )
         if not more:
             break

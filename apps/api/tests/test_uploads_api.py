@@ -14,7 +14,7 @@ from charlie.services import push, secrets
 from charlie.services.secrets import DEV_KEYRING, Keyring
 from tests.conftest import Api
 from tests.test_dat_api import Space, space, validated  # noqa: F401 (fixtures)
-from tests.test_push_engine import LOADED, PASSWORD, FakePod
+from tests.test_push_engine import LOADED, PASSWORD, REFUSAL, FakePod
 
 ON = Settings(
     env="test", auth_mode="dev", cookie_secure=False, user_cache_seconds=0, hdl_push_enabled=True
@@ -157,6 +157,52 @@ def test_logs_list_every_call_newest_first_without_secrets(
     assert len(one) == 5
     text = str(logs)
     assert PASSWORD not in text and "METADATA" not in text
+
+
+def test_the_answer_to_one_call_is_read_a_row_at_a_time(
+    ready: dict[str, Any], app_db: Session, login: Callable[[str], Api]
+) -> None:
+    """The list says there is an answer and how big it is; the answer itself
+    is its own request, because a thousand rows carrying a quarter of a
+    megabyte each is not a page anybody wants to load."""
+    analyst: Api = ready["analyst"]
+    upload = analyst.send("POST", "/api/uploads", ready["body"]).json()
+    fake = FakePod()
+    fake.fail["status"] = [404]  # fails there, so nothing is wiped
+    run_to_the_end(app_db, upload["id"], fake)
+
+    logs = analyst.get("/api/logs").json()
+    assert [c["status"] for c in logs] == [404, 200, 200]
+    assert all(c["hasResponse"] and c["responseBytes"] > 0 for c in logs)
+    assert all("response" not in c for c in logs)  # the body is not in the list
+    assert "METADATA" not in str(logs) and PASSWORD not in str(logs)
+
+    refused = logs[0]
+    body = analyst.get(f"/api/logs/{refused['id']}/response").json()
+    assert REFUSAL in body["text"]  # what the pod actually said, not a reading of it
+    assert body["size"] == refused["responseBytes"]
+    assert body["contentType"].startswith("application/json")
+    assert not body["cut"] and not body["wiped"]
+
+    # The step that worked keeps its answer too: every step, every status.
+    first = analyst.get(f"/api/logs/{logs[-1]['id']}/response").json()
+    assert "UCMFA" in first["text"]
+
+
+def test_an_answer_belonging_to_someone_elses_upload_is_not_there(
+    ready: dict[str, Any], app_db: Session, login: Callable[[str], Api]
+) -> None:
+    analyst: Api = ready["analyst"]
+    upload = analyst.send("POST", "/api/uploads", ready["body"]).json()
+    fake = FakePod()
+    fake.fail["status"] = [404]
+    run_to_the_end(app_db, upload["id"], fake)
+    call_id = analyst.get("/api/logs").json()[0]["id"]
+
+    # 404, not 403: the log cannot be used to find out which uploads exist.
+    assert login("john.doe").get(f"/api/logs/{call_id}/response").status_code == 404
+    assert login("acme.customer").get(f"/api/logs/{call_id}/response").status_code == 403
+    assert login("admin").get(f"/api/logs/{call_id}/response").status_code == 200
 
 
 def test_the_gate_can_be_asked_without_starting_anything(

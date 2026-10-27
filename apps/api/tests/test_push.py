@@ -86,9 +86,19 @@ class Calls:
 
     def __init__(self) -> None:
         self.rows: list[tuple[str, str, int | None, str]] = []
+        self.answers: list[hdl.Answer | None] = []
 
-    def __call__(self, method: str, path: str, status: int | None, summary: str, ms: int) -> None:
+    def __call__(
+        self,
+        method: str,
+        path: str,
+        status: int | None,
+        summary: str,
+        ms: int,
+        answer: hdl.Answer | None,
+    ) -> None:
         self.rows.append((method, path, status, summary))
+        self.answers.append(answer)
 
 
 def pod(handler: Any) -> tuple[OracleClient, list[httpx.Request]]:
@@ -124,6 +134,63 @@ def test_upload_file_returns_the_content_id(result: Any) -> None:
         ("POST", f"{HDL_DATASETS}/action/uploadFile", 200, "ContentId UCMFA00012345")
     ]
     assert "PK-zip" not in json.dumps(calls.rows)
+
+
+def test_the_answer_is_kept_whole_beside_the_call() -> None:
+    """The summary is this module's reading of the answer. The answer is what
+    somebody asking why Oracle said that has to be able to read."""
+    payload = {"result": {"ContentId": "UCMFA00012345", "Note": "two of three lines"}}
+    client, _ = pod(lambda r: httpx.Response(200, json=payload))
+    calls = Calls()
+    hdl.upload_file(client, calls, "Worker.zip", b"PK-zip")
+
+    answer = calls.answers[0]
+    assert answer is not None
+    assert json.loads(answer.text) == payload  # whole, not a reading of it
+    assert answer.content_type.startswith("application/json")
+    assert answer.size == len(answer.text) and not answer.cut
+    # The request is never kept: that body is the customer's .dat in base64.
+    assert "PK-zip" not in answer.text
+
+
+def test_an_answer_that_failed_is_kept_the_same_way() -> None:
+    """The one Logs was least use for: a 404 whose summary is "404 from the
+    pod" and whose body says which resource the pod could not find."""
+    body = {"detail": "No such data set", "o:errorCode": "HRC-1234"}
+    client, _ = pod(lambda r: httpx.Response(404, json=body))
+    calls = Calls()
+    with pytest.raises(hdl.HdlError):
+        hdl.data_set_status(client, calls, "5141932")
+
+    assert calls.rows[0][2] == 404
+    answer = calls.answers[0]
+    assert answer is not None and json.loads(answer.text) == body
+
+
+def test_an_answer_longer_than_the_limit_keeps_its_head_and_says_so() -> None:
+    long = "x" * (hdl.RESPONSE_LIMIT + 500)
+    client, _ = pod(lambda r: httpx.Response(200, json={"result": {"ContentId": "A", "x": long}}))
+    calls = Calls()
+    hdl.upload_file(client, calls, "Worker.zip", b"z")
+
+    answer = calls.answers[0]
+    assert answer is not None
+    assert len(answer.text) == hdl.RESPONSE_LIMIT
+    assert answer.size > hdl.RESPONSE_LIMIT and answer.cut
+
+
+def test_nothing_came_back_at_all_is_not_an_empty_answer() -> None:
+    """A pod that never answered has no body, which is a different thing from
+    a body that was empty: the log must not show one as the other."""
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no route", request=request)
+
+    client, _ = pod(refuse)
+    calls = Calls()
+    with pytest.raises(hdl.HdlError):
+        hdl.data_set_status(client, calls, "1")
+    assert calls.answers == [None]
 
 
 @pytest.mark.parametrize("result", [300100200300, {"RequestId": "300100200300"}])

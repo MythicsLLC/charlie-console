@@ -98,6 +98,11 @@ export interface ApiCall {
   path: string;
   status: number | null;
   summary: string;
+  /** How big the pod's answer was. The answer itself is asked for a row at a
+   *  time (`useLogResponse`): a thousand rows of it is not a page. */
+  responseBytes: number;
+  contentType: string;
+  hasResponse: boolean;
   latencyMs: number;
   at: string;
   fileName: string;
@@ -125,6 +130,7 @@ export const uploadKeys = {
   messages: (id: number, errorsOnly: boolean, offset: number) => ['upload-messages', id, errorsOnly, offset] as const,
   gate: (ws: number, bo: number) => ['upload-gate', ws, bo] as const,
   logs: (errorsOnly: boolean, uploadId: number | null) => ['logs', errorsOnly, uploadId] as const,
+  logResponse: (callId: number) => ['log-response', callId] as const,
 };
 
 export const useUploads = (ws: number, bo: number) =>
@@ -203,4 +209,25 @@ export const useLogs = (errorsOnly: boolean, uploadId: number | null) =>
       const query = params.toString();
       return api<ApiCall[]>(`/api/logs${query ? `?${query}` : ''}`);
     },
+  });
+
+export interface ApiCallBody {
+  id: number;
+  text: string;
+  size: number;
+  contentType: string;
+  /** Longer than the server keeps: `text` is its first characters. */
+  cut: boolean;
+  /** It was kept, and went when the load's records did. */
+  wiped: boolean;
+}
+
+/** What one call's answer was, asked for when a row is opened and then held:
+ *  a call that has finished never answers differently. */
+export const useLogResponse = (callId: number | null) =>
+  useQuery({
+    queryKey: uploadKeys.logResponse(callId ?? 0),
+    queryFn: () => api<ApiCallBody>(`/api/logs/${callId}/response`),
+    enabled: callId !== null,
+    staleTime: Infinity,
   });

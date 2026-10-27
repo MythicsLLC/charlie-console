@@ -812,6 +812,80 @@ def test_a_push_that_never_reached_oracle_wipes_nothing(
     assert kept is not None and kept.wiped_at is None
 
 
+def answers(app_db: Session, upload: Upload) -> list[tuple[str, int | None, str, int]]:
+    rows = app_db.scalars(
+        select(ApiCall).where(ApiCall.upload_id == upload.id).order_by(ApiCall.id)
+    ).all()
+    return [(r.path, r.status, r.response, r.response_bytes) for r in rows]
+
+
+def test_every_call_a_push_makes_keeps_what_the_pod_answered(
+    app_db: Session,
+    ready: tuple[Workspace, int],
+    space: Space,  # noqa: F811 (the fixture)
+) -> None:
+    """Every step, every status. A push that failed is the one somebody reads,
+    so the step that failed keeps its answer like the ones that worked."""
+    fake = FakePod()
+    fake.fail["status"] = [404]
+    upload = started(app_db, ready)
+    to_the_end(app_db, upload, fake)
+    app_db.expire_all()
+
+    assert upload.status is UploadStatus.failed
+    kept = answers(app_db, upload)
+    assert [status for _, status, _, _ in kept] == [200, 200, 404]  # upload, submit, poll
+    for path, status, body, size in kept:
+        assert body, f"{path} ({status}) kept no answer"
+        assert size == len(body)
+    assert "5141932" not in kept[0][2]  # each call keeps its own answer, not another's
+
+
+def test_a_finished_load_takes_the_answers_out_with_the_records(
+    app_db: Session,
+    ready: tuple[Workspace, int],
+    space: Space,  # noqa: F811 (the fixture)
+) -> None:
+    """A load's answers quote the records it loaded, so they go when those do.
+    The size stays, so the console can say the answer was here rather than
+    show nothing and look broken; the messages and the report are what is
+    left of the load."""
+    fake = FakePod()
+    fake.statuses = [LOADED]
+    fake.messages = MESSAGES
+    upload = started(app_db, ready)
+    to_the_end(app_db, upload, fake)
+    app_db.expire_all()
+
+    assert upload.status in (UploadStatus.succeeded, UploadStatus.completed_with_errors)
+    kept = answers(app_db, upload)
+    assert kept, "the push made calls"
+    assert all(body == "" for _, _, body, _ in kept)
+    assert all(size > 0 for _, _, _, size in kept)  # there was an answer, and it was taken out
+    assert app_db.scalar(select(func.count()).select_from(LoadMessage)) > 0
+
+
+def test_a_step_the_push_never_reached_does_not_report_counts(
+    app_db: Session,
+    ready: tuple[Workspace, int],
+    space: Space,  # noqa: F811 (the fixture)
+) -> None:
+    """A push that failed at Import never loaded and never asked for a report.
+    Under a greyed-out step, "0 loaded · 0 in error" reads as a load that ran
+    and found nothing, and an empty Error report reads as one that exists."""
+    fake = FakePod()
+    fake.fail["status"] = [404]
+    upload = started(app_db, ready)
+    to_the_end(app_db, upload, fake)
+    app_db.expire_all()
+
+    steps = {step["key"]: step for step in push.snapshot(upload)["steps"]}
+    assert steps["import"]["state"] == "failed"
+    assert "404" in steps["import"]["detail"]
+    assert (steps["load"]["state"], steps["load"]["detail"]) == ("skipped", "Not reached")
+    assert (steps["report"]["state"], steps["report"]["detail"]) == ("skipped", "Not reached")
+
+
 def test_a_pod_that_will_not_say_what_went_wrong_still_finishes_the_load(
     app_db: Session,
     ready: tuple[Workspace, int],
