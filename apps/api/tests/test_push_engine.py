@@ -827,18 +827,63 @@ def test_every_call_a_push_makes_keeps_what_the_pod_answered(
     """Every step, every status. A push that failed is the one somebody reads,
     so the step that failed keeps its answer like the ones that worked."""
     fake = FakePod()
-    fake.fail["status"] = [404]
+    fake.fail["status"] = [401]  # a refusal, not a 404: that one is waited out
     upload = started(app_db, ready)
     to_the_end(app_db, upload, fake)
     app_db.expire_all()
 
     assert upload.status is UploadStatus.failed
     kept = answers(app_db, upload)
-    assert [status for _, status, _, _ in kept] == [200, 200, 404]  # upload, submit, poll
+    assert [status for _, status, _, _ in kept] == [200, 200, 401]  # upload, submit, poll
     for path, status, body, size in kept:
         assert body, f"{path} ({status}) kept no answer"
         assert size == len(body)
     assert "5141932" not in kept[0][2]  # each call keeps its own answer, not another's
+
+
+def test_a_data_set_oracle_has_not_made_readable_yet_is_waited_for(
+    app_db: Session,
+    ready: tuple[Workspace, int],
+    space: Space,  # noqa: F811 (the fixture)
+) -> None:
+    """The first poll goes out five seconds after the submission Oracle
+    accepted. A pod that has not caught up answers 404, and that is a wait:
+    failing there says a load failed while the pod is still loading it."""
+    fake = FakePod()
+    fake.fail["status"] = [404, 404, 404]
+    fake.statuses = [LOADED]
+    upload = started(app_db, ready)
+    to_the_end(app_db, upload, fake)
+    app_db.expire_all()
+
+    assert upload.status in (UploadStatus.succeeded, UploadStatus.completed_with_errors)
+    assert fake.polls >= 1  # it went back for the data set rather than giving up
+
+
+def test_a_404_that_outlasts_the_wait_says_what_it_probably_is(
+    app_db: Session,
+    ready: tuple[Workspace, int],
+    space: Space,  # noqa: F811 (the fixture)
+) -> None:
+    """A 404 that is really a refusal has to be said out loud, and "the pod
+    answered 404" is what sent somebody to read a worker log. The records
+    stay: Oracle may have the file, so nothing is wiped."""
+    workspace, _ = ready
+    person = app_db.get(CatalogComponent, space.person)
+    assert person is not None
+
+    fake = FakePod()
+    fake.fail["status"] = [404] * 40
+    upload = started(app_db, ready)
+    to_the_end(app_db, upload, fake)
+    app_db.expire_all()
+
+    assert upload.status is UploadStatus.failed
+    assert "Use REST Service - Data Load Data Sets" in upload.error
+    assert "it may be loading" in upload.error
+    assert str(upload.request_id) in upload.error
+    # Oracle was given the file, so the workspace keeps its records.
+    assert staging.count(app_db, workspace.id, person) == ROWS
 
 
 def test_a_finished_load_takes_the_answers_out_with_the_records(
@@ -874,14 +919,14 @@ def test_a_step_the_push_never_reached_does_not_report_counts(
     Under a greyed-out step, "0 loaded · 0 in error" reads as a load that ran
     and found nothing, and an empty Error report reads as one that exists."""
     fake = FakePod()
-    fake.fail["status"] = [404]
+    fake.fail["status"] = [401]  # a refusal, not a 404: that one is waited out
     upload = started(app_db, ready)
     to_the_end(app_db, upload, fake)
     app_db.expire_all()
 
     steps = {step["key"]: step for step in push.snapshot(upload)["steps"]}
     assert steps["import"]["state"] == "failed"
-    assert "404" in steps["import"]["detail"]
+    assert "401" in steps["import"]["detail"]
     assert (steps["load"]["state"], steps["load"]["detail"]) == ("skipped", "Not reached")
     assert (steps["report"]["state"], steps["report"]["detail"]) == ("skipped", "Not reached")
 

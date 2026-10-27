@@ -107,9 +107,19 @@ FINISHED_CODES = {
 
 
 class HdlError(Exception):
-    def __init__(self, message: str, *, retryable: bool) -> None:
+    """Something the pod said or did that stops the step.
+
+    `status` is what the pod answered, or None when nothing arrived at all.
+    `retryable` is whether trying the same call again could work - a timeout,
+    a 429, a 5xx. A caller that knows more about its own step than this module
+    does can read `status` and decide for itself: `charlie.services.push`
+    waits out a 404 on a data set Oracle has only just been given.
+    """
+
+    def __init__(self, message: str, *, retryable: bool, status: int | None = None) -> None:
         super().__init__(message)
         self.retryable = retryable
+        self.status = status
 
 
 # The message fields the error report is built from, in Oracle's own names.
@@ -272,7 +282,9 @@ def _call(record: Recorder, method: str, path: str, send: Callable[[], Reply]) -
         record(method, path, reply.status, said, reply.elapsed_ms, answer_of(reply))
         retryable = reply.status == 429 or reply.status >= 500
         raise HdlError(
-            f"The pod answered {reply.status}" + (f" — {why}" if why else ""), retryable=retryable
+            f"The pod answered {reply.status}" + (f" — {why}" if why else ""),
+            retryable=retryable,
+            status=reply.status,
         )
     return reply
 

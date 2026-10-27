@@ -80,6 +80,28 @@ FAST_POLL = timedelta(seconds=5)
 SLOW_POLL = timedelta(seconds=30)
 FAST_FOR = timedelta(seconds=60)
 WATCH_FOR = timedelta(hours=6)
+# How long a data set may go on not being there after Oracle accepted it.
+#
+# `createFileDataSet` answers with a RequestId, and the first poll goes out
+# five seconds later. A pod that has not yet made that data set readable
+# answers 404 - empty, the way ADF REST answers for a row it cannot find -
+# and a 404 is not retryable in general, so the push died at its first poll
+# with "the pod answered 404" while Oracle may well have been loading the
+# file. Oracle documents no delay here and no wait to observe, so this is a
+# tolerance rather than a documented figure: long enough for a busy pod to
+# catch up, short enough that a 404 which is really a refusal is said out
+# loud while somebody is still watching.
+UNSEEN_FOR = timedelta(minutes=2)
+# What a 404 means once it has outlasted that. Oracle answers one for a data
+# set that is not there and, by every account, for one this account may not
+# read; the privilege is the likelier of the two when the submission itself
+# was accepted a moment earlier.
+NOT_OURS = (
+    "Oracle took the submission and then would not return the data set. The service "
+    "account usually needs the 'Use REST Service - Data Load Data Sets' role hierarchy "
+    "to read a data set back, as well as the privilege that let it submit one. Check "
+    "the data set in the pod before pushing again: it may be loading."
+)
 
 LABELS = {
     UploadPhase.ucm: "Upload to UCM",
@@ -377,6 +399,22 @@ def _poll(upload: Upload, client: OracleClient, record: hdl.Recorder, now: datet
     except hdl.HdlError as err:
         if err.retryable:  # a blip: keep watching
             upload.next_poll_at = next_poll
+            return
+        if err.status == 404:
+            # Not "no such data set" until Oracle has had a moment to make it
+            # one. Until then this is the file being accepted and not yet
+            # readable, which is a wait, not a failure - and failing here
+            # tells somebody a load failed while the pod is still loading it.
+            if watched <= UNSEEN_FOR:
+                upload.next_poll_at = next_poll
+                return
+            waited = int(watched.total_seconds())
+            _fail(
+                upload,
+                f"{LABELS[upload.phase]}: the pod answered 404 for RequestId "
+                f"{upload.request_id} for {waited} s. {NOT_OURS}",
+                now,
+            )
             return
         _fail(upload, f"{LABELS[upload.phase]}: {err}", now)
         return

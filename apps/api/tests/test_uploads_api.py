@@ -168,11 +168,11 @@ def test_the_answer_to_one_call_is_read_a_row_at_a_time(
     analyst: Api = ready["analyst"]
     upload = analyst.send("POST", "/api/uploads", ready["body"]).json()
     fake = FakePod()
-    fake.fail["status"] = [404]  # fails there, so nothing is wiped
+    fake.fail["status"] = [401]  # refused, so it fails there and nothing is wiped
     run_to_the_end(app_db, upload["id"], fake)
 
     logs = analyst.get("/api/logs").json()
-    assert [c["status"] for c in logs] == [404, 200, 200]
+    assert [c["status"] for c in logs] == [401, 200, 200]
     assert all(c["hasResponse"] and c["responseBytes"] > 0 for c in logs)
     assert all("response" not in c for c in logs)  # the body is not in the list
     assert "METADATA" not in str(logs) and PASSWORD not in str(logs)
@@ -195,7 +195,7 @@ def test_an_answer_belonging_to_someone_elses_upload_is_not_there(
     analyst: Api = ready["analyst"]
     upload = analyst.send("POST", "/api/uploads", ready["body"]).json()
     fake = FakePod()
-    fake.fail["status"] = [404]
+    fake.fail["status"] = [401]
     run_to_the_end(app_db, upload["id"], fake)
     call_id = analyst.get("/api/logs").json()[0]["id"]
 
