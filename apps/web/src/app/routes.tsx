@@ -6,6 +6,7 @@ import type { ComponentType } from 'react';
 import { Navigate, Outlet, useParams, type RouteObject } from 'react-router';
 
 import { useMe, useSignedIn } from '../api/auth';
+import { BootSplash } from '../lib/BootSplash';
 import { AiPage } from '../pages/AiPage';
 import { AuditPage } from '../pages/AuditPage';
 import { DashboardPage } from '../pages/DashboardPage';
@@ -54,7 +55,7 @@ const DETAIL_ROUTES: Record<string, string> = {
 
 function RequireSession() {
   const me = useMe();
-  if (me.isPending) return <div className="loading">Loading console…</div>;
+  if (me.isPending) return <BootSplash />;
   if (me.error) {
     return (
       <EmptyNote>

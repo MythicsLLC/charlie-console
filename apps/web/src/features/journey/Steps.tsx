@@ -2,7 +2,18 @@
  * status and footer come from Journey.tsx. Content that isn't a table sits
  * in .panel-pad so it lines up with the panel edge. */
 
-import { Button, Checkbox, EmptyNote, Modal, PanelHeader, StatePill, Switch, TableWrap, Tag } from '@charlie/ui';
+import {
+  Button,
+  Checkbox,
+  EmptyNote,
+  Loading,
+  Modal,
+  PanelHeader,
+  StatePill,
+  Switch,
+  TableWrap,
+  Tag,
+} from '@charlie/ui';
 import { useRef, useState } from 'react';
 
 import type { Me } from '../../api/auth';
@@ -134,7 +145,7 @@ function AttributesTable({
   const [page, setPage] = useState(1);
   const [inspect, setInspect] = useState<Attribute | null>(null);
 
-  if (!attrs.data) return <div className="loading">Loading attributes…</div>;
+  if (!attrs.data) return <Loading>Loading attributes…</Loading>;
   const all = attrs.data;
   const pages = Math.max(1, Math.ceil(all.length / pageSize));
   const current = Math.min(page, pages);
@@ -621,7 +632,7 @@ function AddRules({
     >
       <p className="pick-intro">Approved library rules that fit {component.name} and aren&apos;t attached yet.</p>
       {available.isPending ? (
-        <div className="loading">Loading…</div>
+        <Loading />
       ) : list.length ? (
         <div className="row-list picker-list">
           {list.map((rule) => (

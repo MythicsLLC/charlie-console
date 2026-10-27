@@ -2,7 +2,7 @@
  * with Clerk it is Clerk's sign-in form; in local development it offers the
  * seeded demo accounts instead. */
 
-import { Button, Panel } from '@charlie/ui';
+import { Button, Loading, Panel } from '@charlie/ui';
 import { ClerkFailed, ClerkLoading, SignIn, useAuth } from '@clerk/react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
@@ -94,7 +94,7 @@ function ClerkSignIn() {
   if (!isLoaded)
     return (
       <ClerkLoading>
-        <div className="loading">Loading…</div>
+        <Loading />
       </ClerkLoading>
     );
   if (!isSignedIn) return <SignIn routing="hash" appearance={FIT_PANEL} />;
@@ -112,7 +112,7 @@ function ClerkSignIn() {
       </>
     );
   }
-  return <div className="loading">Signing in…</div>;
+  return <Loading>Signing in…</Loading>;
 }
 
 export function LoginPage() {
@@ -133,7 +133,7 @@ export function LoginPage() {
               {error}
             </p>
           )}
-          {config.isPending && <div className="loading">Loading…</div>}
+          {config.isPending && <Loading />}
           {config.error && (
             <p className="signin-error" role="alert">
               Could not reach the API. {config.error.message}

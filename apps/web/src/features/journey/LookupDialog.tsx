@@ -4,7 +4,7 @@
  * they are searched and paged on the server: one lookup in a real instance
  * holds 40 629 values and the list cannot be sent, let alone rendered. */
 
-import { Button, EmptyNote, Modal, TableWrap } from '@charlie/ui';
+import { Button, EmptyNote, Loading, Modal, TableWrap } from '@charlie/ui';
 import { useEffect, useState } from 'react';
 
 import { LOOKUP_PAGE_SIZE, useLookupValues, type Attribute } from '../../api/journey';
@@ -112,7 +112,7 @@ export function LookupDialog({
         </div>
       )}
 
-      {found.isLoading && <div className="loading">Loading values…</div>}
+      {found.isLoading && <Loading>Loading values…</Loading>}
 
       {neverLoaded ? (
         <EmptyNote>

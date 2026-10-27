@@ -1,0 +1,280 @@
+/* Waiting: the boot splash, a page's skeleton, and the inline arc.
+ *
+ * None of this is in the mockup - it held its data in the browser and never
+ * waited for anything - so none of it is held to the mockup by
+ * apps/web/src/app/mockupParity.test.ts. The mockup's own `.loading` rule is
+ * untouched and still the base for the inline arc below; everything here is
+ * built from the same tokens as the rest of the port.
+ *
+ * All of it moves, so all of it has to survive `prefers-reduced-motion`:
+ * base.css cuts every duration to 0.001ms, which does not stop an animation
+ * so much as freeze it on its first frame. Every animation here therefore
+ * starts on a frame worth looking at, and the block at the end of the file
+ * fixes the two that would otherwise freeze into something that reads as
+ * broken rather than as waiting.
+ */
+
+.splash {
+  /* The two stops the Mythics mark itself is drawn with
+   * (apps/web/public/favicon.svg). §B2 allows a gradient's end colours as
+   * fixed values; nothing else here is a raw colour. */
+  --splash-brand-a: #0eb164;
+  --splash-brand-b: #15806b;
+  position: relative;
+  min-height: 100%;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  overflow: hidden;
+  background: var(--bg);
+  /* So the two blobs below, which sit behind everything, stay behind
+   * everything in this screen rather than behind the page. */
+  isolation: isolate;
+}
+
+/* Two slow blobs, brand green and the accent, far enough out of focus to be
+ * depth rather than decoration. */
+.splash::before,
+.splash::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  width: 46vmax;
+  height: 46vmax;
+  border-radius: 50%;
+  opacity: 0.28;
+  filter: blur(80px);
+  animation: splash-drift 19s ease-in-out infinite alternate;
+}
+.splash::before {
+  top: -15vmax;
+  left: -11vmax;
+  background: radial-gradient(circle, var(--splash-brand-a), transparent 70%);
+}
+.splash::after {
+  right: -13vmax;
+  bottom: -16vmax;
+  background: radial-gradient(circle, var(--accent), transparent 70%);
+  animation-duration: 23s;
+  animation-delay: -11s;
+}
+
+.splash-stage {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  text-align: center;
+  /* Held back a moment: a console that answers at once should show nothing
+   * at all rather than a flash of this. */
+  animation: splash-in 0.45s 0.12s both ease-out;
+}
+
+.splash-mark {
+  position: relative;
+  width: 108px;
+  height: 108px;
+  display: grid;
+  place-items: center;
+}
+/* The ring the arc runs on, so the gap in the arc still reads as a circle. */
+.splash-track {
+  position: absolute;
+  inset: 0;
+  border: 3px solid var(--border);
+  border-radius: 50%;
+}
+.splash-arc {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(
+    from 0deg,
+    transparent 0deg 186deg,
+    var(--splash-brand-b) 290deg,
+    var(--splash-brand-a) 354deg,
+    transparent 360deg
+  );
+  /* A conic gradient fills its box; this keeps the 3px at the edge of it. */
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), black calc(100% - 3px));
+  animation: splash-spin 1.5s linear infinite;
+}
+.splash-plate {
+  position: absolute;
+  inset: 11px;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  border-radius: 50%;
+  box-shadow: var(--shadow-md);
+}
+.splash-glyph {
+  width: 44px;
+  height: 44px;
+  animation: splash-breathe 3.4s ease-in-out infinite;
+}
+
+/* The name, not the wordmark: the wordmark carries the mark inside it, and
+ * the badge above has already said that. This says what the thing is. */
+.splash-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+.splash-line {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.splash-bar {
+  width: 188px;
+  height: 3px;
+  overflow: hidden;
+  background: var(--surface-2);
+  border-radius: 999px;
+}
+.splash-bar i {
+  display: block;
+  width: 42%;
+  height: 100%;
+  background: linear-gradient(90deg, var(--splash-brand-a), var(--splash-brand-b));
+  border-radius: inherit;
+  animation: splash-slide 1.6s ease-in-out infinite;
+}
+
+/* ---------------------------------------------------------------- skeleton */
+/* What a page shows while its own data arrives: the shape it is about to be,
+ * so the layout does not jump when the rows land. */
+.sk {
+  display: grid;
+  gap: 14px;
+}
+.sk-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.sk-rows {
+  display: grid;
+  gap: 10px;
+}
+.sk-block {
+  position: relative;
+  overflow: hidden;
+  height: 38px;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+}
+/* The highlight is --surface, which is lighter than --surface-2 in light and
+ * darker in dark: a sweep either way. */
+.sk-block::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, var(--surface), transparent);
+  opacity: 0.75;
+  transform: translateX(-100%);
+  animation: splash-sweep 1.7s ease-in-out infinite;
+}
+.sk-title {
+  width: 210px;
+  height: 26px;
+}
+.sk-pill {
+  width: 96px;
+  height: 26px;
+  border-radius: 999px;
+}
+.sk-pill-sm {
+  width: 64px;
+}
+/* Where the page's actions sit: hard right, as on every real page. */
+.sk-push {
+  margin-left: auto;
+}
+
+/* ------------------------------------------------------------- inline arc */
+/* The mockup's centred waiting line, with something turning above it. */
+.loading-arc {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.loading-arc::before {
+  content: '';
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent-text);
+  border-radius: 50%;
+  animation: splash-spin 0.9s linear infinite;
+}
+
+@keyframes splash-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes splash-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes splash-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+@keyframes splash-drift {
+  from {
+    transform: none;
+  }
+  to {
+    transform: translate3d(6vmax, 4vmax, 0) scale(1.12);
+  }
+}
+@keyframes splash-slide {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(245%);
+  }
+}
+@keyframes splash-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* base.css cuts the duration rather than the animation, so what is left is
+   * the last frame: the arc lands back where it started, which is fine, but
+   * the bar's segment ends its travel outside the bar, which leaves an empty
+   * groove. Stopping the animation outright is what lets the two rules below
+   * hold - a plain declaration cannot outrank a running animation - and it
+   * gives both a resting state that says waiting without moving. */
+  .splash-arc {
+    animation: none;
+    background: conic-gradient(from 135deg, var(--splash-brand-a) 0deg 96deg, transparent 96deg 360deg);
+  }
+  .splash-bar i {
+    animation: none;
+    width: 100%;
+    opacity: 0.55;
+  }
+}

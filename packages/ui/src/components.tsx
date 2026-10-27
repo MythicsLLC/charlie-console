@@ -113,6 +113,16 @@ export function StatCard({ title, value, sub }: { title: string; value: ReactNod
   );
 }
 
+/** The centred line anything shows while it waits, with an arc turning
+ *  above it. The mockup's `.loading` is the line; `.loading-arc` is the arc. */
+export function Loading({ children = 'Loading…' }: { children?: ReactNode }) {
+  return (
+    <div className="loading loading-arc" role="status">
+      {children}
+    </div>
+  );
+}
+
 export function EmptyNote({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <div className="empty-note">
