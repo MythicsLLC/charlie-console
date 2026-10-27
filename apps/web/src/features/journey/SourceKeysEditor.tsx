@@ -13,6 +13,12 @@ import { plural } from '../../lib/format';
 const same = (a: string, b: string) =>
   a.replace(/[\s_-]+/g, '').toLowerCase() === b.replace(/[\s_-]+/g, '').toLowerCase();
 
+/** The component's own line, said plainly. "{Worker}" on Worker's own line is
+ *  the component's name the long way round - the server resolves that token to
+ *  exactly the name it is (services/transform.fill_template) - and it reads as
+ *  if it stood for something else. The .dat is the same either way. */
+const plainly = (value: string, component: string) => (same(value.trim(), `{${component}}`) ? component : value);
+
 export function SourceKeysEditor({
   component,
   attributes,
@@ -41,9 +47,11 @@ export function SourceKeysEditor({
      read as a component whose source keys are done (features/journey/status).
      Nothing about the .dat changes either way: this is the fallback, written
      down. */
-  const [keys, setKeys] = useState<SourceKey[]>(() =>
-    initial.some((k) => same(k.key, component)) ? initial : [...initial, { key: component, value: component }],
-  );
+  const [keys, setKeys] = useState<SourceKey[]>(() => {
+    const own = initial.find((k) => same(k.key, component));
+    if (!own) return [...initial, { key: component, value: component }];
+    return initial.map((k) => (k === own ? { ...k, value: plainly(k.value, component) } : k));
+  });
   const [selected, setSelected] = useState('METADATA');
   const [value, setValue] = useState('');
   const [filter, setFilter] = useState('');
@@ -64,7 +72,8 @@ export function SourceKeysEditor({
   const add = () => {
     const v = value.trim();
     if (!v) return toast('Enter a value first');
-    setKeys([...keys.filter((k) => k.key !== selected), { key: selected, value: v }]);
+    const stored = same(selected, component) ? plainly(v, component) : v;
+    setKeys([...keys.filter((k) => k.key !== selected), { key: selected, value: stored }]);
     setValue('');
   };
   const shown = attributes.filter((a) => a.name.toLowerCase().includes(filter.trim().toLowerCase()));
@@ -151,11 +160,16 @@ export function SourceKeysEditor({
           </div>
           <div className="field-hint">Click chips below to insert into the input field:</div>
           <div className="src-key-chips">
-            <button
-              type="button"
-              className="chip chip-accent"
-              onClick={() => insert(component)}
-            >{`{${component}}`}</button>
+            {/* Not on the component's own line: a line that is only its own
+                token says its name the long way round. Everywhere else it is
+                the usual way to put the component's name into a value. */}
+            {!same(selected, component) && (
+              <button
+                type="button"
+                className="chip chip-accent"
+                onClick={() => insert(component)}
+              >{`{${component}}`}</button>
+            )}
             <button type="button" className="chip chip-warning" onClick={() => insert('MERGE')}>
               MERGE
             </button>

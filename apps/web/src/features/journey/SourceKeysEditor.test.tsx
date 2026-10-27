@@ -77,6 +77,36 @@ it('does not overwrite an entity somebody has already chosen', () => {
   expect(within(line).queryByText('Worker')).not.toBeInTheDocument();
 });
 
+it('shows a component line that holds only its own token as the name', async () => {
+  // "{Worker} = {Worker}" is the name the long way round: the server resolves
+  // that token to exactly the name it stands for, so the .dat is the same and
+  // only the reading is circular.
+  render(
+    <ToastProvider>
+      <SourceKeysEditor
+        component="Worker"
+        attributes={ATTRIBUTES}
+        initial={[{ key: 'Worker', value: '{Worker}' }]}
+        saving={false}
+        onSave={vi.fn()}
+        onClose={vi.fn()}
+      />
+    </ToastProvider>,
+  );
+  const line = screen.getByRole('button', { name: 'Edit Worker' });
+  expect(within(line).getByText('Worker')).toBeInTheDocument();
+  expect(within(line).queryByText('{Worker}', { selector: 'div' })).not.toBeInTheDocument();
+});
+
+it('does not offer the component its own token on its own line', async () => {
+  const user = userEvent.setup();
+  const select = open();
+  expect(screen.getByRole('button', { name: '{Worker}' })).toBeInTheDocument();
+
+  await user.selectOptions(select, 'Worker');
+  expect(screen.queryByRole('button', { name: '{Worker}' })).not.toBeInTheDocument();
+});
+
 it('offers every field of the METADATA line, the entity included', () => {
   const options = within(open())
     .getAllByRole('option')
