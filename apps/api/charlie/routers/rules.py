@@ -38,7 +38,7 @@ in, and on an approved rule only an administrator can change them at all.
 """
 
 from collections import Counter
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from sqlalchemy import func, select
@@ -55,12 +55,21 @@ from charlie.models import (
     RuleScope,
     RuleSeverity,
     RuleStatus,
+    Workspace,
     WorkspaceRule,
 )
-from charlie.routers.runs import SandboxLimits, catalog_schema
-from charlie.schemas.core import ReviewIn, RuleCheck, RuleIn, RuleOut, RulePatch
+from charlie.routers.journey import _component
+from charlie.routers.runs import (
+    SandboxLimits,
+    _lookups,
+    _staging,
+    catalog_schema,
+    workspace_schema,
+)
+from charlie.schemas.core import ReviewIn, RuleCheck, RuleIn, RuleOut, RulePatch, RuleTestIn
 from charlie.schemas.runs import RuleSchemaOut, SqlIn, SqlVerdict
-from charlie.services import audit, reasons, reports, rule_schema, sandbox, validation
+from charlie.services import audit, reasons, reports, rule_schema, sandbox, staging, validation
+from charlie.services.access import require_workspace
 from charlie.services.queries import count_by
 from charlie.services.rule_schema import AttrShape, RuleSchema
 
@@ -498,12 +507,100 @@ def verify(body: SqlIn, db: Db, user: StaffUser) -> SqlVerdict:
     return out
 
 
+def _trial_component(
+    db: Session, rule: Rule, workspace: Workspace, component_id: int | None
+) -> CatalogComponent:
+    """Which component's rows a trial reads.
+
+    A component rule has one and only one. A rule written wider - a business
+    object's, or the catalog's - runs against each component in its reach that
+    has the columns it names, so the trial has to be told which of them to
+    read; the caller's dropdown offers only the ones in reach.
+    """
+    wanted = component_id if rule.scope is not RuleScope.component else rule.component_id
+    if wanted is None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "This rule reaches more than one component: choose which one's rows to test against",
+        )
+    component = _component(db, workspace, wanted)
+    if rule.scope is RuleScope.business_object and (
+        component.business_object_id != rule.business_object_id
+    ):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"{component.name} is not under this rule's business object"
+        )
+    return component
+
+
+def _against_workspace(
+    db: Session,
+    user: StaffUser,
+    rule: Rule,
+    body: RuleTestIn,
+    limits: sandbox.Limits,
+) -> tuple[rule_schema.Verification, dict[str, Any]]:
+    """The rule over a workspace's own staged rows, the way a run reads them.
+
+    The same schema, the same view onto `ws_<id>.stg_<component>`, the same
+    lookups and reference tables, the same sandbox role under the same limits
+    - everything a run does except writing a run down. What comes back is what
+    the rule flagged, so "it compiles" and "it finds the right records" stop
+    being the same answer.
+    """
+    workspace = require_workspace(db, user, body.workspace_id or 0)
+    component = _trial_component(db, rule, workspace, body.component_id)
+    schema = workspace_schema(db, workspace.id, component)
+    verdict = rule_schema.verify(rule.sql, schema)
+    if not verdict.ok:
+        return verdict, {}
+    # A run refuses a part-written set; a trial says so and goes on, because
+    # reading what is there is the point of asking.
+    if refusal := staging.completeness(db, workspace.id, component):
+        verdict.warnings.append(refusal)
+    _, lookups = _lookups(db, workspace.pod_id, component, schema.staging)
+    references = reports.references_for(db, workspace.pod_id, schema)
+    if lookups is not None:
+        references.append(lookups)
+    found = _staging(db, workspace.id, component, schema)
+    result = sandbox.run(
+        db.get_bind(),  # type: ignore[arg-type]
+        [*found.staged, *references],
+        {"rule": rule.sql},
+        limits,
+    )["rule"]
+    if not result.ok:
+        verdict.ok = False
+        verdict.errors.append(f"It doesn't run: {result.error}")
+        return verdict, {}
+    return verdict, {
+        "workspace_name": workspace.name,
+        "component": component.name,
+        "records": found.records,
+        "flagged": result.total,
+        "columns": result.columns,
+        "sample": result.sample,
+        "capped": len(result.sample) < result.total,
+    }
+
+
 @router.post("/{rule_id}/test")
 def test_rule(
-    rule_id: int, db: Db, user: StaffUser, request: Request, limits: SandboxLimits
+    rule_id: int,
+    db: Db,
+    user: StaffUser,
+    request: Request,
+    limits: SandboxLimits,
+    body: RuleTestIn | None = None,
 ) -> RuleCheck:
     rule = _get(db, rule_id)
-    if rule.scope is not RuleScope.common:
+    found: dict[str, Any] = {}
+    if rule.scope is RuleScope.common:
+        # Generated per component when it runs, from that component's schema.
+        verdict = rule_schema.Verification(True)
+    elif body is not None and body.workspace_id is not None:
+        verdict, found = _against_workspace(db, user, rule, body, limits)
+    else:
         schema = scope_schema(db, rule.scope, rule.component_id, rule.business_object_id)
         verdict = validation.test_rule(
             db.get_bind(),  # type: ignore[arg-type]
@@ -511,9 +608,6 @@ def test_rule(
             schema,
             limits,
         )
-    else:
-        # Generated per component when it runs, from that component's schema.
-        verdict = rule_schema.Verification(True)
     if verdict.ok and rule.status is RuleStatus.draft:
         rule.status = RuleStatus.configured
         audit.record(
@@ -525,6 +619,7 @@ def test_rule(
         warnings=verdict.warnings,
         tables=verdict.tables,
         status=rule.status,
+        **found,
     )
 
 

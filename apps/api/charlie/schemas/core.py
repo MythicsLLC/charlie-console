@@ -332,12 +332,34 @@ class RulePatch(ApiModel):
         return self
 
 
+class RuleTestIn(ApiModel):
+    """Where to test a rule. Without a workspace the SQL runs against empty
+    copies of the tables it names, which says it compiles and nothing more.
+    With one, it runs against that workspace's staged rows and says what it
+    would flag."""
+
+    workspace_id: int | None = None
+    # Which component's rows, for a rule whose reach is wider than one.
+    component_id: int | None = None
+
+
 class RuleCheck(ApiModel):
     ok: bool
     errors: list[str]
     warnings: list[str] = Field(default_factory=list)
     tables: list[str]
     status: RuleStatus
+    # Filled when the rule was tested against a workspace's rows. `flagged` is
+    # what the rule returned, `records` what it read; `sample` is the first of
+    # the flagged records, capped by the sandbox's row cap, and `capped` says
+    # there were more than are here.
+    workspace_name: str = ""
+    component: str = ""
+    records: int = 0
+    flagged: int = 0
+    columns: list[str] = Field(default_factory=list)
+    sample: list[list[str]] = Field(default_factory=list)
+    capped: bool = False
 
 
 class ReviewIn(ApiModel):

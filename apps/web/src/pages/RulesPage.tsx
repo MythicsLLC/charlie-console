@@ -8,7 +8,19 @@
  * free text in which {stg_person_name.person_number} - table and column, as
  * the SQL beside it reads one - stands for that column's value. */
 
-import { Button, ConfirmModal, cx, EmptyNote, Modal, PageHeader, Panel, StatePill, Tag, UserChip } from '@charlie/ui';
+import {
+  Button,
+  ConfirmModal,
+  cx,
+  EmptyNote,
+  Modal,
+  PageHeader,
+  Panel,
+  StatePill,
+  TableWrap,
+  Tag,
+  UserChip,
+} from '@charlie/ui';
 import { useState, type FormEvent } from 'react';
 
 import { useSignedIn, type Me } from '../api/auth';
@@ -21,6 +33,7 @@ import {
   useRejectRule,
   useRules,
   useTestRule,
+  useWorkspaces,
   useUpdateRule,
   type ComponentPath,
   type Rule,
@@ -547,25 +560,137 @@ function SqlView({ rule, path, onClose }: { rule: Rule; path?: ComponentPath; on
   );
 }
 
-function TestResult({ rule, result, onClose }: { rule: Rule; result: RuleCheck; onClose: () => void }) {
+/* Trying a rule against real rows, and approving it on what they showed.
+ *
+ * Test used to run the SQL against empty copies of the tables it names, which
+ * says it compiles and nothing whatever about what it would do to anybody's
+ * data. Pick a workspace here and it runs against that workspace's own staged
+ * rows — the rows a validation run reads, through the same view, under the
+ * same sandbox — and the records it flagged are on the table underneath. "It
+ * runs" and "it flags the right records" are two different answers, and the
+ * second is the one worth having before a rule is let loose on a load.
+ *
+ * The approval is the same dialog: nobody should have to approve a rule they
+ * have only watched compile. */
+function RuleTrial({ rule, mode, onClose }: { rule: Rule; mode: 'test' | 'approve'; onClose: () => void }) {
+  const workspaces = useWorkspaces();
+  const catalog = useCatalog();
+  const test = useTestRule();
+  const approve = useApproveRule();
+  const run = useRun();
+  const [workspaceId, setWorkspaceId] = useState<number | null>(null);
+  const [componentId, setComponentId] = useState<number | null>(rule.componentId);
+  const [result, setResult] = useState<RuleCheck | null>(null);
+
+  // A rule written wider than one component has to be told which component's
+  // rows to read: it runs against each one in its reach, and they are
+  // different tables with different columns.
+  const wide = rule.scope === 'business_object' || rule.scope === 'global';
+  const inReach = (catalog.data ? flattenCatalog(catalog.data) : []).filter(
+    (entry) => rule.scope !== 'business_object' || entry.businessObject.id === rule.businessObjectId,
+  );
+  const ready = workspaceId === null || !wide || componentId !== null;
+
+  const tryIt = () =>
+    quietly(
+      run(() =>
+        test.mutateAsync({
+          id: rule.id,
+          ...(workspaceId === null ? {} : { workspaceId }),
+          ...(wide && componentId !== null ? { componentId } : {}),
+        }),
+      ).then(setResult),
+    );
+
   return (
     <Modal
       open
+      size="large"
       onOpenChange={(open) => !open && onClose()}
-      title={`${rule.name} — test`}
+      title={`${rule.name} — ${mode === 'approve' ? 'approve' : 'test'}`}
       foot={
-        <Button variant="primary" onClick={onClose}>
-          Close
-        </Button>
+        <>
+          <Button onClick={onClose}>Close</Button>
+          {mode === 'approve' && (
+            <Button
+              variant="primary"
+              onClick={() =>
+                quietly(
+                  run(
+                    () => approve.mutateAsync({ id: rule.id }),
+                    (r) => `"${r.name}" approved — workspaces can use it now`,
+                  ).then(onClose),
+                )
+              }
+            >
+              Approve
+            </Button>
+          )}
+        </>
       }
     >
+      {rule.scope === 'common' ? (
+        <p className="pick-intro">
+          Built in: its SQL is generated for each component when it runs, from that component&apos;s own shape, so there
+          is nothing here to try against a workspace.
+        </p>
+      ) : (
+        <div className="trial-pick">
+          <div className="form-field">
+            <label htmlFor="trialWorkspace">Rows to test against</label>
+            <select
+              id="trialWorkspace"
+              value={workspaceId ?? ''}
+              onChange={(e) => setWorkspaceId(e.target.value ? Number(e.target.value) : null)}
+            >
+              <option value="">No rows — check the SQL only</option>
+              {(workspaces.data ?? []).map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          {wide && workspaceId !== null && (
+            <div className="form-field">
+              <label htmlFor="trialComponent">Whose rows</label>
+              <select
+                id="trialComponent"
+                value={componentId ?? ''}
+                onChange={(e) => setComponentId(e.target.value ? Number(e.target.value) : null)}
+              >
+                <option value="">Choose a component…</option>
+                {inReach.map((entry) => (
+                  <option key={entry.component.id} value={entry.component.id}>
+                    {entry.businessObject.name} › {entry.component.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <Button variant="primary" disabled={test.isPending || !ready} onClick={tryIt}>
+            {test.isPending ? 'Running…' : workspaceId === null ? 'Check the SQL' : 'Run against these rows'}
+          </Button>
+        </div>
+      )}
+      {result && <TrialResult rule={rule} result={result} mode={mode} />}
+      <div className="code-block">{rule.sql}</div>
+    </Modal>
+  );
+}
+
+/** What one trial said: whether it ran, and the records it flagged. */
+function TrialResult({ rule, result, mode }: { rule: Rule; result: RuleCheck; mode: 'test' | 'approve' }) {
+  const against = result.workspaceName
+    ? `Ran against ${plural(result.records, 'record')} in ${result.workspaceName} › ${result.component}.`
+    : rule.scope === 'common'
+      ? 'Built in: its SQL is generated for each component when it runs.'
+      : `Ran in the sandbox against empty copies of ${result.tables.join(', ')}: every table and column it names exists.`;
+  return (
+    <>
       <div className={`verdict ${result.ok ? 'ok' : 'err'}`}>
         <b>{result.ok ? 'It runs' : 'Did not pass'}</b>
-        {result.ok
-          ? rule.scope === 'common'
-            ? 'Built in: its SQL is generated for each component when it runs.'
-            : `Ran in the sandbox against empty copies of ${result.tables.join(', ')}: every table and column it names exists.`
-          : result.errors.join(' ')}
+        {result.ok ? against : result.errors.join(' ')}
       </div>
       {result.ok && result.warnings.length > 0 && (
         <div className="verdict warn">
@@ -577,13 +702,50 @@ function TestResult({ rule, result, onClose }: { rule: Rule; result: RuleCheck; 
           </ul>
         </div>
       )}
-      {result.ok && result.status === 'configured' && (
+      {result.ok && result.workspaceName && (
+        <>
+          <div className="trial-count">
+            {result.flagged === 0 ? (
+              <>Flagged nothing. Every record passed.</>
+            ) : (
+              <>
+                Flagged <b>{plural(result.flagged, 'record')}</b> of {result.records}
+                {result.capped && <> — the first {result.sample.length} are here</>}
+              </>
+            )}
+          </div>
+          {result.sample.length > 0 && (
+            <TableWrap label={`Records ${rule.name} flagged`}>
+              <table className="table">
+                <thead>
+                  <tr>
+                    {result.columns.map((c) => (
+                      <th key={c}>{c}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {result.sample.map((row, i) => (
+                    <tr key={i}>
+                      {row.map((cell, j) => (
+                        <td key={j} className="mono">
+                          {cell || <span className="dim">–</span>}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </TableWrap>
+          )}
+        </>
+      )}
+      {result.ok && mode === 'test' && result.status === 'configured' && (
         <p className="pick-intro">
           Now awaiting approval — an administrator has to approve it before a workspace can use it.
         </p>
       )}
-      <div className="code-block">{rule.sql}</div>
-    </Modal>
+    </>
   );
 }
 
@@ -630,14 +792,12 @@ function SendBack({ rule, onClose }: { rule: Rule; onClose: () => void }) {
 type Dialog =
   | { kind: 'new' }
   | { kind: 'edit' | 'sql' | 'sendBack' | 'delete'; rule: Rule }
-  | { kind: 'tested'; rule: Rule; result: RuleCheck };
+  | { kind: 'trial'; rule: Rule; mode: 'test' | 'approve' };
 
 export function RulesPage() {
   const me = useSignedIn();
   const rules = useRules();
   const catalog = useCatalog();
-  const test = useTestRule();
-  const approve = useApproveRule();
   const remove = useDeleteRule();
   const run = useRun();
   const [filter, setFilter] = useState('all');
@@ -736,33 +896,18 @@ export function RulesPage() {
                   </div>
                   <div className="row-actions">
                     {rule.status !== 'approved' && (
-                      <Button
-                        size="sm"
-                        disabled={test.isPending}
-                        onClick={() =>
-                          quietly(
-                            run(() => test.mutateAsync(rule.id)).then((result) =>
-                              setDialog({ kind: 'tested', rule, result }),
-                            ),
-                          )
-                        }
-                      >
+                      <Button size="sm" onClick={() => setDialog({ kind: 'trial', rule, mode: 'test' })}>
                         Test
                       </Button>
                     )}
                     {me.role === 'admin' && rule.status === 'configured' && (
                       <>
+                        {/* The same dialog as Test: the rows it flags are what
+                            an approval should be given on. */}
                         <Button
                           size="sm"
                           variant="primary"
-                          onClick={() =>
-                            quietly(
-                              run(
-                                () => approve.mutateAsync({ id: rule.id }),
-                                (r) => `"${r.name}" approved — workspaces can use it now`,
-                              ),
-                            )
-                          }
+                          onClick={() => setDialog({ kind: 'trial', rule, mode: 'approve' })}
                         >
                           Approve
                         </Button>
@@ -805,7 +950,7 @@ export function RulesPage() {
       {dialog?.kind === 'new' && <RuleEditor entries={entries} onClose={close} />}
       {dialog?.kind === 'edit' && <RuleEditor rule={dialog.rule} entries={entries} onClose={close} />}
       {dialog?.kind === 'sql' && <SqlView rule={dialog.rule} path={pathOf(dialog.rule)} onClose={close} />}
-      {dialog?.kind === 'tested' && <TestResult rule={dialog.rule} result={dialog.result} onClose={close} />}
+      {dialog?.kind === 'trial' && <RuleTrial rule={dialog.rule} mode={dialog.mode} onClose={close} />}
       {dialog?.kind === 'sendBack' && <SendBack rule={dialog.rule} onClose={close} />}
       {dialog?.kind === 'delete' && (
         <ConfirmModal

@@ -268,6 +268,90 @@ def transformed(api: Api, ctx: Ctx, rows: list[list[Any]]) -> None:
     assert result.status_code == 200, result.text
 
 
+def test_a_rule_is_tried_against_a_workspaces_own_rows(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """The library's Test said only that the SQL compiles, against empty
+    copies of the tables it names. Asked for a workspace, it reads the rows a
+    run reads - through the same view onto the workspace's table - and says
+    what the rule would flag and which records those are."""
+    analyst = login("user")
+    transformed(analyst, ctx, PERSON_ROWS)
+    rule = analyst.send(
+        "POST",
+        "/api/rules",
+        {
+            "name": "Everyone has a last name",
+            "componentId": ctx.person,
+            "sql": "SELECT line_number, last_name FROM stg_person_name WHERE last_name IS NOT NULL",
+        },
+    ).json()
+
+    # No workspace: the old answer, and it reads nothing.
+    bare = analyst.send("POST", f"/api/rules/{rule['id']}/test").json()
+    assert bare["ok"] and bare["records"] == 0 and bare["flagged"] == 0 and bare["sample"] == []
+
+    tried = analyst.send(
+        "POST", f"/api/rules/{rule['id']}/test", {"workspaceId": ctx.workspace["id"]}
+    )
+    assert tried.status_code == 200, tried.text
+    found = tried.json()
+    assert found["ok"] and found["status"] == "configured"
+    assert (found["workspaceName"], found["component"]) == (ctx.workspace["name"], "PersonName")
+    assert found["records"] == len(PERSON_ROWS) - 1  # the header is not a record
+    assert found["flagged"] == found["records"]  # both rows have a last name
+    assert "last_name" in found["columns"]
+    assert sorted(row[found["columns"].index("last_name")] for row in found["sample"]) == [
+        "Ndiaye",
+        "Whitfield",
+    ]
+    assert not found["capped"]
+
+
+def test_a_rule_that_flags_nothing_says_so_rather_than_failing(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    analyst = login("user")
+    transformed(analyst, ctx, PERSON_ROWS)
+    rule = analyst.send(
+        "POST",
+        "/api/rules",
+        {
+            "name": "Nobody is missing a last name",
+            "componentId": ctx.person,
+            "sql": "SELECT line_number FROM stg_person_name WHERE last_name IS NULL",
+        },
+    ).json()
+
+    found = analyst.send(
+        "POST", f"/api/rules/{rule['id']}/test", {"workspaceId": ctx.workspace["id"]}
+    ).json()
+    assert found["ok"] and found["records"] == 2 and found["flagged"] == 0
+    assert found["sample"] == []
+
+
+def test_a_rule_cannot_be_tried_on_a_workspace_you_cannot_see(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """The trial reads a customer's records, so it is scoped exactly as a run
+    is: a workspace this account is not in does not exist to it."""
+    analyst = login("user")
+    rule = analyst.send(
+        "POST",
+        "/api/rules",
+        {
+            "name": "Outsider trial",
+            "componentId": ctx.person,
+            "sql": "SELECT line_number FROM stg_person_name WHERE last_name IS NULL",
+        },
+    ).json()
+    outsider = login("john.doe")
+    refused = outsider.send(
+        "POST", f"/api/rules/{rule['id']}/test", {"workspaceId": ctx.workspace["id"]}
+    )
+    assert refused.status_code == 404
+
+
 def test_validate_passes_clean_data_and_marks_the_component(
     login: Callable[[str], Api], ctx: Ctx
 ) -> None:

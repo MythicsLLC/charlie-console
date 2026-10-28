@@ -219,6 +219,23 @@ export interface RuleCheck {
   warnings: string[];
   tables: string[];
   status: RuleStatus;
+  /** Filled when the rule was tried against a workspace's staged rows: what
+   *  it read, what it flagged, and the first of the records it flagged. */
+  workspaceName: string;
+  component: string;
+  records: number;
+  flagged: number;
+  columns: string[];
+  sample: string[][];
+  /** There were more flagged records than `sample` holds. */
+  capped: boolean;
+}
+
+/** Where to try a rule. Without a workspace it runs against empty copies of
+ *  the tables it names; with one, against that workspace's own rows. */
+export interface RuleTrial {
+  workspaceId?: number;
+  componentId?: number;
 }
 
 export interface Overview {
@@ -349,7 +366,11 @@ export const useUpdateRule = () =>
 export const useDeleteRule = () =>
   useChange((id: number) => api<void>(`/api/rules/${id}`, { method: 'DELETE' }), rulesChanged);
 export const useTestRule = () =>
-  useChange((id: number) => api<RuleCheck>(`/api/rules/${id}/test`, { method: 'POST' }), rulesChanged);
+  useChange(
+    ({ id, ...where }: RuleTrial & { id: number }) =>
+      api<RuleCheck>(`/api/rules/${id}/test`, { method: 'POST', body: where }),
+    rulesChanged,
+  );
 export const useApproveRule = () =>
   useChange(
     ({ id, note = '' }: { id: number; note?: string }) =>
