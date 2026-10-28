@@ -28,7 +28,7 @@ import {
   type AiProvider,
   type AiTry,
 } from '../api/runs';
-import { relTime } from '../lib/format';
+import { plural, relTime } from '../lib/format';
 import { PageState } from '../lib/Loading';
 import { quietly, useRun } from '../lib/useRun';
 
@@ -57,6 +57,7 @@ const EMPTY: AiModelInput = {
   category: 'writing',
   effort: 'medium',
   maxTokens: 8000,
+  attempts: 4,
   provider: 'anthropic',
   baseUrl: '',
 };
@@ -73,6 +74,7 @@ function ModelForm({ model, onClose }: { model?: AiModel; onClose: () => void })
           category: model.category,
           effort: model.effort,
           maxTokens: model.maxTokens,
+          attempts: model.attempts,
           provider: model.provider,
           baseUrl: model.baseUrl,
         }
@@ -183,6 +185,20 @@ function ModelForm({ model, onClose }: { model?: AiModel; onClose: () => void })
             onChange={(e) => set('maxTokens', Number(e.target.value))}
           />
           <span className="field-hint">Thinking models need room: 16000 is a good start.</span>
+        </div>
+        <div className="form-field">
+          <label htmlFor="m_attempts">Attempts per rule</label>
+          <select id="m_attempts" value={form.attempts} onChange={(e) => set('attempts', Number(e.target.value))}>
+            {[1, 2, 3, 4, 5].map((n) => (
+              <option key={n} value={n}>
+                {n === 1 ? '1 attempt' : `up to ${n} attempts`}
+              </option>
+            ))}
+          </select>
+          <span className="field-hint">
+            How often this model is handed its own errors and asked again when it writes a rule. Each pass is a round
+            trip, so four can take a minute or two.
+          </span>
         </div>
         <div className="form-field full">
           <label htmlFor="m_base">Endpoint</label>
@@ -388,7 +404,9 @@ export function AiPage() {
                   </td>
                   <td>
                     {m.role || <span className="dim">—</span>}
-                    <div className="rl-path dim">{m.maxTokens.toLocaleString()} max tokens</div>
+                    <div className="rl-path dim">
+                      {m.maxTokens.toLocaleString()} max tokens · {plural(m.attempts, 'attempt')} per rule
+                    </div>
                   </td>
                   <td>
                     <span className={cx('rl-type', `is-${m.category}`)}>

@@ -481,7 +481,7 @@ def write_rule(
             schema,
             body.request,
             check=tester,
-            rounds=body.rounds,
+            rounds=body.rounds if body.rounds is not None else model.attempts,
             seen=seen,
             budget_seconds=settings.ai_rule_budget_seconds,
         )

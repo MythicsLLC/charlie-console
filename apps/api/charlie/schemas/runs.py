@@ -116,6 +116,7 @@ class AiModelOut(ApiModel):
     category: AiModelCategory
     effort: str
     max_tokens: int
+    attempts: int
     active: bool
     created_by: str
     created_at: datetime
@@ -158,6 +159,8 @@ class AiModelIn(ApiModel):
     effort: Effort = "medium"
     # Room to answer in. Thinking models need far more than a reply's worth.
     max_tokens: Annotated[int, Field(ge=256, le=64_000)] = 8_000
+    # Passes at a rule before it gives up (`AiModel.attempts`).
+    attempts: Annotated[int, Field(ge=1, le=5)] = 4
     provider: Provider = "anthropic"
     base_url: Annotated[str, Field(max_length=300)] = ""
     headers: dict[str, str] = Field(default_factory=dict)
@@ -198,6 +201,7 @@ class AiModelPatch(ApiModel):
     category: AiModelCategory | None = None
     effort: Effort | None = None
     max_tokens: Annotated[int, Field(ge=256, le=64_000)] | None = None
+    attempts: Annotated[int, Field(ge=1, le=5)] | None = None
     provider: Provider | None = None
     base_url: Annotated[str, Field(max_length=300)] | None = None
     headers: dict[str, str] | None = None
@@ -241,7 +245,9 @@ class NlpIn(ApiModel):
     component_id: int
     request: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=2000)]
     # How many times the model may be asked again with its own errors.
-    rounds: Annotated[int, Field(ge=1, le=5)] = 4
+    # Unset, which is how the rule editor sends it, means the active model's
+    # own `attempts`: it is a property of the model, not of the request.
+    rounds: Annotated[int, Field(ge=1, le=5)] | None = None
 
 
 class NlpRound(ApiModel):

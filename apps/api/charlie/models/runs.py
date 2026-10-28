@@ -130,6 +130,12 @@ class AiModel(AppBase):
     )
     effort: Mapped[str] = mapped_column(String(10), default="medium")
     max_tokens: Mapped[int] = mapped_column(Integer, default=8000)
+    # How many times this model may be asked again with its own errors when
+    # it writes a rule. It belongs to the model and not to the person asking:
+    # how many passes are worth paying for is a property of the model, and the
+    # analyst describing a rule has no way to judge it. Exactly one model is
+    # active, so the active one's number is the default everywhere.
+    attempts: Mapped[int] = mapped_column(Integer, default=4, server_default="4")
     active: Mapped[bool] = mapped_column(Boolean, default=False)
     # Where the request goes and how it is shaped. Not an enum: a provider is
     # added by a release that can talk to it, and an enum would make that a

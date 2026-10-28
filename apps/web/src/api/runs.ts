@@ -86,6 +86,8 @@ export interface AiModel {
   category: AiModelCategory;
   effort: string;
   maxTokens: number;
+  /** Passes at a rule before the assistant gives up. */
+  attempts: number;
   active: boolean;
   createdBy: string;
   createdAt: string;
@@ -277,8 +279,10 @@ export interface NlpDraft {
 /** Plain English in, a rule that has been run against test rows out. Each
  * answer is verified and executed; whatever went wrong goes back to the same
  * model and it tries again, for `rounds` passes. */
-export const writeRule = (componentId: number, request: string, rounds = 4) =>
-  api<NlpDraft>('/api/ai/rule', { method: 'POST', body: { componentId, request, rounds } });
+/** How many passes the model gets is its own setting (`AiModel.attempts`),
+ *  so the request does not carry one. */
+export const writeRule = (componentId: number, request: string) =>
+  api<NlpDraft>('/api/ai/rule', { method: 'POST', body: { componentId, request } });
 
 /** Effort and Use this: the two the table changes in place. Kept separate
  * from the library actions below so the row's own controls stay a one-liner. */

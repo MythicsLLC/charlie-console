@@ -940,6 +940,30 @@ def test_the_nlp_tab_runs_the_query_before_offering_it(
     assert draft["testRows"] == 6
 
 
+def test_how_many_passes_a_rule_gets_is_the_models_own_setting(
+    login: Callable[[str], Api], ctx: Ctx, models: list[AiModel], app_db: Session
+) -> None:
+    """The rule editor used to ask the analyst, in a dropdown beside the box
+    where a rule is described. How many times it is worth handing a model its
+    own errors is a property of the model, so it is set with the model and the
+    request carries nothing."""
+    models[0].attempts = 2
+    app_db.commit()
+    analyst = login("user")
+    # Three bad answers, and only two of them are ever asked for.
+    calls = with_claude(analyst, [reply(WONT_RUN), reply(WONT_RUN), reply(RUNNABLE)])
+
+    draft = nlp(analyst, ctx).json()
+
+    assert not draft["ok"]
+    assert len(draft["rounds"]) == 2 and len(calls.calls) == 2
+
+    # A request may still name its own, for anything that needs to.
+    calls = with_claude(analyst, [reply(WONT_RUN), reply(RUNNABLE)])
+    again = nlp(analyst, ctx, rounds=2).json()
+    assert again["ok"] and len(again["rounds"]) == 2
+
+
 def test_a_query_that_verifies_but_will_not_run_is_sent_back_to_the_same_model(
     login: Callable[[str], Api], ctx: Ctx, models: list[AiModel]
 ) -> None:
