@@ -224,6 +224,31 @@ export function useRunActions(ws: number) {
 export const verifySql = (reach: Reach, sql: string) =>
   api<SqlVerdict>('/api/rules/verify', { method: 'POST', body: { ...reach, sql } });
 
+/** What SQL did to a workspace's rows: what it read and what it flagged. */
+export interface SqlTrial {
+  ok: boolean;
+  errors: string[];
+  warnings: string[];
+  tables: string[];
+  workspaceName: string;
+  component: string;
+  transformed: number;
+  records: number;
+  flagged: number;
+  columns: string[];
+  sample: string[][];
+  capped: boolean;
+}
+
+/** SQL that is not a rule yet, run against a workspace's own rows, so it can
+ *  be written against the records it is meant to catch rather than saved
+ *  first and corrected after. */
+export const trialSql = (reach: Reach, sql: string, workspaceId: number, componentId: number | null) =>
+  api<SqlTrial>('/api/rules/trial', {
+    method: 'POST',
+    body: { ...reach, sql, workspaceId, componentId: componentId ?? reach.componentId },
+  });
+
 export const writeSql = (componentId: number, request: string) =>
   api<AiDraft>('/api/ai/sql', { method: 'POST', body: { componentId, request } });
 

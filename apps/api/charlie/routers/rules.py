@@ -58,7 +58,7 @@ from charlie.models import (
     Workspace,
     WorkspaceRule,
 )
-from charlie.routers.journey import _component
+from charlie.routers.journey import _component, run_transform
 from charlie.routers.runs import (
     SandboxLimits,
     _lookups,
@@ -66,7 +66,16 @@ from charlie.routers.runs import (
     catalog_schema,
     workspace_schema,
 )
-from charlie.schemas.core import ReviewIn, RuleCheck, RuleIn, RuleOut, RulePatch, RuleTestIn
+from charlie.schemas.core import (
+    ReviewIn,
+    RuleCheck,
+    RuleIn,
+    RuleOut,
+    RulePatch,
+    RuleTestIn,
+    SqlTrialIn,
+    TrialOut,
+)
 from charlie.schemas.runs import RuleSchemaOut, SqlIn, SqlVerdict
 from charlie.services import audit, reasons, reports, rule_schema, sandbox, staging, validation
 from charlie.services.access import require_workspace
@@ -508,7 +517,12 @@ def verify(body: SqlIn, db: Db, user: StaffUser) -> SqlVerdict:
 
 
 def _trial_component(
-    db: Session, rule: Rule, workspace: Workspace, component_id: int | None
+    db: Session,
+    scope: RuleScope,
+    own_component_id: int | None,
+    business_object_id: int | None,
+    workspace: Workspace,
+    chosen_id: int | None,
 ) -> CatalogComponent:
     """Which component's rows a trial reads.
 
@@ -517,71 +531,136 @@ def _trial_component(
     has the columns it names, so the trial has to be told which of them to
     read; the caller's dropdown offers only the ones in reach.
     """
-    wanted = component_id if rule.scope is not RuleScope.component else rule.component_id
+    wanted = own_component_id if scope is RuleScope.component else chosen_id
     if wanted is None:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
             "This rule reaches more than one component: choose which one's rows to test against",
         )
     component = _component(db, workspace, wanted)
-    if rule.scope is RuleScope.business_object and (
-        component.business_object_id != rule.business_object_id
-    ):
+    if scope is RuleScope.business_object and component.business_object_id != business_object_id:
         raise HTTPException(
             status.HTTP_409_CONFLICT, f"{component.name} is not under this rule's business object"
         )
     return component
 
 
+def _rows_to_try(
+    db: Session,
+    user: StaffUser,
+    request: Request,
+    workspace: Workspace,
+    component: CatalogComponent,
+) -> int:
+    """Make sure there are rows to try the SQL on, and say how many were made.
+
+    A rule is tried against what a workspace has staged, and a component
+    nobody has transformed has nothing staged at all: the table is not there,
+    and SQL that fails on a missing table says nothing about the rule. So the
+    trial transforms it first, exactly as the analyst would have, and reports
+    how many rows that was.
+
+    Only when there is nothing usable to read. A component already staged
+    whole is left alone: transforming again clears what was validated and
+    what was reviewed, and trying a rule is no reason to undo either.
+    """
+    staged = staging.count(db, workspace.id, component)
+    if staged and not staging.completeness(db, workspace.id, component):
+        return 0
+    return run_transform(workspace.id, component.id, db, user, request).rows
+
+
 def _against_workspace(
     db: Session,
     user: StaffUser,
-    rule: Rule,
-    body: RuleTestIn,
+    request: Request,
     limits: sandbox.Limits,
+    *,
+    sql: str,
+    scope: RuleScope,
+    own_component_id: int | None,
+    business_object_id: int | None,
+    where: RuleTestIn,
 ) -> tuple[rule_schema.Verification, dict[str, Any]]:
-    """The rule over a workspace's own staged rows, the way a run reads them.
+    """The SQL over a workspace's own staged rows, the way a run reads them.
 
     The same schema, the same view onto `ws_<id>.stg_<component>`, the same
     lookups and reference tables, the same sandbox role under the same limits
     - everything a run does except writing a run down. What comes back is what
-    the rule flagged, so "it compiles" and "it finds the right records" stop
+    the SQL flagged, so "it compiles" and "it finds the right records" stop
     being the same answer.
     """
-    workspace = require_workspace(db, user, body.workspace_id or 0)
-    component = _trial_component(db, rule, workspace, body.component_id)
+    workspace = require_workspace(db, user, where.workspace_id or 0)
+    component = _trial_component(
+        db, scope, own_component_id, business_object_id, workspace, where.component_id
+    )
+    transformed = _rows_to_try(db, user, request, workspace, component)
     schema = workspace_schema(db, workspace.id, component)
-    verdict = rule_schema.verify(rule.sql, schema)
+    verdict = rule_schema.verify(sql, schema)
+    found: dict[str, Any] = {
+        "workspace_name": workspace.name,
+        "component": component.name,
+        "transformed": transformed,
+    }
     if not verdict.ok:
-        return verdict, {}
-    # A run refuses a part-written set; a trial says so and goes on, because
-    # reading what is there is the point of asking.
-    if refusal := staging.completeness(db, workspace.id, component):
-        verdict.warnings.append(refusal)
+        return verdict, found
     _, lookups = _lookups(db, workspace.pod_id, component, schema.staging)
     references = reports.references_for(db, workspace.pod_id, schema)
     if lookups is not None:
         references.append(lookups)
-    found = _staging(db, workspace.id, component, schema)
+    staged = _staging(db, workspace.id, component, schema)
     result = sandbox.run(
         db.get_bind(),  # type: ignore[arg-type]
-        [*found.staged, *references],
-        {"rule": rule.sql},
+        [*staged.staged, *references],
+        {"rule": sql},
         limits,
     )["rule"]
     if not result.ok:
         verdict.ok = False
         verdict.errors.append(f"It doesn't run: {result.error}")
-        return verdict, {}
+        return verdict, found
     return verdict, {
-        "workspace_name": workspace.name,
-        "component": component.name,
-        "records": found.records,
+        **found,
+        "records": staged.records,
         "flagged": result.total,
         "columns": result.columns,
         "sample": result.sample,
         "capped": len(result.sample) < result.total,
     }
+
+
+@router.post("/trial")
+def trial(
+    body: SqlTrialIn, db: Db, user: StaffUser, request: Request, limits: SandboxLimits
+) -> TrialOut:
+    """SQL that is not a rule yet, over a workspace's rows.
+
+    The create dialog tries what has been typed before anybody saves it, so a
+    rule can be written against the records it is meant to catch rather than
+    written, saved, tested and then written again.
+    """
+    if body.workspace_id is None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Choose a workspace to try this SQL against"
+        )
+    verdict, found = _against_workspace(
+        db,
+        user,
+        request,
+        limits,
+        sql=body.sql,
+        scope=body.scope,
+        own_component_id=body.component_id,
+        business_object_id=body.business_object_id,
+        where=body,
+    )
+    return TrialOut(
+        ok=verdict.ok,
+        errors=verdict.errors,
+        warnings=verdict.warnings,
+        tables=verdict.tables,
+        **found,
+    )
 
 
 @router.post("/{rule_id}/test")
@@ -599,7 +678,17 @@ def test_rule(
         # Generated per component when it runs, from that component's schema.
         verdict = rule_schema.Verification(True)
     elif body is not None and body.workspace_id is not None:
-        verdict, found = _against_workspace(db, user, rule, body, limits)
+        verdict, found = _against_workspace(
+            db,
+            user,
+            request,
+            limits,
+            sql=rule.sql,
+            scope=rule.scope,
+            own_component_id=rule.component_id,
+            business_object_id=rule.business_object_id,
+            where=body,
+        )
     else:
         schema = scope_schema(db, rule.scope, rule.component_id, rule.business_object_id)
         verdict = validation.test_rule(

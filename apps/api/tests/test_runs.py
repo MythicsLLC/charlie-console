@@ -268,6 +268,67 @@ def transformed(api: Api, ctx: Ctx, rows: list[list[Any]]) -> None:
     assert result.status_code == 200, result.text
 
 
+def test_a_trial_transforms_a_component_that_has_nothing_staged(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """A component nobody has transformed has no table to read, and SQL that
+    fails on a missing table says nothing about the rule. The trial does the
+    transform the analyst would have done and says how many rows that was."""
+    analyst = login("user")
+    book = xlsx({"PersonName": PERSON_ROWS})
+    path = f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook"
+    assert upload(analyst, path, book, "worker.xlsx").status_code == 201
+
+    body = {
+        "sql": "SELECT line_number, last_name FROM stg_person_name WHERE last_name IS NOT NULL",
+        "scope": "component",
+        "componentId": ctx.person,
+        "workspaceId": ctx.workspace["id"],
+    }
+    tried = analyst.send("POST", "/api/rules/trial", body)
+    assert tried.status_code == 200, tried.text
+    found = tried.json()
+    assert found["ok"] and found["transformed"] == 2
+    assert found["records"] == 2 and found["flagged"] == 2
+
+    # Rows that are already staged are left exactly as they are: transforming
+    # again would clear what was validated, and a trial must not do that.
+    again = analyst.send("POST", "/api/rules/trial", body).json()
+    assert again["transformed"] == 0 and again["records"] == 2
+
+
+def test_a_trial_says_what_is_missing_rather_than_failing_on_a_table(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """Nothing uploaded at all: the transform refuses with the sentence that
+    says what to do, and the trial carries it instead of a SQL error."""
+    analyst = login("user")
+    refused = analyst.send(
+        "POST",
+        "/api/rules/trial",
+        {
+            "sql": "SELECT line_number FROM stg_person_name",
+            "scope": "component",
+            "componentId": ctx.person,
+            "workspaceId": ctx.workspace["id"],
+        },
+    )
+    assert refused.status_code == 409
+    assert "workbook" in refused.json()["detail"].lower()
+
+
+def test_unsaved_sql_needs_a_workspace_to_be_tried_on(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    analyst = login("user")
+    refused = analyst.send(
+        "POST",
+        "/api/rules/trial",
+        {"sql": "SELECT line_number FROM stg_person_name", "componentId": ctx.person},
+    )
+    assert refused.status_code == 400
+
+
 def test_a_rule_is_tried_against_a_workspaces_own_rows(
     login: Callable[[str], Api], ctx: Ctx
 ) -> None:

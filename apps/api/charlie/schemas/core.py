@@ -333,33 +333,52 @@ class RulePatch(ApiModel):
 
 
 class RuleTestIn(ApiModel):
-    """Where to test a rule. Without a workspace the SQL runs against empty
-    copies of the tables it names, which says it compiles and nothing more.
-    With one, it runs against that workspace's staged rows and says what it
-    would flag."""
+    """Where to test a rule. Without a workspace the SQL is checked against
+    the shape of the tables it names and nothing more. With one, it runs
+    against that workspace's own rows."""
 
     workspace_id: int | None = None
     # Which component's rows, for a rule whose reach is wider than one.
     component_id: int | None = None
 
 
-class RuleCheck(ApiModel):
+class SqlTrialIn(RuleTestIn):
+    """The same, for SQL that is not a rule yet: the create dialog tries what
+    has been typed before anybody saves it."""
+
+    sql: str
+    scope: RuleScope = RuleScope.component
+    business_object_id: int | None = None
+
+
+class TrialOut(ApiModel):
+    """What one trial said.
+
+    Without a workspace, only the first four fields mean anything: the SQL
+    was read against the tables it names, not run over rows.
+
+    With one, `records` is what it read and `flagged` what the rule returned;
+    `sample` holds the flagged records, capped, and `capped` says there were
+    more. `transformed` is how many rows were transformed on the way in, for
+    a component that had none staged - 0 when the rows were already there.
+    """
+
     ok: bool
     errors: list[str]
     warnings: list[str] = Field(default_factory=list)
     tables: list[str]
-    status: RuleStatus
-    # Filled when the rule was tested against a workspace's rows. `flagged` is
-    # what the rule returned, `records` what it read; `sample` is the first of
-    # the flagged records, capped by the sandbox's row cap, and `capped` says
-    # there were more than are here.
     workspace_name: str = ""
     component: str = ""
+    transformed: int = 0
     records: int = 0
     flagged: int = 0
     columns: list[str] = Field(default_factory=list)
     sample: list[list[str]] = Field(default_factory=list)
     capped: bool = False
+
+
+class RuleCheck(TrialOut):
+    status: RuleStatus
 
 
 class ReviewIn(ApiModel):

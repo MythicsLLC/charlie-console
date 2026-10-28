@@ -223,6 +223,8 @@ export interface RuleCheck {
    *  it read, what it flagged, and the first of the records it flagged. */
   workspaceName: string;
   component: string;
+  /** Rows transformed on the way in, for a component that had none staged. */
+  transformed: number;
   records: number;
   flagged: number;
   columns: string[];

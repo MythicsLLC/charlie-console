@@ -38,9 +38,19 @@ import {
   type ComponentPath,
   type Rule,
   type RuleCheck,
+  type RuleScope,
   type RuleSeverity,
 } from '../api/core';
-import { useAiStatus, useRuleSchema, verifySql, writeRule, type NlpDraft, type SqlVerdict } from '../api/runs';
+import {
+  trialSql,
+  useAiStatus,
+  useRuleSchema,
+  verifySql,
+  writeRule,
+  type NlpDraft,
+  type SqlTrial,
+  type SqlVerdict,
+} from '../api/runs';
 import { ComponentPicker } from '../features/rules/ComponentPicker';
 import { reachLabel, same, type Reach } from '../features/rules/reach';
 import { duration, errorText, plural } from '../lib/format';
@@ -85,6 +95,12 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   const [severity, setSeverity] = useState<RuleSeverity>(rule?.severity ?? 'error');
   const includeInDat = severity !== 'error';
   const [reason, setReason] = useState(rule?.reason ?? '');
+  // Trying the SQL in the box against a workspace's rows, before it is a rule
+  // at all: the records it catches are what tells the author it is right.
+  const [trialWorkspace, setTrialWorkspace] = useState<number | null>(null);
+  const [trialComponent, setTrialComponent] = useState<number | null>(null);
+  const [trial, setTrial] = useState<SqlTrial | null>(null);
+  const [trying, setTrying] = useState(false);
   const busy = create.isPending || update.isPending;
   const sqlChanged = !!rule && sql.trim() !== rule.sql;
   const moved =
@@ -147,6 +163,30 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
       .catch((err: unknown) =>
         setVerdict({ ok: false, errors: [errorText(err)], warnings: [], tables: [], reach: 0, fits: [], outputs: [] }),
       );
+  }
+
+  function tryRows() {
+    if (trialWorkspace === null) return;
+    setTrying(true);
+    trialSql(reach, sql, trialWorkspace, trialComponent)
+      .then(setTrial)
+      .catch((err: unknown) =>
+        setTrial({
+          ok: false,
+          errors: [errorText(err)],
+          warnings: [],
+          tables: [],
+          workspaceName: '',
+          component: '',
+          transformed: 0,
+          records: 0,
+          flagged: 0,
+          columns: [],
+          sample: [],
+          capped: false,
+        }),
+      )
+      .finally(() => setTrying(false));
   }
 
   function submit(event?: FormEvent) {
@@ -401,6 +441,30 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
             </Button>
           </div>
           {verdict && <Verdict verdict={verdict} />}
+          {/* Checking says the SQL reads; this says what it does. The rows are
+              a workspace's own, and a component with none staged is
+              transformed first. */}
+          <RowsPicker
+            scope={reach.scope}
+            businessObjectId={reach.businessObjectId}
+            entries={entries}
+            workspaceId={trialWorkspace}
+            setWorkspaceId={setTrialWorkspace}
+            componentId={trialComponent}
+            setComponentId={setTrialComponent}
+            running={trying}
+            onRun={tryRows}
+          />
+          {trial && (
+            <TrialVerdict
+              name={name || 'This rule'}
+              ok={trial.ok}
+              errors={trial.errors}
+              warnings={trial.warnings}
+              tables={trial.tables}
+              found={trial}
+            />
+          )}
           {showTables && (
             <div className="code-block hint-gap" role="region" aria-label="Tables a rule for this component can read">
               {schema.data?.ddl ?? (schema.error ? schema.error.message : 'Loading…')}
@@ -560,21 +624,221 @@ function SqlView({ rule, path, onClose }: { rule: Rule; path?: ComponentPath; on
   );
 }
 
-/* Trying a rule against real rows, and approving it on what they showed.
+/** What a trial found, whether the SQL was saved as a rule or only typed. */
+export interface Flagged {
+  workspaceName: string;
+  component: string;
+  transformed: number;
+  records: number;
+  flagged: number;
+  columns: string[];
+  sample: string[][];
+  capped: boolean;
+}
+
+/* Whose rows to try SQL on.
+ *
+ * A rule written wider than one component has to be told which component's
+ * rows to read: it runs against each one in its reach, and they are different
+ * tables with different columns. A component rule knows already. */
+function RowsPicker({
+  scope,
+  businessObjectId,
+  entries,
+  workspaceId,
+  setWorkspaceId,
+  componentId,
+  setComponentId,
+  running,
+  onRun,
+}: {
+  scope: RuleScope;
+  businessObjectId: number | null;
+  entries: ComponentPath[];
+  workspaceId: number | null;
+  setWorkspaceId: (id: number | null) => void;
+  componentId: number | null;
+  setComponentId: (id: number | null) => void;
+  running: boolean;
+  onRun: () => void;
+}) {
+  const workspaces = useWorkspaces();
+  const wide = scope === 'business_object' || scope === 'global';
+  const inReach = entries.filter((e) => scope !== 'business_object' || e.businessObject.id === businessObjectId);
+  const ready = workspaceId !== null && (!wide || componentId !== null);
+  return (
+    <div className="trial-pick">
+      <div className="form-field">
+        <label htmlFor="trialWorkspace">Rows to test against</label>
+        <select
+          id="trialWorkspace"
+          value={workspaceId ?? ''}
+          onChange={(e) => setWorkspaceId(e.target.value ? Number(e.target.value) : null)}
+        >
+          <option value="">Choose a workspace…</option>
+          {(workspaces.data ?? []).map((w) => (
+            <option key={w.id} value={w.id}>
+              {w.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      {wide && workspaceId !== null && (
+        <div className="form-field">
+          <label htmlFor="trialComponent">Whose rows</label>
+          <select
+            id="trialComponent"
+            value={componentId ?? ''}
+            onChange={(e) => setComponentId(e.target.value ? Number(e.target.value) : null)}
+          >
+            <option value="">Choose a component…</option>
+            {inReach.map((entry) => (
+              <option key={entry.component.id} value={entry.component.id}>
+                {entry.businessObject.name} › {entry.component.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+      <Button variant="primary" disabled={running || !ready} onClick={onRun}>
+        {running ? 'Running…' : 'Test against these rows'}
+      </Button>
+    </div>
+  );
+}
+
+/* The records a rule flagged, in a dialog of their own over the one that ran
+ * it. They are the answer somebody asked for - a count is not evidence - and
+ * there can be fifty of them across a dozen columns, which is a table and not
+ * a paragraph. */
+function FlaggedRecords({ title, found, onClose }: { title: string; found: Flagged; onClose: () => void }) {
+  return (
+    <Modal
+      open
+      size="wide"
+      onOpenChange={(open) => !open && onClose()}
+      title={`${title} — flagged records`}
+      foot={
+        <Button variant="primary" onClick={onClose}>
+          Close
+        </Button>
+      }
+    >
+      <p className="pick-intro">
+        {plural(found.flagged, 'record')} of {found.records} in {found.workspaceName} › {found.component}
+        {found.capped && <> — the first {found.sample.length} are here</>}
+      </p>
+      <TableWrap label="Flagged records">
+        <table className="table">
+          <thead>
+            <tr>
+              {found.columns.map((c) => (
+                <th key={c}>{c}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {found.sample.map((row, i) => (
+              <tr key={i}>
+                {row.map((cell, j) => (
+                  <td key={j} className="mono">
+                    {cell || <span className="dim">–</span>}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+    </Modal>
+  );
+}
+
+/** What a trial said, with the records themselves a click away. */
+function TrialVerdict({
+  name,
+  ok,
+  errors,
+  warnings,
+  tables,
+  found,
+}: {
+  name: string;
+  ok: boolean;
+  errors: string[];
+  warnings: string[];
+  tables: string[];
+  found: Flagged | null;
+}) {
+  const [records, setRecords] = useState(false);
+  const ran = found && found.workspaceName;
+  return (
+    <>
+      <div className={`verdict ${ok ? 'ok' : 'err'}`}>
+        <b>{ok ? 'It runs' : 'Did not pass'}</b>
+        {!ok
+          ? errors.join(' ')
+          : ran
+            ? `Ran against ${plural(found.records, 'record')} in ${found.workspaceName} › ${found.component}.`
+            : `Read against the tables it names (${tables.join(', ')}): every table and column exists.`}
+      </div>
+      {found && found.transformed > 0 && (
+        <div className="verdict warn">
+          <b>Transformed first</b>
+          {plural(found.transformed, 'row')} were transformed for {found.component}, which had none staged.
+        </div>
+      )}
+      {ok && warnings.length > 0 && (
+        <div className="verdict warn">
+          <b>Worth a look</b>
+          <ul>
+            {warnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {ok && ran && (
+        <div className="trial-count">
+          {found.flagged === 0 ? (
+            <>Flagged nothing. Every record passed.</>
+          ) : (
+            <>
+              Flagged <b>{plural(found.flagged, 'record')}</b> of {found.records}{' '}
+              <Button size="sm" onClick={() => setRecords(true)}>
+                Show the records
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+      {records && found && <FlaggedRecords title={name} found={found} onClose={() => setRecords(false)} />}
+    </>
+  );
+}
+
+/* Trying a saved rule against real rows, and approving it on what they showed.
  *
  * Test used to run the SQL against empty copies of the tables it names, which
  * says it compiles and nothing whatever about what it would do to anybody's
- * data. Pick a workspace here and it runs against that workspace's own staged
- * rows — the rows a validation run reads, through the same view, under the
- * same sandbox — and the records it flagged are on the table underneath. "It
- * runs" and "it flags the right records" are two different answers, and the
- * second is the one worth having before a rule is let loose on a load.
+ * data. Pick a workspace and it runs against that workspace's own staged rows
+ * — the rows a validation run reads — and the records it flagged are a click
+ * away. A component with nothing staged is transformed first, because SQL
+ * that fails on a missing table says nothing about the rule.
  *
  * The approval is the same dialog: nobody should have to approve a rule they
  * have only watched compile. */
-function RuleTrial({ rule, mode, onClose }: { rule: Rule; mode: 'test' | 'approve'; onClose: () => void }) {
-  const workspaces = useWorkspaces();
-  const catalog = useCatalog();
+function RuleTrial({
+  rule,
+  mode,
+  entries,
+  onClose,
+}: {
+  rule: Rule;
+  mode: 'test' | 'approve';
+  entries: ComponentPath[];
+  onClose: () => void;
+}) {
   const test = useTestRule();
   const approve = useApproveRule();
   const run = useRun();
@@ -582,22 +846,13 @@ function RuleTrial({ rule, mode, onClose }: { rule: Rule; mode: 'test' | 'approv
   const [componentId, setComponentId] = useState<number | null>(rule.componentId);
   const [result, setResult] = useState<RuleCheck | null>(null);
 
-  // A rule written wider than one component has to be told which component's
-  // rows to read: it runs against each one in its reach, and they are
-  // different tables with different columns.
-  const wide = rule.scope === 'business_object' || rule.scope === 'global';
-  const inReach = (catalog.data ? flattenCatalog(catalog.data) : []).filter(
-    (entry) => rule.scope !== 'business_object' || entry.businessObject.id === rule.businessObjectId,
-  );
-  const ready = workspaceId === null || !wide || componentId !== null;
-
   const tryIt = () =>
     quietly(
       run(() =>
         test.mutateAsync({
           id: rule.id,
           ...(workspaceId === null ? {} : { workspaceId }),
-          ...(wide && componentId !== null ? { componentId } : {}),
+          ...(componentId === null ? {} : { componentId }),
         }),
       ).then(setResult),
     );
@@ -635,117 +890,35 @@ function RuleTrial({ rule, mode, onClose }: { rule: Rule; mode: 'test' | 'approv
           is nothing here to try against a workspace.
         </p>
       ) : (
-        <div className="trial-pick">
-          <div className="form-field">
-            <label htmlFor="trialWorkspace">Rows to test against</label>
-            <select
-              id="trialWorkspace"
-              value={workspaceId ?? ''}
-              onChange={(e) => setWorkspaceId(e.target.value ? Number(e.target.value) : null)}
-            >
-              <option value="">No rows — check the SQL only</option>
-              {(workspaces.data ?? []).map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          {wide && workspaceId !== null && (
-            <div className="form-field">
-              <label htmlFor="trialComponent">Whose rows</label>
-              <select
-                id="trialComponent"
-                value={componentId ?? ''}
-                onChange={(e) => setComponentId(e.target.value ? Number(e.target.value) : null)}
-              >
-                <option value="">Choose a component…</option>
-                {inReach.map((entry) => (
-                  <option key={entry.component.id} value={entry.component.id}>
-                    {entry.businessObject.name} › {entry.component.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-          <Button variant="primary" disabled={test.isPending || !ready} onClick={tryIt}>
-            {test.isPending ? 'Running…' : workspaceId === null ? 'Check the SQL' : 'Run against these rows'}
-          </Button>
-        </div>
+        <RowsPicker
+          scope={rule.scope}
+          businessObjectId={rule.businessObjectId}
+          entries={entries}
+          workspaceId={workspaceId}
+          setWorkspaceId={setWorkspaceId}
+          componentId={componentId}
+          setComponentId={setComponentId}
+          running={test.isPending}
+          onRun={tryIt}
+        />
       )}
-      {result && <TrialResult rule={rule} result={result} mode={mode} />}
-      <div className="code-block">{rule.sql}</div>
-    </Modal>
-  );
-}
-
-/** What one trial said: whether it ran, and the records it flagged. */
-function TrialResult({ rule, result, mode }: { rule: Rule; result: RuleCheck; mode: 'test' | 'approve' }) {
-  const against = result.workspaceName
-    ? `Ran against ${plural(result.records, 'record')} in ${result.workspaceName} › ${result.component}.`
-    : rule.scope === 'common'
-      ? 'Built in: its SQL is generated for each component when it runs.'
-      : `Ran in the sandbox against empty copies of ${result.tables.join(', ')}: every table and column it names exists.`;
-  return (
-    <>
-      <div className={`verdict ${result.ok ? 'ok' : 'err'}`}>
-        <b>{result.ok ? 'It runs' : 'Did not pass'}</b>
-        {result.ok ? against : result.errors.join(' ')}
-      </div>
-      {result.ok && result.warnings.length > 0 && (
-        <div className="verdict warn">
-          <b>Worth a look</b>
-          <ul>
-            {result.warnings.map((w) => (
-              <li key={w}>{w}</li>
-            ))}
-          </ul>
-        </div>
+      {result && (
+        <TrialVerdict
+          name={rule.name}
+          ok={result.ok}
+          errors={result.errors}
+          warnings={result.warnings}
+          tables={result.tables}
+          found={result}
+        />
       )}
-      {result.ok && result.workspaceName && (
-        <>
-          <div className="trial-count">
-            {result.flagged === 0 ? (
-              <>Flagged nothing. Every record passed.</>
-            ) : (
-              <>
-                Flagged <b>{plural(result.flagged, 'record')}</b> of {result.records}
-                {result.capped && <> — the first {result.sample.length} are here</>}
-              </>
-            )}
-          </div>
-          {result.sample.length > 0 && (
-            <TableWrap label={`Records ${rule.name} flagged`}>
-              <table className="table">
-                <thead>
-                  <tr>
-                    {result.columns.map((c) => (
-                      <th key={c}>{c}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {result.sample.map((row, i) => (
-                    <tr key={i}>
-                      {row.map((cell, j) => (
-                        <td key={j} className="mono">
-                          {cell || <span className="dim">–</span>}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TableWrap>
-          )}
-        </>
-      )}
-      {result.ok && mode === 'test' && result.status === 'configured' && (
+      {result?.ok && mode === 'test' && result.status === 'configured' && (
         <p className="pick-intro">
           Now awaiting approval — an administrator has to approve it before a workspace can use it.
         </p>
       )}
-    </>
+      <div className="code-block">{rule.sql}</div>
+    </Modal>
   );
 }
 
@@ -950,7 +1123,9 @@ export function RulesPage() {
       {dialog?.kind === 'new' && <RuleEditor entries={entries} onClose={close} />}
       {dialog?.kind === 'edit' && <RuleEditor rule={dialog.rule} entries={entries} onClose={close} />}
       {dialog?.kind === 'sql' && <SqlView rule={dialog.rule} path={pathOf(dialog.rule)} onClose={close} />}
-      {dialog?.kind === 'trial' && <RuleTrial rule={dialog.rule} mode={dialog.mode} onClose={close} />}
+      {dialog?.kind === 'trial' && (
+        <RuleTrial rule={dialog.rule} mode={dialog.mode} entries={entries} onClose={close} />
+      )}
       {dialog?.kind === 'sendBack' && <SendBack rule={dialog.rule} onClose={close} />}
       {dialog?.kind === 'delete' && (
         <ConfirmModal
