@@ -79,12 +79,14 @@ def test_the_schema_a_wider_rule_is_written_against_says_what_shares_a_column(
 
     # One table, under the name every component answers to.
     assert schema["stagingTable"] == rule_schema.PORTABLE
-    assert "CREATE TABLE staging (" in schema["ddl"]
-    assert "stg_person_name" not in schema["ddl"]
+    names = [t["name"] for t in schema["tables"]]
+    assert rule_schema.PORTABLE in names
+    assert "stg_person_name" not in names
     # And each column says how much of the reach loads it, because a column
     # two of five components have is a different proposition from one they
     # all do.
-    assert "components" in schema["ddl"]
+    staged = next(t for t in schema["tables"] if t["name"] == rule_schema.PORTABLE)
+    assert any("components" in c["note"] for c in staged["columns"])
     assert "person_number" in schema["attributes"]
 
 

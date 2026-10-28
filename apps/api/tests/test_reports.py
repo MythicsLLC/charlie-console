@@ -320,7 +320,9 @@ def test_a_report_that_returns_fewer_columns_still_loads_and_runs(
         "name",
         "active",
     ]
-    assert "active" in admin.get(f"/api/rules/schema?componentId={ctx.person}").json()["ddl"]
+    shown = admin.get(f"/api/rules/schema?componentId={ctx.person}").json()["tables"]
+    legislation = next(t for t in shown if t["name"] == "ref_legislation")
+    assert "active" in [c["name"] for c in legislation["columns"]]
     assert validate_legislation(analyst, ctx)["status"] == "Failed"  # US is not loaded
 
 
@@ -484,9 +486,11 @@ def test_a_rule_may_read_a_report_table(
     load_now(admin, app_db, ctx.workspace["podId"], report["id"], FakeBip(envelope(CUSTOM_XLSX)))
 
     schema = admin.get(f"/api/rules/schema?componentId={ctx.person}").json()
-    assert "CREATE TABLE rpt_hdl_bo_lookups_against_setups" in schema["ddl"]
+    table = next(t for t in schema["tables"] if t["name"] == "rpt_hdl_bo_lookups_against_setups")
     # The header a column came back under is worth reading; its own name isn't.
-    assert "lookup_type     varchar(30), -- Lookup Type" in schema["ddl"]
+    assert {"name": "lookup_type", "type": "varchar(30)", "note": "Lookup Type"}.items() <= next(
+        c for c in table["columns"] if c["name"] == "lookup_type"
+    ).items()
     verdict = admin.send(
         "POST",
         "/api/rules/verify",

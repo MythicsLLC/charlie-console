@@ -264,24 +264,27 @@ def staging_table(component: str, attributes: list[AttrShape]) -> Table:
 
 
 def staging_columns(attributes: list[AttrShape]) -> tuple[Column, ...]:
-    """The bookkeeping columns, the flexfield slots, then one per attribute.
+    """The bookkeeping columns, the template's own, then the flexfield slots.
+
+    The template's columns come first because they are what a rule is almost
+    always written about; the fifteen slots, mostly empty in any one
+    workspace, read last.
 
     An attribute already sitting in a flexfield slot is not added twice: the
-    slot is the column it has.
+    slot is the column it has, and the slot says whose it is.
     """
-    columns = [*LOAD_COLUMNS, *FLEX_COLUMNS]
-    seen = {c.name for c in columns}
+    slots = {c.name: c for c in FLEX_COLUMNS}
+    columns = list(LOAD_COLUMNS)
+    seen = {c.name for c in columns} | set(slots)
     for attr in attributes:
         name = attr.column or column_for(attr.name, seen)
+        if name in slots:
+            # A flexfield. Named in its slot, so the schema says what is in it.
+            slots[name] = Column(
+                name, slots[name].type, f"flexfield: {attr.name}", attr.name, attr.data_type
+            )
+            continue
         if name in seen:
-            # A flexfield, whose slot is already declared above. Said once
-            # more in its note, so the DDL names what is in it.
-            columns = [
-                Column(c.name, c.type, f"flexfield: {attr.name}", attr.name, attr.data_type)
-                if c.name == name and name in FLEX_NAMES
-                else c
-                for c in columns
-            ]
             continue
         seen.add(name)
         notes = [n for n, on in (("user key", attr.key), ("required by HDL", attr.required)) if on]
@@ -298,7 +301,22 @@ def staging_columns(attributes: list[AttrShape]) -> tuple[Column, ...]:
                 key=attr.key,
             )
         )
-    return tuple(columns)
+    return (*columns, *slots.values())
+
+
+def column_kind(table: Table, column: Column) -> str:
+    """What a column is, for a reader being shown the table rather than DDL.
+
+    `template` is a column the HDL template brings, `flex` one of the
+    descriptive flexfield slots - filled or not - and `load` the console's own
+    bookkeeping. A reference table has none of these: its columns are the data
+    the pod returned.
+    """
+    if table.reference:
+        return "data"
+    if column.name in FLEX_NAMES:
+        return "flex"
+    return "template" if column.attribute else "load"
 
 
 def portable_table(description: str, attributes: list[AttrShape]) -> Table:
@@ -369,16 +387,25 @@ def _references(module: str, extra: tuple[Table, ...]) -> tuple[Table, ...]:
     return tuple(named[name] for name in sorted(named))
 
 
-def render_ddl(schema: RuleSchema) -> str:
-    """The schema as CREATE TABLE text: what the author, and Claude, reads.
+def shown_tables(schema: RuleSchema) -> tuple[Table, ...]:
+    """The tables to put in front of a rule's author.
 
     The portable twin is left out: it holds the same rows under a second name,
-    and printing the same columns twice would read as two tables to join.
+    and showing the same columns twice would read as two tables to join.
+    """
+    return tuple(
+        t for t in schema.tables if not (schema.portable and t.name == schema.portable.name)
+    )
+
+
+def render_ddl(schema: RuleSchema) -> str:
+    """The schema as CREATE TABLE text: what Claude reads.
+
+    The author is shown the same tables as tables (`shown_tables`); a model is
+    given SQL, which is the dialect it writes in.
     """
     lines: list[str] = []
-    for table in schema.tables:
-        if schema.portable and table.name == schema.portable.name:
-            continue
+    for table in shown_tables(schema):
         lines.append(f"-- {table.description}")
         lines.append(f"CREATE TABLE {table.name} (")
         name_width = max(len(c.name) for c in table.columns)

@@ -21,7 +21,7 @@ import {
   Tag,
   UserChip,
 } from '@charlie/ui';
-import { useState, type FormEvent } from 'react';
+import { Fragment, useState, type FormEvent } from 'react';
 
 import { useSignedIn, type Me } from '../api/auth';
 import {
@@ -48,6 +48,9 @@ import {
   verifySql,
   writeRule,
   type NlpDraft,
+  type SchemaColumn,
+  type SchemaColumnKind,
+  type SchemaTable,
   type SqlTrial,
   type SqlVerdict,
 } from '../api/runs';
@@ -433,11 +436,12 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                 {showTables ? 'Hide tables' : 'Show tables'}
               </Button>
             </div>
-            {showTables && (
-              <div className="code-block hint-gap" role="region" aria-label="Tables a rule for this component can read">
-                {schema.data?.ddl ?? (schema.error ? schema.error.message : 'Loading…')}
-              </div>
-            )}
+            {showTables &&
+              (schema.data ? (
+                <SchemaTables tables={schema.data.tables} />
+              ) : (
+                <p className="field-hint hint-gap">{schema.error ? schema.error.message : 'Loading…'}</p>
+              ))}
           </div>
           <div className="form-field full">
             <label htmlFor="r_severity">Validation type</label>
@@ -513,6 +517,114 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
       )}
     </>
   );
+}
+
+/* The tables a rule may read, as tables.
+
+ * This was the CREATE TABLE text the assistant is given, which is the wrong
+ * reader: an author wants to know what a column is called and what goes in
+ * it, and was being handed SQL to parse by eye. Same columns, in rows, with
+ * the template's own first and the fifteen flexfield slots after them -
+ * mostly empty in any one workspace, and no reason to read before the
+ * columns the component actually brings. */
+const GROUPS: { kind: SchemaColumnKind; title: string; note: string }[] = [
+  { kind: 'load', title: 'The load', note: 'Written by the console for every row.' },
+  { kind: 'template', title: 'Template columns', note: "The component's own attributes." },
+  {
+    kind: 'flex',
+    title: 'Flexfield columns',
+    note: 'Fifteen slots; what lands in each is decided per workspace.',
+  },
+  { kind: 'data', title: '', note: '' },
+];
+
+function SchemaTables({ tables }: { tables: SchemaTable[] }) {
+  return (
+    <div className="rule-schema hint-gap">
+      {tables.map((table) => (
+        <SchemaTableView key={table.name} table={table} />
+      ))}
+    </div>
+  );
+}
+
+function SchemaTableView({ table }: { table: SchemaTable }) {
+  // The empty slots are gathered into one line. A workspace fills two or
+  // three of the fifteen, and thirteen rows reading "spare slot" would push
+  // the columns somebody came to read off the screen.
+  const spare = table.columns.filter((c) => c.kind === 'flex' && !c.attribute);
+  const shown = table.columns.filter((c) => !spare.includes(c));
+  const groups = GROUPS.map((g) => ({ ...g, columns: shown.filter((c) => c.kind === g.kind) })).filter(
+    (g) => g.columns.length > 0 || (g.kind === 'flex' && spare.length > 0),
+  );
+  const flexes = table.columns.filter((c) => c.kind === 'flex').length;
+  const filled = flexes - spare.length;
+  // A reference table's columns are the pod's own and say nothing beyond
+  // their name and type, and a column of dashes is worse than no column.
+  const says = table.columns.some((c) => holds(c));
+  return (
+    <section className="rule-schema-table">
+      <h4>
+        <span className="mono">{table.name}</span>
+        {table.reference && <Tag>reference</Tag>}
+      </h4>
+      <p className="field-hint">{table.description}</p>
+      <TableWrap label={`Columns of ${table.name}`}>
+        <table className="table rule-schema-cols">
+          <thead>
+            <tr>
+              <th>Column</th>
+              <th>Type</th>
+              {says && <th>What it holds</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {groups.map((group) => (
+              <Fragment key={group.kind}>
+                {group.title && (
+                  <tr className="schema-group">
+                    <th colSpan={says ? 3 : 2} scope="colgroup">
+                      {group.title}
+                      <span className="dim">
+                        {group.kind === 'flex' ? `${filled} of ${flexes} in use` : group.note}
+                      </span>
+                    </th>
+                  </tr>
+                )}
+                {group.columns.map((column) => (
+                  <tr key={column.name}>
+                    <td className="mono">
+                      {column.name}
+                      {column.key && <Tag>user key</Tag>}
+                      {column.required && !column.key && <Tag>required</Tag>}
+                    </td>
+                    <td className="mono dim">{column.type}</td>
+                    {says && <td>{holds(column) || <span className="dim">–</span>}</td>}
+                  </tr>
+                ))}
+                {group.kind === 'flex' && spare.length > 0 && (
+                  <tr className="is-spare">
+                    <td className="mono">{spare.map((c) => c.name).join(', ')}</td>
+                    <td className="mono">{spare[0]?.type}</td>
+                    {says && <td>{plural(spare.length, 'spare slot')} — nothing is in them here</td>}
+                  </tr>
+                )}
+              </Fragment>
+            ))}
+          </tbody>
+        </table>
+      </TableWrap>
+    </section>
+  );
+}
+
+/** What to say a column holds: its attribute where it has one, and whatever
+ *  the note adds beyond the two tags already shown beside the name. */
+function holds(column: SchemaColumn): string {
+  const said = column.note
+    .split(', ')
+    .filter((n) => n && n !== 'user key' && n !== 'required by HDL' && !n.startsWith('flexfield'));
+  return [column.attribute, ...said].filter(Boolean).join(' — ');
 }
 
 /* Testing the SQL in the box: its own dialog over the rule being written.

@@ -73,16 +73,18 @@ def test_schema_is_built_from_the_attributes() -> None:
         "line_number",
         "load_id",
         # The map of values that would not convert. It is a real column of the
-        # table, so the DDL an author reads names it too.
+        # table, so what an author reads names it too.
         "unreadable",
-        # The flexfield slots, in every table whether this component fills any
-        # of them or not: nothing can name a descriptive flexfield ahead of
-        # time, so the columns are reserved rather than derived.
-        *[f"flex{n}" for n in range(1, rule_schema.FLEX + 1)],
+        # The template's own, before the slots: they are what a rule is
+        # written about.
         "person_number",
         "effective_start_date",
         "last_name",
         "salary",
+        # The flexfield slots, in every table whether this component fills any
+        # of them or not: nothing can name a descriptive flexfield ahead of
+        # time, so the columns are reserved rather than derived.
+        *[f"flex{n}" for n in range(1, rule_schema.FLEX + 1)],
     ]
     assert {t.name for t in schema.references} >= {"ref_lookup", "ref_legislation", "hcm_worker"}
     assert "ref_element" not in {t.name for t in schema.references}  # Payroll only
@@ -90,6 +92,31 @@ def test_schema_is_built_from_the_attributes() -> None:
     assert "CREATE TABLE stg_person_name (" in ddl
     assert "effective_start_date date" in ddl and "-- user key, required by HDL" in ddl
     assert rule_schema.snake("National Identifier") == "national_identifier"
+
+
+def test_the_schema_endpoint_says_what_each_column_is() -> None:
+    """The editor shows the columns, not CREATE TABLE text, so each one has
+    to say which group it belongs to - and the flexfield slot an attribute
+    sits in has to name it, or fifteen identical rows say nothing."""
+    schema = rule_schema.build(
+        "PersonName",
+        "Core HR",
+        [
+            AttrShape("PersonNumber", "VARCHAR", False, True),
+            AttrShape("Cost Centre", "VARCHAR", False, False, column="flex1"),
+        ],
+    )
+    staging = next(t for t in rule_schema.shown_tables(schema) if t.name == "stg_person_name")
+    kinds = [rule_schema.column_kind(staging, c) for c in staging.columns]
+    # The load's own, then the template's, then the slots: never interleaved.
+    assert kinds == ["load"] * 3 + ["template"] + ["flex"] * rule_schema.FLEX
+    slot = next(c for c in staging.columns if c.name == "flex1")
+    assert slot.attribute == "Cost Centre" and slot.note == "flexfield: Cost Centre"
+    # The portable twin is not shown: the same rows under a second name read
+    # as a second table to join.
+    assert rule_schema.PORTABLE not in {t.name for t in rule_schema.shown_tables(schema)}
+    lookup = next(t for t in schema.references if t.name == "ref_lookup")
+    assert {rule_schema.column_kind(lookup, c) for c in lookup.columns} == {"data"}
 
 
 @pytest.mark.parametrize(
@@ -520,7 +547,7 @@ def test_library_test_runs_the_sql_against_empty_tables(
     analyst = login("user")
     schema = analyst.get(f"/api/rules/schema?componentId={ctx.person}").json()
     assert schema["stagingTable"] == "stg_person_name"
-    assert "CREATE TABLE ref_legislation" in schema["ddl"]
+    assert "ref_legislation" in [t["name"] for t in schema["tables"]]
 
     body = {
         "name": "Typo",

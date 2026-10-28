@@ -64,10 +64,33 @@ export interface SqlVerdict {
   outputs: string[];
 }
 
+/** What a column is, which is how the editor groups them: the template's own
+ *  first, then the flexfield slots. `load` is the console's bookkeeping and
+ *  `data` a reference table's column. */
+export type SchemaColumnKind = 'template' | 'flex' | 'load' | 'data';
+
+export interface SchemaColumn {
+  name: string;
+  type: string;
+  note: string;
+  kind: SchemaColumnKind;
+  attribute: string;
+  required: boolean;
+  key: boolean;
+}
+
+export interface SchemaTable {
+  name: string;
+  description: string;
+  reference: boolean;
+  columns: SchemaColumn[];
+}
+
 export interface RuleSchema {
   componentId: number;
   stagingTable: string;
-  ddl: string;
+  /** The tables a rule here may read, the rows being validated first. */
+  tables: SchemaTable[];
   /** The component's attributes, as a rule's reason names them. */
   attributes: string[];
 }

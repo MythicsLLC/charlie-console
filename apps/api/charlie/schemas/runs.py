@@ -95,12 +95,36 @@ class SqlVerdict(ApiModel):
     outputs: list[str] = Field(default_factory=list)
 
 
+class SchemaColumnOut(ApiModel):
+    name: str
+    type: str
+    note: str = ""
+    # "template" for a column the HDL template brings, "flex" for a
+    # descriptive flexfield slot, "load" for the console's own bookkeeping,
+    # "data" for a reference table's. The editor groups by it, and shows the
+    # template's own columns first.
+    kind: str = "template"
+    attribute: str = ""
+    required: bool = False
+    key: bool = False
+
+
+class SchemaTableOut(ApiModel):
+    name: str
+    description: str
+    reference: bool = False
+    columns: list[SchemaColumnOut] = Field(default_factory=list)
+
+
 class RuleSchemaOut(ApiModel):
     component_id: int | None = None
     scope: RuleScope = RuleScope.component
     business_object_id: int | None = None
     staging_table: str
-    ddl: str
+    # The tables a rule here may read, in the order to show them: the rows
+    # being validated first, then the reference tables. DDL is what a model
+    # is given (`rule_schema.render_ddl`); a person is given the columns.
+    tables: list[SchemaTableOut] = Field(default_factory=list)
     # The component's attributes, as a reason names them: the editor offers
     # these to insert, and the library refuses a reason that names anything
     # else (`charlie.services.reasons`).

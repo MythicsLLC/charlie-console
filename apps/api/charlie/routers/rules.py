@@ -76,7 +76,13 @@ from charlie.schemas.core import (
     SqlTrialIn,
     TrialOut,
 )
-from charlie.schemas.runs import RuleSchemaOut, SqlIn, SqlVerdict
+from charlie.schemas.runs import (
+    RuleSchemaOut,
+    SchemaColumnOut,
+    SchemaTableOut,
+    SqlIn,
+    SqlVerdict,
+)
 from charlie.services import audit, reasons, reports, rule_schema, sandbox, staging, validation
 from charlie.services.access import require_workspace
 from charlie.services.queries import count_by
@@ -460,6 +466,27 @@ def delete_rule(rule_id: int, db: Db, user: StaffUser, request: Request) -> None
     db.delete(rule)
 
 
+def _table_out(table: rule_schema.Table) -> SchemaTableOut:
+    """One table as the editor shows it: a row per column, saying what it is."""
+    return SchemaTableOut(
+        name=table.name,
+        description=table.description,
+        reference=table.reference,
+        columns=[
+            SchemaColumnOut(
+                name=c.name,
+                type=c.type,
+                note=c.note,
+                kind=rule_schema.column_kind(table, c),
+                attribute=c.attribute,
+                required=c.required,
+                key=c.key,
+            )
+            for c in table.columns
+        ],
+    )
+
+
 @router.get("/schema")
 def schema(
     db: Db,
@@ -468,7 +495,7 @@ def schema(
     business_object_id: Annotated[int | None, Query(alias="businessObjectId")] = None,
     scope: RuleScope = RuleScope.component,
 ) -> RuleSchemaOut:
-    """The tables a rule at this level may read, as DDL.
+    """The tables a rule at this level may read, column by column.
 
     For one component that is its own table; wider, it is `staging` with the
     columns its reach has between them, each saying how much of the reach
@@ -480,7 +507,7 @@ def schema(
         scope=scope,
         business_object_id=business_object_id,
         staging_table=built.staging.name,
-        ddl=rule_schema.render_ddl(built),
+        tables=[_table_out(t) for t in rule_schema.shown_tables(built)],
         # The columns as the table has them, which is what the SQL beside the
         # reason names: an author writing {person_number} is reading the same
         # word in both boxes. The bookkeeping columns are left out - a reason
