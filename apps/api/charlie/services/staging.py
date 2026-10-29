@@ -279,35 +279,37 @@ def source_of(db: Session, workspace_id: int, component: CatalogComponent) -> st
     return _sql_name(table)
 
 
-def reclaim_slots(db: Session, workspace_id: int, component: CatalogComponent) -> list[str]:
-    """Give back the flexfield slots of retired attributes whose column is
-    empty, and say which ones went back.
+def reclaim_slots(
+    db: Session, workspace_id: int, component: CatalogComponent, wanted: Collection[str]
+) -> list[str]:
+    """Give back every flexfield slot nothing is using, and say which went.
 
-    A retired row keeps its column for good, which is what lets rows staged
-    under an earlier shape still read correctly. There are fifteen flexfield
-    slots and no more, so that promise is the one place the cost is real:
-    until 0873a64 the registry compared a pod segment's declared type against
-    the VARCHAR a slot actually holds, so a DATE or NUMBER segment was retired
-    and re-slotted on *every* transform. Two of them walked a component
-    through fourteen slots in six transforms, and the next one would have been
-    refused for a component carrying two flexfields.
+    Two kinds of slot are nobody's. One retired, which until 0873a64 happened
+    on every transform: the registry compared a pod segment's declared type
+    against the VARCHAR a slot actually holds, so a DATE or NUMBER segment was
+    retired and re-slotted each time, and two of them walked a component
+    through fourteen slots in six transforms. One live but unwanted, which is
+    every slot the pod took for an attribute no template carries: the pod has
+    stopped widening a component at all (`charlie.services.registry`), so
+    those rows have nothing left asking for them.
 
-    The comparison is fixed; this is for the tables it already filled. Only a
-    column with nothing whatever in it comes back - a slot still holding
-    values is left where it is, because handing it to a new attribute would
-    hand that attribute an old one's data. The column itself is not dropped:
-    every slot exists in the table from the day it is created, so a reclaimed
-    one is an empty column that has simply stopped being spoken for.
+    Only a column with nothing whatever in it comes back. A slot still holding
+    values is left where it is, however retired or unwanted the row is,
+    because handing it to a new attribute would hand that attribute an old
+    one's data. The column itself is not dropped: every slot exists in the
+    table from the day it is created, so a reclaimed one is an empty column
+    that has simply stopped being spoken for.
     """
-    retired = [
+    spare = [
         row
         for row in registry.all_rows(db, workspace_id, component.id)
-        if row.retired_at is not None and row.column_name in rule_schema.FLEX_NAMES
+        if row.column_name in rule_schema.FLEX_NAMES
+        and (row.retired_at is not None or row.name not in wanted)
     ]
-    if not retired:
+    if not spare:
         return []
-    empty = _empty_columns(db, workspace_id, component, [row.column_name for row in retired])
-    freed = [row for row in retired if row.column_name in empty]
+    empty = _empty_columns(db, workspace_id, component, [row.column_name for row in spare])
+    freed = [row for row in spare if row.column_name in empty]
     for row in freed:
         db.delete(row)
     if freed:

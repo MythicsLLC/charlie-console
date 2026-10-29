@@ -129,17 +129,6 @@ def test_a_wipe_keeps_every_decision_the_workspace_has_made(
     admin, analyst = login("admin"), login("user")
     component = _component(app_db, "PersonName")
 
-    # A flexfield: a segment the pod reports and no catalog carries.
-    flex = registry.ensure(
-        app_db,
-        ctx.workspace["id"],
-        component.id,
-        [registry.Wanted("PER_INFO_DFF_Cost_Centre", "VARCHAR", None, registry.POD)],
-    )
-    segment = next(row for row in flex if row.name == "PER_INFO_DFF_Cost_Centre")
-    app_db.commit()
-    slot = segment.column_name
-
     # An attribute decision: First Name is not loaded in this workspace.
     first = app_db.scalars(
         select(ComponentAttribute).where(
@@ -158,6 +147,19 @@ def test_a_wipe_keeps_every_decision_the_workspace_has_made(
     _loaded(ctx, analyst, maker, worker_workbook())
     app_db.expire_all()
     assert staging.count(app_db, ctx.workspace["id"], component) == 2
+
+    # A column with no catalog attribute behind it, taken after the rows were
+    # staged. A transform gives back a slot nothing is using; a wipe does not
+    # touch the shape at all, which is what this is here to say.
+    flex = registry.ensure(
+        app_db,
+        ctx.workspace["id"],
+        component.id,
+        [registry.Wanted("PER_INFO_DFF_Cost_Centre", "VARCHAR", None, registry.POD)],
+    )
+    segment = next(row for row in flex if row.name == "PER_INFO_DFF_Cost_Centre")
+    slot = segment.column_name
+    app_db.commit()
 
     upload(
         analyst,

@@ -228,13 +228,13 @@ def test_a_flexfield_keeps_its_slot_however_the_pod_types_it(ctx: Ctx, app_db: S
     assert registry.all_rows(app_db, ctx.workspace["id"], component.id) == rows
 
 
-def test_slots_retired_by_the_old_type_comparison_come_back(
+def test_a_slot_nothing_is_using_comes_back(
     login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
 ) -> None:
-    """The comparison is fixed, but the tables it filled are still out there:
-    one workspace walked Worker through fourteen slots for two segments, and
-    would have been refused the fifteenth. An empty slot is given back when
-    the next transform asks for one; a slot with values in it is not."""
+    """Two kinds of slot are nobody's: one retired by the type comparison
+    0873a64 fixed, and one the pod took for an attribute no template carries,
+    which nothing asks for any more. Both come back - unless the column has
+    something in it, where a new attribute would read as the old one."""
     analyst = login("user")
     _transform(ctx, analyst, maker, {"PersonName": [["LastName"], ["Smith"]]})
     app_db.expire_all()
@@ -246,32 +246,62 @@ def test_slots_retired_by_the_old_type_comparison_come_back(
         component.id,
         [registry.Wanted(f"Segment {n}", "VARCHAR", None, registry.POD) for n in range(4)],
     )
-    # As the old comparison left them: retired, each still holding its slot.
-    rows = registry.live(app_db, workspace_id, component.id)
-    for row in rows:
-        if row.column_name in rule_schema.FLEX_NAMES and row.column_name != "flex1":
+    # flex2 and flex3 as the old comparison left them: retired, each still
+    # holding its slot. flex1 and flex4 are live, and unwanted from here on.
+    for row in registry.live(app_db, workspace_id, component.id):
+        if row.column_name in ("flex2", "flex3"):
             row.retired_at = utcnow()
-    # One of them was written to before it was retired, so its slot is not
-    # free however retired the row is: a new attribute would read as the old.
+    # One of them was written to, so its slot is not free however retired it is.
     table = _table(app_db, workspace_id, component)
     app_db.execute(table.update().values(flex3="kept"))
     app_db.flush()
 
-    freed = staging.reclaim_slots(app_db, workspace_id, component)
+    freed = staging.reclaim_slots(app_db, workspace_id, component, wanted=set())
 
-    assert set(freed) == {"flex2", "flex4"}
+    assert set(freed) == {"flex1", "flex2", "flex4"}
     held = {row.column_name for row in registry.all_rows(app_db, workspace_id, component.id)}
     assert "flex3" in held, "a slot with values in it stays where it is"
-    assert {"flex2", "flex4"}.isdisjoint(held)
-    # And the next segment takes one of the slots that came back rather than
-    # a sixteenth that does not exist.
+    assert {"flex1", "flex2", "flex4"}.isdisjoint(held)
+    # And the next attribute to need a slot takes one that came back rather
+    # than a fifth that nothing had room for.
     fresh = registry.ensure(
         app_db,
         workspace_id,
         component.id,
         [registry.Wanted("Next segment", "VARCHAR", None, registry.POD)],
     )
-    assert next(r for r in fresh if r.name == "Next segment").column_name == "flex2"
+    assert next(r for r in fresh if r.name == "Next segment").column_name == "flex1"
+
+
+def test_the_pod_does_not_widen_a_component_the_template_has_not(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    """Oracle reports an entity's whole attribute list, not that instance's
+    flexfields, so every name in it the template does not carry used to land
+    in a slot: Worker arrived holding GUID, PersonId and DateOfDeath, none of
+    them in anybody's template and none of them ever filled."""
+    from tests.test_pod_attributes_api import seed_pod
+
+    analyst = login("user")
+    seed_pod(
+        maker,
+        ctx.workspace["podId"],
+        metadata=[
+            {"attribute_name": "LastName", "data_type": "VARCHAR"},
+            {"attribute_name": "PersonId", "data_type": "NUMBER"},
+            {"attribute_name": "DateOfDeath", "data_type": "DATE"},
+        ],
+    )
+    _transform(ctx, analyst, maker, {"PersonName": [["LastName"], ["Smith"]]})
+    app_db.expire_all()
+    component = _component(app_db, "PersonName")
+
+    rows = registry.live(app_db, ctx.workspace["id"], component.id)
+    assert [row.name for row in rows if row.source != registry.CATALOG] == []
+    assert "LastName" in {row.name for row in rows}
+    # And the grid shows no flexfield, because there is none.
+    shown = analyst.get(f"{ctx.base}/components/{component.id}/attributes").json()
+    assert [a["name"] for a in shown if a["flexfield"]] == []
 
 
 def test_a_transform_with_no_slot_left_says_what_to_do(

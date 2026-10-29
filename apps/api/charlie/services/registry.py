@@ -1,9 +1,24 @@
 """Which column of a workspace's staging table holds which attribute.
 
-The catalog's attributes are the default shape - the golden template's. A
-workspace's pod may widen it, so the set of columns is per workspace, and
-`workspace_attributes` records it: one row per attribute, carrying the
-physical column it occupies.
+The template is the shape. A component's attributes are the METADATA line of
+the golden template uploaded for it (`charlie.services.templates`), and those
+are the columns a workspace stages - one row per attribute in
+`workspace_attributes`, carrying the physical column it occupies.
+
+The pod does not widen that. It used to: every attribute the mandatory-fields
+report named for a component and the template did not carry was given one of
+the fifteen reserved slots, on the reading that such a name could only be a
+descriptive flexfield of that instance. It is not - Oracle reports an entity's
+whole attribute list, so Worker arrived carrying GUID, PersonId, DateOfDeath
+and PersonDuplicateCheck, none of them in anybody's template, none of them
+ever filled, all of them labelled "flexfield" in the analyst's grid. A real
+flexfield segment reaches the catalog the way every other attribute does: it
+is in the METADATA line of the template that instance generates, so uploading
+that template gives it a column named after itself rather than a slot.
+
+The slots stay. Workspaces already hold rows in them, a row without a catalog
+attribute still has to be placed somewhere, and `staging.reclaim_slots` gives
+back the ones nothing is using.
 
 A column name is assigned once and never renamed or reused. Adding an
 attribute later takes a new column and leaves the rows already staged
@@ -26,13 +41,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from charlie.models import (
-    CatalogBusinessObject,
-    CatalogComponent,
-    Workspace,
     WorkspaceAttribute,
 )
 from charlie.models.base import utcnow
-from charlie.services import banks, pod_attributes, rule_schema
+from charlie.services import banks, rule_schema
 
 CATALOG, POD, WORKBOOK, TEMPLATE = "catalog", "pod", "workbook", "template"
 
@@ -147,26 +159,3 @@ def ensure(
     if added:
         db.flush()  # the rows are read back by column name straight away
     return live(db, workspace_id, component_id)
-
-
-def pod_additions(
-    db: Session, workspace_id: int, component: CatalogComponent, known: Collection[str]
-) -> list[Wanted]:
-    """Attributes this workspace's pod reports for the component that the
-    catalog does not carry: its flexfield segments, as the customer's own
-    reference data describes them.
-
-    The pod's view of an attribute the catalog *does* carry is not touched
-    here. `routers/journey.effective_attributes` keeps that promise: a report
-    never moves how a load behaves, it is shown beside it.
-    """
-    workspace = db.get(Workspace, workspace_id)
-    if workspace is None or workspace.pod_id is None:
-        return []
-    bo = db.get(CatalogBusinessObject, component.business_object_id)
-    reported = pod_attributes.reported(db, workspace.pod_id, bo.name if bo else "", component.name)
-    return [
-        Wanted(name, row.data_type, None, POD)
-        for name, row in reported.items()
-        if name and name not in known
-    ]

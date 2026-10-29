@@ -545,12 +545,17 @@ def download_workbook(workspace_id: int, bo_id: int, db: Db, user: StaffUser) ->
 def loaded_shape(
     db: Session, workspace_id: int, component: CatalogComponent
 ) -> list[registry.Wanted]:
-    """Every attribute this workspace stages for the component: the ones it
-    loads from the catalog, then the segments its pod reports and the catalog
-    does not carry."""
+    """Every attribute this workspace stages for the component: the ones the
+    template carries and this workspace loads, and nothing else.
+
+    The pod's report used to add to this - every attribute it named that the
+    template did not carry, on the reading that such a name could only be a
+    flexfield of that instance. Oracle reports the entity's whole attribute
+    list, so what that actually added was GUID, PersonId and their like:
+    columns no template asks for and nothing ever fills.
+    """
     attrs = [a for a in effective_attributes(db, workspace_id, component.id) if a.included]
-    wanted = [registry.Wanted(a.name, a.data_type, a.id, registry.CATALOG) for a in attrs]
-    return wanted + registry.pod_additions(db, workspace_id, component, {a.name for a in wanted})
+    return [registry.Wanted(a.name, a.data_type, a.id, registry.CATALOG) for a in attrs]
 
 
 def _loaded(attrs: list[AttributeOut]) -> list[tx.Attr]:
@@ -593,12 +598,13 @@ def run_transform(
     # attributes above, plus the segments the pod reports and the golden
     # template does not carry. Nothing partial survives the call, so a run
     # never has to guess whether the set it reads is all of it.
-    # Hand back the slots of retired flexfields that hold nothing before
-    # asking for another: a component re-slotted by the type comparison
-    # 0873a64 fixed can be carrying a dozen empty ones, and would otherwise be
-    # refused for a flexfield it has had room for all along.
-    staging.reclaim_slots(db, workspace.id, component)
     wanted = loaded_shape(db, workspace.id, component)
+    # Hand back the slots nothing is using any more: the ones re-slotted by
+    # the type comparison 0873a64 fixed, and the ones the pod took for
+    # attributes no template carries. Empty ones only, and before a column is
+    # asked for, so a component carrying a dozen of them is not refused a
+    # slot it has had room for all along.
+    staging.reclaim_slots(db, workspace.id, component, {w.name for w in wanted})
     try:
         columns = registry.ensure(db, workspace.id, component.id, wanted)
     except registry.NoFlexSlot as err:
