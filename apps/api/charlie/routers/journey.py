@@ -593,6 +593,11 @@ def run_transform(
     # attributes above, plus the segments the pod reports and the golden
     # template does not carry. Nothing partial survives the call, so a run
     # never has to guess whether the set it reads is all of it.
+    # Hand back the slots of retired flexfields that hold nothing before
+    # asking for another: a component re-slotted by the type comparison
+    # 0873a64 fixed can be carrying a dozen empty ones, and would otherwise be
+    # refused for a flexfield it has had room for all along.
+    staging.reclaim_slots(db, workspace.id, component)
     wanted = loaded_shape(db, workspace.id, component)
     try:
         columns = registry.ensure(db, workspace.id, component.id, wanted)
