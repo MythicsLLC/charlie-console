@@ -149,15 +149,21 @@ def _link(db: Session, workspace_id: int, component_id: int) -> WorkspaceCompone
     return link
 
 
-def ensure_table(
-    db: Session, workspace_id: int, component: CatalogComponent, rows: Sequence[WorkspaceAttribute]
-) -> Table:
-    """The component's table, created or widened to hold these columns.
+def ensure_table(db: Session, workspace_id: int, component: CatalogComponent) -> Table:
+    """The component's table, created or widened to hold what the registry
+    says this workspace holds.
+
+    Every live row, not only the attributes being written: the registry is
+    the workspace's copy of the component (a0034), so an attribute nobody
+    loads today still has a column, and turning it on is a decision rather
+    than a migration. Everything that reads the table builds its shape from
+    the same rows, so the two cannot disagree.
 
     Append-only. Columns the registry no longer lists stay where they are:
     an attribute that stops being loaded keeps its column and stops being
     written, and a retired one's values are still in the rows beneath it.
     """
+    rows = registry.live(db, workspace_id, component.id)
     link = _link(db, workspace_id, component.id)
     postgres = _postgres(db)
     if not link.table_name:
@@ -225,7 +231,7 @@ def write(
     the set before it. The counters are what a run checks (`completeness`)
     before it stages anything.
     """
-    table = ensure_table(db, workspace_id, component, rows)
+    table = ensure_table(db, workspace_id, component)
     at = {header: index for index, header in enumerate(result.headers)}
     payload: list[dict[str, Any]] = []
     sample: list[list[str]] = []

@@ -21,11 +21,14 @@ import { useRules, type BusinessObject, type Component, type Rule } from '../../
 import {
   downloadUrl,
   useAttachedRules,
+  useAttributeDrift,
   useAttributes,
   useAvailableRules,
   useDatPreview,
   useJourneyActions,
   type Attribute,
+  type AttributeDrift,
+  type AttributeSync,
   type ComponentState,
   type TransformationFile,
   type TransformResult,
@@ -139,11 +142,14 @@ function AttributesTable({
   admin: boolean;
 }) {
   const attrs = useAttributes(workspaceId, component.id);
+  const drift = useAttributeDrift(workspaceId, component.id);
   const actions = useJourneyActions(workspaceId);
   const run = useRun();
   const [pageSize, setPageSize] = useState(10);
   const [page, setPage] = useState(1);
   const [inspect, setInspect] = useState<Attribute | null>(null);
+  const [syncing, setSyncing] = useState(false);
+  const [synced, setSynced] = useState<AttributeSync | null>(null);
 
   if (!attrs.data) return <Loading>Loading attributes…</Loading>;
   const all = attrs.data;
@@ -157,10 +163,16 @@ function AttributesTable({
       run(() => actions.setAttribute.mutateAsync({ componentId: component.id, attributeId: attr.id, field, value })),
     );
   const cell = (attr: Attribute, field: 'required' | 'key' | 'included', label: string) =>
-    admin ? (
+    admin && !attr.removed ? (
       <Switch checked={attr[field]} onChange={toggle(attr, field)} label={`${label} ${attr.name}`} />
     ) : (
-      <span title="Set by an administrator">
+      <span
+        title={
+          attr.removed
+            ? "The library's template no longer lists this attribute, so it is not loaded"
+            : 'Set by an administrator'
+        }
+      >
         <Switch checked={attr[field]} onChange={() => {}} label={`${label} ${attr.name}`} disabled />
       </span>
     );
@@ -168,6 +180,10 @@ function AttributesTable({
   return (
     <>
       <PanelHeader title={`${component.name} attributes`} intro={plural(all.length, 'attribute')} />
+      {drift.data &&
+        (drift.data.added.length > 0 || drift.data.removed.length > 0 || drift.data.retyped.length > 0) && (
+          <TemplateMoved component={component.name} drift={drift.data} admin={admin} onSync={() => setSyncing(true)} />
+        )}
       {all.length === 0 ? (
         <EmptyNote>
           {component.name} has no attributes yet. An administrator adds them by uploading its golden template in the HDL
@@ -198,6 +214,9 @@ function AttributesTable({
                           the room it takes. */}
                       {attr.flexfield && attr.column && <span className="dim"> ({attr.column})</span>}
                       {attr.flexfield && <Tag>flexfield</Tag>}
+                      {/* The library dropped it and a sync carried that here.
+                          The column stays, holding what was staged in it. */}
+                      {attr.removed && <Tag>not in the template</Tag>}
                     </td>
                     <td className="dim">{attr.dataType.toLowerCase()}</td>
                     <td>{cell(attr, 'required', 'Required:')}</td>
@@ -285,7 +304,149 @@ function AttributesTable({
           onClose={() => setInspect(null)}
         />
       )}
+      {syncing && drift.data && (
+        <SyncDialog
+          component={component.name}
+          drift={drift.data}
+          busy={actions.syncAttributes.isPending}
+          onClose={() => setSyncing(false)}
+          onConfirm={() =>
+            quietly(
+              run(() => actions.syncAttributes.mutateAsync({ componentId: component.id })).then((result) => {
+                setSyncing(false);
+                setSynced(result);
+              }),
+            )
+          }
+        />
+      )}
+      {synced && <SyncedNote component={component.name} result={synced} onClose={() => setSynced(null)} />}
     </>
+  );
+}
+
+/* The library's template has moved and this workspace has not.
+ *
+ * A workspace takes its own copy of a component's attributes when the
+ * component joins it, so replacing a template in the library no longer
+ * reshapes workspaces that are already loading against the old one. The
+ * trade is that somebody has to be told, which is this. */
+function TemplateMoved({
+  component,
+  drift,
+  admin,
+  onSync,
+}: {
+  component: string;
+  drift: AttributeDrift;
+  admin: boolean;
+  onSync: () => void;
+}) {
+  return (
+    <div className="panel-pad">
+      <div className="verdict warn">
+        <b>The library&apos;s template has changed</b>
+        <DriftLines drift={drift} />
+        {admin ? (
+          <Button size="sm" onClick={onSync}>
+            Review and sync
+          </Button>
+        ) : (
+          <span className="dim">An administrator can sync {component} with it.</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** What the two disagree about, said the same way wherever it is shown. */
+function DriftLines({ drift }: { drift: AttributeDrift }) {
+  return (
+    <ul>
+      {drift.added.length > 0 && (
+        <li>
+          Adds {plural(drift.added.length, 'attribute')}: <span className="mono">{drift.added.join(', ')}</span>
+        </li>
+      )}
+      {drift.removed.length > 0 && (
+        <li>
+          No longer lists <span className="mono">{drift.removed.join(', ')}</span> — these stop being loaded and keep
+          the column holding whatever was staged in it.
+        </li>
+      )}
+      {drift.retyped.length > 0 && (
+        <li>
+          Types changed: <span className="mono">{drift.retyped.join(', ')}</span>
+        </li>
+      )}
+    </ul>
+  );
+}
+
+function SyncDialog({
+  component,
+  drift,
+  busy,
+  onClose,
+  onConfirm,
+}: {
+  component: string;
+  drift: AttributeDrift;
+  busy: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <Modal
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={`Sync ${component} with the library`}
+      foot={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={busy} onClick={onConfirm}>
+            {busy ? 'Syncing…' : 'Sync'}
+          </Button>
+        </>
+      }
+    >
+      <p className="pick-intro">This is everything that would change about how this workspace loads {component}.</p>
+      <div className="verdict warn">
+        <b>What the template says</b>
+        <DriftLines drift={drift} />
+      </div>
+      <p className="field-hint">
+        Every decision this workspace has made about an attribute both of them carry — required, key, include — is kept.
+        Rows already staged stay where they are and stop counting as a transform, so {component} goes back through
+        Transform before it can be validated again.
+      </p>
+    </Modal>
+  );
+}
+
+function SyncedNote({ component, result, onClose }: { component: string; result: AttributeSync; onClose: () => void }) {
+  return (
+    <Modal
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={`${component} is up to date`}
+      foot={
+        <Button variant="primary" onClick={onClose}>
+          Close
+        </Button>
+      }
+    >
+      <div className="verdict ok">
+        <b>Synced</b>
+        <DriftLines drift={result} />
+      </div>
+      {result.staleRows > 0 && (
+        <p className="field-hint">
+          {plural(result.staleRows, 'staged row')} no longer count as a transform — they were staged under the shape
+          this component had before. Nothing was deleted; transform {component} again to validate it.
+        </p>
+      )}
+    </Modal>
   );
 }
 

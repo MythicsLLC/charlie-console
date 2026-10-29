@@ -84,6 +84,24 @@ export interface Attribute {
   column: string;
   /** A descriptive flexfield in a reserved slot, not a catalog attribute. */
   flexfield: boolean;
+  /** The library's template no longer lists it. Not loaded, and not dropped:
+   *  its column still holds whatever was staged in it before the sync. */
+  removed: boolean;
+}
+
+/** What this workspace's copy of the attributes and the library's template
+ *  disagree about. All three empty: there is nothing to sync. */
+export interface AttributeDrift {
+  added: string[];
+  removed: string[];
+  retyped: string[];
+}
+
+export interface AttributeSync extends AttributeDrift {
+  /** Staged rows that stopped counting as a transform. They are still there;
+   *  the component has to be transformed again under the shape it now has. */
+  staleRows: number;
+  attributes: Attribute[];
 }
 
 /** What an uploaded transformation file did. `skipped` counts rows left with
@@ -143,6 +161,7 @@ export interface AttachedRule {
 export const journeyKeys = {
   journey: (ws: number) => ['journey', ws] as const,
   attributes: (ws: number, c: number) => ['attributes', ws, c] as const,
+  drift: (ws: number, c: number) => ['attribute-drift', ws, c] as const,
   lookupValues: (ws: number, c: number, a: number, code: string, q: string, page: number) =>
     ['lookup-values', ws, c, a, code, q, page] as const,
   rules: (ws: number, c: number) => ['component-rules', ws, c] as const,
@@ -159,6 +178,15 @@ export const useAttributes = (ws: number, c: number) =>
   useQuery({
     queryKey: journeyKeys.attributes(ws, c),
     queryFn: () => api<Attribute[]>(`${base(ws)}/components/${c}/attributes`),
+  });
+
+/* Whether the library's template has moved since this workspace took its
+ * copy. Asked every time the step opens: an analyst should hear that the
+ * template changed from the console, not from a load that came back wrong. */
+export const useAttributeDrift = (ws: number, c: number) =>
+  useQuery({
+    queryKey: journeyKeys.drift(ws, c),
+    queryFn: () => api<AttributeDrift>(`${base(ws)}/components/${c}/attributes/drift`),
   });
 
 export const LOOKUP_PAGE_SIZE = 25;
@@ -279,6 +307,24 @@ export function useJourneyActions(ws: number) {
         }),
       onSuccess: (data, v) => {
         client.setQueryData(journeyKeys.attributes(ws, v.componentId), data);
+        return refresh(journeyKeys.available(ws, v.componentId));
+      },
+    }),
+    /* Take the library's template. What it adds comes in with the library's
+     * defaults, what it dropped stops being loaded and keeps its column, and
+     * everything this workspace decided about the rest is kept. */
+    syncAttributes: useMutation({
+      mutationFn: ({ componentId }: { componentId: number }) =>
+        api<AttributeSync>(`${base(ws)}/components/${componentId}/attributes/sync`, { method: 'POST' }),
+      onSuccess: (data, v) => {
+        client.setQueryData(journeyKeys.attributes(ws, v.componentId), data.attributes);
+        client.setQueryData(journeyKeys.drift(ws, v.componentId), {
+          added: [],
+          removed: [],
+          retyped: [],
+        });
+        // The shape moved, so what was transformed under the old one no
+        // longer stands: the journey has to be read again.
         return refresh(journeyKeys.available(ws, v.componentId));
       },
     }),

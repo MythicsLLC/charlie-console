@@ -16,7 +16,9 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
     text,
+    true,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -82,13 +84,19 @@ class AttributeOverride(AppBase):
 
 
 class WorkspaceAttribute(AppBase):
-    """One column of a workspace's staging table, and the attribute it holds.
+    """How one workspace loads one attribute, and the column holding it.
 
-    The catalog's attributes are the default shape, the golden template's. A
-    workspace's pod may widen it: a descriptive flexfield segment ACME's
-    instance reports and the template does not carry has no row in
-    `component_attributes`, which every workspace shares, so it lives here
-    with `attribute_id` null.
+    This is the workspace's own copy of the component's attributes, taken
+    when the component joins it (a0034). It was a column registry over a list
+    that lived only in `component_attributes`, which every workspace shares -
+    so replacing a golden template in the library rewrote the shape of every
+    workspace loading that component, including ones already transformed and
+    validated against the old one. The library sets what a *new* workspace
+    starts from; an existing one moves when somebody syncs it, and sees what
+    changed before it does.
+
+    `required`, `key` and `included` are therefore this workspace's, not the
+    catalog's with an override beside it. A run stages what they say.
 
     `column_name` is the physical column in `ws_<workspace>.stg_<component>`.
     It is assigned once and never renamed or reused, so rows written by an
@@ -123,16 +131,29 @@ class WorkspaceAttribute(AppBase):
     component_id: Mapped[int] = mapped_column(
         ForeignKey("catalog_components.id", ondelete="CASCADE"), index=True
     )
-    # Null: a column this workspace's pod brings, which the catalog has not.
+    # The catalog attribute this was copied from, for as long as the library
+    # still carries it. Null once a template drops it, and null for a column
+    # the catalog never had - the row stays either way, because the staged
+    # rows beneath it do.
     attribute_id: Mapped[int | None] = mapped_column(
-        ForeignKey("component_attributes.id", ondelete="CASCADE"), index=True
+        ForeignKey("component_attributes.id", ondelete="SET NULL"), index=True
     )
     name: Mapped[str] = mapped_column(String(120))
     column_name: Mapped[str] = mapped_column(String(63))  # PostgreSQL's limit
     data_type: Mapped[str] = mapped_column(String(20), default="VARCHAR")
+    # How this workspace loads it. Copied from the catalog when the component
+    # joined, and the analyst's from then on.
+    required: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    key: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    included: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # Why the column exists: catalog | pod | workbook | template.
     source: Mapped[str] = mapped_column(String(10), default="catalog")
     position: Mapped[int] = mapped_column(Integer, default=0)
+    # Set when a sync finds the library's template no longer lists it. Not
+    # loaded from here on, and not deleted: the column still holds whatever
+    # was staged under it, and the grid says it has gone rather than dropping
+    # it silently from under the analyst.
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Set when a change of type supersedes this row. Its column stays in the
     # table, unread, because rows already staged still hold values in it.
     retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

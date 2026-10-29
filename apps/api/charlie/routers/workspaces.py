@@ -4,6 +4,13 @@ Only administrators create, change or delete them. Analysts list and open the
 ones they are members of. Changing the structure detaches rules from any
 component that leaves it; cloning copies rule attachments for the components
 the clone keeps.
+
+A workspace also takes its own copy of each component's attributes as the
+component joins it (a0034) - from the library's template, or, for a clone,
+from the workspace it was cloned from, which is what makes a clone another
+one of that workspace rather than a fresh one with its rules. The library
+stops moving it from there on: `POST .../attributes/sync` moves it, and says
+what changed first.
 """
 
 from fastapi import APIRouter, HTTPException, Request, status
@@ -28,7 +35,7 @@ from charlie.schemas.core import (
     WorkspaceSaved,
     WorkspaceStorage,
 )
-from charlie.services import audit, staging
+from charlie.services import audit, registry, staging
 from charlie.services.access import require_workspace, workspaces_query
 from charlie.services.queries import count_by
 
@@ -138,6 +145,12 @@ def create_workspace(
     db.add(workspace)
     db.flush()
 
+    # Its own copy of what each component loads, taken now: from the
+    # workspace it is a clone of where there is one, so an attribute somebody
+    # turned off there is off here, and from the library otherwise.
+    for component_id in components:
+        registry.adopt(db, workspace.id, component_id, clone_of=source.id if source else None)
+
     copied = 0
     if source is not None:
         kept = set(components)
@@ -193,6 +206,13 @@ def update_workspace(
         workspace.components = [
             current.get(c) or WorkspaceComponent(component_id=c) for c in components
         ]
+        db.flush()
+        # A component that has just joined takes the library's attributes as
+        # they stand today. One that was already here keeps its own, however
+        # far the library has moved since.
+        for component_id in components:
+            if component_id not in current:
+                registry.adopt(db, workspace.id, component_id)
         # Rules on a component that left go with it, not left dangling.
         for attachment in list(workspace.rules):
             if attachment.component_id not in keep:

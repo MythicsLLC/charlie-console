@@ -28,6 +28,7 @@ from charlie.routers import (
     users,
     workspaces,
 )
+from charlie.services import registry
 
 # The API only ever returns JSON or redirects, so it can refuse everything else.
 SECURITY_HEADERS = {
@@ -56,6 +57,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         a password (pydantic reports even a SecretStr's input verbatim)."""
         errors = [{k: v for k, v in e.items() if k != "input"} for e in exc.errors()]
         return JSONResponse({"detail": jsonable_encoder(errors)}, status_code=422)
+
+    @app.exception_handler(registry.NoFlexSlot)
+    async def no_slot(request: Request, exc: Exception) -> JSONResponse:
+        """A component has fifteen flexfield slots and this one wants a
+        sixteenth. The exception already carries the sentence to read; what it
+        never carried was a status, so it reached the analyst as a 500 from
+        whichever endpoint happened to ask for the column."""
+        return JSONResponse({"detail": str(exc)}, status_code=409)
 
     # Only holds the OIDC state/nonce/PKCE verifier during the login round trip.
     app.add_middleware(

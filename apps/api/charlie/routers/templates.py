@@ -16,7 +16,7 @@ from charlie.auth.deps import AdminUser, Db, StaffUser
 from charlie.models import CatalogComponent, ComponentAttribute, ComponentTemplate
 from charlie.models.base import utcnow
 from charlie.schemas.journey import AttributeOut, TemplateOut
-from charlie.services import audit, files
+from charlie.services import audit, files, registry
 from charlie.services import templates as tpl
 
 router = APIRouter(prefix="/api/catalog/components/{component_id}", tags=["templates"])
@@ -94,6 +94,11 @@ def upload_template(
     existing = {a.name: a for a in _attributes(db, component.id)}
     added = [n for n in block.attributes if n not in existing]
     removed = [n for n in existing if n not in block.attributes]
+    # The workspaces loading this component keep their own copy of it
+    # (a0034), so what goes here is the library's row and not theirs: each of
+    # them still has a column holding whatever was staged in it, and learns
+    # the attribute has gone when somebody syncs it.
+    registry.unlink(db, [existing[n].id for n in removed])
     for n in removed:
         db.delete(existing[n])
     for position, attr_name in enumerate(block.attributes):

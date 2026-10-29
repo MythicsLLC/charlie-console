@@ -5,6 +5,7 @@ import io
 import zipfile
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi import HTTPException
@@ -13,8 +14,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from charlie.config import get_settings
-from charlie.models import AuditEvent
-from charlie.services import files, workbook
+from charlie.models import AuditEvent, CatalogComponent
+from charlie.services import files, staging, workbook
 from tests.conftest import (
     PERSON_ROWS,
     Api,
@@ -362,6 +363,114 @@ def test_template_upload_sets_attributes(login: Callable[[str], Api], ctx: Ctx) 
 
     assert admin.send("DELETE", f"{path}/template").status_code == 204
     assert admin.send("DELETE", f"{path}/template").status_code == 404
+
+
+def put_template(admin: Api, component_id: int, text: str) -> Any:
+    return admin.client.put(
+        f"/api/catalog/components/{component_id}/template",
+        files={"file": ("worker.dat", dat_file(text), "text/plain")},
+        headers={"X-CSRF-Token": admin.csrf},
+    )
+
+
+NARROWER = (
+    "METADATA|PersonName|SourceSystemOwner|SourceSystemId|PersonNumber|LastName|DisplayName\n"
+    "MERGE|HRC|1|100|Doe|Jane Doe\n"
+)
+
+
+def test_a_new_template_does_not_move_a_workspace_until_it_is_synced(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """The library said what every workspace loaded, so replacing a template
+    rewrote the shape of workspaces already transformed and validated against
+    the old one, and told nobody. A workspace holds its own copy; this is the
+    library moving and the workspace staying put."""
+    admin, analyst = login("admin"), login("user")
+    path = f"{ctx.base}/components/{ctx.person}"
+    before = {a["name"] for a in analyst.get(f"{path}/attributes").json()}
+    assert {"LegislationCode", "MiddleNames"} <= before
+
+    assert put_template(admin, ctx.person, NARROWER).status_code == 200
+
+    # The library has moved. The workspace has not.
+    assert {a["name"] for a in analyst.get(f"{path}/attributes").json()} == before
+    drift = analyst.get(f"{path}/attributes/drift").json()
+    assert "DisplayName" in drift["added"]
+    assert {"LegislationCode", "MiddleNames"} <= set(drift["removed"])
+
+
+def test_syncing_takes_the_library_and_keeps_what_the_workspace_decided(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
+) -> None:
+    admin, analyst = login("admin"), login("user")
+    path = f"{ctx.base}/components/{ctx.person}"
+    # A decision of this workspace's, on an attribute both templates carry.
+    attrs = {a["name"]: a for a in analyst.get(f"{path}/attributes").json()}
+    admin.send(
+        "PATCH",
+        f"{path}/attributes/{attrs['LastName']['id']}",
+        {"field": "required", "value": True},
+    )
+    assert put_template(admin, ctx.person, NARROWER).status_code == 200
+
+    synced = admin.send("POST", f"{path}/attributes/sync")
+    assert synced.status_code == 200, synced.text
+    out = synced.json()
+    assert "DisplayName" in out["added"]
+    assert "MiddleNames" in out["removed"]
+
+    after = {a["name"]: a for a in out["attributes"]}
+    # What the template added is here, and loaded.
+    assert after["DisplayName"]["included"] is True
+    # What it dropped is still here, not loaded, and says why: its column
+    # holds whatever was staged in it.
+    assert after["MiddleNames"]["removed"] is True
+    assert after["MiddleNames"]["included"] is False
+    assert after["MiddleNames"]["column"] == "middle_names"
+    # And the decision this workspace made survived the sync.
+    assert after["LastName"]["required"] is True
+    # A removed attribute cannot be turned back on: the template is the one
+    # that dropped it.
+    refused = admin.send(
+        "PATCH",
+        f"{path}/attributes/{after['MiddleNames']['id']}",
+        {"field": "included", "value": True},
+    )
+    assert refused.status_code == 409
+    assert "no longer in the library" in refused.json()["detail"]
+    # Nothing left to sync: the two say the same thing now.
+    settled = analyst.get(f"{path}/attributes/drift").json()
+    assert (settled["added"], settled["removed"], settled["retyped"]) == ([], [], [])
+
+
+def test_a_sync_sends_the_component_back_through_transform(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
+) -> None:
+    """The rows were staged under a shape the component no longer has. They
+    stay where they are - a sync is not one of the two events that take the
+    customer's records out - and they stop counting as a transform."""
+    admin, analyst = login("admin"), login("user")
+    path = f"{ctx.base}/components/{ctx.person}"
+    upload(
+        analyst,
+        f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook",
+        xlsx({"PersonName": [["PersonNumber", "LastName"], ["100", "Doe"]]}),
+        "w.xlsx",
+    )
+    assert analyst.send("POST", f"{path}/transform").status_code == 200
+    assert put_template(admin, ctx.person, NARROWER).status_code == 200
+
+    out = admin.send("POST", f"{path}/attributes/sync").json()
+    assert out["staleRows"] == 1
+
+    app_db.expire_all()
+    component = app_db.get(CatalogComponent, ctx.person)
+    assert component is not None
+    # The rows are still in the table; nothing counts them as a transform.
+    assert staging.count(app_db, ctx.workspace["id"], component) == 1
+    assert staging.completeness(app_db, ctx.workspace["id"], component)
+    assert analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate").status_code == 409
 
 
 @pytest.mark.parametrize(

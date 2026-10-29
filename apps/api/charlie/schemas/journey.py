@@ -113,11 +113,35 @@ class AttributeOut(ApiModel):
     # a reserved slot, which is why the column is worth showing: nothing about
     # its name says where it went.
     flexfield: bool = False
+    # The library's template no longer lists it. Not loaded, and not dropped:
+    # its column still holds whatever was staged in it before the sync.
+    removed: bool = False
 
 
 class AttributePatch(ApiModel):
     field: Literal["required", "key", "included"]
     value: bool
+
+
+class AttributeDriftOut(ApiModel):
+    """What this workspace's copy of the attributes and the library's
+    template disagree about. All three empty: they say the same thing."""
+
+    added: list[str] = Field(default_factory=list)
+    removed: list[str] = Field(default_factory=list)
+    retyped: list[str] = Field(default_factory=list)
+
+
+class AttributeSyncOut(AttributeDriftOut):
+    """What a sync did, and the attributes as they stand after it.
+
+    `stale_rows` is how many staged rows stopped counting as a transform:
+    they are still there, and the component has to be transformed again
+    before it can be validated under the shape it now has.
+    """
+
+    stale_rows: int = 0
+    attributes: list[AttributeOut] = Field(default_factory=list)
 
 
 class TransformationFileOut(ApiModel):

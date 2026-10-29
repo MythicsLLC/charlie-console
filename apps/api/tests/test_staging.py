@@ -386,17 +386,15 @@ def test_a_new_attribute_widens_the_table_and_never_renames_a_column(
         c["name"] for c in inspect(app_db.connection()).get_columns(table.name, schema=table.schema)
     }
 
-    # An attribute the catalog carries takes a column named after it, which
-    # the table has to grow to hold.
+    # An attribute the library adds later takes a column named after it,
+    # which the table has to grow to hold.
     registry.ensure(
         app_db,
         ctx.workspace["id"],
         component.id,
-        # One the workspace does not load, so it is not registered already.
-        [registry.Wanted("FirstName", "VARCHAR", None, registry.CATALOG)],
+        [registry.Wanted("PreferredName", "VARCHAR", None, registry.CATALOG)],
     )
-    rows = registry.live(app_db, ctx.workspace["id"], component.id)
-    staging.ensure_table(app_db, ctx.workspace["id"], component, rows)
+    staging.ensure_table(app_db, ctx.workspace["id"], component)
     app_db.commit()
 
     after = {
@@ -404,7 +402,7 @@ def test_a_new_attribute_widens_the_table_and_never_renames_a_column(
     }
     assert after > before, "the table was widened"
     assert before <= after, "nothing was renamed or dropped"
-    assert "first_name" in after
+    assert "preferred_name" in after
 
     # A flexfield does not widen anything: its slot was reserved when the
     # table was created, which is the point of reserving them.
@@ -414,12 +412,7 @@ def test_a_new_attribute_widens_the_table_and_never_renames_a_column(
         component.id,
         [registry.Wanted("PER_DFF_Alias", "VARCHAR", None, registry.POD)],
     )
-    staging.ensure_table(
-        app_db,
-        ctx.workspace["id"],
-        component,
-        registry.live(app_db, ctx.workspace["id"], component.id),
-    )
+    staging.ensure_table(app_db, ctx.workspace["id"], component)
     app_db.commit()
     assert {
         c["name"] for c in inspect(app_db.connection()).get_columns(table.name, schema=table.schema)

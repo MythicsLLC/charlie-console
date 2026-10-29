@@ -37,10 +37,12 @@ named the same way.
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from charlie.models import (
+    AttributeOverride,
+    ComponentAttribute,
     WorkspaceAttribute,
 )
 from charlie.models.base import utcnow
@@ -71,12 +73,33 @@ def _slot(taken: Collection[str]) -> str:
 
 @dataclass(frozen=True)
 class Wanted:
-    """An attribute that needs a column, as the caller knows it."""
+    """An attribute that needs a column, as the caller knows it.
+
+    The three load settings are what a *new* row starts at. A row that is
+    already here keeps its own: they are the analyst's from the moment the
+    component joined the workspace, and a sync is not a reason to undo them.
+    """
 
     name: str
     data_type: str
     attribute_id: int | None = None
     source: str = CATALOG
+    required: bool = False
+    key: bool = False
+    included: bool = True
+
+
+@dataclass(frozen=True)
+class Drift:
+    """What the library's template says that this workspace does not."""
+
+    added: list[str]
+    removed: list[str]
+    retyped: list[str]
+
+    @property
+    def any(self) -> bool:
+        return bool(self.added or self.removed or self.retyped)
 
 
 def table_for(component_name: str, taken: Collection[str]) -> str:
@@ -152,6 +175,11 @@ def ensure(
             data_type=data_type,
             source=item.source,
             position=position,
+            # The row this one supersedes kept the analyst's settings; a type
+            # that changed is not a reason to hand them back their defaults.
+            required=seen.required if seen is not None else item.required,
+            key=seen.key if seen is not None else item.key,
+            included=seen.included if seen is not None else item.included,
         )
         db.add(fresh)
         by_name[item.name] = fresh
@@ -159,3 +187,170 @@ def ensure(
     if added:
         db.flush()  # the rows are read back by column name straight away
     return live(db, workspace_id, component_id)
+
+
+def catalog_wanted(db: Session, component_id: int, workspace_id: int | None = None) -> list[Wanted]:
+    """The library's attributes for a component, in template order: what a
+    workspace joining it starts from.
+
+    With a workspace, its `attribute_overrides` are folded in. Those were how
+    a workspace said "not this one" before a0034 gave it a copy of its own,
+    and a workspace that has never been transformed has no copy to migrate -
+    so they are read here, once, as it takes one.
+    """
+    overrides = (
+        {
+            o.attribute_id: o
+            for o in db.scalars(
+                select(AttributeOverride).where(AttributeOverride.workspace_id == workspace_id)
+            )
+        }
+        if workspace_id is not None
+        else {}
+    )
+
+    def said(attribute_id: int, field: str, base: bool) -> bool:
+        own = getattr(overrides.get(attribute_id), field, None)
+        return base if own is None else bool(own)
+
+    return [
+        Wanted(
+            a.name,
+            a.data_type,
+            a.id,
+            CATALOG,
+            said(a.id, "required", a.required),
+            said(a.id, "key", a.key),
+            said(a.id, "included", a.included),
+        )
+        for a in db.scalars(
+            select(ComponentAttribute)
+            .where(ComponentAttribute.component_id == component_id)
+            .order_by(ComponentAttribute.position, ComponentAttribute.id)
+        )
+    ]
+
+
+def copied_from(db: Session, workspace_id: int, component_id: int) -> list[Wanted]:
+    """Another workspace's attributes for the component, as it loads them.
+
+    What a clone takes. A clone is another one of the workspace it was made
+    from, so it starts where that one stands - an attribute somebody turned
+    off is off in the clone - and not where the library happens to stand now.
+    A removed row is not copied: it is there to explain a column the clone has
+    nothing in.
+    """
+    return [
+        Wanted(
+            row.name,
+            row.data_type,
+            row.attribute_id,
+            row.source,
+            row.required,
+            row.key,
+            row.included,
+        )
+        for row in live(db, workspace_id, component_id)
+        if row.removed_at is None
+    ]
+
+
+def adopt(
+    db: Session, workspace_id: int, component_id: int, *, clone_of: int | None = None
+) -> list[WorkspaceAttribute]:
+    """Give this workspace its own copy of the component's attributes.
+
+    Called when the component joins a workspace, and again on first read for
+    a workspace that predates a0034. Idempotent: a workspace that already has
+    rows for the component has already answered this, and the library is not
+    allowed to answer it a second time - that is what `sync` is for.
+    """
+    if all_rows(db, workspace_id, component_id):
+        return live(db, workspace_id, component_id)
+    wanted = (
+        copied_from(db, clone_of, component_id)
+        if clone_of is not None
+        else catalog_wanted(db, component_id, workspace_id)
+    )
+    return ensure(db, workspace_id, component_id, wanted)
+
+
+def unlink(db: Session, attribute_ids: Collection[int]) -> None:
+    """Let go of catalog attributes that are about to be deleted.
+
+    A workspace's row outlives the library's: the column is still in its
+    staging table with the customer's values in it, and a sync is what tells
+    the workspace the library has dropped the attribute. The foreign key says
+    SET NULL for the same reason (a0034); this says it in the one place that
+    deletes a catalog attribute, so it holds whatever the database was asked
+    to do about it.
+    """
+    if not attribute_ids:
+        return
+    db.execute(
+        update(WorkspaceAttribute)
+        .where(WorkspaceAttribute.attribute_id.in_(list(attribute_ids)))
+        .values(attribute_id=None)
+    )
+
+
+def _drift(
+    rows: list[WorkspaceAttribute], wanted: list[Wanted]
+) -> tuple[Drift, dict[str, Wanted], list[WorkspaceAttribute]]:
+    """What the library has that this workspace has not, and the other way
+    about. Shared by the question and the act, so the dialog that asks cannot
+    describe one thing and the button do another."""
+    here = {row.name: row for row in rows if row.removed_at is None}
+    there = {item.name: item for item in wanted}
+    added = [name for name in there if name not in here]
+    removed = [name for name in here if name not in there and here[name].source == CATALOG]
+    retyped = [
+        name
+        for name, item in there.items()
+        if name in here and here[name].data_type != banks.key_for(item.data_type)
+    ]
+    gone = [row for name, row in here.items() if name in removed]
+    return Drift(added=added, removed=removed, retyped=retyped), there, gone
+
+
+def drift(db: Session, workspace_id: int, component_id: int) -> Drift:
+    """What a sync would change, without changing it."""
+    found, _, _ = _drift(all_rows(db, workspace_id, component_id), catalog_wanted(db, component_id))
+    return found
+
+
+def sync(db: Session, workspace_id: int, component_id: int) -> Drift:
+    """Bring this workspace's copy up to the library's template.
+
+    What the template adds is added, with the library's defaults. What it no
+    longer lists stops being loaded and keeps its column, because the staged
+    rows still hold values in it and dropping a column is the one thing this
+    module never does. An attribute both of them have keeps every decision
+    this workspace made about it - that is the whole reason the copy exists.
+    """
+    rows = all_rows(db, workspace_id, component_id)
+    wanted = catalog_wanted(db, component_id)
+    found, there, gone = _drift(rows, wanted)
+    for row in gone:
+        row.removed_at = utcnow()
+        row.included = False
+    # An attribute the library dropped and has brought back: the column it
+    # had is still here, with whatever was staged in it, so it is that row
+    # that comes back rather than a second column holding the same name.
+    for row in rows:
+        if row.removed_at is not None and row.name in there and row.retired_at is None:
+            row.removed_at = None
+            row.attribute_id = there[row.name].attribute_id
+            row.included = there[row.name].included
+    # Re-tie the rows whose catalog attribute was deleted and written again:
+    # the id moved, the attribute did not.
+    by_name = {row.name: row for row in rows if row.retired_at is None}
+    for name, item in there.items():
+        held = by_name.get(name)
+        if held is not None and held.attribute_id != item.attribute_id:
+            held.attribute_id = item.attribute_id
+    ensure(db, workspace_id, component_id, [there[name] for name in found.added])
+    if found.retyped:
+        ensure(db, workspace_id, component_id, [there[name] for name in found.retyped])
+    db.flush()
+    return found

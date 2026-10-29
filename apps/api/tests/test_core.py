@@ -388,6 +388,62 @@ def test_create_clone_restructure_and_delete_workspace(
     assert admin.get(f"/api/workspaces/{clone['id']}").status_code == 404
 
 
+def test_a_workspace_takes_its_own_copy_of_the_attributes(
+    login: Callable[[str], Api],
+) -> None:
+    """Created from the library's template; cloned from the workspace it is a
+    clone of, decisions and all. A clone of a workspace that stopped loading
+    an attribute is another one of that workspace, not a fresh one."""
+    admin = login("admin")
+    source = admin.get("/api/workspaces").json()[0]
+    component = source["componentIds"][0]
+    attrs = {
+        a["name"]: a
+        for a in admin.get(
+            f"/api/workspaces/{source['id']}/components/{component}/attributes"
+        ).json()
+    }
+    off = next(name for name, a in attrs.items() if a["included"])
+    admin.send(
+        "PATCH",
+        f"/api/workspaces/{source['id']}/components/{component}/attributes/{attrs[off]['id']}",
+        {"field": "included", "value": False},
+    )
+
+    made = admin.send(
+        "POST",
+        "/api/workspaces",
+        {
+            "name": "Fresh one",
+            "podId": source["podId"],
+            "componentIds": [component],
+            "memberIds": [],
+        },
+    ).json()
+    cloned = admin.send(
+        "POST",
+        "/api/workspaces",
+        {
+            "name": "Another of these",
+            "podId": source["podId"],
+            "componentIds": [component],
+            "memberIds": [],
+            "cloneFrom": source["id"],
+        },
+    ).json()
+
+    def included(workspace_id: int, name: str) -> bool:
+        listed = admin.get(
+            f"/api/workspaces/{workspace_id}/components/{component}/attributes"
+        ).json()
+        return bool(next(a for a in listed if a["name"] == name)["included"])
+
+    assert included(made["id"], off) is True, "a new workspace starts where the library does"
+    assert included(cloned["id"], off) is False, "a clone starts where its source stands"
+    # And neither of them moves the one they came from.
+    assert included(source["id"], off) is False
+
+
 @pytest.mark.parametrize(
     ("body", "status"),
     [

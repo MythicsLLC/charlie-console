@@ -15,7 +15,6 @@ from sqlalchemy.orm import Session
 
 from charlie.auth.deps import AdminUser, Db, StaffUser
 from charlie.models import (
-    AttributeOverride,
     CatalogBusinessObject,
     CatalogComponent,
     ComponentAttribute,
@@ -33,8 +32,10 @@ from charlie.models.base import utcnow
 from charlie.schemas.journey import (
     AttachedRule,
     AttachRules,
+    AttributeDriftOut,
     AttributeOut,
     AttributePatch,
+    AttributeSyncOut,
     ComponentState,
     DatPreview,
     IncludedIn,
@@ -125,8 +126,11 @@ def _pod_facts(
 
 
 def effective_attributes(db: Session, workspace_id: int, component_id: int) -> list[AttributeOut]:
-    """The catalog's attributes with this workspace's overrides on top, and
-    what the workspace's pod says about each one over that.
+    """How this workspace loads the component, and what its pod says about it.
+
+    The workspace's own copy of the attributes (a0034), not the library's: a
+    template replaced in the library does not move a workspace already loading
+    against the old one. `registry.sync` moves it, when somebody asks for it.
 
     The pod's view never moves `data_type`, `required`, `key` or `included`:
     those are what a validation run stages (`routers/runs.py` builds its
@@ -134,36 +138,34 @@ def effective_attributes(db: Session, workspace_id: int, component_id: int) -> l
     behaves. It fills the lookup and the transformation, which nothing but the
     grid reads, and is reported separately where it disagrees.
     """
-    attrs = db.scalars(
-        select(ComponentAttribute)
-        .where(ComponentAttribute.component_id == component_id)
-        .order_by(ComponentAttribute.position, ComponentAttribute.id)
-    ).all()
-    facts = _pod_facts(db, workspace_id, component_id, [a.name for a in attrs])
-    overrides = {
-        o.attribute_id: o
-        for o in db.scalars(
-            select(AttributeOverride).where(
-                AttributeOverride.workspace_id == workspace_id,
-                AttributeOverride.attribute_id.in_([a.id for a in attrs]),
-            )
+    rows = registry.adopt(db, workspace_id, component_id)
+    catalog = {
+        a.id: a
+        for a in db.scalars(
+            select(ComponentAttribute).where(ComponentAttribute.component_id == component_id)
         )
     }
+    facts = _pod_facts(db, workspace_id, component_id, [row.name for row in rows])
     out: list[AttributeOut] = []
-    for a in attrs:
-        o = overrides.get(a.id)
-        pod = facts.get(a.name)
+    for row in rows:
+        # The library's row, for the two things the workspace holds no copy
+        # of: the lookup to show, and the id the grid addresses it by. None
+        # for an attribute the library has dropped, which the row outlives.
+        a = catalog.get(row.attribute_id or 0)
+        pod = facts.get(row.name)
         # The pod's lookups where it has any, else the catalog's one value.
-        lookups = pod.lookups if pod and pod.lookups else ([a.lookup] if a.lookup else [])
+        lookups = pod.lookups if pod and pod.lookups else ([a.lookup] if a and a.lookup else [])
         source = pod.source if pod and pod.lookups else "catalog"
         out.append(
             AttributeOut(
-                id=a.id,
-                name=a.name,
-                data_type=a.data_type,
-                required=_pick(o.required if o else None, a.required),
-                key=_pick(o.key if o else None, a.key),
-                included=_pick(o.included if o else None, a.included),
+                id=a.id if a else -row.id,
+                name=row.name,
+                data_type=row.data_type,
+                required=row.required,
+                key=row.key,
+                # A removed attribute is not loaded whatever the row says: the
+                # template it came from no longer lists it.
+                included=row.included and row.removed_at is None,
                 lookup=lookups[0] if lookups else "",
                 lookups=lookups,
                 lookup_source=source,
@@ -174,7 +176,7 @@ def effective_attributes(db: Session, workspace_id: int, component_id: int) -> l
                 # beside it rather than moving it. Generated and not stored,
                 # so the cell cannot claim a transformation that never runs -
                 # the catalog's text claims trimming that nothing does.
-                transformation=tx.describe(a.data_type),
+                transformation=tx.describe(row.data_type),
                 instance_data_type=pod.data_type if pod else "",
                 instance_data_types=pod.data_types if pod else [],
                 data_type_ambiguous=pod.data_type_ambiguous if pod else False,
@@ -182,7 +184,14 @@ def effective_attributes(db: Session, workspace_id: int, component_id: int) -> l
                 user_key_names=pod.user_key_names if pod else [],
                 helper_text=pod.helper_text if pod else "",
                 instance_loaded_at=pod.loaded_at if pod else None,
-                overridden=o is not None,
+                # The workspace holds its own answer now, so this says what it
+                # always meant: it differs from the one the library starts a
+                # workspace at.
+                overridden=a is not None
+                and (row.required, row.key, row.included) != (a.required, a.key, a.included),
+                column=row.column_name,
+                flexfield=row.source != registry.CATALOG,
+                removed=row.removed_at is not None,
             )
         )
     return out
@@ -344,34 +353,81 @@ def _clear_transform(db: Session, row: ComponentProgress) -> None:
 # ------------------------------------------------------------- attributes
 @router.get("/components/{component_id}/attributes")
 def attributes(workspace_id: int, component_id: int, db: Db, user: StaffUser) -> list[AttributeOut]:
-    """The catalog's attributes for this component, and the flexfields this
-    workspace stages beside them, each with the column it is written into."""
+    """How this workspace loads the component, attribute by attribute, each
+    with the column of its staging table that holds it."""
     workspace = require_workspace(db, user, workspace_id)
     _component(db, workspace, component_id)
-    out = effective_attributes(db, workspace.id, component_id)
-    staged = {row.name: row for row in registry.live(db, workspace.id, component_id)}
-    for attr in out:
-        row = staged.get(attr.name)
-        attr.column = row.column_name if row else ""
-    # The flexfields, which are in no catalog and so in nothing above: the
-    # pod's extra segments, in the slots the registry put them in.
-    flex = [
-        AttributeOut(
-            id=-row.id,  # not a catalog attribute: nothing addresses it by id
-            name=row.name,
-            data_type=row.data_type,
-            required=False,
-            key=False,
-            included=True,
-            lookup="",
-            transformation="",
-            column=row.column_name,
-            flexfield=True,
+    return effective_attributes(db, workspace.id, component_id)
+
+
+@router.get("/components/{component_id}/attributes/drift")
+def attribute_drift(
+    workspace_id: int, component_id: int, db: Db, user: StaffUser
+) -> AttributeDriftOut:
+    """What syncing with the library's template would change here.
+
+    Asked by the Attributes step every time it opens, so an analyst learns
+    that the template moved from the console rather than from a load that
+    came back wrong.
+    """
+    workspace = require_workspace(db, user, workspace_id)
+    _component(db, workspace, component_id)
+    registry.adopt(db, workspace.id, component_id)
+    found = registry.drift(db, workspace.id, component_id)
+    return AttributeDriftOut(added=found.added, removed=found.removed, retyped=found.retyped)
+
+
+@router.post("/components/{component_id}/attributes/sync")
+def sync_attributes(
+    workspace_id: int, component_id: int, db: Db, admin: AdminUser, request: Request
+) -> AttributeSyncOut:
+    """Bring this workspace's attributes up to the library's template.
+
+    What the template adds is added; what it no longer lists stops being
+    loaded and keeps its column, because the staged rows still hold values in
+    it. Every decision this workspace made about an attribute both of them
+    carry is kept - that is what the copy is for.
+
+    The shape has changed, so what was transformed under the old one no
+    longer stands: the rows stay where they are and stop counting as a
+    transform (`staging.unstamp`), which sends the component back through
+    Transform before it can be validated again.
+    """
+    workspace = require_workspace(db, admin, workspace_id)
+    component = _component(db, workspace, component_id)
+    registry.adopt(db, workspace.id, component_id)
+    found = registry.sync(db, workspace.id, component_id)
+    staged = 0
+    if found.any:
+        staged = staging.count(db, workspace.id, component) or 0
+        staging.unstamp(db, workspace.id, component_id)
+        progress = db.get(ComponentProgress, (workspace.id, component_id))
+        if progress is not None:
+            progress.transformed_at, progress.transformed_by = None, ""
+            progress.validated_at = None
+            progress.dat_reviewed_at, progress.dat_reviewed_by = None, ""
+        audit.record(
+            db,
+            admin,
+            "sync attributes",
+            "component",
+            f"{workspace.id}/{component_id}",
+            after={
+                "added": found.added,
+                "removed": found.removed,
+                "retyped": found.retyped,
+                "stale": staged,
+            },
+            request=request,
         )
-        for row in staged.values()
-        if row.source != registry.CATALOG
-    ]
-    return [*out, *flex]
+    db.flush()
+    return AttributeSyncOut(
+        added=found.added,
+        removed=found.removed,
+        retyped=found.retyped,
+        stale_rows=staged,
+        attributes=effective_attributes(db, workspace.id, component_id),
+    )
 
 
 @router.get("/components/{component_id}/attributes/{attribute_id}/lookup-values")
@@ -423,29 +479,37 @@ def set_attribute(
     admin: AdminUser,
     request: Request,
 ) -> list[AttributeOut]:
+    """How this workspace loads one attribute.
+
+    Written on the workspace's own row (a0034), not as an override of the
+    library's: the library sets where a workspace starts and this is where it
+    stands. The id is the library's where it still carries the attribute, and
+    the row's own, negated, where it does not - which is what the grid was
+    given to address a column with no catalog attribute behind it.
+    """
     workspace = require_workspace(db, admin, workspace_id)
     _component(db, workspace, component_id)
-    attribute = db.get(ComponentAttribute, attribute_id)
-    if attribute is None or attribute.component_id != component_id:
+    rows = registry.adopt(db, workspace.id, component_id)
+    row = next(
+        (r for r in rows if (r.attribute_id == attribute_id or -r.id == attribute_id)),
+        None,
+    )
+    if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Attribute not found")
-    override = db.get(AttributeOverride, (workspace.id, attribute_id))
-    if override is None:
-        override = AttributeOverride(workspace_id=workspace.id, attribute_id=attribute_id)
-        db.add(override)
-    setattr(override, body.field, body.value)
-    # Back to the catalog default: drop the override rather than keep a copy.
-    if all(
-        getattr(override, f) in (None, getattr(attribute, f))
-        for f in ("required", "key", "included")
-    ):
-        db.delete(override)
+    if row.removed_at is not None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"{row.name} is no longer in the library's template for this component, "
+            "so it is not loaded. Its column is kept for the rows already staged in it.",
+        )
+    setattr(row, body.field, body.value)
     audit.record(
         db,
         admin,
         "set attribute",
         "workspace",
         workspace.id,
-        after={"attribute": attribute.name, body.field: body.value},
+        after={"attribute": row.name, body.field: body.value},
         request=request,
     )
     db.flush()
@@ -605,12 +669,9 @@ def run_transform(
     # asked for, so a component carrying a dozen of them is not refused a
     # slot it has had room for all along.
     staging.reclaim_slots(db, workspace.id, component, {w.name for w in wanted})
-    try:
-        columns = registry.ensure(db, workspace.id, component.id, wanted)
-    except registry.NoFlexSlot as err:
-        # The message already says what to do about it. It escaped as a 500
-        # until this caught it, which told the analyst nothing at all.
-        raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from err
+    # NoFlexSlot already carries the sentence to read, and `charlie.main`
+    # turns it into the 409 it has always meant, wherever it is raised.
+    columns = registry.ensure(db, workspace.id, component.id, wanted)
     by_name = {w.name for w in wanted}
     staging.write(
         db,

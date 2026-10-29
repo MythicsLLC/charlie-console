@@ -17,6 +17,7 @@ const attribute = (id: number, name: string): Attribute => ({
   included: true,
   column: '',
   flexfield: false,
+  removed: false,
   lookup: '',
   lookups: [],
   lookupSource: 'catalog',
