@@ -199,7 +199,7 @@ export const useRunDetail = (id: number | null) =>
 /** What a rule at this reach may read. `reach` is the picker's value. */
 export const useRuleSchema = (reach: Reach | null) =>
   useQuery({
-    queryKey: [...runKeys.schema(reach?.componentId ?? 0), reach?.scope, reach?.businessObjectId],
+    queryKey: [...runKeys.schema(reach?.componentId ?? 0), reach?.scope, reach?.businessObjectId, reach?.moduleId],
     queryFn: () => api<RuleSchema>(`/api/rules/schema?${reachQuery(reach as Reach)}`),
     enabled: reach !== null && reachChosen(reach),
   });
@@ -212,6 +212,7 @@ const reachQuery = (reach: Reach): string => {
   const parts = [`scope=${reach.scope}`];
   if (reach.componentId !== null) parts.push(`componentId=${reach.componentId}`);
   if (reach.businessObjectId !== null) parts.push(`businessObjectId=${reach.businessObjectId}`);
+  if (reach.moduleId !== null) parts.push(`moduleId=${reach.moduleId}`);
   return parts.join('&');
 };
 

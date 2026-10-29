@@ -911,9 +911,9 @@ def _reaches(
     """Whether this rule belongs on this component.
 
     A component rule was written for it. A wider one has to be in reach - the
-    business object, or anything at all - and then has to fit: every column it
-    names has to be one this component loads, or it could only ever error
-    here. A built-in has to have something of its kind to check.
+    business object, the module, or anything at all - and then has to fit:
+    every column it names has to be one this component loads, or it could only
+    ever error here. A built-in has to have something of its kind to check.
     """
     if rule.scope is RuleScope.component:
         return rule.component_id == component.id
@@ -922,6 +922,8 @@ def _reaches(
     if rule.scope is RuleScope.business_object and (
         rule.business_object_id != component.business_object_id
     ):
+        return False
+    if rule.scope is RuleScope.module and (rule.module_id != component.business_object.module_id):
         return False
     return rule_schema.fits(rule.sql, schema)
 

@@ -1,6 +1,6 @@
 /* Choosing what a rule is written for, three lists deep. What matters is
  * that each list narrows the next, that every step leaves a reach that means
- * something, and that the three cover all three levels a rule can reach. */
+ * something, and that the three cover all four levels a rule can reach. */
 
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -61,6 +61,7 @@ function Harness({ onChange = vi.fn() }: { onChange?: (reach: Reach) => void }) 
     scope: 'component',
     componentId: first(entries).component.id,
     businessObjectId: null,
+    moduleId: null,
   }));
   return (
     <ComponentPicker
@@ -91,7 +92,7 @@ describe('the component picker', () => {
     const user = userEvent.setup();
     render(<Harness />);
     // Only Core HR's business objects, and only Worker's components.
-    expect(options(businessObjects())).toEqual(['Worker']);
+    expect(options(businessObjects())).toEqual(['All business objects of Core HR', 'Worker']);
     expect(options(components())).toEqual([
       'All components of Worker',
       'Worker (mandatory)',
@@ -100,7 +101,11 @@ describe('the component picker', () => {
     ]);
 
     await user.selectOptions(modules(), '930');
-    expect(options(businessObjects())).toEqual(['JobRequisition']);
+    expect(options(businessObjects())).toEqual(['All business objects of ORC', 'JobRequisition']);
+    // The module itself is chosen, so there is no one business object whose
+    // components the list below could show.
+    expect(components()).toBeDisabled();
+    await user.selectOptions(businessObjects(), '920');
     expect(options(components())).toEqual(['All components of JobRequisition', 'JobRequisition', 'HiringTeam']);
   });
 
@@ -109,20 +114,23 @@ describe('the component picker', () => {
     const user = userEvent.setup();
     render(<Harness onChange={chosen} />);
 
-    // Picking a module lands on its first business object rather than on
-    // nothing, so there is no half-made choice to guard against.
+    // Picking a module means the module, not a half-made choice and not one
+    // of the business objects under it.
     await user.selectOptions(modules(), '930');
     expect(chosen).toHaveBeenLastCalledWith({
-      scope: 'business_object',
+      scope: 'module',
       componentId: null,
-      businessObjectId: 920,
+      businessObjectId: null,
+      moduleId: 930,
     });
 
+    await user.selectOptions(businessObjects(), '920');
     await user.selectOptions(components(), '5');
     expect(chosen).toHaveBeenLastCalledWith({
       scope: 'component',
       componentId: 5,
       businessObjectId: null,
+      moduleId: null,
     });
   });
 
@@ -136,6 +144,7 @@ describe('the component picker', () => {
       scope: 'business_object',
       componentId: null,
       businessObjectId: 900,
+      moduleId: null,
     });
     // The two lists above it still say where that business object is.
     expect(modules()).toHaveValue('910');
@@ -152,12 +161,34 @@ describe('the component picker', () => {
       scope: 'global',
       componentId: null,
       businessObjectId: null,
+      moduleId: null,
     });
     // Nothing left to narrow, and the lists say as much rather than offering
     // a choice that would mean nothing.
     expect(businessObjects()).toBeDisabled();
     expect(components()).toBeDisabled();
     expect(options(businessObjects())).toEqual(['All of them']);
+  });
+
+  it('covers a whole module from the business object list', async () => {
+    const chosen = vi.fn();
+    const user = userEvent.setup();
+    render(<Harness onChange={chosen} />);
+    // A rule for everything Core HR loads, across its business objects:
+    // between one business object and the whole catalog, which is where most
+    // of what an implementation checks actually sits.
+    await user.selectOptions(businessObjects(), 'All business objects of Core HR');
+
+    expect(chosen).toHaveBeenLastCalledWith({
+      scope: 'module',
+      componentId: null,
+      businessObjectId: null,
+      moduleId: 910,
+    });
+    // The module stays where it was, and there is no one business object
+    // left to narrow to a component.
+    expect(modules()).toHaveValue('910');
+    expect(components()).toBeDisabled();
   });
 
   it('is read-only once the rule exists', () => {
@@ -169,6 +200,7 @@ describe('the component picker', () => {
           scope: 'component',
           componentId: first(entries, 1).component.id,
           businessObjectId: null,
+          moduleId: null,
         }}
         readOnly
         onChange={vi.fn()}

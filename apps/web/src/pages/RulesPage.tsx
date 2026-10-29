@@ -38,7 +38,6 @@ import {
   type ComponentPath,
   type Rule,
   type RuleCheck,
-  type RuleScope,
   type RuleSeverity,
 } from '../api/core';
 import {
@@ -55,7 +54,7 @@ import {
   type SqlVerdict,
 } from '../api/runs';
 import { ComponentPicker } from '../features/rules/ComponentPicker';
-import { reachLabel, same, type Reach } from '../features/rules/reach';
+import { reachLabel, reachOf, same, type Reach } from '../features/rules/reach';
 import { duration, errorText, plural } from '../lib/format';
 import { useElapsed } from '../lib/useElapsed';
 import { PageState } from '../lib/Loading';
@@ -81,12 +80,13 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   const [description, setDescription] = useState(rule?.description ?? '');
   const [reach, setReach] = useState<Reach>(() =>
     rule
-      ? {
-          scope: rule.scope,
-          componentId: rule.componentId,
-          businessObjectId: rule.businessObjectId,
-        }
-      : { scope: 'component', componentId: entries[0]?.component.id ?? null, businessObjectId: null },
+      ? reachOf(rule)
+      : {
+          scope: 'component',
+          componentId: entries[0]?.component.id ?? null,
+          businessObjectId: null,
+          moduleId: null,
+        },
   );
   // The component the assistant writes against, and the one the reason's
   // attributes come from. A wider rule has none of its own.
@@ -107,9 +107,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   const [trialOpen, setTrialOpen] = useState(false);
   const busy = create.isPending || update.isPending;
   const sqlChanged = !!rule && sql.trim() !== rule.sql;
-  const moved =
-    !!rule &&
-    !same(reach, { scope: rule.scope, componentId: rule.componentId, businessObjectId: rule.businessObjectId });
+  const moved = !!rule && !same(reach, reachOf(rule));
   const ai = useAiStatus();
   // Describing a new rule to Claude is offered when the assistant is on, and
   // only for one component: it is prompted with that component's own tables,
@@ -501,8 +499,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
       {trialOpen && (
         <SqlTrialBox
           name={name}
-          scope={reach.scope}
-          businessObjectId={reach.businessObjectId}
+          reach={reach}
           entries={entries}
           verdict={verdict}
           workspaceId={trialWorkspace}
@@ -635,8 +632,7 @@ function holds(column: SchemaColumn): string {
  * says nothing about the rule. */
 function SqlTrialBox({
   name,
-  scope,
-  businessObjectId,
+  reach,
   entries,
   verdict,
   workspaceId,
@@ -649,8 +645,7 @@ function SqlTrialBox({
   onClose,
 }: {
   name: string;
-  scope: RuleScope;
-  businessObjectId: number | null;
+  reach: Reach;
   entries: ComponentPath[];
   verdict: SqlVerdict | null;
   workspaceId: number | null;
@@ -679,8 +674,7 @@ function SqlTrialBox({
         run.
       </p>
       <RowsPicker
-        scope={scope}
-        businessObjectId={businessObjectId}
+        reach={reach}
         entries={entries}
         workspaceId={workspaceId}
         setWorkspaceId={setWorkspaceId}
@@ -750,10 +744,7 @@ function Verdict({ verdict }: { verdict: SqlVerdict }) {
 
 /** What a rule was written for, as the library lists it. */
 function Written({ rule, entries }: { rule: Rule; entries: ComponentPath[] }) {
-  const label = reachLabel(
-    { scope: rule.scope, componentId: rule.componentId, businessObjectId: rule.businessObjectId },
-    entries,
-  );
+  const label = reachLabel(reachOf(rule), entries);
   if (!label) return <>unknown</>;
   return (
     <>
@@ -818,8 +809,7 @@ export interface Flagged {
  * rows to read: it runs against each one in its reach, and they are different
  * tables with different columns. A component rule knows already. */
 function RowsPicker({
-  scope,
-  businessObjectId,
+  reach,
   entries,
   workspaceId,
   setWorkspaceId,
@@ -828,8 +818,7 @@ function RowsPicker({
   running,
   onRun,
 }: {
-  scope: RuleScope;
-  businessObjectId: number | null;
+  reach: Reach;
   entries: ComponentPath[];
   workspaceId: number | null;
   setWorkspaceId: (id: number | null) => void;
@@ -839,8 +828,16 @@ function RowsPicker({
   onRun: () => void;
 }) {
   const workspaces = useWorkspaces();
-  const wide = scope === 'business_object' || scope === 'global';
-  const inReach = entries.filter((e) => scope !== 'business_object' || e.businessObject.id === businessObjectId);
+  const wide = reach.scope !== 'component';
+  // Only what the rule could actually run against: its business object's
+  // components, its module's across them, or the catalog's.
+  const inReach = entries.filter((e) =>
+    reach.scope === 'business_object'
+      ? e.businessObject.id === reach.businessObjectId
+      : reach.scope === 'module'
+        ? e.module.id === reach.moduleId
+        : true,
+  );
   const ready = workspaceId !== null && (!wide || componentId !== null);
   return (
     <div className="trial-pick">
@@ -1067,8 +1064,7 @@ function RuleTrial({
         </p>
       ) : (
         <RowsPicker
-          scope={rule.scope}
-          businessObjectId={rule.businessObjectId}
+          reach={reachOf(rule)}
           entries={entries}
           workspaceId={workspaceId}
           setWorkspaceId={setWorkspaceId}
@@ -1160,7 +1156,7 @@ export function RulesPage() {
 
   const shown = rules.data.filter((r) => {
     if (filter === 'all') return true;
-    if (filter === 'common' || filter === 'business_object' || filter === 'global') {
+    if (filter === 'common' || filter === 'business_object' || filter === 'module' || filter === 'global') {
       return r.scope === filter;
     }
     if (filter === 'draft' || filter === 'configured' || filter === 'approved') return r.status === filter;
@@ -1189,6 +1185,7 @@ export function RulesPage() {
               <option value="all">Everything</option>
               <option value="common">Built-in rules</option>
               <option value="business_object">For a business object</option>
+              <option value="module">For a module</option>
               <option value="global">For any component</option>
               <option value="draft">Draft</option>
               <option value="configured">Awaiting approval</option>

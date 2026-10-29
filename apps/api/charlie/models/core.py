@@ -259,7 +259,7 @@ class RuleScope(enum.StrEnum):
     """How wide a rule reaches.
 
     A `component` rule is SQL over one component's own table and fits nowhere
-    else. The two below are written over `staging` - the same rows under a
+    else. The three below are written over `staging` - the same rows under a
     name every component answers to (`charlie.services.rule_schema`) - so one
     rule runs against each component in its reach that has the columns it
     names. `common` is the built-in kind, whose SQL is generated per component
@@ -268,6 +268,7 @@ class RuleScope(enum.StrEnum):
 
     component = "component"
     business_object = "business_object"  # every component under one business object
+    module = "module"  # every component under one module, across its business objects
     anywhere = "global"  # every component in the catalog
     common = "common"
 
@@ -301,10 +302,10 @@ class Rule(Timestamped, AppBase):
     """A validation rule in the library.
 
     A component rule is SQL over one component's staging table. A business
-    object's rule, and a global one, are SQL over `staging` - the same rows
-    under a portable name - and run against every component in reach whose
-    columns they name. A common rule is built in: conditions over attribute
-    classes, fitting many components.
+    object's rule, a module's and a global one are SQL over `staging` - the
+    same rows under a portable name - and run against every component in
+    reach whose columns they name. A common rule is built in: conditions over
+    attribute classes, fitting many components.
 
     Draft -> configured (tested) -> approved; changing the logic resets it.
     """
@@ -326,6 +327,11 @@ class Rule(Timestamped, AppBase):
     # What a business-object rule reaches. Null for every other scope.
     business_object_id: Mapped[int | None] = mapped_column(
         ForeignKey("catalog_business_objects.id", ondelete="RESTRICT"), index=True
+    )
+    # What a module rule reaches: every component under it, whichever business
+    # object they sit in. Null for every other scope.
+    module_id: Mapped[int | None] = mapped_column(
+        ForeignKey("catalog_modules.id", ondelete="RESTRICT"), index=True
     )
     sql: Mapped[str] = mapped_column(Text, default="")
     conditions: Mapped[list[Any]] = mapped_column(Json, default=list)

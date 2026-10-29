@@ -10,6 +10,8 @@
  * asked from the other end:
  *
  *   module = any                         -> global, every component there is
+ *   business object = all of <module>    -> that module's components, across
+ *                                           its business objects
  *   component = all components of <BO>   -> that business object's components
  *   component = one of them              -> that component alone
  *
@@ -30,7 +32,9 @@ import { useMemo } from 'react';
 import type { BusinessObject, ComponentPath, Module } from '../../api/core';
 import { ANY_COMPONENT, reachLabel, type Reach } from './reach';
 
-const ANY_MODULE = -1;
+/* The "all of them" row each list carries, as a value a <select> can hold.
+ * Negative, because every id in the catalog is positive. */
+const ALL = -1;
 
 /** The catalog as the three lists need it, in catalog order. */
 function catalogOf(entries: ComponentPath[]): Module[] {
@@ -53,9 +57,11 @@ function catalogOf(entries: ComponentPath[]): Module[] {
   return modules;
 }
 
-/** Where the chosen reach sits in the catalog, so the lists can show it. */
-function placeOf(reach: Reach, entries: ComponentPath[]): { module: number; bo: number } | null {
+/** Where the chosen reach sits in the catalog, so the lists can show it. A
+ *  module rule sits in a module and in no business object under it. */
+function placeOf(reach: Reach, entries: ComponentPath[]): { module: number; bo: number | null } | null {
   if (reach.scope === 'global') return null;
+  if (reach.scope === 'module') return reach.moduleId === null ? null : { module: reach.moduleId, bo: null };
   const found =
     reach.scope === 'business_object'
       ? entries.find((e) => e.businessObject.id === reach.businessObjectId)
@@ -63,12 +69,25 @@ function placeOf(reach: Reach, entries: ComponentPath[]): { module: number; bo: 
   return found ? { module: found.module.id, bo: found.businessObject.id } : null;
 }
 
-const everything = (): Reach => ({ scope: 'global', componentId: null, businessObjectId: null });
+const everything = (): Reach => ({
+  scope: 'global',
+  componentId: null,
+  businessObjectId: null,
+  moduleId: null,
+});
+
+const allOf = (module: Module): Reach => ({
+  scope: 'module',
+  componentId: null,
+  businessObjectId: null,
+  moduleId: module.id,
+});
 
 const wholeOf = (bo: BusinessObject): Reach => ({
   scope: 'business_object',
   componentId: null,
   businessObjectId: bo.id,
+  moduleId: null,
 });
 
 export function ComponentPicker({
@@ -109,32 +128,34 @@ export function ComponentPicker({
     );
   }
 
-  /** Picking a module means its first business object, so what is chosen is
-   *  always a reach and never a half-made one. */
+  /** Picking a module means the whole module, so what is chosen is always a
+   *  reach and never a half-made one - and the list below it opens on the
+   *  same answer, which is the one somebody picking a module asked for. */
   function pickModule(id: number) {
-    if (id === ANY_MODULE) return onChange(everything());
+    if (id === ALL) return onChange(everything());
     const picked = catalog.find((m) => m.id === id);
-    const first = picked?.businessObjects[0];
-    return onChange(first ? wholeOf(first) : everything());
+    return onChange(picked ? allOf(picked) : everything());
   }
 
   function pickBusinessObject(id: number) {
-    const picked = module?.businessObjects.find((b) => b.id === id);
+    if (!module) return;
+    if (id === ALL) return onChange(allOf(module));
+    const picked = module.businessObjects.find((b) => b.id === id);
     if (picked) onChange(wholeOf(picked));
   }
 
   function pickComponent(id: number) {
     if (!businessObject) return;
-    if (id === ANY_MODULE) return onChange(wholeOf(businessObject));
-    onChange({ scope: 'component', componentId: id, businessObjectId: null });
+    if (id === ALL) return onChange(wholeOf(businessObject));
+    onChange({ scope: 'component', componentId: id, businessObjectId: null, moduleId: null });
   }
 
   return (
     <>
       <div className="form-field">
         <label htmlFor="r_module">Module</label>
-        <select id="r_module" value={module?.id ?? ANY_MODULE} onChange={(e) => pickModule(Number(e.target.value))}>
-          <option value={ANY_MODULE}>Any module — every component</option>
+        <select id="r_module" value={module?.id ?? ALL} onChange={(e) => pickModule(Number(e.target.value))}>
+          <option value={ALL}>Any module — every component</option>
           {catalog.map((m) => (
             <option key={m.id} value={m.id}>
               {m.name}
@@ -147,18 +168,23 @@ export function ComponentPicker({
         <label htmlFor="r_bo">Business object</label>
         <select
           id="r_bo"
-          value={businessObject?.id ?? ''}
+          value={businessObject?.id ?? ALL}
           disabled={!module}
           onChange={(e) => pickBusinessObject(Number(e.target.value))}
         >
           {module ? (
-            module.businessObjects.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name}
-              </option>
-            ))
+            <>
+              {/* The whole module: a rule over every component under it,
+                  across its business objects. */}
+              <option value={ALL}>{`All business objects of ${module.name}`}</option>
+              {module.businessObjects.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </>
           ) : (
-            <option value="">All of them</option>
+            <option value={ALL}>All of them</option>
           )}
         </select>
       </div>
@@ -167,13 +193,13 @@ export function ComponentPicker({
         <label htmlFor="r_component">Component</label>
         <select
           id="r_component"
-          value={value.scope === 'component' ? (value.componentId ?? '') : ANY_MODULE}
+          value={value.scope === 'component' ? (value.componentId ?? '') : ALL}
           disabled={!businessObject}
           onChange={(e) => pickComponent(Number(e.target.value))}
         >
           {businessObject ? (
             <>
-              <option value={ANY_MODULE}>{`${ANY_COMPONENT} of ${businessObject.name}`}</option>
+              <option value={ALL}>{`${ANY_COMPONENT} of ${businessObject.name}`}</option>
               {businessObject.components.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -182,7 +208,7 @@ export function ComponentPicker({
               ))}
             </>
           ) : (
-            <option value={ANY_MODULE}>All of them</option>
+            <option value={ALL}>All of them</option>
           )}
         </select>
       </div>

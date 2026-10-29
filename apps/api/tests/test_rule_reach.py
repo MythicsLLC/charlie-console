@@ -1,5 +1,5 @@
-"""How wide a rule reaches: one component, a business object, or anything
-(a0025).
+"""How wide a rule reaches: one component, a business object, a module, or
+anything (a0025, a0033).
 
 A rule written for more than one component cannot name one component's table,
 so it reads `staging` and the run puts the component being validated there.
@@ -24,6 +24,15 @@ from tests.test_rule_verdicts import ROWS, check_of, transformed
 PORTABLE_SQL = "SELECT line_number, legislation_code\nFROM staging\nWHERE legislation_code = 'US'"
 # Something only PersonName has, so a rule naming it reaches no further.
 NARROW_SQL = "SELECT line_number, last_name\nFROM staging\nWHERE last_name IS NULL"
+# A column components under both of Core HR's business objects load, which is
+# what a module rule is for: Worker's and Organization's alike.
+MODULE_SQL = (
+    "SELECT line_number, effective_start_date\nFROM staging\nWHERE effective_start_date IS NULL"
+)
+
+
+def module_of(api: Api, name: str) -> dict[str, Any]:
+    return next(m for m in api.get("/api/catalog").json() if m["name"] == name)
 
 
 def make(api: Api, body: dict[str, Any]) -> Any:
@@ -110,9 +119,140 @@ def test_a_rule_that_fits_nothing_in_reach_is_refused(
     assert "would never run" in refused.json()["detail"]
 
 
+def test_a_module_rule_is_written_against_every_component_under_the_module(
+    login: Callable[[str], Api],
+) -> None:
+    """Between one business object and the whole catalog. What Core HR checks
+    is not what Payroll checks, and the business objects under a module share
+    a vocabulary the catalog does not."""
+    admin = login("admin")
+    core_hr = module_of(admin, "Core HR")
+    rule_id = approved(
+        admin,
+        {
+            "name": "Core HR needs an effective start date",
+            "scope": "module",
+            "moduleId": core_hr["id"],
+            "sql": MODULE_SQL,
+        },
+    )
+    out = next(r for r in admin.get("/api/rules").json() if r["id"] == rule_id)
+    assert out["scope"] == "module" and out["moduleId"] == core_hr["id"]
+    # It belongs to no one component and to no one business object.
+    assert out["componentId"] is None and out["businessObjectId"] is None
+
+    # The reach crosses the business objects, which is the whole point of it.
+    verdict = admin.send(
+        "POST",
+        "/api/rules/verify",
+        {"scope": "module", "moduleId": core_hr["id"], "sql": MODULE_SQL},
+    ).json()
+    assert verdict["ok"]
+    assert verdict["reach"] == sum(len(bo["components"]) for bo in core_hr["businessObjects"])
+    under = {bo["name"]: {c["name"] for c in bo["components"]} for bo in core_hr["businessObjects"]}
+    fits = set(verdict["fits"])
+    assert fits & under["Worker"] and fits & under["Organization"]
+
+    # And stops at the module: Payroll is somebody else's.
+    payroll = module_of(admin, "Payroll")
+    elsewhere = admin.send(
+        "POST",
+        "/api/rules/verify",
+        {"scope": "module", "moduleId": payroll["id"], "sql": MODULE_SQL},
+    ).json()
+    assert set(elsewhere["fits"]) & fits == set()
+
+
+def test_a_module_rule_is_written_against_the_portable_table(login: Callable[[str], Api]) -> None:
+    admin = login("admin")
+    core_hr = module_of(admin, "Core HR")
+    schema = admin.get(f"/api/rules/schema?scope=module&moduleId={core_hr['id']}").json()
+    assert schema["stagingTable"] == rule_schema.PORTABLE
+    assert schema["moduleId"] == core_hr["id"]
+    staged = next(t for t in schema["tables"] if t["name"] == rule_schema.PORTABLE)
+    columns = {c["name"] for c in staged["columns"]}
+    # Columns from both of its business objects: Worker's and Organization's.
+    assert {"last_name", "classification_code"} <= columns
+
+
+def test_a_module_rule_is_offered_to_the_components_it_fits(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    admin = login("admin")
+    core_hr = module_of(admin, "Core HR")
+    rule_id = approved(
+        admin,
+        {
+            "name": "Effective start date across Core HR",
+            "scope": "module",
+            "moduleId": core_hr["id"],
+            "sql": MODULE_SQL,
+        },
+    )
+    assert rule_id in available(admin, ctx, ctx.person)
+    # Work Relationship dates from StartDate, not EffectiveStartDate, so the
+    # rule is withheld there rather than offered and left to error.
+    assert rule_id not in available(admin, ctx, ctx.relationship)
+
+
+def test_a_module_rule_that_fits_nothing_in_the_module_is_refused(
+    login: Callable[[str], Api],
+) -> None:
+    admin = login("admin")
+    talent = module_of(admin, "Talent")
+    refused = make(
+        admin,
+        {
+            "name": "Last name in Talent",
+            "scope": "module",
+            "moduleId": talent["id"],
+            "sql": NARROW_SQL,
+        },
+    )
+    assert refused.status_code == 400, refused.text
+    assert "any component in Talent" in refused.json()["detail"]
+
+
+def test_a_rule_can_be_moved_to_a_module_and_away_again(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
+) -> None:
+    """Moving between levels leaves only the id the new level uses: a rule
+    that kept the business object it used to reach by would read as being in
+    two places at once."""
+    admin = login("admin")
+    worker = app_db.get(CatalogComponent, ctx.person)
+    assert worker is not None
+    core_hr = module_of(admin, "Core HR")
+    rule_id = approved(
+        admin,
+        {
+            "name": "Effective start date",
+            "scope": "business_object",
+            "businessObjectId": worker.business_object_id,
+            "sql": MODULE_SQL,
+        },
+    )
+    moved = admin.send(
+        "PATCH", f"/api/rules/{rule_id}", {"scope": "module", "moduleId": core_hr["id"]}
+    ).json()
+    assert (moved["scope"], moved["moduleId"]) == ("module", core_hr["id"])
+    assert moved["businessObjectId"] is None and moved["status"] == "draft"
+
+    back = admin.send(
+        "PATCH",
+        f"/api/rules/{rule_id}",
+        {"scope": "business_object", "businessObjectId": worker.business_object_id},
+    ).json()
+    assert back["scope"] == "business_object" and back["moduleId"] is None
+
+
 def test_a_rule_has_to_say_what_it_is_written_for(login: Callable[[str], Api]) -> None:
     admin = login("admin")
-    for scope, missing in (("component", "componentId"), ("business_object", "businessObjectId")):
+    for scope, missing in (
+        ("component", "componentId"),
+        ("business_object", "businessObjectId"),
+        ("module", "moduleId"),
+    ):
         refused = make(admin, {"name": "Unanchored", "scope": scope, "sql": PORTABLE_SQL})
         assert refused.status_code == 422, refused.text
         assert missing in refused.text

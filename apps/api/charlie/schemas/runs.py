@@ -75,6 +75,7 @@ class SqlIn(ApiModel):
     scope: RuleScope = RuleScope.component
     component_id: int | None = None
     business_object_id: int | None = None
+    module_id: int | None = None
     sql: Annotated[str, StringConstraints(max_length=20_000)]
 
 
@@ -120,6 +121,7 @@ class RuleSchemaOut(ApiModel):
     component_id: int | None = None
     scope: RuleScope = RuleScope.component
     business_object_id: int | None = None
+    module_id: int | None = None
     staging_table: str
     # The tables a rule here may read, in the order to show them: the rows
     # being validated first, then the reference tables. DDL is what a model

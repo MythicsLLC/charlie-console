@@ -74,6 +74,7 @@ const RULES = [
     kind: '',
     componentId: 100,
     businessObjectId: null,
+    moduleId: null,
     sql: '',
     severity: 'error',
     includeInDat: true,

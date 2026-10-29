@@ -168,11 +168,11 @@ export type RuleSeverity = 'error' | 'warning';
 
 /**
  * How wide a rule reaches. 'component' is one component's own table;
- * 'business_object' and 'global' are written over `staging`, the component
- * being validated, and run wherever their columns are loaded. 'common' is
- * the built-in kind, generated per component.
+ * 'business_object', 'module' and 'global' are written over `staging`, the
+ * component being validated, and run wherever their columns are loaded.
+ * 'common' is the built-in kind, generated per component.
  */
-export type RuleScope = 'component' | 'business_object' | 'global' | 'common';
+export type RuleScope = 'component' | 'business_object' | 'module' | 'global' | 'common';
 
 export interface Rule {
   id: number;
@@ -182,6 +182,7 @@ export interface Rule {
   kind: string;
   componentId: number | null;
   businessObjectId: number | null;
+  moduleId: number | null;
   sql: string;
   severity: RuleSeverity;
   /** Whether a record this rule flags still goes into the .dat. */
@@ -205,6 +206,7 @@ export interface RuleInput {
   scope?: RuleScope;
   componentId?: number | null;
   businessObjectId?: number | null;
+  moduleId?: number | null;
   sql: string;
   /** 'claude' when the SQL assistant wrote it. */
   generatedBy?: 'manual' | 'claude';
