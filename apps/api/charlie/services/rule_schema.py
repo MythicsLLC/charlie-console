@@ -9,6 +9,12 @@ so it names `staging` instead, and a run puts the component's rows there too.
 Every schema built here carries that second name for the same rows, which is
 what lets one verifier check both kinds of rule and one run execute them side
 by side.
+
+A rule may also write `{component}` for whichever table that is, at any level
+(`WILDCARD`, filled in by `expand`): the author says "the component's table"
+and the schema says which one, so refiling a rule from one component to
+another, or widening it, does not mean editing SQL that is already right.
+
 Reference tables stand in for live HCM data a rule may join against. The
 well-known ones below are always offered; every report in the Report Library
 also brings its own table, shaped by the columns that report returns, so a
@@ -96,6 +102,27 @@ FLEX_NAMES = tuple(c.name for c in FLEX_COLUMNS)
 # (`charlie.routers.runs._staging`), so the SQL that was approved is the SQL
 # that runs - nothing is rewritten on the way.
 PORTABLE = "staging"
+
+# What an author may write where the table holding the rows being validated
+# would go: `FROM {component}`. It stands for whichever table that is - the
+# component's own `stg_person_name` for a rule written for one component, and
+# `staging` for one written for a business object, a module or the catalog -
+# and it is filled in as the rule is parsed and as it runs (`expand`).
+#
+# A table name is the one thing in a rule its author did not choose, and the
+# wildcard is what stops it having to be chosen twice: the same query can be
+# refiled from one component to another, or widened, without rewriting SQL
+# that is otherwise correct, and one query reads the same at every level.
+#
+# It is also the one thing rewritten on the way to the sandbox, which is why
+# there is exactly one function that rewrites it and every path that parses
+# or runs a rule goes through it. The library stores what was written; a run
+# records what it executed, with the name filled in.
+WILDCARD_NAME = "component"  # the word inside the braces, as a reason spells it
+WILDCARD = f"{{{WILDCARD_NAME}}}"
+# As the author typed it: the case inside the braces, and a space either side
+# of the word, are not worth a refusal.
+_WILDCARD = re.compile(r"\{\s*" + WILDCARD_NAME + r"\s*\}", re.IGNORECASE)
 
 LIMIT = 63  # PostgreSQL truncates an identifier past this many bytes
 
@@ -341,6 +368,17 @@ class RuleSchema:
         return (self.staging, *twin, *self.references)
 
 
+def expand(sql: str, schema: RuleSchema) -> str:
+    """The rule as it is parsed and as it runs: `WILDCARD` filled in with the
+    table this schema's rows are in.
+
+    A no-op on SQL that does not use it, and on SQL it has already been
+    applied to, so a caller that cannot tell whether it holds what was
+    written or what runs may call it either way.
+    """
+    return _WILDCARD.sub(lambda _: schema.staging.name, sql or "")
+
+
 def build(
     component: str,
     module: str,
@@ -444,14 +482,21 @@ def _listing(names: set[str]) -> str:
     return ", ".join(sorted(names))
 
 
-def output_names(sql: str) -> set[str] | None:
+def output_names(sql: str, schema: RuleSchema | None = None) -> set[str] | None:
     """The column names the rule's rows come back under, or None if unreadable.
 
     None where the query does not say: a `SELECT *`, or an expression with no
     alias, whose name PostgreSQL decides. Callers that use this to refuse
     something must treat None as "no opinion", because a rule that selects
     everything does in fact return `line_number`.
+
+    `schema` fills in `WILDCARD` first. Without it a rule that uses the
+    wildcard does not parse, and "no opinion" would quietly stand in for an
+    answer this can give perfectly well - so a caller that has the schema
+    passes it.
     """
+    if schema is not None:
+        sql = expand(sql, schema)
     try:
         tree = sqlglot.parse_one(sql, read="postgres")
     except sqlglot.errors.ParseError:
@@ -476,7 +521,12 @@ def verify(sql: str, schema: RuleSchema) -> Verification:
     Unknown tables block saving. Unknown columns are warnings: a name can be
     an output alias or come from a subquery, which only running it settles
     (the library's Test runs it against empty tables and reports for sure).
+
+    The wildcard is filled in before anything looks at the SQL, so what is
+    checked is what will run, and an error names the table the author will
+    see in the run rather than the word they typed.
     """
+    sql = expand(sql, schema)
     gate = sql_check.check(sql)
     if not gate.ok:
         return Verification(False, errors=gate.errors)

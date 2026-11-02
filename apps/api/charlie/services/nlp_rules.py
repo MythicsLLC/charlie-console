@@ -102,6 +102,10 @@ def test_sql(
     """Verify the SQL, then run it against test rows of the schema's own
     shape. Anything that goes wrong comes back as an error the model can
     read: these strings are handed straight back to it."""
+    # The model is shown this component's tables and names them, but a rule
+    # the author had already written with the wildcard comes back through
+    # here too, so it is filled in before anything parses or runs it.
+    sql = rule_schema.expand(sql, schema)
     verdict = rule_schema.verify(sql, schema)
     if not verdict.ok:
         return verdict, None

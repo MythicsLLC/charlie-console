@@ -21,7 +21,7 @@ import {
   Tag,
   UserChip,
 } from '@charlie/ui';
-import { Fragment, useState, type FormEvent } from 'react';
+import { Fragment, useRef, useState, type FormEvent } from 'react';
 
 import { useSignedIn, type Me } from '../api/auth';
 import {
@@ -59,6 +59,14 @@ import { duration, errorText, plural } from '../lib/format';
 import { useElapsed } from '../lib/useElapsed';
 import { PageState } from '../lib/Loading';
 import { quietly, useRun } from '../lib/useRun';
+
+/* What an author writes where a table name goes. The server fills it in with
+ * the table holding the rows being validated - the component's own
+ * `stg_person_name`, or `staging` for a rule written wider - as the rule is
+ * checked and again as it runs. A table name is the one thing in a rule its
+ * author did not choose, and this is how it stops being typed out: the same
+ * query can be refiled to another component, or widened, untouched. */
+const WILDCARD = '{component}';
 
 const STATE_LABEL: Record<Rule['status'], string> = {
   draft: 'Draft',
@@ -123,6 +131,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   const waited = useElapsed(startedAt, writing);
   const [verdict, setVerdict] = useState<SqlVerdict | null>(null);
   const [showTables, setShowTables] = useState(false);
+  const sqlBox = useRef<HTMLTextAreaElement>(null);
   // Always fetched, not only when the tables are shown: the reason offers the
   // attribute names to insert, and refuses any other.
   const schema = useRuleSchema(reach);
@@ -157,6 +166,23 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
       ? (schema.data?.attributes ?? [])
       : [];
   const tokens = table ? columns.map((column) => `${table}.${column}`) : columns;
+
+  /** The wildcard where the caret is, which is where someone typing `FROM `
+   *  wants it. At the end when the box has not been touched yet. */
+  function insertWildcard() {
+    const box = sqlBox.current;
+    const from = box?.selectionStart ?? sql.length;
+    const to = box?.selectionEnd ?? sql.length;
+    setSql(sql.slice(0, from) + WILDCARD + sql.slice(to));
+    setVerdict(null);
+    const caret = from + WILDCARD.length;
+    // After the re-render that the new value causes, or it is put back where
+    // React left it - at the end of the box.
+    requestAnimationFrame(() => {
+      box?.focus();
+      box?.setSelectionRange(caret, caret);
+    });
+  }
 
   function check() {
     verifySql(reach, sql)
@@ -395,6 +421,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
             <label htmlFor="r_sql">SQL</label>
             <textarea
               id="r_sql"
+              ref={sqlBox}
               className="code-block"
               rows={9}
               spellCheck={false}
@@ -415,6 +442,9 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                   {!!ai.data?.configured && 'Claude writes SQL for one component, so this one is yours. '}
                 </>
               )}
+              Write <span className="mono">{WILDCARD}</span> where the table name goes and the rule reads{' '}
+              <span className="mono">{table || 'whichever component it runs against'}</span> — so moving it to another
+              component, or widening it, needs no edit here.{' '}
               {sqlChanged && rule?.status !== 'draft'
                 ? 'Changing the SQL sends the rule back to draft; it has to be tested and approved again.'
                 : 'It is checked when you save.'}
@@ -433,10 +463,13 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
               <Button size="sm" aria-expanded={showTables} onClick={() => setShowTables(!showTables)}>
                 {showTables ? 'Hide tables' : 'Show tables'}
               </Button>
+              <Button size="sm" onClick={insertWildcard} title="The table holding the rows being validated">
+                {`Insert ${WILDCARD}`}
+              </Button>
             </div>
             {showTables &&
               (schema.data ? (
-                <SchemaTables tables={schema.data.tables} />
+                <SchemaTables tables={schema.data.tables} stagingTable={table} />
               ) : (
                 <p className="field-hint hint-gap">{schema.error ? schema.error.message : 'Loading…'}</p>
               ))}
@@ -535,17 +568,19 @@ const GROUPS: { kind: SchemaColumnKind; title: string; note: string }[] = [
   { kind: 'data', title: '', note: '' },
 ];
 
-function SchemaTables({ tables }: { tables: SchemaTable[] }) {
+function SchemaTables({ tables, stagingTable }: { tables: SchemaTable[]; stagingTable: string }) {
   return (
     <div className="rule-schema hint-gap">
       {tables.map((table) => (
-        <SchemaTableView key={table.name} table={table} />
+        // The rows being validated are also what the wildcard names, so the
+        // table says so where somebody is reading its columns to write SQL.
+        <SchemaTableView key={table.name} table={table} wildcard={table.name === stagingTable} />
       ))}
     </div>
   );
 }
 
-function SchemaTableView({ table }: { table: SchemaTable }) {
+function SchemaTableView({ table, wildcard }: { table: SchemaTable; wildcard: boolean }) {
   // The empty slots are gathered into one line. A workspace fills two or
   // three of the fifteen, and thirteen rows reading "spare slot" would push
   // the columns somebody came to read off the screen.
@@ -564,8 +599,12 @@ function SchemaTableView({ table }: { table: SchemaTable }) {
       <h4>
         <span className="mono">{table.name}</span>
         {table.reference && <Tag>reference</Tag>}
+        {wildcard && <Tag mono>{WILDCARD}</Tag>}
       </h4>
-      <p className="field-hint">{table.description}</p>
+      <p className="field-hint">
+        {table.description}
+        {wildcard && ` Writing ${WILDCARD} in the SQL reads this table, whichever component is being validated.`}
+      </p>
       <TableWrap label={`Columns of ${table.name}`}>
         <table className="table rule-schema-cols">
           <thead>

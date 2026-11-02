@@ -265,7 +265,12 @@ def execute(
                 )
             )
             continue
-        verdict = rule_schema.verify(rule.sql, schema)
+        # `{component}` filled in with this component's own table, here at the
+        # edge of the run: everything below - what is verified, what the
+        # sandbox executes, and what the run shows afterwards - is then the
+        # one text, and no later reader has to know the wildcard exists.
+        sql = rule_schema.expand(rule.sql, schema)
+        verdict = rule_schema.verify(sql, schema)
         if not verdict.ok:
             checks.append(
                 Check(
@@ -273,7 +278,7 @@ def execute(
                     CheckStatus.error,
                     rule.rule_id,
                     message=" ".join(verdict.errors),
-                    sql=rule.sql,
+                    sql=sql,
                 )
             )
         elif set(verdict.references) - loaded:
@@ -286,7 +291,7 @@ def execute(
                     message=(
                         f"Reads {', '.join(missing)}: reference data from the pod isn't loaded yet."
                     ),
-                    sql=rule.sql,
+                    sql=sql,
                 )
             )
         else:
@@ -300,7 +305,7 @@ def execute(
                     subject=rule.subject,
                     reason=rule.reason,
                 ),
-                rule.sql,
+                sql,
             )
 
     staged = [*staging.staged, *references]
@@ -391,6 +396,7 @@ def test_rule(
 ) -> rule_schema.Verification:
     """Verify the SQL, then run it against empty copies of every table it may
     read, so a wrong column or type fails here rather than in a real run."""
+    sql = rule_schema.expand(sql, schema)
     verdict = rule_schema.verify(sql, schema)
     if not verdict.ok:
         return verdict

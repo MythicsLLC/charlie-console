@@ -27,9 +27,14 @@ renders as `?` in the run, where it is seen at once.
 A rule is written at one of four levels. For one component, where its SQL
 names that component's own table. For a business object, for a module, or for
 the whole catalog, where it names `staging` - the component being validated,
-whichever one that is. Which components a wider rule reaches is not something
-it declares: it is offered to the ones whose columns it names and withheld
-from the rest, and the editor says how many that is before anyone approves it.
+whichever one that is. At any level it may write `{component}` instead of
+either name: the table holding the rows being validated, filled in when the
+rule is checked and again when it runs, so a rule refiled from one component
+to another needs no edit to its SQL.
+
+Which components a wider rule reaches is not something it declares: it is
+offered to the ones whose columns it names and withheld from the rest, and
+the editor says how many that is before anyone approves it.
 
 Changing one of the three does not send the rule back to draft, as changing
 the SQL does. What was approved is the logic, and that is untouched; the three
@@ -308,7 +313,10 @@ def _require_sql(
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST, f"SQL rejected: {' '.join(verdict.errors)}"
         )
-    output = rule_schema.output_names(sql)
+    # Read against the schema, so `{component}` is the table it stands for
+    # here rather than text that will not parse: what the rule returns is
+    # what the reason may fill in, wildcard or no wildcard.
+    output = rule_schema.output_names(sql, schema)
     if unknown := reasons.unknown(reason, schema.staging):
         columns = sorted(
             f"{schema.staging.name}.{c.name}" for c in schema.staging.columns if c.attribute
@@ -579,7 +587,7 @@ def verify(body: SqlIn, db: Db, user: StaffUser) -> SqlVerdict:
         errors=verdict.errors,
         warnings=verdict.warnings,
         tables=verdict.tables,
-        outputs=sorted(rule_schema.output_names(body.sql) or ()),
+        outputs=sorted(rule_schema.output_names(body.sql, schema) or ()),
     )
     if body.scope is not RuleScope.component and verdict.ok:
         reached = in_reach(db, Reach.of(body))
@@ -668,6 +676,9 @@ def _against_workspace(
     component = _trial_component(db, reach, workspace, where.component_id)
     transformed = _rows_to_try(db, user, request, workspace, component)
     schema = workspace_schema(db, workspace.id, component)
+    # Against this component's own table, exactly as a run would read it: a
+    # rule written with `{component}` is tried on the table it would meet.
+    sql = rule_schema.expand(sql, schema)
     verdict = rule_schema.verify(sql, schema)
     found: dict[str, Any] = {
         "workspace_name": workspace.name,
