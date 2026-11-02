@@ -32,6 +32,9 @@ export interface ComponentState {
   /** Whether it goes into its business object's .dat and error report. */
   included: boolean;
   sheet: Sheet | null;
+  /** How many descriptive flexfields this workspace loads for it: what the
+   *  Customer Data dialog needs to know before anybody opens a mapping. */
+  flexfields: number;
   attributesReviewedBy: string;
   attributesReviewedAt: string | null;
   sourceKeys: SourceKey[];
@@ -53,6 +56,13 @@ export interface Journey {
   workspaceId: number;
   workbooks: WorkbookInfo[];
   components: ComponentState[];
+}
+
+/** One flexfield's mapping, as the dialog sends it. */
+export interface FlexfieldIn {
+  attributeId: number;
+  sourceColumn: string;
+  declaredType: '' | 'VARCHAR' | 'DATE' | 'NUMBER';
 }
 
 export interface Attribute {
@@ -84,6 +94,12 @@ export interface Attribute {
   column: string;
   /** A descriptive flexfield in a reserved slot, not a catalog attribute. */
   flexfield: boolean;
+  /** The column of the customer's workbook that fills it, where that is not
+   *  its own name, and what this workspace reads its values as. Both are a
+   *  flexfield's: the instance names the segment, the customer names the
+   *  column, and nothing but a mapping joins the two. */
+  sourceColumn: string;
+  declaredType: '' | 'VARCHAR' | 'DATE' | 'NUMBER';
   /** The library's template no longer lists it. Not loaded, and not dropped:
    *  its column still holds whatever was staged in it before the sync. */
   removed: boolean;
@@ -326,6 +342,22 @@ export function useJourneyActions(ws: number) {
         // The shape moved, so what was transformed under the old one no
         // longer stands: the journey has to be read again.
         return refresh(journeyKeys.available(ws, v.componentId));
+      },
+    }),
+    /* Which column of the customer's workbook fills each flexfield, and what
+     * its values mean. Saved whole: two flexfields filled from one column is
+     * the mistake worth catching, and it is only visible in the set. */
+    setFlexfields: useMutation({
+      mutationFn: ({ componentId, flexfields }: { componentId: number; flexfields: FlexfieldIn[] }) =>
+        api<Attribute[]>(`${base(ws)}/components/${componentId}/flexfields`, {
+          method: 'PUT',
+          body: { flexfields },
+        }),
+      onSuccess: (data, v) => {
+        client.setQueryData(journeyKeys.attributes(ws, v.componentId), data);
+        // A mapping changes what a transform would write, so what was
+        // written under the old one stops counting as one.
+        return refresh();
       },
     }),
     attachRules: useMutation({

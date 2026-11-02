@@ -148,6 +148,20 @@ class WorkspaceAttribute(AppBase):
     included: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     # Why the column exists: catalog | pod | workbook | template.
     source: Mapped[str] = mapped_column(String(10), default="catalog")
+    # The column of the customer's own workbook that fills this, where it is
+    # not the attribute's own name. A flexfield is where this earns its keep:
+    # the slot is called `flex3` and the attribute `PER_INFO_DFF_Cost_Centre`,
+    # and the customer's sheet says "Cost Centre" - so without somewhere to
+    # write that down the column is simply never found
+    # (`charlie.services.transform` matches a sheet's headers by name).
+    source_column: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    # What the values in it mean, for a flexfield whose slot cannot say. The
+    # fifteen slots are text for everyone - a slot cannot be a date in one
+    # workspace and a number in the next - so this is the type the transform
+    # formats by and the grid shows, kept apart from `data_type`, which is
+    # the slot's own and must stay VARCHAR or the registry retires the row
+    # and takes a fresh slot on the next pass.
+    declared_type: Mapped[str] = mapped_column(String(20), default="", server_default="")
     position: Mapped[int] = mapped_column(Integer, default=0)
     # Set when a sync finds the library's template no longer lists it. Not
     # loaded from here on, and not deleted: the column still holds whatever

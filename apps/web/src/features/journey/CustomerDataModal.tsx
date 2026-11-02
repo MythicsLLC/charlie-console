@@ -1,5 +1,14 @@
 /* Upload Customer Data (§B4 "Customer Data dialog"): one workbook for a whole
- * business object, with a sheet per component, matched by sheet name. */
+ * business object, with a sheet per component, matched by sheet name.
+ *
+ * The component each sheet loads is a button, because for a component with
+ * descriptive flexfields there is something to say about it that cannot be
+ * said anywhere else: which column of the customer's workbook fills each
+ * flexfield. Every other attribute is matched by name; a flexfield is named
+ * by the instance and the column by the customer, so the two only meet in a
+ * mapping (`FlexfieldDialog`). A component with no flexfields has nothing to
+ * map, and its button says so by being disabled rather than by being absent
+ * - the column reads as one thing either way. */
 
 import { Button, Modal, Pill } from '@charlie/ui';
 import { useRef, useState } from 'react';
@@ -8,6 +17,7 @@ import type { BusinessObject, Component } from '../../api/core';
 import { useJourneyActions, type Journey } from '../../api/journey';
 import { plural } from '../../lib/format';
 import { quietly, useRun } from '../../lib/useRun';
+import { FlexfieldDialog } from './FlexfieldDialog';
 import { stateOf, workbookOf } from './model';
 
 const MAX_MB = 25;
@@ -17,12 +27,14 @@ export function CustomerDataModal({
   bo,
   components,
   journey,
+  admin,
   onClose,
 }: {
   workspaceId: number;
   bo: BusinessObject;
   components: Component[];
   journey: Journey | undefined;
+  admin: boolean;
   onClose: () => void;
 }) {
   const actions = useJourneyActions(workspaceId);
@@ -30,6 +42,8 @@ export function CustomerDataModal({
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [problem, setProblem] = useState('');
+  // The component whose flexfields are being mapped, over this dialog.
+  const [mapping, setMapping] = useState<Component | null>(null);
   const current = workbookOf(journey, bo.id);
 
   function choose(chosen: File | undefined) {
@@ -109,15 +123,31 @@ export function CustomerDataModal({
       <div className="excel-sheets">
         <div className="excel-sheets-head">
           <span>Sheet</span>
-          <span>Loads</span>
+          <span>Component</span>
           <span />
         </div>
         {components.map((component) => {
-          const sheet = stateOf(journey, component.id)?.sheet;
+          const state = stateOf(journey, component.id);
+          const sheet = state?.sheet;
+          const flexfields = state?.flexfields ?? 0;
           return (
             <div className="excel-sheet" key={component.id}>
               <span className="mono">{sheet?.name ?? component.name}</span>
-              <span>{component.name}</span>
+              <Button
+                size="sm"
+                className="excel-component"
+                disabled={!flexfields}
+                aria-haspopup={flexfields ? 'dialog' : undefined}
+                title={
+                  flexfields
+                    ? `Map the ${plural(flexfields, 'flexfield')} of ${component.name} to the workbook's columns`
+                    : `${component.name} loads no flexfields, so there is nothing to map`
+                }
+                onClick={() => setMapping(component)}
+              >
+                {component.name}
+                {flexfields > 0 && <span className="excel-flex-count">{flexfields}</span>}
+              </Button>
               {sheet ? (
                 <Pill tone="success" dot>
                   {plural(sheet.rows, 'row')}
@@ -130,9 +160,20 @@ export function CustomerDataModal({
         })}
       </div>
       <p className="field-hint hint-gap">
-        Customer workbooks contain personal data. They are kept only on the Mythics server, used only to prepare this
-        load, and never written to logs.
+        A component with flexfields is a button: open it to say which column of the workbook fills each one. Customer
+        workbooks contain personal data. They are kept only on the Mythics server, used only to prepare this load, and
+        never written to logs.
       </p>
+      {mapping && (
+        <FlexfieldDialog
+          workspaceId={workspaceId}
+          componentId={mapping.id}
+          component={mapping.name}
+          sheet={stateOf(journey, mapping.id)?.sheet ?? null}
+          admin={admin}
+          onClose={() => setMapping(null)}
+        />
+      )}
     </Modal>
   );
 }

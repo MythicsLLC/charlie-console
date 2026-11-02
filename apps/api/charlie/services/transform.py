@@ -63,6 +63,12 @@ class Attr:
     name: str
     data_type: str
     required: bool
+    # The sheet column that fills it, where that is not its own name. A
+    # descriptive flexfield is why this exists: the attribute is called what
+    # the instance calls the segment and the customer's sheet is called what
+    # the customer calls it, and nothing but a mapping joins the two
+    # (`charlie.routers.journey.set_flexfields`).
+    source: str = ""
 
 
 @dataclass
@@ -317,9 +323,18 @@ def transform(
     names = {normalize(a.name): a.name for a in attributes}
     maps = mapping or {}
 
+    # Where each attribute is filled from: the column it was mapped to, or
+    # the one that shares its name.
+    fills = {normalize(a.name): normalize(a.source or a.name) for a in attributes}
+    # And the other way about: what each column is filling. A value is read,
+    # formatted and reported by the attribute it feeds, which is the same
+    # thing as the column it is in only where nothing was mapped.
+    filled_by = {fills[normalize(a.name)]: a for a in attributes}
+    labels = {header: a.name for header, a in filled_by.items()}
+
     for attr in attributes:
         key = normalize(attr.name)
-        if attr.required and key not in column and key not in templates:
+        if attr.required and fills[key] not in column and key not in templates:
             notes.append(f"Required attribute {attr.name} has no column in the sheet.")
 
     # Settled once: it follows from the templates, not from the data.
@@ -353,18 +368,18 @@ def transform(
     unreadable: dict[str, int] = {}
     blank_required: dict[str, int] = {}
     rows: list[list[str]] = []
-    types = {normalize(a.name): a.data_type for a in attributes}
+    types = {header: a.data_type for header, a in filled_by.items()}
     # Which way round each date column is written, settled before a single
     # value is read, because one row cannot tell and the column can.
-    orders = _date_orders(column, types, sheet, maps, names)
+    orders = _date_orders(column, types, sheet, maps, labels)
     for header, order in orders.items():
         if order == "mixed":
             notes.append(
-                f"{names.get(header, header)} holds dates written both ways round; "
+                f"{labels.get(header, header)} holds dates written both ways round; "
                 "the ones that are not day first could not be read."
             )
         elif order == "month":
-            notes.append(f"Dates in {names.get(header, header)} were read month first.")
+            notes.append(f"Dates in {labels.get(header, header)} were read month first.")
     for index, raw in enumerate(sheet.rows, start=1):
         # Every value in the row by normalised header, formatted for its type.
         by_name: dict[str, str] = {}
@@ -374,7 +389,7 @@ def transform(
             # does not name, or names with nothing to map to, is loaded
             # unchanged rather than blanked: a half-filled sheet must not
             # destroy data.
-            mapped = maps.get((names.get(header, header), _trimmed(value)))
+            mapped = maps.get((labels.get(header, header), _trimmed(value)))
             source = mapped if mapped is not None else value
             text, ok = format_value(source, types.get(header, "VARCHAR"), orders.get(header, ""))
             if not ok:
@@ -392,14 +407,14 @@ def transform(
             by_name[key] = ""
         out: list[str] = []
         for attr in attributes:
-            value = by_name.get(normalize(attr.name), "")
+            value = by_name.get(fills[normalize(attr.name)], "")
             if attr.required and not value:
                 blank_required[attr.name] = blank_required.get(attr.name, 0) + 1
             out.append(value)
         rows.append(out)
 
     for header, count in unreadable.items():
-        label = names.get(header, header)
+        label = labels.get(header, header)
         notes.append(f"{_plural(count, 'value')} in {label} could not be read as a date.")
     for name, count in blank_required.items():
         verb = "has" if count == 1 else "have"

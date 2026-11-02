@@ -10,7 +10,7 @@ from urllib.parse import quote
 from uuid import uuid4
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile, status
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from charlie.auth.deps import AdminUser, Db, StaffUser
@@ -26,6 +26,7 @@ from charlie.models import (
     RuleScope,
     RuleStatus,
     Workspace,
+    WorkspaceAttribute,
     WorkspaceRule,
 )
 from charlie.models.base import utcnow
@@ -38,6 +39,7 @@ from charlie.schemas.journey import (
     AttributeSyncOut,
     ComponentState,
     DatPreview,
+    FlexfieldsIn,
     IncludedIn,
     JourneyOut,
     LookupValue,
@@ -160,6 +162,11 @@ def effective_attributes(db: Session, workspace_id: int, component_id: int) -> l
             AttributeOut(
                 id=a.id if a else -row.id,
                 name=row.name,
+                # The row's own type, which for a flexfield is the slot's:
+                # text, for every workspace. What this workspace reads into
+                # it travels as `declared_type`, and only the transform acts
+                # on it - put here, it would reach `registry.ensure` through
+                # the wanted-list below and cost the flexfield its slot.
                 data_type=row.data_type,
                 required=row.required,
                 key=row.key,
@@ -191,10 +198,32 @@ def effective_attributes(db: Session, workspace_id: int, component_id: int) -> l
                 and (row.required, row.key, row.included) != (a.required, a.key, a.included),
                 column=row.column_name,
                 flexfield=row.source != registry.CATALOG,
+                source_column=row.source_column,
+                declared_type=row.declared_type,
                 removed=row.removed_at is not None,
             )
         )
     return out
+
+
+def _flexfield_counts(db: Session, workspace_id: int) -> dict[int, int]:
+    """How many descriptive flexfields this workspace loads, by component.
+
+    Counted here rather than asked for per component: the Customer Data
+    dialog lists every component of a business object and has to know which
+    of them have anything to map before anybody opens one.
+    """
+    rows = db.execute(
+        select(WorkspaceAttribute.component_id, func.count())
+        .where(
+            WorkspaceAttribute.workspace_id == workspace_id,
+            WorkspaceAttribute.source != registry.CATALOG,
+            WorkspaceAttribute.retired_at.is_(None),
+            WorkspaceAttribute.removed_at.is_(None),
+        )
+        .group_by(WorkspaceAttribute.component_id)
+    )
+    return {component_id: count for component_id, count in rows}
 
 
 def _active_rules(db: Session, workspace_id: int) -> dict[int, int]:
@@ -264,6 +293,7 @@ def journey(workspace_id: int, db: Db, user: StaffUser) -> JourneyOut:
         )
     }
     active = _active_rules(db, workspace.id)
+    flexfields = _flexfield_counts(db, workspace.id)
     chosen = {c.component_id: c for c in workspace.components}
     states: list[ComponentState] = []
     for cid in sorted(component_ids):
@@ -274,6 +304,7 @@ def journey(workspace_id: int, db: Db, user: StaffUser) -> JourneyOut:
                 component_id=cid,
                 included=chosen[cid].included,
                 sheet=_sheet_for(books.get(component.business_object_id), component),
+                flexfields=flexfields.get(cid, 0),
                 attributes_reviewed_by=p.attributes_reviewed_by if p else "",
                 attributes_reviewed_at=p.attributes_reviewed_at if p else None,
                 source_keys=[SourceKey.model_validate(k) for k in (p.source_keys if p else [])],
@@ -516,6 +547,89 @@ def set_attribute(
     return effective_attributes(db, workspace.id, component_id)
 
 
+@router.put("/components/{component_id}/flexfields")
+def set_flexfields(
+    workspace_id: int,
+    component_id: int,
+    body: FlexfieldsIn,
+    db: Db,
+    admin: AdminUser,
+    request: Request,
+) -> list[AttributeOut]:
+    """Which column of the customer's workbook fills each flexfield, and what
+    its values mean.
+
+    Every other attribute is filled from the column that shares its name,
+    because both sides are Oracle's own. A descriptive flexfield has no such
+    luck: the instance calls the segment `PER_INFO_DFF_Cost_Centre`, the
+    customer calls the column "Cost Centre", and until somebody says they are
+    the same thing the flexfield loads empty - quietly, because an empty
+    flexfield is a perfectly ordinary thing for a load to carry.
+
+    Saved whole rather than a field at a time: two flexfields filled from one
+    column is the mistake worth catching, and it can only be seen in the set.
+    The declared type is this workspace's reading of the values, not the
+    slot's shape - the slot is text for everyone (`WorkspaceAttribute`).
+    """
+    workspace = require_workspace(db, admin, workspace_id)
+    _component(db, workspace, component_id)
+    rows = {row.id: row for row in registry.live(db, workspace.id, component_id)}
+    # The grid addresses a flexfield by its row id, negated: there is no
+    # catalog attribute behind it to name (`set_attribute`).
+    chosen: dict[int, WorkspaceAttribute] = {}
+    for item in body.flexfields:
+        row = rows.get(-item.attribute_id)
+        if row is None or row.source == registry.CATALOG:
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND, "That flexfield is not one of this component's"
+            )
+        chosen[row.id] = row
+
+    taken: dict[str, str] = {}
+    for item in body.flexfields:
+        row = rows[-item.attribute_id]
+        column = item.source_column
+        if column:
+            clash = taken.get(workbook.normalize(column))
+            if clash:
+                raise HTTPException(
+                    status.HTTP_400_BAD_REQUEST,
+                    f"{clash} and {row.name} would both be filled from {column}. "
+                    "One column fills one flexfield.",
+                )
+            taken[workbook.normalize(column)] = row.name
+
+    before = {row.name: (row.source_column, row.declared_type) for row in chosen.values()}
+    for item in body.flexfields:
+        row = rows[-item.attribute_id]
+        row.source_column = item.source_column
+        row.declared_type = item.declared_type
+    after = {row.name: (row.source_column, row.declared_type) for row in chosen.values()}
+    if before != after:
+        # The rows were transformed by the old mapping, so they no longer
+        # stand for what the sheet says. They stay where they are and stop
+        # counting as a transform, like every other change of shape
+        # (`sync_attributes`).
+        staging.unstamp(db, workspace.id, component_id)
+        progress = db.get(ComponentProgress, (workspace.id, component_id))
+        if progress is not None:
+            progress.transformed_at, progress.transformed_by = None, ""
+            progress.validated_at = None
+            progress.dat_reviewed_at, progress.dat_reviewed_by = None, ""
+        audit.record(
+            db,
+            admin,
+            "map flexfields",
+            "component",
+            f"{workspace.id}/{component_id}",
+            before=dict(before),
+            after=dict(after),
+            request=request,
+        )
+    db.flush()
+    return effective_attributes(db, workspace.id, component_id)
+
+
 # ------------------------------------------------------- Customer Data upload
 @router.post("/business-objects/{bo_id}/workbook", status_code=status.HTTP_201_CREATED)
 def upload_workbook(
@@ -623,7 +737,16 @@ def loaded_shape(
 
 
 def _loaded(attrs: list[AttributeOut]) -> list[tx.Attr]:
-    return [tx.Attr(a.name, a.data_type, a.required) for a in attrs if a.included]
+    """What the transform fills, and from where. A flexfield carries the
+    column it was mapped to; everything else is filled from the column that
+    shares its name, which is what an empty `source_column` means."""
+    return [
+        # What this workspace reads into a flexfield, where it has said:
+        # the slot is text, and `declared_type` is what the values mean.
+        tx.Attr(a.name, a.declared_type or a.data_type, a.required, a.source_column)
+        for a in attrs
+        if a.included
+    ]
 
 
 @router.post("/components/{component_id}/transform")

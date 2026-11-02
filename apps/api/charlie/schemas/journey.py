@@ -42,6 +42,10 @@ class ComponentState(ApiModel):
     # Whether it goes into the business object's .dat and error report.
     included: bool = True
     sheet: SheetOut | None
+    # How many descriptive flexfields this workspace loads for it. The
+    # Customer Data dialog offers a mapping per component and has to know,
+    # before anybody opens one, which components have anything to map.
+    flexfields: int = 0
     attributes_reviewed_by: str
     attributes_reviewed_at: datetime | None
     source_keys: list[SourceKey]
@@ -113,6 +117,12 @@ class AttributeOut(ApiModel):
     # a reserved slot, which is why the column is worth showing: nothing about
     # its name says where it went.
     flexfield: bool = False
+    # The column of the customer's workbook that fills it, where that is not
+    # its own name, and what its values mean. Both are a flexfield's: the
+    # instance names the segment, the customer names the column, and nothing
+    # but a mapping joins the two.
+    source_column: str = ""
+    declared_type: str = ""
     # The library's template no longer lists it. Not loaded, and not dropped:
     # its column still holds whatever was staged in it before the sync.
     removed: bool = False
@@ -121,6 +131,29 @@ class AttributeOut(ApiModel):
 class AttributePatch(ApiModel):
     field: Literal["required", "key", "included"]
     value: bool
+
+
+class FlexfieldIn(ApiModel):
+    """One flexfield's mapping: where it is filled from, and what the values
+    in it mean."""
+
+    # The attribute as the grid addresses it: the library's id where it still
+    # carries the attribute, and the row's own negated where it does not -
+    # which a flexfield's always is (`routers.journey.set_attribute`).
+    attribute_id: int
+    # A column of the customer's sheet. Empty means its own name, which is
+    # what every attribute the golden template carries uses.
+    source_column: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] = ""
+    # VARCHAR, DATE or NUMBER. Empty means text, which is what a slot holds.
+    declared_type: Literal["", "VARCHAR", "DATE", "NUMBER"] = ""
+
+
+class FlexfieldsIn(ApiModel):
+    """The dialog saves the component's flexfields in one call: a mapping is
+    read as a whole - two of them must not name the same column - so it is
+    written as a whole."""
+
+    flexfields: list[FlexfieldIn] = Field(default_factory=list)
 
 
 class AttributeDriftOut(ApiModel):

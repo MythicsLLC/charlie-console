@@ -148,6 +148,7 @@ export function WorkspaceDetailPage() {
               bo={entry.bo}
               components={entry.components}
               journey={journey.data}
+              admin={me.role === 'admin'}
               onClose={() => setUploadFor(null)}
             />
           ) : null;

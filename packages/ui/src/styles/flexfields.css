@@ -1,0 +1,104 @@
+/* ================================= flexfields, and the button that maps them
+   The component a sheet loads is a button in the Customer Data dialog: for a
+   component with descriptive flexfields it opens their mapping, and for one
+   without it is disabled, because the column has to read as one thing either
+   way. */
+.excel-component {
+  justify-self: start;
+  max-width: 100%;
+  gap: 7px;
+}
+
+/* How many there are to map, on the button that maps them. */
+.excel-flex-count {
+  min-width: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.btn[disabled] .excel-flex-count {
+  background: var(--surface-2);
+  color: var(--text-tertiary);
+}
+
+/* A row per flexfield: what the tool calls it, what fills it, and what its
+   values mean. */
+.flex-map {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.flex-map-head,
+.flex-map-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(0, 0.9fr);
+  gap: 12px;
+  align-items: center;
+  padding: 10px 12px;
+}
+
+.flex-map-head {
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.flex-map-row + .flex-map-row {
+  border-top: 1px solid var(--border);
+}
+
+.flex-map-name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 12.5px;
+}
+
+/* The instance's own name for a segment, which is long and not English. */
+.flex-map-name b {
+  overflow-wrap: anywhere;
+}
+
+.flex-map-name .dim {
+  font-size: 11px;
+}
+
+.flex-map-row select,
+.flex-map-row input {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.flex-map-row select:disabled,
+.flex-map-row input:disabled {
+  background: var(--surface-2);
+  color: var(--text-tertiary);
+  cursor: default;
+}
+
+@media (max-width: 760px) {
+  .flex-map-head {
+    display: none;
+  }
+
+  .flex-map-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 7px;
+  }
+}
