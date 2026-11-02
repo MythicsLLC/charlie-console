@@ -415,8 +415,21 @@
   display: flex;
   gap: 2px;
   padding: 0 2px;
-  border-bottom: 1px solid var(--border);
+  /* The line under the strip is painted inside it rather than being a border
+     on it. A border is part of the box the tabs are measured against, so the
+     active tab's underline had to be pulled 1px over it - and that 1px of
+     overflow put a vertical scrollbar in the strip, because a box that
+     scrolls on one axis scrolls on both. Nothing overflows now. */
+  box-shadow: inset 0 -1px 0 var(--border);
   overflow-x: auto;
+  overflow-y: hidden;
+  /* A narrow pane can still scroll its tabs; it does it without a bar, the
+     way the workspace's structure pane scrolls. */
+  scrollbar-width: none;
+}
+
+.rule-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .rule-tab {
@@ -429,10 +442,9 @@
   color: var(--text-secondary);
   cursor: pointer;
   white-space: nowrap;
-  /* The active tab's underline covers the strip's own line rather than
-     sitting under it, so the two read as one. */
+  /* The active tab's underline is painted over the strip's own line, so the
+     two read as one without the tab reaching outside the strip. */
   border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
 }
 
 .rule-tab:hover {

@@ -130,7 +130,9 @@ export function RuleList({
           <input
             type="search"
             aria-label="Search rules"
-            placeholder="Search name, description or SQL…"
+            // Short enough not to be clipped at the pane's narrowest; what it
+            // searches is more than a box can say anyway.
+            placeholder="Search rules…"
             value={filters.search}
             onChange={(e) => set('search', e.target.value)}
           />
