@@ -126,6 +126,10 @@ export interface Workspace {
 export interface WorkspaceSaved extends Workspace {
   copiedRules: number;
   droppedRules: number;
+  /** Components that left the structure, and the staged rows that went with
+   *  them: a removal destroys what the workspace held for the component. */
+  removedComponents: number;
+  droppedRows: number;
 }
 
 export interface WorkspaceInput {

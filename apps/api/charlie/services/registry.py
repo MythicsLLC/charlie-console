@@ -275,6 +275,32 @@ def adopt(
     return ensure(db, workspace_id, component_id, wanted)
 
 
+def release(db: Session, workspace_id: int, component_id: int) -> int:
+    """Let go of this workspace's copy of a component's attributes.
+
+    The component has left the workspace, so the copy describes nothing: a
+    column registry for a table that is being dropped with it
+    (`charlie.services.wipe.component_left`). Deleted rather than marked,
+    because `adopt` is what a component joining a workspace goes through and
+    it answers "has this workspace already decided?" by whether there are
+    rows - so a copy left behind would be handed back, stale, to a component
+    that joins again months later instead of the library's template as it
+    stands then.
+
+    Returns how many rows went. Retired and removed rows go too: they are
+    there to explain columns of a table that is no longer there.
+    """
+    rows = all_rows(db, workspace_id, component_id)
+    # Through the session rather than one DELETE statement: a component's
+    # attributes are tens of rows, and this way the objects the session is
+    # already holding go with them, so the next `adopt` cannot be handed one
+    # back out of the identity map.
+    for row in rows:
+        db.delete(row)
+    db.flush()
+    return len(rows)
+
+
 def unlink(db: Session, attribute_ids: Collection[int]) -> None:
     """Let go of catalog attributes that are about to be deleted.
 

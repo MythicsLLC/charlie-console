@@ -1,15 +1,21 @@
-"""The two events that take the customer's records out of the database, and
-the configuration that has to survive both of them.
+"""The events that take the customer's records out of the database, and the
+configuration that has to survive the ones that keep the component.
 
-One event is here in full - a workbook uploaded into a business object. The
-other is the end of a load, which is the push engine's last step and is
-tested where the rest of the push is (`test_push_engine`); what both share is
+Two of them empty a component this workspace still loads. One is here in
+full - a workbook uploaded into a business object. The other is the end of a
+load, which is the push engine's last step and is tested where the rest of
+the push is (`test_push_engine`); what both share is
 `charlie.services.wipe`, so what this file pins down about one holds for the
 other.
 
-The third case is the one that must *not* wipe: a change to the source keys
-invalidates the transform, and a transform that no longer stands is not a
-reason to destroy anything.
+The third is the component leaving the workspace, which keeps nothing: the
+rows, the table they are in, the copy of the attributes naming its columns
+and where it stood in the journey all go, which is what makes adding it back
+a fresh copy of the library's template. That is the end of this file.
+
+And one case that must *not* wipe: a change to the source keys invalidates
+the transform, and a transform that no longer stands is not a reason to
+destroy anything.
 """
 
 from collections.abc import Callable, Iterator
@@ -33,6 +39,7 @@ from charlie.models import (
 from charlie.models.customer_data import customer_data_rows
 from charlie.services import customer_data, registry, staging
 from tests.conftest import PERSON_ROWS, Api, Ctx, upload, worker_workbook, xlsx
+from tests.test_journey import NARROWER, put_template
 
 pytestmark = pytest.mark.usefixtures("seeded")
 
@@ -298,3 +305,116 @@ def test_setting_an_attribute_wipes_nothing(
     app_db.expire_all()
     assert staging.count(app_db, ctx.workspace["id"], component) == before
     assert _landed(app_db, ctx.workspace["id"], ctx.person) == 2
+
+
+# ------------------------------------------ a component leaves the workspace
+def _attribute_rows(db: Session, workspace_id: int, component_id: int) -> int:
+    return len(registry.all_rows(db, workspace_id, component_id))
+
+
+def test_a_component_that_leaves_takes_everything_the_workspace_held_for_it(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    """Removing a component is not a wipe: there is no shape left to keep.
+
+    A wipe empties a component the workspace goes on loading, so it keeps
+    every decision about how it loads. This is the component going, so the
+    table, its columns and the copy that named them go with it - and the
+    uploaded workbook, which is the customer's own file, does not.
+    """
+    admin, analyst = login("admin"), login("user")
+    _loaded(ctx, analyst, maker, worker_workbook())
+    app_db.expire_all()
+    component = _component(app_db, "PersonName")
+    table = staging.table_of(
+        ctx.workspace["id"],
+        "stg_person_name",
+        registry.live(app_db, ctx.workspace["id"], component.id),
+        postgres=app_db.get_bind().dialect.name == "postgresql",
+    )
+    assert inspect(app_db.connection()).has_table(table.name, schema=table.schema)
+    assert _attribute_rows(app_db, ctx.workspace["id"], ctx.person) > 0
+
+    keep = [c for c in ctx.workspace["componentIds"] if c != ctx.person]
+    saved = admin.send("PATCH", f"/api/workspaces/{ctx.workspace['id']}", {"componentIds": keep})
+    assert saved.status_code == 200, saved.text
+    out = saved.json()
+    assert out["removedComponents"] == 1 and out["droppedRows"] == 2
+    app_db.expire_all()
+
+    # The table and the rows in it.
+    assert not inspect(app_db.connection()).has_table(table.name, schema=table.schema)
+    # The copy of the attributes that named its columns.
+    assert _attribute_rows(app_db, ctx.workspace["id"], ctx.person) == 0
+    # Where it stood in the journey.
+    assert app_db.get(ComponentProgress, (ctx.workspace["id"], ctx.person)) is None
+    # And the customer's own file, which they uploaded into the business
+    # object and not into this component, is still here.
+    assert _landed(app_db, ctx.workspace["id"], ctx.person) == 2
+
+
+def test_a_component_that_joins_again_starts_from_the_library_as_it_stands_then(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
+) -> None:
+    """The reason a removal lets go of the copy at all.
+
+    A workspace takes its copy as a component joins it and the library stops
+    moving it from there on, so a copy left behind would be handed back,
+    stale, to a component that joins again - decisions the workspace made
+    about a shape it no longer has, and none of what the library learned
+    since.
+    """
+    admin = login("admin")
+    path = f"{ctx.base}/components/{ctx.person}"
+    attrs = {a["name"]: a for a in admin.get(f"{path}/attributes").json()}
+    # A decision of this workspace's, about an attribute every template here
+    # carries: this workspace stops loading the last name.
+    assert attrs["LastName"]["included"] is True
+    off = admin.send(
+        "PATCH",
+        f"{path}/attributes/{attrs['LastName']['id']}",
+        {"field": "included", "value": False},
+    )
+    assert off.status_code == 200, off.text
+
+    others = [c for c in ctx.workspace["componentIds"] if c != ctx.person]
+    ws = f"/api/workspaces/{ctx.workspace['id']}"
+    assert admin.send("PATCH", ws, {"componentIds": others}).status_code == 200
+    # The library moves while the component is away.
+    assert put_template(admin, ctx.person, NARROWER).status_code == 200
+    assert admin.send("PATCH", ws, {"componentIds": [*others, ctx.person]}).status_code == 200
+
+    back = {a["name"]: a for a in admin.get(f"{path}/attributes").json()}
+    # The template as it stands now, and nothing of the shape it had before.
+    assert "DisplayName" in back and "MiddleNames" not in back
+    # Nothing to sync: it has just taken the library's word for all of it.
+    drift = admin.get(f"{path}/attributes/drift").json()
+    assert (drift["added"], drift["removed"], drift["retyped"]) == ([], [], [])
+    # And the decision this workspace had made is the library's again,
+    # because this is a component joining a workspace rather than one that
+    # has been here all along. Syncing is what keeps a decision; removing a
+    # component is what throws it away, and the editor says so.
+    assert back["LastName"]["included"] is True
+
+
+def test_a_component_that_stays_is_untouched_when_another_leaves(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
+) -> None:
+    admin, analyst = login("admin"), login("user")
+    _loaded(ctx, analyst, maker, worker_workbook())
+    app_db.expire_all()
+    before = _attribute_rows(app_db, ctx.workspace["id"], ctx.person)
+    person = _component(app_db, "PersonName")
+    staged = staging.count(app_db, ctx.workspace["id"], person)
+
+    keep = [c for c in ctx.workspace["componentIds"] if c != ctx.assignment]
+    assert (
+        admin.send(
+            "PATCH", f"/api/workspaces/{ctx.workspace['id']}", {"componentIds": keep}
+        ).status_code
+        == 200
+    )
+    app_db.expire_all()
+    assert _attribute_rows(app_db, ctx.workspace["id"], ctx.person) == before
+    assert staging.count(app_db, ctx.workspace["id"], person) == staged
+    assert app_db.get(ComponentProgress, (ctx.workspace["id"], ctx.person)) is not None

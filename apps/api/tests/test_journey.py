@@ -473,6 +473,45 @@ def test_a_sync_sends_the_component_back_through_transform(
     assert analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate").status_code == 409
 
 
+def test_syncing_a_component_in_step_with_the_library_changes_nothing(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
+) -> None:
+    """Every component has a Sync button, whether or not the library has
+    moved, so the usual answer is "nothing to do" - and it has to be an
+    answer rather than a no-op that quietly reshapes the journey. A sync that
+    finds nothing does not send the component back through Transform.
+    """
+    admin, analyst = login("admin"), login("user")
+    path = f"{ctx.base}/components/{ctx.person}"
+    upload(
+        analyst,
+        f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook",
+        xlsx({"PersonName": [["PersonNumber", "LastName"], ["100", "Doe"]]}),
+        "w.xlsx",
+    )
+    assert analyst.send("POST", f"{path}/transform").status_code == 200
+    before = {a["name"]: a for a in analyst.get(f"{path}/attributes").json()}
+
+    out = admin.send("POST", f"{path}/attributes/sync")
+    assert out.status_code == 200, out.text
+    said = out.json()
+    assert (said["added"], said["removed"], said["retyped"]) == ([], [], [])
+    assert said["staleRows"] == 0
+    assert {a["name"]: a for a in said["attributes"]} == before
+
+    # The transform still stands: a sync that changed nothing has not
+    # changed the shape those rows were staged under.
+    app_db.expire_all()
+    component = app_db.get(CatalogComponent, ctx.person)
+    assert component is not None
+    assert staging.completeness(app_db, ctx.workspace["id"], component) == ""
+    assert state_of(analyst.get(f"{ctx.base}/journey").json(), ctx.person)["transformedAt"]
+    # And it is not in the audit trail: nothing happened.
+    assert (
+        app_db.scalars(select(AuditEvent).where(AuditEvent.action == "sync attributes")).all() == []
+    )
+
+
 @pytest.mark.parametrize(
     ("text", "message"),
     [

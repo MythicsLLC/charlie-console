@@ -150,6 +150,42 @@ function AttributesTable({
   const [inspect, setInspect] = useState<Attribute | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [synced, setSynced] = useState<AttributeSync | null>(null);
+  const [checking, setChecking] = useState(false);
+  const busy = checking || actions.syncAttributes.isPending;
+
+  /* Take the library's template, now. The component's own button, there
+   * whether or not the library has moved: syncing a component is something
+   * an administrator does when they want to know they are level with the
+   * library, not something they wait to be offered by a banner.
+   *
+   * What would change is asked for again on the click rather than trusted
+   * from when the step opened - the library may have moved since - and
+   * where there is something to change it is reviewed first. Where there is
+   * not, there is nothing to review and nothing to confirm: the sync runs
+   * and says it changed nothing, which is the honest answer to "sync this"
+   * and the one thing a banner could never say. */
+  function sync() {
+    quietly(
+      run(() => actions.syncAttributes.mutateAsync({ componentId: component.id })).then((result) => {
+        setSyncing(false);
+        setSynced(result);
+      }),
+    );
+  }
+
+  function askToSync() {
+    setChecking(true);
+    drift
+      .refetch()
+      .then(({ data }) => {
+        if (data && (data.added.length > 0 || data.removed.length > 0 || data.retyped.length > 0)) {
+          setSyncing(true);
+          return;
+        }
+        sync();
+      })
+      .finally(() => setChecking(false));
+  }
 
   if (!attrs.data) return <Loading>Loading attributes…</Loading>;
   const all = attrs.data;
@@ -179,7 +215,28 @@ function AttributesTable({
 
   return (
     <>
-      <PanelHeader title={`${component.name} attributes`} intro={plural(all.length, 'attribute')} />
+      <PanelHeader
+        title={`${component.name} attributes`}
+        intro={plural(all.length, 'attribute')}
+        actions={
+          /* Shown to everyone and disabled for an analyst, the way the
+             switches in the grid are: who may do it is worth saying where
+             the thing is, and a button that appears only for administrators
+             reads to everybody else as a component that cannot be synced. */
+          <Button
+            size="sm"
+            onClick={askToSync}
+            disabled={busy || !admin}
+            title={
+              admin
+                ? "Take the library's template for this component"
+                : 'Only an administrator can sync a component with the library'
+            }
+          >
+            {busy ? 'Syncing…' : 'Sync with library'}
+          </Button>
+        }
+      />
       {drift.data &&
         (drift.data.added.length > 0 || drift.data.removed.length > 0 || drift.data.retyped.length > 0) && (
           <TemplateMoved component={component.name} drift={drift.data} admin={admin} onSync={() => setSyncing(true)} />
@@ -310,14 +367,7 @@ function AttributesTable({
           drift={drift.data}
           busy={actions.syncAttributes.isPending}
           onClose={() => setSyncing(false)}
-          onConfirm={() =>
-            quietly(
-              run(() => actions.syncAttributes.mutateAsync({ componentId: component.id })).then((result) => {
-                setSyncing(false);
-                setSynced(result);
-              }),
-            )
-          }
+          onConfirm={sync}
         />
       )}
       {synced && <SyncedNote component={component.name} result={synced} onClose={() => setSynced(null)} />}
@@ -425,6 +475,9 @@ function SyncDialog({
 }
 
 function SyncedNote({ component, result, onClose }: { component: string; result: AttributeSync; onClose: () => void }) {
+  // A sync that found nothing is the usual answer to the button, so it says
+  // so in a sentence rather than showing an empty list of changes.
+  const changed = result.added.length > 0 || result.removed.length > 0 || result.retyped.length > 0;
   return (
     <Modal
       open
@@ -437,8 +490,15 @@ function SyncedNote({ component, result, onClose }: { component: string; result:
       }
     >
       <div className="verdict ok">
-        <b>Synced</b>
-        <DriftLines drift={result} />
+        <b>{changed ? 'Synced' : 'Already in step with the library'}</b>
+        {changed ? (
+          <DriftLines drift={result} />
+        ) : (
+          <p>
+            Nothing changed: this workspace loads {component} exactly as the library&apos;s template says. Everything it
+            had staged still counts.
+          </p>
+        )}
       </div>
       {result.staleRows > 0 && (
         <p className="field-hint">

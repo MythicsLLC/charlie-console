@@ -189,6 +189,10 @@ class WorkspacePatch(ApiModel):
 class WorkspaceSaved(WorkspaceOut):
     copied_rules: int = 0
     dropped_rules: int = 0
+    # Components that left the workspace, and the staged rows that went with
+    # them: the editor says so, because nothing else would.
+    removed_components: int = 0
+    dropped_rows: int = 0
 
 
 # ---------------------------------------------------------------------- users

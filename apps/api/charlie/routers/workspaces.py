@@ -11,6 +11,14 @@ from the workspace it was cloned from, which is what makes a clone another
 one of that workspace rather than a fresh one with its rules. The library
 stops moving it from there on: `POST .../attributes/sync` moves it, and says
 what changed first.
+
+So there are five moments when a workspace takes its structure from the
+library, and no others: it is created, a component is added to it, a
+component is removed from it, it is cloned (from the workspace it clones,
+which took its own from the library), and somebody syncs a component. A
+component that is removed lets go of everything this workspace held for it
+(`wipe.component_left`), which is what makes adding it again the fresh copy
+that list promises rather than the shape it had the last time it was here.
 """
 
 from fastapi import APIRouter, HTTPException, Request, status
@@ -35,7 +43,7 @@ from charlie.schemas.core import (
     WorkspaceSaved,
     WorkspaceStorage,
 )
-from charlie.services import audit, registry, staging
+from charlie.services import audit, registry, staging, wipe
 from charlie.services.access import require_workspace, workspaces_query
 from charlie.services.queries import count_by
 
@@ -193,6 +201,9 @@ def update_workspace(
     workspace = require_workspace(db, user, workspace_id)
     before = _snapshot(workspace)
     dropped = 0
+    # What each component that left took with it, by component: the audit
+    # trail says so, and the caller is told how many rows went.
+    left: dict[int, wipe.Left] = {}
     if body.name is not None:
         _check_name(db, body.name, exclude=workspace.id)
         workspace.name = body.name
@@ -203,6 +214,16 @@ def update_workspace(
         components = _check_components(db, body.component_ids)
         keep = set(components)
         current = {c.component_id: c for c in workspace.components}
+        # A component that leaves takes everything this workspace held for it
+        # with it: its staged rows and the table they are in, its copy of the
+        # attributes naming that table's columns, and where it stood in the
+        # journey. Done before the link row goes, because the link is what
+        # names the table - and it is what makes joining again a fresh copy
+        # of the library's template rather than the shape it had before.
+        for component_id in current:
+            if component_id not in keep:
+                gone = wipe.component_left(db, workspace.id, component_id)
+                left[component_id] = gone
         workspace.components = [
             current.get(c) or WorkspaceComponent(component_id=c) for c in components
         ]
@@ -230,11 +251,25 @@ def update_workspace(
         "workspace",
         workspace.id,
         before=before,
-        after=_snapshot(workspace),
+        after={
+            **_snapshot(workspace),
+            # Removing a component destroys what this workspace had for it,
+            # so the trail says what, and not only that the structure moved.
+            **(
+                {"componentsLeft": {str(c): gone.as_json() for c, gone in left.items()}}
+                if left
+                else {}
+            ),
+        },
         request=request,
     )
     db.refresh(workspace)
-    return WorkspaceSaved(**_out(db, workspace).model_dump(), dropped_rules=dropped)
+    return WorkspaceSaved(
+        **_out(db, workspace).model_dump(),
+        dropped_rules=dropped,
+        removed_components=len(left),
+        dropped_rows=sum(gone.staged_rows for gone in left.values()),
+    )
 
 
 @router.delete("/{workspace_id}", status_code=status.HTTP_204_NO_CONTENT)

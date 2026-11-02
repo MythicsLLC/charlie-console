@@ -1,6 +1,13 @@
 /* Changing a workspace's HDL structure after it exists: add or remove
  * components, or take components across from another workspace. Copying
- * only ever adds; removing a component detaches the rules on it. */
+ * only ever adds.
+ *
+ * Removing is the one that destroys something. A component that leaves takes
+ * everything this workspace held for it: the rules attached to it, the rows
+ * transformed into its staging table, and the copy of the attributes that
+ * named that table's columns. That is also what makes adding it again a
+ * fresh copy of the library's template rather than the shape it had the last
+ * time it was here, so the dialog says so before anybody saves. */
 
 import { Button, Modal } from '@charlie/ui';
 import { useMemo, useState } from 'react';
@@ -42,8 +49,16 @@ export function StructureEditor({ workspace, onClose }: { workspace: Workspace; 
     quietly(
       run(
         () => update.mutateAsync({ id: workspace.id, componentIds: [...selected] }),
-        (saved) =>
-          saved.droppedRules ? `Structure saved — ${plural(saved.droppedRules, 'rule')} detached` : 'Structure saved',
+        (saved) => {
+          // What the save destroyed, where it destroyed anything: a rule
+          // detached is a decision undone, and a staged row is the customer's
+          // data, so neither passes without being said.
+          const said = [
+            saved.droppedRules ? `${plural(saved.droppedRules, 'rule')} detached` : '',
+            saved.droppedRows ? `${plural(saved.droppedRows, 'staged row')} dropped` : '',
+          ].filter(Boolean);
+          return said.length ? `Structure saved — ${said.join(', ')}` : 'Structure saved';
+        },
       ).then(onClose),
     );
   }
@@ -123,23 +138,24 @@ export function StructureEditor({ workspace, onClose }: { workspace: Workspace; 
           <b>Adding {plural(added.length, 'component')}</b> {added.map(nameOf).join(', ')}
         </div>
       )}
-      {losing.length > 0 ? (
+      {removed.length > 0 && (
         <div className="verdict warn">
-          <b>Removing these detaches rules</b>
-          <ul>
-            {losing.map((x) => (
-              <li key={x.id}>
-                {nameOf(x.id)} — {plural(x.rules, 'rule')}
-              </li>
-            ))}
-          </ul>
+          <b>Removing {plural(removed.length, 'component')}</b> {removed.map(nameOf).join(', ')}
+          {losing.length > 0 && (
+            <ul>
+              {losing.map((x) => (
+                <li key={x.id}>
+                  {nameOf(x.id)} — {plural(x.rules, 'rule')} detached
+                </li>
+              ))}
+            </ul>
+          )}
+          <p>
+            Each takes everything {workspace.name} held for it: its transformed rows and the table holding them, and how
+            this workspace loaded its attributes. The customer&apos;s uploaded workbook stays. Adding one back later
+            starts it again from the library&apos;s template as it stands then.
+          </p>
         </div>
-      ) : (
-        removed.length > 0 && (
-          <div className="verdict warn">
-            <b>Removing {plural(removed.length, 'component')}</b> {removed.map(nameOf).join(', ')}
-          </div>
-        )
       )}
 
       <div className="stack-gap">

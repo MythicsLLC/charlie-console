@@ -404,6 +404,31 @@ def clear(db: Session, workspace_id: int, component_id: int) -> int:
     return held
 
 
+def drop_table(db: Session, workspace_id: int, component_id: int) -> int:
+    """The component's staging table, and everything in it. Returns the rows.
+
+    The one place a column of a workspace's own is dropped - and it drops the
+    whole table rather than a column of it, because the only caller is a
+    component leaving the workspace (`charlie.services.wipe.component_left`).
+    The shape this workspace agreed on then describes nothing it loads, and
+    the rows beneath it belong to no journey.
+
+    Everything that keeps the component keeps its table: `clear` empties it
+    and `unstamp` does not touch it. Called while the link row is still here,
+    because that is what names the table.
+    """
+    link = db.get(WorkspaceComponent, (workspace_id, component_id))
+    if link is None or not link.table_name:
+        return 0
+    rows = registry.live(db, workspace_id, component_id)
+    table = table_of(workspace_id, link.table_name, rows, postgres=_postgres(db))
+    if _columns_present(db, table) is None:
+        return 0  # the component was never transformed: there is no table
+    held = db.connection().scalar(select(func.count()).select_from(table)) or 0
+    table.drop(db.connection())
+    return held
+
+
 def count(db: Session, workspace_id: int, component: CatalogComponent) -> int | None:
     """How many rows the table holds, or None when there is no table."""
     link = _link(db, workspace_id, component.id)
