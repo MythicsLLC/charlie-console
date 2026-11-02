@@ -1,6 +1,6 @@
 # Charlie API. Build from the repository root:
 #   docker build -f infra/docker/api.Dockerfile .
-FROM python:3.12-slim
+FROM python:3.15-slim
 # Pick up OS security fixes published since the base image was built.
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 COPY --from=ghcr.io/astral-sh/uv:0.9 /uv /usr/local/bin/uv
