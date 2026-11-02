@@ -4851,3 +4851,11 @@ button.dash-pod:hover {
   color: var(--danger);
   font-weight: 600;
 }
+
+/* A footer's left side saying two things: what the form holds, and whether
+   it is written down. */
+.foot-said {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}

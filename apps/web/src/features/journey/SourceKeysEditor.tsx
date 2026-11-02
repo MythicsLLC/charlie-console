@@ -3,10 +3,12 @@
  * {Iterator} the row number, {<Component>} the component's name. */
 
 import { Button, EmptyNote, IconButton, Modal, useToast } from '@charlie/ui';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
 import type { Attribute, SourceKey } from '../../api/journey';
 import { plural } from '../../lib/format';
+import { SaveLine } from '../../lib/SaveLine';
+import { useAutosave } from '../../lib/useAutosave';
 
 /** Loosely, the way the server compares these names (services/workbook.normalize):
  *  case, spaces, underscores and dashes don't matter. */
@@ -23,15 +25,13 @@ export function SourceKeysEditor({
   component,
   attributes,
   initial,
-  saving,
   onSave,
   onClose,
 }: {
   component: string;
   attributes: Attribute[];
   initial: SourceKey[];
-  saving: boolean;
-  onSave: (keys: SourceKey[]) => void;
+  onSave: (keys: SourceKey[]) => Promise<unknown>;
   onClose: () => void;
 }) {
   const toast = useToast();
@@ -47,11 +47,25 @@ export function SourceKeysEditor({
      read as a component whose source keys are done (features/journey/status).
      Nothing about the .dat changes either way: this is the fallback, written
      down. */
-  const [keys, setKeys] = useState<SourceKey[]>(() => {
+  const opened = useMemo<SourceKey[]>(() => {
     const own = initial.find((k) => same(k.key, component));
     if (!own) return [...initial, { key: component, value: component }];
     return initial.map((k) => (k === own ? { ...k, value: plainly(k.value, component) } : k));
-  });
+  }, [initial, component]);
+  const [keys, setKeys] = useState<SourceKey[]>(opened);
+
+  /* Filling a value and removing one are each the whole act - there is no
+     half-filled state to leave - so each of them writes.
+
+     Seeded with the keys as the editor opened, which includes the
+     component's own line: that line is the fallback written down, and
+     writing it on open would mark the step done for a component with
+     nothing mapped (`features/journey/status`). */
+  const auto = useAutosave({ initial: opened, save: onSave });
+  const write = (next: SourceKey[]) => {
+    setKeys(next);
+    auto.flush(next);
+  };
   const [selected, setSelected] = useState('METADATA');
   const [value, setValue] = useState('');
   const [filter, setFilter] = useState('');
@@ -73,26 +87,35 @@ export function SourceKeysEditor({
     const v = value.trim();
     if (!v) return toast('Enter a value first');
     const stored = same(selected, component) ? plainly(v, component) : v;
-    setKeys([...keys.filter((k) => k.key !== selected), { key: selected, value: stored }]);
+    write([...keys.filter((k) => k.key !== selected), { key: selected, value: stored }]);
     setValue('');
   };
   const shown = attributes.filter((a) => a.name.toLowerCase().includes(filter.trim().toLowerCase()));
-  const changed = JSON.stringify(keys) !== JSON.stringify(initial);
+
+  /** A value typed and not yet filled in is still meant: it goes in on the
+   *  way out rather than being dropped for want of one more click. */
+  function close() {
+    if (value.trim()) add();
+    else auto.flush(keys);
+    onClose();
+  }
 
   return (
     <Modal
       open
       size="large"
-      onOpenChange={(open) => !open && onClose()}
+      onOpenChange={(open) => !open && close()}
       title="Source Keys Editor"
-      footLeft={<span className="dim">{plural(keys.length, 'attribute')} mapped</span>}
+      footLeft={
+        <span className="foot-said">
+          <span className="dim">{plural(keys.length, 'attribute')} mapped</span>
+          <SaveLine state={auto.state} idle="Saves as you fill each one in" />
+        </span>
+      }
       foot={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={saving} onClick={() => (changed ? onSave(keys) : onClose())}>
-            {saving ? 'Saving…' : 'Done'}
-          </Button>
-        </>
+        <Button variant="primary" onClick={close}>
+          Done
+        </Button>
       }
     >
       <p className="pick-intro dim">{component}</p>
@@ -117,7 +140,7 @@ export function SourceKeysEditor({
                   <IconButton
                     className="icon-btn-sm"
                     label={`Remove ${kv.key}`}
-                    onClick={() => setKeys(keys.filter((k) => k.key !== kv.key))}
+                    onClick={() => write(keys.filter((k) => k.key !== kv.key))}
                   >
                     ✕
                   </IconButton>

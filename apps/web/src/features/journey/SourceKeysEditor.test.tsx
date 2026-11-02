@@ -37,14 +37,7 @@ const ATTRIBUTES = [attribute(1, 'SourceSystemOwner'), attribute(2, 'SourceSyste
 function open() {
   render(
     <ToastProvider>
-      <SourceKeysEditor
-        component="Worker"
-        attributes={ATTRIBUTES}
-        initial={[]}
-        saving={false}
-        onSave={vi.fn()}
-        onClose={vi.fn()}
-      />
+      <SourceKeysEditor component="Worker" attributes={ATTRIBUTES} initial={[]} onSave={vi.fn()} onClose={vi.fn()} />
     </ToastProvider>,
   );
   return screen.getByLabelText('Select source key attribute');
@@ -67,7 +60,6 @@ it('does not overwrite an entity somebody has already chosen', () => {
         component="Worker"
         attributes={ATTRIBUTES}
         initial={[{ key: 'Worker', value: 'Contingent Worker' }]}
-        saving={false}
         onSave={vi.fn()}
         onClose={vi.fn()}
       />
@@ -88,7 +80,6 @@ it('shows a component line that holds only its own token as the name', async () 
         component="Worker"
         attributes={ATTRIBUTES}
         initial={[{ key: 'Worker', value: '{Worker}' }]}
-        saving={false}
         onSave={vi.fn()}
         onClose={vi.fn()}
       />
@@ -125,7 +116,6 @@ it('brings up what an attribute is already filled with, rather than an empty box
         component="Worker"
         attributes={ATTRIBUTES}
         initial={[{ key: 'SourceSystemId', value: '{PersonNumber}_{Iterator}' }]}
-        saving={false}
         onSave={vi.fn()}
         onClose={vi.fn()}
       />
@@ -147,7 +137,6 @@ it('opens a filled value for editing when it is clicked', async () => {
         component="Worker"
         attributes={ATTRIBUTES}
         initial={[{ key: 'SourceSystemOwner', value: 'LEGACY' }]}
-        saving={false}
         onSave={vi.fn()}
         onClose={vi.fn()}
       />

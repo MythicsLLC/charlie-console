@@ -141,7 +141,9 @@ describe('a model’s API key', () => {
     await user.click(within(screen.getByRole('row', { name: /SQL Author/ })).getByRole('button', { name: 'Edit' }));
     await user.clear(screen.getByLabelText('Good for'));
     await user.type(screen.getByLabelText('Good for'), 'Rewriting');
-    await user.click(screen.getByRole('button', { name: 'Save model' }));
+    // A model that exists saves its settings as each box is left; the
+    // button that is left is for the key alone.
+    await user.tab();
 
     const call = await write();
     expect(call.method).toBe('PATCH');
@@ -180,11 +182,14 @@ describe('a model’s API key', () => {
     await user.click(within(screen.getByRole('row', { name: /Fast Drafter/ })).getByRole('button', { name: 'Edit' }));
     // The form has no editor for them, so it says what it is carrying...
     expect(screen.getByText('x-tenant')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Save model' }));
+    await user.clear(screen.getByLabelText('Good for'));
+    await user.type(screen.getByLabelText('Good for'), 'Drafting');
+    await user.tab();
 
     const call = await write();
     expect(call.method).toBe('PATCH');
     expect(call.body).toMatchObject({ provider: 'gemini', baseUrl: 'https://gateway.internal/v1' });
+    expect(call.body).toMatchObject({ role: 'Drafting' });
     // ...and keeps them by not sending them at all.
     expect(call.body).not.toHaveProperty('headers');
   });

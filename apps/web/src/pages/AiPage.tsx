@@ -30,6 +30,8 @@ import {
 } from '../api/runs';
 import { plural, relTime } from '../lib/format';
 import { PageState } from '../lib/Loading';
+import { SaveLine } from '../lib/SaveLine';
+import { useAutosave } from '../lib/useAutosave';
 import { quietly, useRun } from '../lib/useRun';
 
 /** The tabs use the plural; a model's kind in the table, the singular. */
@@ -91,35 +93,68 @@ function ModelForm({ model, onClose }: { model?: AiModel; onClose: () => void })
   const set = <K extends keyof AiModelInput>(key: K, value: AiModelInput[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
 
+  /* A model that exists writes its settings as they are set. Not its key:
+     storing a secret is an act, and a key half typed is a key that does not
+     work - so that one keeps its button, and sends nothing until it is
+     pressed. */
+  const auto = useAutosave({
+    initial: form,
+    can: (values: AiModelInput) =>
+      !values.name.trim() ? 'a model needs a name' : values.modelId.trim() ? '' : 'a model needs an id',
+    save: (values: AiModelInput) => save.mutateAsync({ id: model?.id, ...values }),
+  });
+  const autosaves = !!model;
+  const keep = (next: Partial<AiModelInput> = {}) => {
+    if (autosaves) auto.flush({ ...form, ...next });
+  };
+  const keyWaiting = !!apiKey.trim();
+
+  function close() {
+    keep();
+    onClose();
+  }
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const key = apiKey.trim();
     const body: AiModelInput = key ? { ...form, apiKey: key } : form;
     quietly(
-      run(() => save.mutateAsync({ id: model?.id, ...body }), model ? `Saved ${form.name}` : `Added ${form.name}`).then(
-        onClose,
-      ),
+      run(
+        () => save.mutateAsync({ id: model?.id, ...body }),
+        model ? `Key stored for ${form.name}` : `Added ${form.name}`,
+      ).then(model ? () => setApiKey('') : onClose),
     );
   };
 
   return (
     <Modal
       open
-      onOpenChange={(open) => !open && onClose()}
+      onOpenChange={(open) => !open && close()}
       title={model ? `Edit ${model.name}` : 'Add model'}
+      footLeft={autosaves ? <SaveLine state={auto.state} idle="Settings save as you leave each field" /> : undefined}
       foot={
         <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={save.isPending || !form.name || !form.modelId} onClick={submit}>
-            {model ? 'Save model' : 'Add model'}
-          </Button>
+          <Button onClick={close}>{model ? 'Close' : 'Cancel'}</Button>
+          {/* For a model that exists the button is for the key alone, which
+              is why it is only offered once something has been typed in it. */}
+          {(!model || keyWaiting) && (
+            <Button variant="primary" disabled={save.isPending || !form.name || !form.modelId} onClick={submit}>
+              {model ? 'Store the key' : 'Add model'}
+            </Button>
+          )}
         </>
       }
     >
       <form className="form-grid" onSubmit={submit}>
         <div className="form-field full">
           <label htmlFor="m_name">Name</label>
-          <input id="m_name" value={form.name} onChange={(e) => set('name', e.target.value)} autoFocus />
+          <input
+            id="m_name"
+            value={form.name}
+            onChange={(e) => set('name', e.target.value)}
+            onBlur={() => keep()}
+            autoFocus
+          />
           <span className="field-hint">What this model is called here, such as “SQL Author”.</span>
         </div>
         <div className="form-field full">
@@ -130,6 +165,7 @@ function ModelForm({ model, onClose }: { model?: AiModel; onClose: () => void })
             value={form.modelId}
             placeholder={shape.model}
             onChange={(e) => set('modelId', e.target.value)}
+            onBlur={() => keep()}
           />
           <span className="field-hint">
             Sent to {shape.label} exactly as written. Try the model after saving to find out whether it was right.
@@ -142,11 +178,19 @@ function ModelForm({ model, onClose }: { model?: AiModel; onClose: () => void })
             value={form.role}
             placeholder="English to PostgreSQL"
             onChange={(e) => set('role', e.target.value)}
+            onBlur={() => keep()}
           />
         </div>
         <div className="form-field">
           <label htmlFor="m_provider">Provider</label>
-          <select id="m_provider" value={form.provider} onChange={(e) => set('provider', e.target.value as AiProvider)}>
+          <select
+            id="m_provider"
+            value={form.provider}
+            onChange={(e) => {
+              set('provider', e.target.value as AiProvider);
+              keep({ provider: e.target.value as AiProvider });
+            }}
+          >
             {PROVIDERS.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.label}
@@ -157,7 +201,14 @@ function ModelForm({ model, onClose }: { model?: AiModel; onClose: () => void })
         </div>
         <div className="form-field">
           <label htmlFor="m_cat">Kind</label>
-          <select id="m_cat" value={form.category} onChange={(e) => set('category', e.target.value as AiModelCategory)}>
+          <select
+            id="m_cat"
+            value={form.category}
+            onChange={(e) => {
+              set('category', e.target.value as AiModelCategory);
+              keep({ category: e.target.value as AiModelCategory });
+            }}
+          >
             {CATEGORY_TABS.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.one}
@@ -167,7 +218,14 @@ function ModelForm({ model, onClose }: { model?: AiModel; onClose: () => void })
         </div>
         <div className="form-field">
           <label htmlFor="m_effort">Effort</label>
-          <select id="m_effort" value={form.effort} onChange={(e) => set('effort', e.target.value)}>
+          <select
+            id="m_effort"
+            value={form.effort}
+            onChange={(e) => {
+              set('effort', e.target.value);
+              keep({ effort: e.target.value });
+            }}
+          >
             {EFFORTS.map((e) => (
               <option key={e}>{e}</option>
             ))}
@@ -183,12 +241,20 @@ function ModelForm({ model, onClose }: { model?: AiModel; onClose: () => void })
             max={64000}
             value={form.maxTokens}
             onChange={(e) => set('maxTokens', Number(e.target.value))}
+            onBlur={() => keep()}
           />
           <span className="field-hint">Thinking models need room: 16000 is a good start.</span>
         </div>
         <div className="form-field">
           <label htmlFor="m_attempts">Attempts per rule</label>
-          <select id="m_attempts" value={form.attempts} onChange={(e) => set('attempts', Number(e.target.value))}>
+          <select
+            id="m_attempts"
+            value={form.attempts}
+            onChange={(e) => {
+              set('attempts', Number(e.target.value));
+              keep({ attempts: Number(e.target.value) });
+            }}
+          >
             {[1, 2, 3, 4, 5].map((n) => (
               <option key={n} value={n}>
                 {n === 1 ? '1 attempt' : `up to ${n} attempts`}
@@ -208,6 +274,7 @@ function ModelForm({ model, onClose }: { model?: AiModel; onClose: () => void })
             value={form.baseUrl}
             placeholder={`Default: ${shape.label}’s own`}
             onChange={(e) => set('baseUrl', e.target.value)}
+            onBlur={() => keep()}
             maxLength={300}
           />
           <span className="field-hint">

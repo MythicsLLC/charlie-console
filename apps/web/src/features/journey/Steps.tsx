@@ -550,7 +550,6 @@ export function AttributesStep({ workspaceId, component, state, me }: StepProps)
 export function KeysStep({ workspaceId, component, state }: StepProps) {
   const attrs = useAttributes(workspaceId, component.id);
   const actions = useJourneyActions(workspaceId);
-  const run = useRun();
   const [open, setOpen] = useState(false);
   const mapped = state?.sourceKeys ?? [];
   return (
@@ -578,16 +577,10 @@ export function KeysStep({ workspaceId, component, state }: StepProps) {
           component={component.name}
           attributes={attrs.data}
           initial={mapped}
-          saving={actions.progress.isPending}
           onClose={() => setOpen(false)}
-          onSave={(sourceKeys) =>
-            quietly(
-              run(
-                () => actions.progress.mutateAsync({ componentId: component.id, sourceKeys }),
-                `Saved ${plural(sourceKeys.length, 'source key')}`,
-              ).then(() => setOpen(false)),
-            )
-          }
+          // The editor writes each one as it is filled in and says so in its
+          // own footer, so there is no toast per key and no promise to hold.
+          onSave={(sourceKeys) => actions.progress.mutateAsync({ componentId: component.id, sourceKeys })}
         />
       )}
     </div>

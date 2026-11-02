@@ -22,6 +22,8 @@ import {
 import { duration, plural, relTime } from '../lib/format';
 import { useElapsed } from '../lib/useElapsed';
 import { PageState } from '../lib/Loading';
+import { SaveLine } from '../lib/SaveLine';
+import { useAutosave } from '../lib/useAutosave';
 import { quietly, useRun } from '../lib/useRun';
 
 const CATEGORIES: ReportCategory[] = ['lookup', 'mandatory', 'validation'];
@@ -120,35 +122,65 @@ function ReportForm({ report, onClose }: { report?: Report; onClose: () => void 
   const [browsing, setBrowsing] = useState(false);
   const title = report ? `Edit ${report.name}` : 'Add report';
 
+  const body = (values: typeof form): ReportInput & { id?: number } => ({
+    ...values,
+    tableName: values.tableName.trim() || null,
+    params: parseParams(values.params),
+    id: report?.id,
+  });
+
+  /* A report that exists writes itself: what it is called, where it lives in
+     the catalog and what it is run with are edits to it, and running it is a
+     separate act. A new one is added by the button - there is nothing to
+     edit until there is a report. */
+  const auto = useAutosave({
+    initial: form,
+    can: (values) => (values.name.trim() ? '' : 'a report needs a name'),
+    save: (values: typeof form) => save.mutateAsync(body(values)),
+  });
+  const autosaves = !!report;
+  const keep = (next: Partial<typeof form> = {}) => {
+    if (autosaves) auto.flush({ ...form, ...next });
+  };
+
+  function close() {
+    keep();
+    onClose();
+  }
+
   function submit(event?: FormEvent) {
     event?.preventDefault();
-    const body: ReportInput & { id?: number } = {
-      ...form,
-      tableName: form.tableName.trim() || null,
-      params: parseParams(form.params),
-      id: report?.id,
-    };
-    quietly(run(() => save.mutateAsync(body), report ? `Saved ${form.name}` : `Added ${form.name}`).then(onClose));
+    quietly(run(() => save.mutateAsync(body(form)), `Added ${form.name}`).then(onClose));
   }
 
   return (
     <Modal
       open
-      onOpenChange={(open) => !open && onClose()}
+      onOpenChange={(open) => !open && close()}
       title={title}
+      footLeft={autosaves ? <SaveLine state={auto.state} idle="Saves as you leave each field" /> : undefined}
       foot={
         <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={() => submit()} disabled={save.isPending}>
-            {report ? 'Save report' : 'Add report'}
-          </Button>
+          <Button onClick={close}>{report ? 'Close' : 'Cancel'}</Button>
+          {!report && (
+            <Button variant="primary" onClick={() => submit()} disabled={save.isPending}>
+              Add report
+            </Button>
+          )}
         </>
       }
     >
       <form className="form-grid" onSubmit={submit}>
         <div className="form-field full">
           <label htmlFor="rep_name">Name</label>
-          <input id="rep_name" value={form.name} onChange={set('name')} placeholder="Legislations" autoFocus />
+          <input
+            id="rep_name"
+            value={form.name}
+            onChange={set('name')}
+            onBlur={() => keep()}
+            placeholder="Legislations"
+            autoFocus
+          />
         </div>
         <div className="form-field full">
           <label htmlFor="rep_path">Catalog path</label>
@@ -157,6 +189,7 @@ function ReportForm({ report, onClose }: { report?: Report; onClose: () => void 
             className="mono"
             value={form.catalogPath}
             onChange={set('catalogPath')}
+            onBlur={() => keep()}
             placeholder="/Custom/Charlie/Legislations.xdo"
           />
           <Button size="sm" onClick={() => setBrowsing(true)}>
@@ -165,7 +198,14 @@ function ReportForm({ report, onClose }: { report?: Report; onClose: () => void 
         </div>
         <div className="form-field">
           <label htmlFor="rep_cat">Category</label>
-          <select id="rep_cat" value={form.category} onChange={set('category')}>
+          <select
+            id="rep_cat"
+            value={form.category}
+            onChange={(e) => {
+              set('category')(e);
+              keep({ category: e.target.value as ReportCategory });
+            }}
+          >
             {CATEGORIES.map((c) => (
               <option key={c}>{c}</option>
             ))}
@@ -173,7 +213,14 @@ function ReportForm({ report, onClose }: { report?: Report; onClose: () => void 
         </div>
         <div className="form-field">
           <label htmlFor="rep_format">Attribute format</label>
-          <select id="rep_format" value={form.attributeFormat} onChange={set('attributeFormat')}>
+          <select
+            id="rep_format"
+            value={form.attributeFormat}
+            onChange={(e) => {
+              set('attributeFormat')(e);
+              keep({ attributeFormat: e.target.value as ReportAttributeFormat });
+            }}
+          >
             {ATTRIBUTE_FORMATS.map((format) => (
               <option key={format} value={format}>
                 {format.toUpperCase()}
@@ -189,6 +236,7 @@ function ReportForm({ report, onClose }: { report?: Report; onClose: () => void 
             list="rep_target_options"
             value={form.tableName}
             onChange={set('tableName')}
+            onBlur={() => keep()}
             placeholder={report ? '' : 'rpt_…'}
           />
           <datalist id="rep_target_options">
@@ -204,7 +252,13 @@ function ReportForm({ report, onClose }: { report?: Report; onClose: () => void 
         </div>
         <div className="form-field full">
           <label htmlFor="rep_params">Parameters</label>
-          <input id="rep_params" value={form.params} onChange={set('params')} placeholder="P_ACTIVE=Y, P_BG=Global" />
+          <input
+            id="rep_params"
+            value={form.params}
+            onChange={set('params')}
+            onBlur={() => keep()}
+            placeholder="P_ACTIVE=Y, P_BG=Global"
+          />
           {target ? (
             <span className="field-hint">
               <span className="mono">{target.name}</span> is a built-in table, so its columns{' '}
@@ -227,7 +281,10 @@ function ReportForm({ report, onClose }: { report?: Report; onClose: () => void 
       </form>
       {browsing && (
         <CatalogBrowser
-          onPick={(path) => setForm((f) => ({ ...f, catalogPath: path }))}
+          onPick={(path) => {
+            setForm((f) => ({ ...f, catalogPath: path }));
+            keep({ catalogPath: path }); // picking one is the act itself
+          }}
           onClose={() => setBrowsing(false)}
         />
       )}

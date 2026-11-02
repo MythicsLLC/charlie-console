@@ -37,6 +37,8 @@ import {
 } from '../api/reports';
 import { MiscSetupDialog } from '../features/pods/MiscSetupDialog';
 import { PageState } from '../lib/Loading';
+import { SaveLine } from '../lib/SaveLine';
+import { useAutosave } from '../lib/useAutosave';
 import { quietly, useRun } from '../lib/useRun';
 
 const ENVIRONMENTS: PodEnv[] = ['Production', 'UAT', 'Development', 'Test'];
@@ -62,6 +64,26 @@ function PodForm({ pod, onClose }: { pod?: Pod; onClose: () => void }) {
     setForm({ ...form, [field]: e.target.value });
   const busy = create.isPending || update.isPending || setSecret.isPending || clearSecret.isPending;
 
+  /* A pod that exists writes what it is as it is typed. Not its password:
+     storing a secret is an act, and half a password is not one - so the box
+     keeps its button and sends nothing until it is pressed. The pod code is
+     not edited at all once a pod exists (it names the thing). */
+  const auto = useAutosave({
+    initial: form,
+    can: (values: typeof form) => (values.customer.trim() ? '' : 'a pod needs a customer'),
+    save: ({ name: _name, ...rest }: typeof form) => update.mutateAsync({ id: pod?.id ?? 0, ...rest }),
+  });
+  const autosaves = !!pod;
+  const keep = (next: Partial<typeof form> = {}) => {
+    if (autosaves) auto.flush({ ...form, ...next });
+  };
+  const passwordWaiting = !!password.trim();
+
+  function close() {
+    keep();
+    onClose();
+  }
+
   function submit(event?: FormEvent) {
     event?.preventDefault();
     const { name, ...rest } = form;
@@ -73,8 +95,8 @@ function PodForm({ pod, onClose }: { pod?: Pod; onClose: () => void }) {
             : await create.mutateAsync({ name, ...rest });
           return password ? setSecret.mutateAsync({ id: saved.id, password }) : saved;
         },
-        pod ? `Saved ${pod.name}` : `Added ${name.trim().toUpperCase()}`,
-      ).then(onClose),
+        pod ? `Password stored for ${pod.name}` : `Added ${name.trim().toUpperCase()}`,
+      ).then(pod ? () => setPassword('') : onClose),
     );
   }
 
@@ -88,14 +110,17 @@ function PodForm({ pod, onClose }: { pod?: Pod; onClose: () => void }) {
   return (
     <Modal
       open
-      onOpenChange={(open) => !open && onClose()}
+      onOpenChange={(open) => !open && close()}
       title={pod ? `Edit ${pod.name}` : 'Add pod'}
+      footLeft={autosaves ? <SaveLine state={auto.state} idle="Saves as you leave each field" /> : undefined}
       foot={
         <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={() => submit()} disabled={busy}>
-            {pod ? 'Save pod' : 'Add pod'}
-          </Button>
+          <Button onClick={close}>{pod ? 'Close' : 'Cancel'}</Button>
+          {(!pod || passwordWaiting) && (
+            <Button variant="primary" onClick={() => submit()} disabled={busy}>
+              {pod ? 'Store the password' : 'Add pod'}
+            </Button>
+          )}
         </>
       }
     >
@@ -113,7 +138,14 @@ function PodForm({ pod, onClose }: { pod?: Pod; onClose: () => void }) {
         </div>
         <div className="form-field">
           <label htmlFor="pod_env">Environment</label>
-          <select id="pod_env" value={form.env} onChange={set('env')}>
+          <select
+            id="pod_env"
+            value={form.env}
+            onChange={(e) => {
+              set('env')(e);
+              keep({ env: e.target.value as typeof form.env });
+            }}
+          >
             {ENVIRONMENTS.map((env) => (
               <option key={env}>{env}</option>
             ))}
@@ -121,7 +153,13 @@ function PodForm({ pod, onClose }: { pod?: Pod; onClose: () => void }) {
         </div>
         <div className="form-field full">
           <label htmlFor="pod_customer">Customer</label>
-          <input id="pod_customer" value={form.customer} onChange={set('customer')} placeholder="ACME Corporation" />
+          <input
+            id="pod_customer"
+            value={form.customer}
+            onChange={set('customer')}
+            onBlur={() => keep()}
+            placeholder="ACME Corporation"
+          />
         </div>
         <div className="form-field full">
           <label htmlFor="pod_url">HCM endpoint</label>
@@ -129,12 +167,19 @@ function PodForm({ pod, onClose }: { pod?: Pod; onClose: () => void }) {
             id="pod_url"
             value={form.baseUrl}
             onChange={set('baseUrl')}
+            onBlur={() => keep()}
             placeholder="https://acme-uat.fa.oraclecloud.com"
           />
         </div>
         <div className="form-field full">
           <label htmlFor="pod_user">Service account</label>
-          <input id="pod_user" value={form.serviceAccount} onChange={set('serviceAccount')} placeholder="SVC_HDL_UAT" />
+          <input
+            id="pod_user"
+            value={form.serviceAccount}
+            onChange={set('serviceAccount')}
+            onBlur={() => keep()}
+            placeholder="SVC_HDL_UAT"
+          />
         </div>
         <div className="form-field full">
           <label htmlFor="pod_pass">Password</label>

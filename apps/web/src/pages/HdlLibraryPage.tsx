@@ -61,6 +61,8 @@ import {
 } from '../api/core';
 import { plural, relTime } from '../lib/format';
 import { PageState } from '../lib/Loading';
+import { SaveLine } from '../lib/SaveLine';
+import { useAutosave } from '../lib/useAutosave';
 import { quietly, useRun } from '../lib/useRun';
 
 // ------------------------------------------------------------------ dialogs
@@ -147,14 +149,10 @@ function EditModal({ edit, onClose }: { edit: Edit; onClose: () => void }) {
   const [mandatory, setMandatory] = useState(edit.kind === 'component' ? (edit.component?.mandatory ?? false) : false);
   const noun = edit.kind === 'bo' ? 'business object' : edit.kind;
 
-  function submit(event?: FormEvent) {
-    event?.preventDefault();
-    const body: Record<string, unknown> = { name: name.trim() };
-    if (edit.kind === 'component') {
-      body.mandatory = mandatory;
-      if (!existing) body.parentId = edit.parentId ?? null;
-    }
-    const path = existing
+  /** Where this one lives: the thing itself when it exists, the list it
+   *  joins when it does not. */
+  const pathOf = (): string =>
+    existing
       ? edit.kind === 'module'
         ? `/api/catalog/modules/${existing.id}`
         : edit.kind === 'bo'
@@ -165,10 +163,41 @@ function EditModal({ edit, onClose }: { edit: Edit; onClose: () => void }) {
         : edit.kind === 'bo'
           ? `/api/catalog/modules/${edit.module.id}/business-objects`
           : `/api/catalog/business-objects/${edit.bo.id}/components`;
+
+  const body = (values: { name: string; mandatory: boolean }): Record<string, unknown> => {
+    const out: Record<string, unknown> = { name: values.name.trim() };
+    if (edit.kind === 'component') {
+      out.mandatory = values.mandatory;
+      if (!existing) out.parentId = edit.parentId ?? null;
+    }
+    return out;
+  };
+
+  /* Renaming a thing in the catalog, or saying whether a component is
+     mandatory, is an edit to something that exists and is undone by editing
+     it again. It writes itself; adding one is still a button, because there
+     is nothing to rename until it is there. */
+  const auto = useAutosave({
+    initial: { name: existing?.name ?? '', mandatory },
+    can: (values: { name: string; mandatory: boolean }) => (values.name.trim() ? '' : `a ${noun} needs a name`),
+    save: (values: { name: string; mandatory: boolean }) =>
+      change.mutateAsync({ path: pathOf(), method: 'PATCH', body: body(values) }),
+  });
+  const keep = (next: Partial<{ name: string; mandatory: boolean }> = {}) => {
+    if (existing) auto.flush({ name, mandatory, ...next });
+  };
+
+  function close() {
+    keep();
+    onClose();
+  }
+
+  function submit(event?: FormEvent) {
+    event?.preventDefault();
     quietly(
       run(
-        () => change.mutateAsync({ path, method: existing ? 'PATCH' : 'POST', body }),
-        `${existing ? 'Saved' : 'Added'} ${name.trim()}`,
+        () => change.mutateAsync({ path: pathOf(), method: 'POST', body: body({ name, mandatory }) }),
+        `Added ${name.trim()}`,
       ).then(onClose),
     );
   }
@@ -176,27 +205,37 @@ function EditModal({ edit, onClose }: { edit: Edit; onClose: () => void }) {
   return (
     <Modal
       open
-      onOpenChange={(open) => !open && onClose()}
+      onOpenChange={(open) => !open && close()}
       title={`${existing ? 'Edit' : 'New'} ${noun}`}
+      footLeft={existing ? <SaveLine state={auto.state} idle="Saves as you leave the box" /> : undefined}
       foot={
         <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!name.trim() || change.isPending} onClick={() => submit()}>
-            {existing ? 'Save' : `Add ${noun}`}
-          </Button>
+          <Button onClick={close}>{existing ? 'Close' : 'Cancel'}</Button>
+          {!existing && (
+            <Button variant="primary" disabled={!name.trim() || change.isPending} onClick={() => submit()}>
+              {`Add ${noun}`}
+            </Button>
+          )}
         </>
       }
     >
       <form className="form-grid" onSubmit={submit}>
         <div className="form-field full">
           <label htmlFor="cat_name">{noun.charAt(0).toUpperCase() + noun.slice(1)} name</label>
-          <input id="cat_name" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+          <input id="cat_name" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => keep()} autoFocus />
         </div>
         {edit.kind === 'component' && (
           <div className="form-field full">
             <label htmlFor="cat_mandatory">Mandatory</label>
             <div id="cat_mandatory">
-              <Switch checked={mandatory} onChange={setMandatory} label="Mandatory" />
+              <Switch
+                checked={mandatory}
+                onChange={(value) => {
+                  setMandatory(value);
+                  keep({ mandatory: value }); // a switch is thrown, not left
+                }}
+                label="Mandatory"
+              />
             </div>
             <span className="field-hint">
               {mandatory
