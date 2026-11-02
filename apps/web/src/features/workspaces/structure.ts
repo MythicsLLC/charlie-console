@@ -1,7 +1,7 @@
 /* Pure helpers for picking a workspace's HDL structure out of the catalog.
  * A selection is a set of component ids; the catalog's own order is kept. */
 
-import type { Module } from '../../api/core';
+import { hasTemplate, type Component, type Module } from '../../api/core';
 
 export type Check = 'none' | 'some' | 'all';
 
@@ -30,6 +30,52 @@ export function toggleOne(id: number, selected: ReadonlySet<number>): Set<number
 }
 
 export const moduleIds = (module: Module) => module.businessObjects.flatMap((bo) => bo.components.map((c) => c.id));
+
+const NONE: ReadonlySet<number> = new Set();
+
+// Whether a workspace can take a component at all is the library's own
+// question (`api/core`), and these are the answers a picker needs from it.
+export { hasTemplate };
+
+/** Those of `components` a workspace can take. One it already carries counts
+ *  whatever the library says now: a template removed afterwards does not
+ *  evict a component with rows staged against it. */
+export const takeable = (components: Component[], already: ReadonlySet<number> = NONE): Component[] =>
+  components.filter((c) => hasTemplate(c) || already.has(c.id));
+
+export const takeableIds = (components: Component[], already?: ReadonlySet<number>): number[] =>
+  takeable(components, already).map((c) => c.id);
+
+/** The catalog's components, flat. */
+const allComponents = (catalog: Module[]): Component[] =>
+  catalog.flatMap((m) => m.businessObjects.flatMap((bo) => bo.components));
+
+/** The selection with anything a workspace cannot take dropped out of it:
+ *  cloning offers the source's components, and one of them may have lost its
+ *  template since. What is left is what the picker shows ticked, so the
+ *  counts, the review step and the request all say the same thing. */
+export function onlyTakeable(
+  catalog: Module[],
+  selected: ReadonlySet<number>,
+  already?: ReadonlySet<number>,
+): Set<number> {
+  if (!catalog.length) return new Set(selected); // nothing loaded yet to judge by
+  const ready = new Set(takeableIds(allComponents(catalog), already));
+  return new Set([...selected].filter((id) => ready.has(id)));
+}
+
+/** The names of the chosen components a workspace cannot take, so the dialog
+ *  can say which and why rather than quietly dropping them. */
+export function untakeableNames(
+  catalog: Module[],
+  selected: ReadonlySet<number>,
+  already?: ReadonlySet<number>,
+): string[] {
+  const ready = new Set(takeableIds(allComponents(catalog), already));
+  return allComponents(catalog)
+    .filter((c) => selected.has(c.id) && !ready.has(c.id))
+    .map((c) => c.name);
+}
 
 export interface StructureCounts {
   modules: number;

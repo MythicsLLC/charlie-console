@@ -444,6 +444,120 @@ def test_a_workspace_takes_its_own_copy_of_the_attributes(
     assert included(source["id"], off) is False
 
 
+# ------------------------------------------- a component has to be ready
+def _catalog_ids(admin: Api) -> dict[str, int]:
+    return {
+        c["name"]: c["id"]
+        for m in admin.get("/api/catalog").json()
+        for bo in m["businessObjects"]
+        for c in bo["components"]
+    }
+
+
+def _drop_template(admin: Api, component_id: int) -> None:
+    """Take a component's golden template out of the library, leaving the
+    attributes it set: what `DELETE .../template` does, and the state a
+    component is in before anybody has uploaded one."""
+    gone = admin.send("DELETE", f"/api/catalog/components/{component_id}/template")
+    assert gone.status_code == 204, gone.text
+
+
+def test_a_component_with_no_template_is_skipped_when_a_workspace_is_created(
+    login: Callable[[str], Api],
+) -> None:
+    """A component's attributes come from its template, so one without a
+    template has nothing for a workspace to load. The rest of the structure
+    is still made: choosing six components and forgetting one template is a
+    missing file, not a reason to throw the other five away."""
+    admin = login("admin")
+    ids = _catalog_ids(admin)
+    _drop_template(admin, ids["Assignment"])
+    base = admin.get("/api/workspaces").json()[0]
+
+    made = admin.send(
+        "POST",
+        "/api/workspaces",
+        {
+            "name": "Ready components only",
+            "podId": base["podId"],
+            "componentIds": [ids["PersonName"], ids["Assignment"]],
+            "memberIds": [],
+        },
+    )
+    assert made.status_code == 201, made.text
+    out = made.json()
+    assert out["componentIds"] == [ids["PersonName"]]
+    assert out["skippedComponents"] == ["Assignment"]
+
+
+def test_a_structure_of_nothing_but_untemplated_components_is_refused(
+    login: Callable[[str], Api],
+) -> None:
+    """Skipping every one of them leaves no workspace to make, so this is the
+    one case where it is an error rather than a note on a success."""
+    admin = login("admin")
+    ids = _catalog_ids(admin)
+    _drop_template(admin, ids["PersonName"])
+    _drop_template(admin, ids["Assignment"])
+    base = admin.get("/api/workspaces").json()[0]
+
+    refused = admin.send(
+        "POST",
+        "/api/workspaces",
+        {
+            "name": "Nothing to load",
+            "podId": base["podId"],
+            "componentIds": [ids["PersonName"], ids["Assignment"]],
+            "memberIds": [],
+        },
+    )
+    assert refused.status_code == 400
+    detail = refused.json()["detail"]
+    assert "Assignment" in detail and "PersonName" in detail
+    assert "no template in the HDL Library" in detail
+
+
+def test_adding_a_component_with_no_template_skips_it(login: Callable[[str], Api]) -> None:
+    admin = login("admin")
+    ids = _catalog_ids(admin)
+    base = admin.get("/api/workspaces").json()[0]
+    joining = next(c for c in ids.values() if c not in base["componentIds"])
+    _drop_template(admin, joining)
+
+    saved = admin.send(
+        "PATCH",
+        f"/api/workspaces/{base['id']}",
+        {"componentIds": [*base["componentIds"], joining]},
+    )
+    assert saved.status_code == 200, saved.text
+    out = saved.json()
+    assert joining not in out["componentIds"]
+    assert out["componentIds"] == base["componentIds"]
+    assert len(out["skippedComponents"]) == 1
+    # And nothing left the workspace over it.
+    assert out["removedComponents"] == 0 and out["droppedRules"] == 0
+
+
+def test_a_component_already_in_a_workspace_keeps_its_place(
+    login: Callable[[str], Api],
+) -> None:
+    """A template taken out of the library afterwards does not evict a
+    component that is already loading here: there are rows staged against it,
+    and taking it out is something somebody does on purpose."""
+    admin = login("admin")
+    base = admin.get("/api/workspaces").json()[0]
+    here = base["componentIds"][0]
+    _drop_template(admin, here)
+
+    saved = admin.send(
+        "PATCH", f"/api/workspaces/{base['id']}", {"componentIds": base["componentIds"]}
+    )
+    assert saved.status_code == 200, saved.text
+    out = saved.json()
+    assert out["componentIds"] == base["componentIds"]
+    assert out["skippedComponents"] == []
+
+
 @pytest.mark.parametrize(
     ("body", "status"),
     [

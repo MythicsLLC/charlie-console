@@ -25,6 +25,7 @@ from charlie.models import (
     CatalogComponent,
     CatalogModule,
     ComponentAttribute,
+    ComponentTemplate,
     CustomerPod,
     Pod,
     PodEnv,
@@ -109,7 +110,8 @@ def seed_core(
     attributes: dict[tuple[str, str], ComponentAttribute] = {}
     table = data.get("attributes", {})
     for name, component in components.items():
-        for position, a in enumerate(table.get(name) or table.get("_default") or []):
+        listed = table.get(name) or table.get("_default") or []
+        for position, a in enumerate(listed):
             attr = ComponentAttribute(
                 component_id=component.id,
                 name=a["name"],
@@ -123,6 +125,26 @@ def seed_core(
             )
             db.add(attr)
             attributes[(name, a["name"])] = attr
+        if listed:
+            # The template those attributes came from. In the console they can
+            # only have come from one - uploading a .dat is what sets them -
+            # and a component without one is not ready to be loaded: the HDL
+            # Library says so, and a workspace will not take it
+            # (`charlie.routers.workspaces`). So the demo data says where its
+            # own attributes came from, rather than describing a state the
+            # console cannot produce. No file is stored for it: nothing reads
+            # a template's bytes back, and `file_key` empty is what every
+            # reader of it already treats as "no file here".
+            db.add(
+                ComponentTemplate(
+                    component_id=component.id,
+                    file_name=f"{name.replace(' ', '')}.dat",
+                    file_key="",
+                    attribute_count=len(listed),
+                    record_count=0,
+                    uploaded_by="admin",
+                )
+            )
     db.flush()
 
     workspaces: dict[int, Workspace] = {}

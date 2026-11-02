@@ -1,27 +1,42 @@
 /* The HDL structure checkbox tree, shared by the new-workspace wizard and the
- * structure editor so both behave the same (mockup ui/structurePicker.js). */
+ * structure editor so both behave the same (mockup ui/structurePicker.js).
+ *
+ * A component with no golden template cannot be ticked: its attributes come
+ * from that template, so there is nothing for a workspace to load, and the
+ * API skips it if it is asked for anyway. Saying so here, on the row, is the
+ * difference between "upload the template first" and a workspace that
+ * quietly carries one component fewer than somebody chose. */
 
-import { Checkbox, cx } from '@charlie/ui';
+import { Checkbox, cx, Tag } from '@charlie/ui';
 
 import type { Module } from '../../api/core';
-import { checkState, moduleIds, toggleAll, toggleOne } from './structure';
+import { checkState, hasTemplate, takeableIds, toggleAll, toggleOne } from './structure';
+
+const NONE: ReadonlySet<number> = new Set();
 
 export function StructurePicker({
   catalog,
   selected,
   onChange,
   highlight,
+  already = NONE,
 }: {
   catalog: Module[];
   selected: ReadonlySet<number>;
   onChange: (next: Set<number>) => void;
   /** Components not there before, marked as new. */
   highlight?: ReadonlySet<number>;
+  /** What the workspace already carries: these stay available even if their
+   *  template has since gone from the library. */
+  already?: ReadonlySet<number>;
 }) {
   return (
     <>
       {catalog.map((module) => {
-        const ids = moduleIds(module);
+        // Only what can be taken: ticking "all of Core HR" must not ask for
+        // a component the workspace would skip, and "3/4" would be a count
+        // nobody could ever complete.
+        const ids = module.businessObjects.flatMap((bo) => takeableIds(bo.components, already));
         const state = checkState(ids, selected);
         const chosen = ids.filter((id) => selected.has(id)).length;
         return (
@@ -41,7 +56,7 @@ export function StructurePicker({
             </div>
             <div className="pick-body">
               {module.businessObjects.map((bo) => {
-                const boIds = bo.components.map((c) => c.id);
+                const boIds = takeableIds(bo.components, already);
                 const boState = checkState(boIds, selected);
                 return (
                   <div key={bo.id}>
@@ -56,15 +71,32 @@ export function StructurePicker({
                       <span>{bo.name}</span>
                     </div>
                     <div className="pick-comps">
-                      {bo.components.map((component) => (
-                        <label key={component.id} className={cx('pick-comp', highlight?.has(component.id) && 'is-new')}>
-                          <Checkbox
-                            checked={selected.has(component.id)}
-                            onChange={() => onChange(toggleOne(component.id, selected))}
-                          />
-                          <span>{component.name}</span>
-                        </label>
-                      ))}
+                      {bo.components.map((component) => {
+                        const ready = hasTemplate(component) || already.has(component.id);
+                        return (
+                          <label
+                            key={component.id}
+                            className={cx(
+                              'pick-comp',
+                              highlight?.has(component.id) && 'is-new',
+                              !ready && 'is-unavailable',
+                            )}
+                            title={
+                              ready
+                                ? undefined
+                                : `${component.name} has no template in the HDL Library — upload its .dat file there first, as that is where its attributes come from`
+                            }
+                          >
+                            <Checkbox
+                              checked={selected.has(component.id)}
+                              disabled={!ready}
+                              onChange={() => onChange(toggleOne(component.id, selected))}
+                            />
+                            <span>{component.name}</span>
+                            {!ready && <Tag>no template</Tag>}
+                          </label>
+                        );
+                      })}
                     </div>
                   </div>
                 );

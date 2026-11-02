@@ -9,13 +9,13 @@
  * fresh copy of the library's template rather than the shape it had the last
  * time it was here, so the dialog says so before anybody saves. */
 
-import { Button, Modal } from '@charlie/ui';
+import { Button, Modal, useToast } from '@charlie/ui';
 import { useMemo, useState } from 'react';
 
 import { flattenCatalog, useCatalog, useUpdateWorkspace, useWorkspaces, type Workspace } from '../../api/core';
 import { plural } from '../../lib/format';
 import { quietly, useRun } from '../../lib/useRun';
-import { countSelection, toggleOne } from './structure';
+import { countSelection, hasTemplate, toggleOne } from './structure';
 import { StructurePicker } from './StructurePicker';
 
 export function StructureEditor({ workspace, onClose }: { workspace: Workspace; onClose: () => void }) {
@@ -23,6 +23,7 @@ export function StructureEditor({ workspace, onClose }: { workspace: Workspace; 
   const workspaces = useWorkspaces();
   const update = useUpdateWorkspace();
   const run = useRun();
+  const toast = useToast();
 
   const original = useMemo(() => new Set(workspace.componentIds), [workspace.componentIds]);
   const [selected, setSelected] = useState<Set<number>>(new Set(workspace.componentIds));
@@ -39,17 +40,32 @@ export function StructureEditor({ workspace, onClose }: { workspace: Workspace; 
 
   const others = (workspaces.data ?? []).filter((w) => w.id !== workspace.id);
   const source = others.find((w) => w.id === copyFrom);
-  // Measured against the saved structure, so ticking a row doesn't make it vanish.
+  // Measured against the saved structure, so ticking a row doesn't make it
+  // vanish. A component the other workspace carries but the library has no
+  // template for is not offered: it would be skipped on save.
   const copyRows = source
-    ? entries.filter((e) => source.componentIds.includes(e.component.id) && !original.has(e.component.id))
+    ? entries.filter(
+        (e) =>
+          source.componentIds.includes(e.component.id) && !original.has(e.component.id) && hasTemplate(e.component),
+      )
     : [];
-  const skipped = source ? source.componentIds.length - copyRows.length : 0;
+  // Why the rest of that workspace is not offered, counted apart: one is
+  // nothing to do (it is already here) and the other is a missing file.
+  const alreadyHere = source ? source.componentIds.filter((id) => original.has(id)).length : 0;
+  const noTemplate = source
+    ? source.componentIds.filter((id) => !original.has(id) && !copyRows.some((e) => e.component.id === id)).length
+    : 0;
 
   function save() {
     quietly(
       run(
         () => update.mutateAsync({ id: workspace.id, componentIds: [...selected] }),
         (saved) => {
+          // Nothing in the picker can ask for a component with no template,
+          // so this is one whose template went while the dialog was open.
+          if (saved.skippedComponents.length) {
+            toast(`Skipped ${saved.skippedComponents.join(', ')} — no template in the HDL Library`, 'error');
+          }
           // What the save destroyed, where it destroyed anything: a rule
           // detached is a decision undone, and a staged row is the customer's
           // data, so neither passes without being said.
@@ -127,8 +143,14 @@ export function StructureEditor({ workspace, onClose }: { workspace: Workspace; 
               ))}
             </div>
           )}
-          {skipped > 0 && (
-            <div className="field-hint hint-gap-sm">{plural(skipped, 'component')} left out — already here.</div>
+          {alreadyHere > 0 && (
+            <div className="field-hint hint-gap-sm">{plural(alreadyHere, 'component')} left out — already here.</div>
+          )}
+          {noTemplate > 0 && (
+            <div className="field-hint hint-gap-sm">
+              {plural(noTemplate, 'component')} left out — no template in the HDL Library, so there would be nothing for
+              this workspace to load.
+            </div>
           )}
         </div>
       )}
@@ -164,6 +186,9 @@ export function StructureEditor({ workspace, onClose }: { workspace: Workspace; 
           selected={selected}
           onChange={setSelected}
           highlight={new Set(added)}
+          // What it carries today stays tickable - and untickable - however
+          // the library has moved since.
+          already={original}
         />
       </div>
     </Modal>

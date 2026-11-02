@@ -21,6 +21,9 @@ component that is removed lets go of everything this workspace held for it
 that list promises rather than the shape it had the last time it was here.
 """
 
+from collections.abc import Collection
+from dataclasses import dataclass
+
 from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -28,6 +31,7 @@ from sqlalchemy.orm import Session
 from charlie.auth.deps import AdminUser, Db, IdentityDb, StaffUser
 from charlie.models import (
     CatalogComponent,
+    ComponentTemplate,
     Pod,
     Role,
     User,
@@ -95,14 +99,68 @@ def _check_pod(db: Session, pod_id: int) -> None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "That pod does not exist")
 
 
-def _check_components(db: Session, ids: list[int]) -> list[int]:
+@dataclass(frozen=True)
+class Chosen:
+    """The components a request asked for, sorted by whether a workspace can
+    take them: the ids it takes, and the names of the ones it skipped."""
+
+    taken: list[int]
+    skipped: list[str]
+
+
+def _no_template(names: list[str]) -> str:
+    """Why a component was skipped, in the words the HDL Library uses."""
+    listed = ", ".join(names)
+    has = "has" if len(names) == 1 else "have"
+    return (
+        f"{listed} {has} no template in the HDL Library. A component's attributes come from its "
+        "template, so until the .dat file is in there is nothing for a workspace to load."
+    )
+
+
+def _check_components(db: Session, ids: list[int], *, already: Collection[int] = ()) -> Chosen:
+    """The components of this structure, with the ones that are not ready for
+    a workspace left out of it.
+
+    A component is ready once its golden template is in the library: the
+    template is where its attributes come from, so without one the workspace
+    would take a component with no columns, nothing to transform and a
+    journey step that cannot be worked. The HDL Library already says as much
+    on every component that lacks one; this is the same sentence at the two
+    moments a component joins a workspace.
+
+    It is skipped rather than refused, so choosing twelve components and
+    forgetting a template for one of them creates the workspace with eleven
+    and says which one is missing - the caller is told, and the work is not
+    thrown away. Where that leaves nothing at all there is no workspace to
+    make, and it is an error.
+
+    `already` is what the workspace carries today, and is always kept: a
+    template removed from the library afterwards does not evict a component
+    that is already loading here, with rows staged against it. Taking it out
+    is a thing somebody does on purpose (`wipe.component_left`).
+    """
     wanted = sorted(set(ids))
     if not wanted:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Select at least one HDL component")
-    found = set(db.scalars(select(CatalogComponent.id).where(CatalogComponent.id.in_(wanted))))
-    if found != set(wanted):
+    found = {
+        c.id: c for c in db.scalars(select(CatalogComponent).where(CatalogComponent.id.in_(wanted)))
+    }
+    if set(found) != set(wanted):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Some components are not in the catalog")
-    return wanted
+    ready = set(
+        db.scalars(
+            select(ComponentTemplate.component_id).where(ComponentTemplate.component_id.in_(wanted))
+        )
+    ) | set(already)
+    taken = [c for c in wanted if c in ready]
+    skipped = [found[c].name for c in wanted if c not in ready]
+    if not taken:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Nothing could be added. {_no_template(skipped)}",
+        )
+    return Chosen(taken, skipped)
 
 
 def _check_members(identity_db: Session, ids: list[int]) -> list[int]:
@@ -143,7 +201,8 @@ def create_workspace(
 ) -> WorkspaceSaved:
     _check_name(db, body.name)
     _check_pod(db, body.pod_id)
-    components = _check_components(db, body.component_ids)
+    chosen = _check_components(db, body.component_ids)
+    components = chosen.taken
     members = _check_members(identity_db, body.member_ids)
     source = require_workspace(db, user, body.clone_from) if body.clone_from else None
 
@@ -182,11 +241,21 @@ def create_workspace(
         "clone" if source else "create",
         "workspace",
         workspace.id,
-        after={**_snapshot(workspace), **({"clonedFrom": source.id} if source else {})},
+        after={
+            **_snapshot(workspace),
+            **({"clonedFrom": source.id} if source else {}),
+            # What it was asked for and did not take, so the trail says why a
+            # workspace carries eleven of the twelve somebody chose.
+            **({"skipped": chosen.skipped} if chosen.skipped else {}),
+        },
         request=request,
     )
     db.refresh(workspace)
-    return WorkspaceSaved(**_out(db, workspace).model_dump(), copied_rules=copied)
+    return WorkspaceSaved(
+        **_out(db, workspace).model_dump(),
+        copied_rules=copied,
+        skipped_components=chosen.skipped,
+    )
 
 
 @router.patch("/{workspace_id}")
@@ -204,6 +273,9 @@ def update_workspace(
     # What each component that left took with it, by component: the audit
     # trail says so, and the caller is told how many rows went.
     left: dict[int, wipe.Left] = {}
+    # Components the structure asked for and did not get, for the same reason
+    # as when a workspace is created: no template in the library.
+    skipped: list[str] = []
     if body.name is not None:
         _check_name(db, body.name, exclude=workspace.id)
         workspace.name = body.name
@@ -211,9 +283,13 @@ def update_workspace(
         _check_pod(db, body.pod_id)
         workspace.pod_id = body.pod_id
     if body.component_ids is not None:
-        components = _check_components(db, body.component_ids)
-        keep = set(components)
         current = {c.component_id: c for c in workspace.components}
+        # What it already carries is kept whatever the library says about it
+        # now; a component joining has to be ready, the way it has to be when
+        # a workspace is created.
+        chosen = _check_components(db, body.component_ids, already=current)
+        components, skipped = chosen.taken, chosen.skipped
+        keep = set(components)
         # A component that leaves takes everything this workspace held for it
         # with it: its staged rows and the table they are in, its copy of the
         # attributes naming that table's columns, and where it stood in the
@@ -260,6 +336,7 @@ def update_workspace(
                 if left
                 else {}
             ),
+            **({"skipped": skipped} if skipped else {}),
         },
         request=request,
     )
@@ -269,6 +346,7 @@ def update_workspace(
         dropped_rules=dropped,
         removed_components=len(left),
         dropped_rows=sum(gone.staged_rows for gone in left.values()),
+        skipped_components=skipped,
     )
 
 

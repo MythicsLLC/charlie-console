@@ -193,6 +193,10 @@ class WorkspaceSaved(WorkspaceOut):
     # them: the editor says so, because nothing else would.
     removed_components: int = 0
     dropped_rows: int = 0
+    # Components that were asked for and not taken, by name: they have no
+    # template in the HDL Library, so there is nothing for a workspace to
+    # load (`charlie.routers.workspaces`).
+    skipped_components: list[str] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------- users

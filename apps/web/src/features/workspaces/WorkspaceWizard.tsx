@@ -9,7 +9,7 @@ import { useSignedIn } from '../../api/auth';
 import { useCatalog, useCreateWorkspace, usePods, useUsers, type Workspace } from '../../api/core';
 import { plural } from '../../lib/format';
 import { quietly, useRun } from '../../lib/useRun';
-import { countSelection } from './structure';
+import { countSelection, onlyTakeable, untakeableNames } from './structure';
 import { StructurePicker } from './StructurePicker';
 
 const STEPS = ['Details', 'HDL structure', 'Access', 'Review'];
@@ -33,7 +33,15 @@ export function WorkspaceWizard({ source, onClose }: { source?: Workspace; onClo
 
   const podList = pods.data ?? [];
   const chosenPod = podList.find((p) => p.id === (podId ?? podList[0]?.id));
-  const counts = countSelection(catalog.data ?? [], selected);
+  // A component with no golden template has nothing for a workspace to load,
+  // and the API skips it. Cloning is where that bites without anybody having
+  // ticked anything: the source may carry one whose template has since gone
+  // from the library. So the selection is what can actually be taken, and
+  // what cannot is named rather than dropped in silence.
+  const catalogData = catalog.data ?? [];
+  const takeable = onlyTakeable(catalogData, selected);
+  const unavailable = untakeableNames(catalogData, selected);
+  const counts = countSelection(catalogData, takeable);
   const analysts = (users.data ?? []).filter((u) => u.role === 'analyst' && u.active);
   const ready = name.trim() && counts.components > 0 && chosenPod;
 
@@ -52,7 +60,7 @@ export function WorkspaceWizard({ source, onClose }: { source?: Workspace; onClo
           create.mutateAsync({
             name: name.trim(),
             podId: chosenPod.id,
-            componentIds: [...selected],
+            componentIds: [...takeable],
             memberIds: [...members],
             ...(source ? { cloneFrom: source.id } : {}),
           }),
@@ -61,6 +69,12 @@ export function WorkspaceWizard({ source, onClose }: { source?: Workspace; onClo
             ? `Cloned "${created.name}" with ${plural(created.copiedRules, 'rule')}`
             : `Workspace "${created.name}" created`,
       ).then((created) => {
+        // The server has the last word on what was ready, and says what it
+        // left out. Nothing here should have asked for one, so this is the
+        // case where a template went while the dialog was open.
+        if (created.skippedComponents.length) {
+          toast(`Skipped ${created.skippedComponents.join(', ')} — no template in the HDL Library`, 'error');
+        }
         onClose();
         navigate(`/workspaces/${created.id}`);
       }),
@@ -102,7 +116,19 @@ export function WorkspaceWizard({ source, onClose }: { source?: Workspace; onClo
         become its structure tree — only these are loadable and validatable here.{' '}
         <b>{plural(counts.components, 'component')} selected.</b>
       </p>
-      <StructurePicker catalog={catalog.data ?? []} selected={selected} onChange={setSelected} />
+      {unavailable.length > 0 && (
+        <div className="verdict warn">
+          <b>
+            {plural(unavailable.length, 'component')} cannot be taken: {unavailable.join(', ')}
+          </b>
+          <p>
+            {unavailable.length === 1 ? 'It has' : 'They have'} no template in the HDL Library, and a component&apos;s
+            attributes come from its template — so there would be nothing for this workspace to load.{' '}
+            {cloning ? 'The rest of the clone comes across as it is.' : 'Upload the .dat file in the library first.'}
+          </p>
+        </div>
+      )}
+      <StructurePicker catalog={catalogData} selected={takeable} onChange={setSelected} />
     </div>,
 
     // 3. Access

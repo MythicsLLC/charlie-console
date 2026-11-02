@@ -472,6 +472,13 @@ textarea.code-block {
   font-weight: 600;
 }
 
+/* No golden template in the library, so a workspace cannot take it: the row
+   is readable and plainly not available, and the tag beside it says why. */
+.pick-comp.is-unavailable {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
 .review-note {
   color: var(--warning);
 }

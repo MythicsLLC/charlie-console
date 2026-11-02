@@ -50,6 +50,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 
 import {
+  hasTemplate,
   useCatalog,
   useCatalogChange,
   useUploadTemplate,
@@ -239,9 +240,10 @@ function moved(ids: number[], from: number, to: number): number[] {
 }
 
 // -------------------------------------------------------------- the catalog
-/** A component is ready once its template is in: the template is where
- *  its attributes come from, so without one there is nothing to load. */
-const isReady = (c: Component): boolean => c.template !== null;
+/** A component is ready once its template is in: the template is where its
+ *  attributes come from, so without one there is nothing to load - and no
+ *  workspace will take it, which is the same predicate (`api/core`). */
+const isReady = hasTemplate;
 
 /** Components in tree order - a parent, then what nests under it - with the
  *  depth to indent by, so nesting survives being shown as one flat list. */

@@ -130,6 +130,9 @@ export interface WorkspaceSaved extends Workspace {
    *  them: a removal destroys what the workspace held for the component. */
   removedComponents: number;
   droppedRows: number;
+  /** Components asked for and not taken, by name: no template in the HDL
+   *  Library, so there is nothing for a workspace to load. */
+  skippedComponents: string[];
 }
 
 export interface WorkspaceInput {
@@ -398,6 +401,12 @@ export interface ComponentPath {
   businessObject: BusinessObject;
   component: Component;
 }
+
+/** A component is ready to be loaded once its golden template is in the HDL
+ *  Library: the template is where its attributes come from, so until the .dat
+ *  file is there is nothing for a workspace to load. The library says so on
+ *  the component, and a workspace will not take one that is not ready. */
+export const hasTemplate = (component: Component): boolean => component.template !== null;
 
 /** Every component with its module and business object, in catalog order. */
 export function flattenCatalog(modules: Module[]): ComponentPath[] {
