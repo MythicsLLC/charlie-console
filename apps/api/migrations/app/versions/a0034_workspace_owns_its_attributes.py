@@ -124,10 +124,12 @@ def upgrade() -> None:
     # the server is the only place this has to hold.
     if bind.dialect.name == "postgresql":
         op.drop_constraint(
-            "workspace_attributes_attribute_id_fkey", "workspace_attributes", type_="foreignkey"
+            op.f("fk_workspace_attributes_attribute_id_component_attributes"),
+            "workspace_attributes",
+            type_="foreignkey",
         )
         op.create_foreign_key(
-            "workspace_attributes_attribute_id_fkey",
+            op.f("fk_workspace_attributes_attribute_id_component_attributes"),
             "workspace_attributes",
             "component_attributes",
             ["attribute_id"],
@@ -139,10 +141,12 @@ def upgrade() -> None:
 def downgrade() -> None:
     if op.get_bind().dialect.name == "postgresql":
         op.drop_constraint(
-            "workspace_attributes_attribute_id_fkey", "workspace_attributes", type_="foreignkey"
+            op.f("fk_workspace_attributes_attribute_id_component_attributes"),
+            "workspace_attributes",
+            type_="foreignkey",
         )
         op.create_foreign_key(
-            "workspace_attributes_attribute_id_fkey",
+            op.f("fk_workspace_attributes_attribute_id_component_attributes"),
             "workspace_attributes",
             "component_attributes",
             ["attribute_id"],
