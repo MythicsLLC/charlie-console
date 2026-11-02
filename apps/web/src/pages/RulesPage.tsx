@@ -755,12 +755,21 @@ function SchemaTablesBox({
   onClose: () => void;
 }) {
   const where = reachLabel(reach, entries);
+  /* The component's own table, and nothing else.
+   *
+   * The reference tables the pod fills - the lookups, the HCM entities
+   * already live there, the table each library report writes - were listed
+   * here too, which made a dozen tables to read past to reach the one the
+   * rule is about. They are still there to be joined: what a rule may name
+   * has not changed, only what this dialog puts in front of somebody looking
+   * up a column of the component they are writing about. */
+  const own = (tables ?? []).filter((t) => t.name === stagingTable || !t.reference);
   return (
     <Modal
       open
       size="large"
       onOpenChange={(open) => !open && onClose()}
-      title={where ? `Tables — ${where.name}` : 'Tables a rule here can read'}
+      title={where ? `Columns — ${where.name}` : 'The columns a rule here reads'}
       foot={
         <Button variant="primary" onClick={onClose}>
           Close
@@ -768,11 +777,11 @@ function SchemaTablesBox({
       }
     >
       <p className="pick-intro">
-        Everything a rule written here may name. The rows being validated come first — the chip in the SQL box reads
-        that table, whichever component the rule meets — and the rest is reference data loaded from the pod.
+        The rows being validated, column by column — the table the chip in the SQL box reads, whichever component the
+        rule meets.
       </p>
       {tables ? (
-        <SchemaTables tables={tables} stagingTable={stagingTable} />
+        <SchemaTables tables={own} stagingTable={stagingTable} />
       ) : (
         <p className="field-hint">{error || 'Loading…'}</p>
       )}
