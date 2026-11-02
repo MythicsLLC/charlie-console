@@ -59,7 +59,7 @@
 .rule-toolbar {
   display: flex;
   gap: 8px;
-  padding: 12px;
+  padding: 12px 14px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -98,7 +98,7 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
-  padding: 12px;
+  padding: 12px 14px;
   background: var(--surface-2);
   border-bottom: 1px solid var(--border);
 }
@@ -260,12 +260,15 @@
   padding: 18px 14px;
 }
 
+/* The list's rows and the rule's header line up across the gap between the
+   two panels: both start 14px in, so the two columns read as one page. */
+
 /* ---------------------------------------------------------- the rule */
 .rule-detail-head {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 14px 16px;
+  padding: 14px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -289,13 +292,15 @@
 }
 
 .rule-detail.is-empty {
-  padding: 18px;
+  padding: 14px;
 }
 
+/* The tabs sit on the panel's own left edge: 2px of strip plus the tab's own
+   12px is the 14px gutter the header, the rows and the body all start at. */
 .rule-tabs {
   display: flex;
   gap: 2px;
-  padding: 0 10px;
+  padding: 0 2px;
   border-bottom: 1px solid var(--border);
   overflow-x: auto;
 }
@@ -310,6 +315,8 @@
   color: var(--text-secondary);
   cursor: pointer;
   white-space: nowrap;
+  /* The active tab's underline covers the strip's own line rather than
+     sitting under it, so the two read as one. */
   border-bottom: 2px solid transparent;
   margin-bottom: -1px;
 }
@@ -323,8 +330,16 @@
   border-bottom-color: var(--accent);
 }
 
+/* The console's focus ring is drawn 2px outside what it marks, which on a tab
+   flush against the strip means a box straddling the line above it and the
+   line below. Here it is drawn inside the tab instead. */
+.rule-tab:focus-visible {
+  outline-offset: -3px;
+  border-radius: 7px;
+}
+
 .rule-tabpanel {
-  padding: 16px;
+  padding: 14px;
   overflow-y: auto;
   min-height: 0;
   flex: 1;
@@ -404,7 +419,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  padding: 12px 16px;
+  padding: 12px 14px;
   border-top: 1px solid var(--border);
   background: var(--surface-2);
 }
