@@ -9,11 +9,13 @@
  * selection, and what a screen reader reads out is the row, not a button
  * that happens to look like one. */
 
-import { Button, cx, EmptyNote, Tag } from '@charlie/ui';
+import { Button, cx, EmptyNote, IconButton, Tag } from '@charlie/ui';
 import { useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
 import type { ComponentPath, Rule, RuleScope, RuleSeverity, RuleStatus } from '../../api/core';
+import { cssVar } from '../../lib/css';
 import { plural } from '../../lib/format';
+import { usePane } from '../../lib/usePane';
 import { choices, narrowing, STATE, stepped, writtenFor, type RuleFilters } from './library';
 
 const SCOPES: { id: RuleScope; label: string }[] = [
@@ -26,6 +28,12 @@ const SCOPES: { id: RuleScope; label: string }[] = [
 
 const STATUSES: RuleStatus[] = ['draft', 'configured', 'approved'];
 const SEVERITIES: RuleSeverity[] = ['error', 'warning'];
+
+/** Where this pane's width and fold are remembered, and how far it may go.
+ *  The floor keeps a rule's name and its badges readable; the ceiling leaves
+ *  the rule itself the larger half of a 1100px screen. */
+const KEYS = { collapsed: 'charlie-rules-collapsed', width: 'charlie-rules-width' };
+const WIDTH = { min: 280, max: 720, start: 440 };
 
 export function RuleList({
   rules,
@@ -53,6 +61,11 @@ export function RuleList({
   onNew: () => void;
 }) {
   const list = useRef<HTMLDivElement>(null);
+  // Folded, dragged and remembered by the same thing the workspace's HDL
+  // structure pane is (`lib/usePane`): a grip on the edge the two panels
+  // share, a double-click back to where it started, the arrows for a
+  // keyboard, and both remembered in this browser.
+  const pane = usePane(KEYS, WIDTH);
   const { reaches, owners } = choices(rules, entries);
   const narrowed = narrowing(filters);
   const set = <K extends keyof RuleFilters>(key: K, value: RuleFilters[K]) => onFilters({ ...filters, [key]: value });
@@ -75,8 +88,40 @@ export function RuleList({
     list.current?.querySelector<HTMLElement>(`[data-rule="${to}"]`)?.scrollIntoView({ block: 'nearest' });
   }
 
+  if (pane.collapsed) {
+    return (
+      // Folded to a rail: the rule beside it gets the whole page, and the
+      // rail says what is behind it and brings it back.
+      <aside className="rule-panel is-rail" aria-label="Rules">
+        <IconButton
+          className="icon-btn-sm rule-toggle"
+          label="Show the rules"
+          aria-expanded={false}
+          onClick={pane.toggle}
+        >
+          »
+        </IconButton>
+        <span className="rule-rail-label">{plural(shown.length, 'rule')}</span>
+      </aside>
+    );
+  }
+
   return (
-    <section className="rule-panel rule-list-panel" aria-label="Rules">
+    <section
+      className="rule-panel rule-list-panel"
+      aria-label="Rules"
+      style={cssVar('--rule-list-w', `${pane.width}px`)}
+    >
+      <div
+        className={cx('rule-resize', pane.dragging && 'is-dragging')}
+        aria-label="Resize the rule list"
+        title="Drag to resize · double-click to reset"
+        {...pane.handle}
+      >
+        {/* The grip is what makes the edge look draggable. It is inert to the
+            pointer, so the press lands on the separator around it. */}
+        <span className="rule-resize-grip" aria-hidden="true" />
+      </div>
       <div className="rule-toolbar">
         <div className="rule-search">
           <span className="rule-search-icon" aria-hidden="true">
@@ -101,6 +146,9 @@ export function RuleList({
         <Button size="sm" variant="primary" onClick={onNew}>
           + New rule
         </Button>
+        <IconButton className="icon-btn-sm rule-toggle" label="Hide the rules" aria-expanded onClick={pane.toggle}>
+          «
+        </IconButton>
       </div>
 
       {filtersOpen && (

@@ -24,16 +24,128 @@
   min-height: 0;
 }
 
+/* A row rather than a grid of fixed fractions: the list's width is dragged,
+   so it is the list that carries it and the rule takes what is left. */
 .rule-split {
-  display: grid;
-  grid-template-columns: minmax(320px, 43%) minmax(0, 1fr);
+  display: flex;
   gap: var(--rule-gap);
-  align-items: start;
+  align-items: stretch;
   min-height: 0;
 }
 
+.rule-list-panel {
+  position: relative;
+  width: var(--rule-list-w, 440px);
+  flex-shrink: 0;
+}
+
+.rule-detail,
+.rule-detail.is-empty {
+  flex: 1;
+  min-width: 0;
+}
+
 .rule-split.is-narrow {
-  grid-template-columns: minmax(0, 1fr);
+  display: block;
+}
+
+.rule-split.is-narrow .rule-list-panel {
+  width: auto;
+}
+
+/* Folded to a rail, the way the workspace's structure pane folds. */
+.rule-panel.is-rail {
+  width: 44px;
+  flex-shrink: 0;
+  padding: 8px 6px;
+  align-items: center;
+  gap: 10px;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.rule-panel.is-rail:hover {
+  background: var(--surface-2);
+}
+
+.rule-rail-label {
+  writing-mode: vertical-rl;
+  rotate: 180deg;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  white-space: nowrap;
+}
+
+.rule-toggle {
+  flex-shrink: 0;
+}
+
+/* The edge the list is resized by, reaching into the gap between the two
+   panels so the grab area is wider than the line it draws and nothing moves
+   under the cursor. The same handle as the structure pane's, to the pixel. */
+.rule-resize {
+  position: absolute;
+  top: 0;
+  right: -9px;
+  width: 12px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 2;
+}
+
+.rule-resize::after {
+  content: '';
+  position: absolute;
+  inset: 10px auto 10px 5px;
+  width: 2px;
+  border-radius: 1px;
+  background: transparent;
+  transition: background 120ms ease;
+}
+
+.rule-resize:hover::after,
+.rule-resize:focus-visible::after,
+.rule-resize.is-dragging::after {
+  background: var(--accent);
+}
+
+.rule-resize:focus-visible {
+  outline: none;
+}
+
+.rule-resize-grip {
+  position: absolute;
+  top: 50%;
+  left: 1px;
+  translate: 0 -50%;
+  width: 10px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background-color: var(--surface);
+  /* Four dots down the middle, drawn rather than typed, so they stay centred
+     at any zoom. */
+  background-image: radial-gradient(circle at center, var(--text-tertiary) 1px, transparent 1.3px);
+  background-size: 100% 7px;
+  background-position: center;
+  background-repeat: repeat-y;
+  box-shadow: var(--shadow-sm);
+  opacity: 0.55;
+  pointer-events: none;
+  transition:
+    opacity 120ms ease,
+    border-color 120ms ease;
+}
+
+.rule-resize:hover .rule-resize-grip,
+.rule-resize:focus-visible .rule-resize-grip,
+.rule-resize.is-dragging .rule-resize-grip {
+  opacity: 1;
+  border-color: var(--accent);
 }
 
 .rule-panel {
@@ -48,10 +160,12 @@
   /* Each half is as tall as the room under the page header and scrolls
      inside itself, so the shell stays still while a library of four hundred
      rules is read. */
+  height: calc(100vh - 210px);
   max-height: calc(100vh - 210px);
 }
 
 .rule-split.is-narrow .rule-panel {
+  height: auto;
   max-height: none;
 }
 
@@ -354,7 +468,10 @@
    a list of facts rather than as a paragraph. */
 .rule-facts {
   display: grid;
-  grid-template-columns: minmax(130px, 32%) minmax(0, 1fr);
+  /* The label column is capped rather than a share of the panel: folded, the
+     rule takes the whole page, and a third of that would leave a value an
+     inch from the label it answers. */
+  grid-template-columns: minmax(120px, 190px) minmax(0, 1fr);
   gap: 9px 14px;
   margin: 0;
 }
@@ -429,7 +546,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .rule-item {
+  .rule-item,
+  .rule-resize::after,
+  .rule-resize-grip {
     transition: none;
   }
 }
