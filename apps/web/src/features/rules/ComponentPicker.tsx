@@ -151,7 +151,10 @@ export function ComponentPicker({
   }
 
   return (
-    <>
+    // One row, read left to right: module, then what is in it, then what is
+    // in that. Three half-width fields wrapped into a second row and read as
+    // three unrelated questions.
+    <div className="form-trio">
       <div className="form-field">
         <label htmlFor="r_module">Module</label>
         <select id="r_module" value={module?.id ?? ALL} onChange={(e) => pickModule(Number(e.target.value))}>
@@ -212,6 +215,6 @@ export function ComponentPicker({
           )}
         </select>
       </div>
-    </>
+    </div>
   );
 }

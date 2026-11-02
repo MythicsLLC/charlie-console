@@ -68,6 +68,34 @@ import { quietly, useRun } from '../lib/useRun';
  * query can be refiled to another component, or widened, untouched. */
 const WILDCARD = '{component}';
 
+/** A heading inside a long form, so a dialog of eight fields reads as the
+ *  four questions it actually asks. Spans the grid; the first one carries no
+ *  rule above it. */
+function FormSection({ title, hint }: { title: string; hint?: string }) {
+  return (
+    <div className="form-section">
+      <h3>{title}</h3>
+      {hint && <p>{hint}</p>}
+    </div>
+  );
+}
+
+/* What a rule's findings mean, as the two cards that choose it. One choice
+ * and not two: an error leaves the record out of the load, a warning loads
+ * it, and what happens to the record is not a second question. */
+const SEVERITIES: { id: RuleSeverity; title: string; note: string }[] = [
+  {
+    id: 'error',
+    title: 'Error — leave the record out',
+    note: 'The flagged record is kept out of the .dat and listed on the error report as an error. The rest of the component still loads, and validation passes, saying how many it left out.',
+  },
+  {
+    id: 'warning',
+    title: 'Warning — load it anyway',
+    note: 'The flagged record loads, and is listed on the error report as information. Validation passes.',
+  },
+];
+
 const STATE_LABEL: Record<Rule['status'], string> = {
   draft: 'Draft',
   configured: 'Configured',
@@ -267,7 +295,12 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
         }
       >
         <form className="form-grid" onSubmit={submit}>
-          <div className="form-field">
+          {/* The dialog asks four things, in the order somebody thinks them:
+              what the rule is, where it runs, what it checks for, and what a
+              finding means. It was one run of eight fields, which read as
+              eight unrelated questions. */}
+          <FormSection title="The rule" />
+          <div className="form-field full">
             <label htmlFor="r_name">Rule name</label>
             <input
               id="r_name"
@@ -277,6 +310,25 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
               autoFocus
             />
           </div>
+          {!describing && (
+            <div className="form-field full">
+              <label htmlFor="r_desc">What it checks</label>
+              <input
+                id="r_desc"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Person number must always be present"
+              />
+            </div>
+          )}
+          <FormSection
+            title="Where it runs"
+            hint={
+              rule?.scope === 'common'
+                ? undefined
+                : 'A module, one of its business objects, or a single component \u2014 narrow it as far as you mean to.'
+            }
+          />
           <ComponentPicker
             entries={entries}
             value={reach}
@@ -291,14 +343,29 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
           {rule?.scope !== 'common' && (
             <div className="form-field full">
               <span className="field-hint">
-                {reach.scope === 'component'
-                  ? 'The SQL reads that component\u2019s own table.'
-                  : 'The SQL reads staging \u2014 the component being validated \u2014 and the rule runs against every component in reach that loads the columns it names.'}
-                {moved &&
-                  ' Moving it is as material as changing the SQL \u2014 the same query reads other rows \u2014 so the rule goes back to draft and has to be tested and approved again.'}
+                {reach.scope === 'component' ? (
+                  <>
+                    The SQL reads <span className="mono">{table || 'that component\u2019s own table'}</span>.
+                  </>
+                ) : (
+                  <>
+                    The SQL reads <span className="mono">staging</span> — the component being validated — and runs
+                    wherever the columns it names are loaded.
+                  </>
+                )}
               </span>
+              {moved && (
+                <span className="field-hint is-warn">
+                  Moving it is as material as changing the SQL — the same query reads other rows — so the rule goes back
+                  to draft, to be tested and approved again.
+                </span>
+              )}
             </div>
           )}
+          <FormSection
+            title="What it checks for"
+            hint="One PostgreSQL SELECT that returns the offending rows. It is checked when you save."
+          />
           {canDescribe && (
             <div className="form-field full">
               <div className="segmented" role="group" aria-label="How to write the SQL">
@@ -406,67 +473,66 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                 )}
               </div>
             </div>
-          ) : (
-            <div className="form-field full">
-              <label htmlFor="r_desc">What it checks</label>
-              <input
-                id="r_desc"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Person number must always be present"
+          ) : null}
+          <div className="form-field full">
+            {/* The box, its label and its actions as one framed editor. They
+                were a label, a plain textarea, a paragraph and a row of
+                buttons stacked loose, so nothing said the buttons acted on
+                the box above them. */}
+            <div className="sql-editor">
+              <div className="sql-editor-head">
+                <label htmlFor="r_sql">SQL</label>
+                <div className="sql-editor-tools">
+                  <button
+                    type="button"
+                    className="tag tag-btn mono"
+                    onClick={insertWildcard}
+                    title={`Insert ${WILDCARD} — the table holding the rows being validated`}
+                  >
+                    {WILDCARD}
+                  </button>
+                  <Button size="sm" aria-expanded={showTables} onClick={() => setShowTables(!showTables)}>
+                    {showTables ? 'Hide tables' : 'Show tables'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      check(); // the static read, for the reason's column tokens
+                      setTrialOpen(true);
+                    }}
+                    disabled={!sql.trim()}
+                  >
+                    Test SQL
+                  </Button>
+                </div>
+              </div>
+              <textarea
+                id="r_sql"
+                ref={sqlBox}
+                className="code-block sql-editor-area"
+                rows={9}
+                spellCheck={false}
+                value={sql}
+                onChange={(e) => {
+                  setSql(e.target.value);
+                  setVerdict(null);
+                }}
+                placeholder={'SELECT line_number, person_number\nFROM stg_person_name\nWHERE person_number IS NULL'}
               />
             </div>
-          )}
-          <div className="form-field full">
-            <label htmlFor="r_sql">SQL</label>
-            <textarea
-              id="r_sql"
-              ref={sqlBox}
-              className="code-block"
-              rows={9}
-              spellCheck={false}
-              value={sql}
-              onChange={(e) => {
-                setSql(e.target.value);
-                setVerdict(null);
-              }}
-              placeholder={'SELECT line_number, person_number\nFROM stg_person_name\nWHERE person_number IS NULL'}
-            />
             <span className="field-hint">
-              {reach.scope === 'component' ? (
-                'One PostgreSQL SELECT that returns the offending rows. '
-              ) : (
-                <>
-                  One PostgreSQL SELECT over <span className="mono">staging</span> — the component being validated —
-                  that returns the offending rows.{' '}
-                  {!!ai.data?.configured && 'Claude writes SQL for one component, so this one is yours. '}
-                </>
-              )}
-              Write <span className="mono">{WILDCARD}</span> where the table name goes and the rule reads{' '}
-              <span className="mono">{table || 'whichever component it runs against'}</span> — so moving it to another
-              component, or widening it, needs no edit here.{' '}
-              {sqlChanged && rule?.status !== 'draft'
-                ? 'Changing the SQL sends the rule back to draft; it has to be tested and approved again.'
-                : 'It is checked when you save.'}
+              <span className="mono">{WILDCARD}</span> stands for <span className="mono">{table || 'staging'}</span> —
+              the table of whichever component the rule runs against — so moving or widening the rule needs no edit
+              here.
+              {reach.scope !== 'component' &&
+                !!ai.data?.configured &&
+                ' Claude writes SQL for one component, so this one is yours.'}
             </span>
-            <div className="hdl-action-row">
-              <Button
-                size="sm"
-                onClick={() => {
-                  check(); // the static read, for the reason's column tokens
-                  setTrialOpen(true);
-                }}
-                disabled={!sql.trim()}
-              >
-                Test SQL
-              </Button>
-              <Button size="sm" aria-expanded={showTables} onClick={() => setShowTables(!showTables)}>
-                {showTables ? 'Hide tables' : 'Show tables'}
-              </Button>
-              <Button size="sm" onClick={insertWildcard} title="The table holding the rows being validated">
-                {`Insert ${WILDCARD}`}
-              </Button>
-            </div>
+            {sqlChanged && rule?.status !== 'draft' && (
+              <span className="field-hint is-warn">
+                Changing the SQL sends the rule back to draft; it has to be tested and approved again.
+              </span>
+            )}
             {showTables &&
               (schema.data ? (
                 <SchemaTables tables={schema.data.tables} stagingTable={table} />
@@ -474,21 +540,36 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                 <p className="field-hint hint-gap">{schema.error ? schema.error.message : 'Loading…'}</p>
               ))}
           </div>
+          <FormSection title="What a finding means" />
           <div className="form-field full">
-            <label htmlFor="r_severity">Validation type</label>
-            <select id="r_severity" value={severity} onChange={(e) => setSeverity(e.target.value as RuleSeverity)}>
-              <option value="error">Error — exclude from the load</option>
-              <option value="warning">
-                Warning — include in the load, but also show on the error report as information
-              </option>
-            </select>
-            <span className="field-hint">
-              {severity === 'error'
-                ? `A flagged record is left out of the .dat and listed on the error report as an error. The rest of the
-                 component loads without it and the validation still passes, saying how many it left out. The SQL has
-                 to return line_number, which is how the record is identified.`
-                : 'A flagged record loads, and is listed on the error report as information. Validation still passes.'}
+            {/* Two choices with consequences, as two cards that say what the
+                consequence is. They were one dropdown whose second option
+                ran to twelve words and was cut off by the box. */}
+            <span className="field-label" id="r_severity">
+              Validation type
             </span>
+            <div className="choice-cards" role="radiogroup" aria-labelledby="r_severity">
+              {SEVERITIES.map((choice) => (
+                <label key={choice.id} className={cx('choice-card', severity === choice.id && 'is-chosen')}>
+                  <input
+                    type="radio"
+                    name="r_severity"
+                    value={choice.id}
+                    checked={severity === choice.id}
+                    onChange={() => setSeverity(choice.id)}
+                  />
+                  <span className="choice-card-text">
+                    <b>{choice.title}</b>
+                    <span>{choice.note}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+            {severity === 'error' && (
+              <span className="field-hint">
+                The SQL has to return <span className="mono">line_number</span>: it is how the record is identified.
+              </span>
+            )}
             {rule && rule.severity === 'error' && rule.includeInDat && (
               <span className="field-hint">
                 This rule was saved when the two were separate choices, and still loads the records it flags — which is
@@ -507,15 +588,23 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
               placeholder="{stg_person_name.person_number} has no last name, so the record cannot be loaded."
             />
             <span className="field-hint">
-              Shown against each flagged record. Put <span className="mono">{'{table.column}'}</span> in the sentence
-              and that record&apos;s value is filled in; the SQL has to return the columns you name. Optional.
+              Optional, and shown against each flagged record. Put <span className="mono">{'{table.column}'}</span> in
+              the sentence and that record&apos;s value is filled in; the SQL has to return the columns you name.
             </span>
             {tokens.length > 0 ? (
-              <div className="hdl-action-row" role="group" aria-label="Columns to put in the reason">
+              // Chips rather than buttons: they put a token into the sentence
+              // above, which is what the wildcard chip over the SQL does too.
+              <div className="token-row" role="group" aria-label="Columns to put in the reason">
+                <span className="field-hint">Insert</span>
                 {tokens.map((column) => (
-                  <Button key={column} size="sm" onClick={() => setReason(`${reason}{${column}}`)}>
+                  <button
+                    key={column}
+                    type="button"
+                    className="tag tag-btn mono"
+                    onClick={() => setReason(`${reason}{${column}}`)}
+                  >
                     {`{${column}}`}
-                  </Button>
+                  </button>
                 ))}
               </div>
             ) : (
