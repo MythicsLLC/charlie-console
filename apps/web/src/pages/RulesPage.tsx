@@ -518,8 +518,8 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                   <Button size="sm" onClick={format} disabled={!sql.trim() || formatting}>
                     {formatting ? 'Formatting…' : 'Format'}
                   </Button>
-                  <Button size="sm" aria-expanded={showTables} onClick={() => setShowTables(!showTables)}>
-                    {showTables ? 'Hide tables' : 'Show tables'}
+                  <Button size="sm" aria-haspopup="dialog" onClick={() => setShowTables(true)}>
+                    Show tables
                   </Button>
                   <Button
                     size="sm"
@@ -563,12 +563,6 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                 Changing the SQL sends the rule back to draft; it has to be tested and approved again.
               </span>
             )}
-            {showTables &&
-              (schema.data ? (
-                <SchemaTables tables={schema.data.tables} stagingTable={table} />
-              ) : (
-                <p className="field-hint hint-gap">{schema.error ? schema.error.message : 'Loading…'}</p>
-              ))}
           </div>
           <FormSection title="What a finding means" />
           <div className="form-field full">
@@ -664,7 +658,67 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
           onClose={() => setTrialOpen(false)}
         />
       )}
+      {showTables && (
+        <SchemaTablesBox
+          reach={reach}
+          entries={entries}
+          tables={schema.data?.tables}
+          stagingTable={table}
+          error={schema.error ? schema.error.message : ''}
+          onClose={() => setShowTables(false)}
+        />
+      )}
     </>
+  );
+}
+
+/* What a rule here may read, in its own dialog over the one being written.
+ *
+ * It used to open inside the editor, under the SQL box: a dozen tables and
+ * their columns unrolled between the query and the rest of the form, so
+ * reading a column name meant scrolling past it to get back to the box it
+ * was wanted in, and the fields below it moved while somebody was reading.
+ * A dialog of its own keeps the rule where it was and gives the tables the
+ * room they need - which is what a reference is for.
+ */
+function SchemaTablesBox({
+  reach,
+  entries,
+  tables,
+  stagingTable,
+  error,
+  onClose,
+}: {
+  reach: Reach;
+  entries: ComponentPath[];
+  tables?: SchemaTable[];
+  stagingTable: string;
+  error: string;
+  onClose: () => void;
+}) {
+  const where = reachLabel(reach, entries);
+  return (
+    <Modal
+      open
+      size="large"
+      onOpenChange={(open) => !open && onClose()}
+      title={where ? `Tables — ${where.name}` : 'Tables a rule here can read'}
+      foot={
+        <Button variant="primary" onClick={onClose}>
+          Close
+        </Button>
+      }
+    >
+      <p className="pick-intro">
+        Everything a rule written here may name. The rows being validated come first — the chip in the SQL box reads
+        that table, whichever component the rule meets — and the rest is reference data loaded from the pod.
+      </p>
+      {tables ? (
+        <SchemaTables tables={tables} stagingTable={stagingTable} />
+      ) : (
+        <p className="field-hint">{error || 'Loading…'}</p>
+      )}
+    </Modal>
   );
 }
 
