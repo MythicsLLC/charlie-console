@@ -192,6 +192,54 @@ def test_a_reason_the_sql_does_not_return_is_refused(login: Callable[[str], Api]
     assert "does not return" in refused.json()["detail"]
 
 
+# ------------------------------------------------- what the library shows
+def test_a_rule_carries_its_own_history_and_where_it_is_used(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """The two things the library shows about a rule beside the rule itself.
+
+    Both are read out of what the console already records - the audit trail
+    and the attachments - so neither can disagree with it, and both are
+    scoped: an analyst sees the workspaces they are a member of.
+    """
+    admin, analyst = login("admin"), login("user")
+    rule_id = library_rule(admin, ctx)  # tested, approved and attached
+
+    history = admin.get(f"/api/rules/{rule_id}/history").json()
+    # Newest first: approved after tested.
+    assert [e["action"] for e in history] == ["approve", "test"]
+    tested = history[-1]
+    assert tested["by"] == "admin" and tested["status"] == "configured"
+    # Tested against the empty tables the schema describes, which is a weaker
+    # claim than a workspace's rows - and the trail says which it was, in the
+    # words it recorded at the time.
+    assert tested["workspace"] == "test rows"
+
+    usage = analyst.get(f"/api/rules/{rule_id}/usage").json()
+    assert len(usage) == 1
+    assert usage[0]["workspaceName"] == ctx.workspace["name"]
+    assert usage[0]["componentName"] == "PersonName"
+    assert usage[0]["active"] is True
+
+
+def test_a_rule_nobody_has_touched_has_nothing_to_show(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    admin = login("admin")
+    created = admin.send(
+        "POST",
+        "/api/rules",
+        {"name": "Untouched", "description": "", "componentId": ctx.person, "sql": FLAG_US},
+    )
+    assert created.status_code == 201, created.text
+    rule_id = created.json()["id"]
+    # Creating one is not something that happened *to* it: the history is
+    # what it has been put through - tested, approved, sent back.
+    assert admin.get(f"/api/rules/{rule_id}/history").json() == []
+    assert admin.get(f"/api/rules/{rule_id}/usage").json() == []
+    assert admin.get("/api/rules/99999/history").status_code == 404
+
+
 # ------------------------------------------------------------- the severity
 def test_a_warning_reports_its_records_and_the_load_goes_ahead(
     login: Callable[[str], Api], ctx: Ctx

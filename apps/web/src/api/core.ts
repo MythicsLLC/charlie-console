@@ -213,6 +213,29 @@ export interface Rule {
   updatedAt: string;
 }
 
+/** One thing that happened to a rule, from the audit trail: a test, an
+ *  approval, a send-back. `workspace` is empty for a test against the empty
+ *  tables the rule's schema describes. */
+export interface RuleEvent {
+  id: number;
+  at: string;
+  by: string;
+  action: string;
+  workspace: string;
+  status: string;
+  note: string;
+}
+
+/** Where a rule is attached: a component of a workspace. An analyst sees the
+ *  workspaces they are a member of, so this can be shorter than `usage`. */
+export interface RuleUsage {
+  workspaceId: number;
+  workspaceName: string;
+  componentId: number;
+  componentName: string;
+  active: boolean;
+}
+
 export interface RuleInput {
   name: string;
   description: string;
@@ -374,6 +397,9 @@ export const useDeleteUser = () =>
 
 // ------------------------------------------------------------------ rules
 const rulesChanged = [keys.rules, keys.catalog, keys.overview];
+// A test, an approval or a send-back is a line in a rule's history, and
+// attaching one changes where it is used, so both are refreshed with it.
+const ruleAside = [['rule-history'] as const, ['rule-usage'] as const];
 export const useCreateRule = () =>
   useChange((body: RuleInput) => api<Rule>('/api/rules', { method: 'POST', body }), rulesChanged);
 export const useUpdateRule = () =>
@@ -381,25 +407,41 @@ export const useUpdateRule = () =>
     ({ id, ...body }: Partial<RuleInput> & { id: number }) => api<Rule>(`/api/rules/${id}`, { method: 'PATCH', body }),
     rulesChanged,
   );
+/* What the library shows about a rule besides the rule itself. Both are
+ * fetched for the selected rule alone - the list carries hundreds of rules
+ * and neither belongs in it - and both are read-only. */
+export const useRuleHistory = (id: number | null) =>
+  useQuery({
+    queryKey: ['rule-history', id] as const,
+    queryFn: () => api<RuleEvent[]>(`/api/rules/${id}/history`),
+    enabled: id !== null,
+  });
+export const useRuleUsage = (id: number | null) =>
+  useQuery({
+    queryKey: ['rule-usage', id] as const,
+    queryFn: () => api<RuleUsage[]>(`/api/rules/${id}/usage`),
+    enabled: id !== null,
+  });
+
 export const useDeleteRule = () =>
   useChange((id: number) => api<void>(`/api/rules/${id}`, { method: 'DELETE' }), rulesChanged);
 export const useTestRule = () =>
   useChange(
     ({ id, ...where }: RuleTrial & { id: number }) =>
       api<RuleCheck>(`/api/rules/${id}/test`, { method: 'POST', body: where }),
-    rulesChanged,
+    [...rulesChanged, ...ruleAside],
   );
 export const useApproveRule = () =>
   useChange(
     ({ id, note = '' }: { id: number; note?: string }) =>
       api<Rule>(`/api/rules/${id}/approve`, { method: 'POST', body: { note } }),
-    rulesChanged,
+    [...rulesChanged, ...ruleAside],
   );
 export const useRejectRule = () =>
   useChange(
     ({ id, note }: { id: number; note: string }) =>
       api<Rule>(`/api/rules/${id}/reject`, { method: 'POST', body: { note } }),
-    rulesChanged,
+    [...rulesChanged, ...ruleAside],
   );
 
 // ---------------------------------------------------------------- helpers

@@ -54,6 +54,7 @@ from sqlalchemy.orm import Session
 from charlie.auth.deps import AdminUser, Db, StaffUser
 from charlie.auth.directory import Account
 from charlie.models import (
+    AuditEvent,
     CatalogBusinessObject,
     CatalogComponent,
     CatalogModule,
@@ -77,10 +78,12 @@ from charlie.routers.runs import (
 from charlie.schemas.core import (
     ReviewIn,
     RuleCheck,
+    RuleEventOut,
     RuleIn,
     RuleOut,
     RulePatch,
     RuleTestIn,
+    RuleUsageOut,
     SqlTrialIn,
     TrialOut,
 )
@@ -102,7 +105,7 @@ from charlie.services import (
     staging,
     validation,
 )
-from charlie.services.access import require_workspace
+from charlie.services.access import require_workspace, workspaces_query
 from charlie.services.queries import count_by
 from charlie.services.rule_schema import AttrShape, RuleSchema
 
@@ -582,6 +585,90 @@ def schema(
         # is about the record's own values, and the finding names the line.
         attributes=[c.name for c in built.staging.columns if c.attribute],
     )
+
+
+# What the library shows about a rule besides the rule itself: what has
+# happened to it, and where it is used. Both are read out of what the console
+# already records - the audit trail and the attachments - rather than kept
+# again on the rule.
+HISTORY_ACTIONS = ("test", "approve", "send back")
+HISTORY_LIMIT = 50
+
+
+def _said(event: AuditEvent, key: str) -> str:
+    """One thing the trail recorded about an event, as text."""
+    said = (event.after or {}).get(key)
+    return "" if said is None else str(said)
+
+
+@router.get("/{rule_id}/history")
+def rule_history(rule_id: int, db: Db, user: StaffUser) -> list[RuleEventOut]:
+    """What has happened to this rule: every test, approval and send-back.
+
+    A rule carries the last test it passed, because that is what its standing
+    depends on. Everything before that is history, and history is the audit
+    trail's - so this reads it there rather than keeping a second copy that
+    could disagree with it.
+    """
+    _get(db, rule_id)
+    found = db.scalars(
+        select(AuditEvent)
+        .where(
+            AuditEvent.entity == "rule",
+            AuditEvent.entity_id == str(rule_id),
+            AuditEvent.action.in_(HISTORY_ACTIONS),
+        )
+        .order_by(AuditEvent.at.desc(), AuditEvent.id.desc())
+        .limit(HISTORY_LIMIT)
+    )
+    return [
+        RuleEventOut(
+            id=e.id,
+            at=e.at,
+            by=e.actor_name,
+            action=e.action,
+            workspace=_said(e, "workspace"),
+            status=_said(e, "status"),
+            note=_said(e, "note"),
+        )
+        for e in found
+    ]
+
+
+@router.get("/{rule_id}/usage")
+def rule_usage(rule_id: int, db: Db, user: StaffUser) -> list[RuleUsageOut]:
+    """The workspaces and components this rule is attached to.
+
+    Scoped like every other list: an administrator sees them all, an analyst
+    the workspaces they are a member of. So an analyst can see fewer rows than
+    the usage count beside them, which is the truth about what they may see
+    rather than a smaller number passing itself off as the whole.
+    """
+    _get(db, rule_id)
+    visible = {w.id for w in db.scalars(workspaces_query(user))}
+    rows = db.execute(
+        select(
+            Workspace.id,
+            Workspace.name,
+            CatalogComponent.id,
+            CatalogComponent.name,
+            WorkspaceRule.active,
+        )
+        .join(WorkspaceRule, WorkspaceRule.workspace_id == Workspace.id)
+        .join(CatalogComponent, CatalogComponent.id == WorkspaceRule.component_id)
+        .where(WorkspaceRule.rule_id == rule_id, Workspace.id.in_(visible or {0}))
+        .order_by(Workspace.name, CatalogComponent.name)
+    )
+    return [
+        RuleUsageOut(
+            workspace_id=workspace_id,
+            workspace_name=workspace_name,
+            component_id=component_id,
+            component_name=component_name,
+            active=active,
+        )
+        for workspace_id, workspace_name, component_id, component_name, active in rows
+    ]
 
 
 @router.post("/verify")

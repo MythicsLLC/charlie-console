@@ -8,22 +8,10 @@
  * free text in which {stg_person_name.person_number} - table and column, as
  * the SQL beside it reads one - stands for that column's value. */
 
-import {
-  Button,
-  ConfirmModal,
-  cx,
-  EmptyNote,
-  Modal,
-  PageHeader,
-  Panel,
-  StatePill,
-  TableWrap,
-  Tag,
-  UserChip,
-} from '@charlie/ui';
+import { Button, ConfirmModal, cx, EmptyNote, Modal, PageHeader, TableWrap, Tag } from '@charlie/ui';
 import { Fragment, useRef, useState, type FormEvent } from 'react';
 
-import { useSignedIn, type Me } from '../api/auth';
+import { useSignedIn } from '../api/auth';
 import {
   flattenCatalog,
   useApproveRule,
@@ -55,6 +43,10 @@ import {
   type SqlVerdict,
 } from '../api/runs';
 import { ComponentPicker } from '../features/rules/ComponentPicker';
+import { filterRules, NO_FILTERS, selectionFor, type RuleFilters } from '../features/rules/library';
+import { RuleDetails, type RuleTab } from '../features/rules/RuleDetails';
+import { RuleList } from '../features/rules/RuleList';
+import { useNarrow } from '../features/rules/useNarrow';
 import { SqlEditor, type SqlEditorHandle } from '../features/rules/SqlEditor';
 import { WILDCARD } from '../features/rules/sqlText';
 import { reachLabel, reachOf, same, type Reach } from '../features/rules/reach';
@@ -111,18 +103,6 @@ function LastTested({ rule }: { rule: Rule }) {
       tested {relTime(rule.testedAt)} against <b>{where}</b>
     </span>
   );
-}
-
-const STATE_LABEL: Record<Rule['status'], string> = {
-  draft: 'Draft',
-  configured: 'Configured',
-  approved: 'Approved',
-};
-
-/** Authors manage their own rules until approval; admins manage any. */
-function canEdit(me: Me, rule: Rule): boolean {
-  if (me.role === 'admin') return true;
-  return rule.authorId === me.id && rule.status !== 'approved';
 }
 
 function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: ComponentPath[]; onClose: () => void }) {
@@ -1021,55 +1001,6 @@ function Verdict({ verdict }: { verdict: SqlVerdict }) {
   );
 }
 
-/** What a rule was written for, as the library lists it. */
-function Written({ rule, entries }: { rule: Rule; entries: ComponentPath[] }) {
-  const label = reachLabel(reachOf(rule), entries);
-  if (!label) return <>unknown</>;
-  return (
-    <>
-      {label.trail}
-      <span className="mono">{label.name}</span>
-    </>
-  );
-}
-
-function SqlView({ rule, path, onClose }: { rule: Rule; path?: ComponentPath; onClose: () => void }) {
-  return (
-    <Modal
-      open
-      onOpenChange={(open) => !open && onClose()}
-      title={rule.name}
-      foot={
-        <Button variant="primary" onClick={onClose}>
-          Close
-        </Button>
-      }
-    >
-      {rule.scope === 'common' ? (
-        <>
-          <p className="pick-intro">
-            {rule.description} — built in. Its SQL is generated for each component from that component&apos;s own
-            attributes when it runs, so it fits any component. A run&apos;s detail shows the SQL it used.
-          </p>
-          <div className="code-block">-- generated per component ({rule.kind || 'built-in'})</div>
-        </>
-      ) : (
-        <>
-          <p className="pick-intro">
-            {path && (
-              <>
-                Module <b>{path.module.name}</b> › {path.businessObject.name} › Component <b>{path.component.name}</b>
-              </>
-            )}
-            {rule.description ? ` — ${rule.description}` : ''}
-          </p>
-          <div className="code-block">{rule.sql || '-- no SQL captured'}</div>
-        </>
-      )}
-    </Modal>
-  );
-}
-
 /** What a trial found, whether the SQL was saved as a rule or only typed. */
 export interface Flagged {
   workspaceName: string;
@@ -1419,7 +1350,7 @@ function SendBack({ rule, onClose }: { rule: Rule; onClose: () => void }) {
 
 type Dialog =
   | { kind: 'new' }
-  | { kind: 'edit' | 'sql' | 'sendBack' | 'delete'; rule: Rule }
+  | { kind: 'edit' | 'sendBack' | 'delete'; rule: Rule }
   | { kind: 'trial'; rule: Rule; mode: 'test' | 'approve' };
 
 export function RulesPage() {
@@ -1428,27 +1359,79 @@ export function RulesPage() {
   const catalog = useCatalog();
   const remove = useDeleteRule();
   const run = useRun();
-  const [filter, setFilter] = useState('all');
+  const [filters, setFilters] = useState<RuleFilters>(NO_FILTERS);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [chosen, setChosen] = useState<number | null>(null);
+  const [tab, setTab] = useState<RuleTab>('details');
+  // Narrow enough that the list and the rule cannot both be read: the list is
+  // the page, and choosing one opens it over the top with a way back.
+  const narrow = useNarrow();
+  const [onDetails, setOnDetails] = useState(false);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const close = () => setDialog(null);
 
   if (!rules.data || !catalog.data) return <PageState error={rules.error ?? catalog.error} />;
   const entries = flattenCatalog(catalog.data);
-  const pathOf = (rule: Rule) => entries.find((e) => e.component.id === rule.componentId);
-  const components = [...new Set(rules.data.map((r) => pathOf(r)?.component.name).filter(Boolean))].sort() as string[];
 
-  const shown = rules.data.filter((r) => {
-    if (filter === 'all') return true;
-    if (filter === 'common' || filter === 'business_object' || filter === 'module' || filter === 'global') {
-      return r.scope === filter;
-    }
-    if (filter === 'draft' || filter === 'configured' || filter === 'approved') return r.status === filter;
-    return pathOf(r)?.component.name === filter;
-  });
+  const shown = filterRules(rules.data, entries, filters);
+  // What the panel shows: the chosen rule while it is still in front of us,
+  // and otherwise the first that is - so deleting one, or filtering it away,
+  // lands on something real rather than on nothing.
+  const selected = selectionFor(shown, chosen);
+  const rule = shown.find((r) => r.id === selected) ?? null;
   const waiting = rules.data.filter((r) => r.status === 'configured').length;
 
+  const pick = (id: number) => {
+    setChosen(id);
+    setOnDetails(true);
+  };
+
+  const list = (
+    <RuleList
+      rules={rules.data}
+      shown={shown}
+      entries={entries}
+      selected={selected}
+      onSelect={pick}
+      filters={filters}
+      onFilters={setFilters}
+      filtersOpen={filtersOpen}
+      onFiltersOpen={setFiltersOpen}
+      onNew={() => setDialog({ kind: 'new' })}
+    />
+  );
+  const details = rule ? (
+    <RuleDetails
+      rule={rule}
+      entries={entries}
+      me={me}
+      tab={tab}
+      onTab={setTab}
+      onBack={narrow ? () => setOnDetails(false) : undefined}
+      actions={{
+        onEdit: () => setDialog({ kind: 'edit', rule }),
+        onTest: () => setDialog({ kind: 'trial', rule, mode: 'test' }),
+        onApprove: () => setDialog({ kind: 'trial', rule, mode: 'approve' }),
+        onSendBack: () => setDialog({ kind: 'sendBack', rule }),
+        onDelete: () => setDialog({ kind: 'delete', rule }),
+      }}
+    />
+  ) : (
+    <section className="rule-panel rule-detail is-empty" aria-label="No rule selected">
+      <EmptyNote
+        action={
+          <Button variant="primary" onClick={() => setDialog({ kind: 'new' })}>
+            + New rule
+          </Button>
+        }
+      >
+        {rules.data.length ? 'Choose a rule to see what it checks.' : 'No rules yet.'}
+      </EmptyNote>
+    </section>
+  );
+
   return (
-    <div className="page">
+    <div className="page rule-page">
       <PageHeader
         title="Rule library"
         intro={
@@ -1457,131 +1440,17 @@ export function RulesPage() {
             {me.role === 'admin' && waiting > 0 && <b> {waiting} awaiting approval.</b>}
           </>
         }
-        actions={
-          <>
-            <select
-              className="tree-select page-select"
-              aria-label="Show"
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-            >
-              <option value="all">Everything</option>
-              <option value="common">Built-in rules</option>
-              <option value="business_object">For a business object</option>
-              <option value="module">For a module</option>
-              <option value="global">For any component</option>
-              <option value="draft">Draft</option>
-              <option value="configured">Awaiting approval</option>
-              <option value="approved">Approved</option>
-              {components.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-            <Button variant="primary" onClick={() => setDialog({ kind: 'new' })}>
-              + New rule
-            </Button>
-          </>
-        }
       />
-      <Panel>
-        <div className="row-list">
-          {shown.length ? (
-            shown.map((rule) => {
-              const editable = canEdit(me, rule);
-              return (
-                <div className="row-item" key={rule.id}>
-                  <div className="row-main">
-                    <div>
-                      <div className="row-title">
-                        {rule.name} {rule.scope === 'common' && <Tag>common</Tag>}
-                        {rule.severity === 'warning' && <Tag>warning</Tag>}
-                        {/* Only the pairing that is not what the severity
-                            means: an error leaves its records out and a
-                            warning keeps them, so neither is worth a tag. */}
-                        {rule.severity === 'warning' && !rule.includeInDat && <Tag>not in .dat</Tag>}
-                        {rule.severity === 'error' && rule.includeInDat && <Tag>loads anyway</Tag>}
-                        <StatePill label={STATE_LABEL[rule.status]} />
-                      </div>
-                      <div className="row-meta">{rule.description || 'No description'}</div>
-                      {rule.reason && <div className="row-meta mono">{rule.reason}</div>}
-                      <div className="row-meta">
-                        {rule.scope === 'common' ? (
-                          'any component, built in'
-                        ) : (
-                          <Written rule={rule} entries={entries} />
-                        )}{' '}
-                        ·{' '}
-                        {rule.usage ? `used ${plural(rule.usage, 'time')}` : <span className="dim">not used yet</span>}{' '}
-                        · <UserChip name={rule.authorName || 'system'} admin={rule.authorName === 'admin'} />
-                      </div>
-                      <div className="row-meta">
-                        <LastTested rule={rule} />
-                      </div>
-                      {rule.reviewNote && rule.status !== 'approved' && (
-                        <div className="row-meta review-note">
-                          Sent back by {rule.reviewedBy}: {rule.reviewNote}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  <div className="row-actions">
-                    {rule.status !== 'approved' && (
-                      <Button size="sm" onClick={() => setDialog({ kind: 'trial', rule, mode: 'test' })}>
-                        Test
-                      </Button>
-                    )}
-                    {me.role === 'admin' && rule.status === 'configured' && (
-                      <>
-                        {/* The same dialog as Test: the rows it flags are what
-                            an approval should be given on. */}
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          onClick={() => setDialog({ kind: 'trial', rule, mode: 'approve' })}
-                        >
-                          Approve
-                        </Button>
-                        <Button size="sm" onClick={() => setDialog({ kind: 'sendBack', rule })}>
-                          Send back
-                        </Button>
-                      </>
-                    )}
-                    {editable && rule.scope === 'component' && (
-                      <Button size="sm" onClick={() => setDialog({ kind: 'edit', rule })}>
-                        Edit
-                      </Button>
-                    )}
-                    <Button size="sm" onClick={() => setDialog({ kind: 'sql', rule })}>
-                      SQL
-                    </Button>
-                    {editable && rule.scope === 'component' && (
-                      <Button size="sm" variant="danger" onClick={() => setDialog({ kind: 'delete', rule })}>
-                        Delete
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              );
-            })
-          ) : (
-            <EmptyNote
-              action={
-                <Button variant="primary" onClick={() => setDialog({ kind: 'new' })}>
-                  + New rule
-                </Button>
-              }
-            >
-              {rules.data.length ? 'No rules match.' : 'No rules yet.'}
-            </EmptyNote>
-          )}
-        </div>
-      </Panel>
+      {/* The list and the rule side by side, each scrolling on its own, so
+          reading one does not move the other. On a narrow screen only one of
+          them is on at a time. */}
+      <div className={cx('rule-split', narrow && 'is-narrow')}>
+        {(!narrow || !onDetails) && list}
+        {(!narrow || onDetails) && details}
+      </div>
 
       {dialog?.kind === 'new' && <RuleEditor entries={entries} onClose={close} />}
       {dialog?.kind === 'edit' && <RuleEditor rule={dialog.rule} entries={entries} onClose={close} />}
-      {dialog?.kind === 'sql' && <SqlView rule={dialog.rule} path={pathOf(dialog.rule)} onClose={close} />}
       {dialog?.kind === 'trial' && (
         <RuleTrial rule={dialog.rule} mode={dialog.mode} entries={entries} onClose={close} />
       )}

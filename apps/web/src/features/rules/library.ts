@@ -1,0 +1,111 @@
+/* Finding a rule in a library of hundreds: what the search box looks at, and
+ * what the filters narrow.
+ *
+ * All of it is done here, over the rules the API already returned, because
+ * `GET /api/rules` returns the library whole - there is no server-side
+ * search or page to ask for. If one is ever added this is the one place that
+ * has to move.
+ *
+ * Pure, so what "matches" means can be checked without rendering anything.
+ */
+
+import type { Me } from '../../api/auth';
+import type { ComponentPath, Rule, RuleScope, RuleSeverity, RuleStatus } from '../../api/core';
+import { reachLabel, reachOf } from './reach';
+
+/** What a rule's status looks like at a glance: approved is settled,
+ *  awaiting approval is waiting on somebody, a draft is nobody else's
+ *  business yet. The words and the colour are said once, here, because the
+ *  list and the rule beside it have to agree about them. */
+export const STATE: Record<RuleStatus, { label: string; tone: string }> = {
+  draft: { label: 'Draft', tone: 'is-draft' },
+  configured: { label: 'Awaiting approval', tone: 'is-waiting' },
+  approved: { label: 'Approved', tone: 'is-approved' },
+};
+
+export interface RuleFilters {
+  /** Free text, matched against everything in `haystack`. */
+  search: string;
+  status: RuleStatus | '';
+  severity: RuleSeverity | '';
+  scope: RuleScope | '';
+  /** What it is written for, by the name the catalog gives it. */
+  reach: string;
+  /** Who wrote it. */
+  owner: string;
+}
+
+export const NO_FILTERS: RuleFilters = { search: '', status: '', severity: '', scope: '', reach: '', owner: '' };
+
+/** How many of the filters are narrowing anything, for the button's count. */
+export const narrowing = (f: RuleFilters): number =>
+  [f.status, f.severity, f.scope, f.reach, f.owner].filter(Boolean).length;
+
+/** What a rule is written for, as the lists and the search read it: the
+ *  component, business object or module the catalog names. */
+export function writtenFor(rule: Rule, entries: ComponentPath[]): string {
+  return reachLabel(reachOf(rule), entries)?.name ?? '';
+}
+
+/** Everything the search box looks through for one rule. The SQL is in here
+ *  on purpose: "which rule was it that read ref_lookup" is the question an
+ *  author actually has, and the name rarely answers it. */
+export function haystack(rule: Rule, where: string): string {
+  return [rule.name, rule.description, rule.sql, rule.reason, rule.authorName, where].join('\n').toLowerCase();
+}
+
+/** Whether a rule survives the filters, with `where` already worked out. */
+export function keeps(rule: Rule, where: string, f: RuleFilters): boolean {
+  if (f.status && rule.status !== f.status) return false;
+  if (f.severity && rule.severity !== f.severity) return false;
+  if (f.scope && rule.scope !== f.scope) return false;
+  if (f.reach && where !== f.reach) return false;
+  if (f.owner && (rule.authorName || 'system') !== f.owner) return false;
+  const wanted = f.search.trim().toLowerCase();
+  if (!wanted) return true;
+  // Every word, anywhere: "person draft" finds the draft about person
+  // numbers without anybody having to type them in the right order.
+  const hay = haystack(rule, where);
+  return wanted.split(/\s+/).every((word) => hay.includes(word));
+}
+
+/** The rules a search and a set of filters leave, in the library's own order. */
+export function filterRules(rules: Rule[], entries: ComponentPath[], f: RuleFilters): Rule[] {
+  return rules.filter((rule) => keeps(rule, writtenFor(rule, entries), f));
+}
+
+/** What the filter panel can offer, taken from the rules themselves so it
+ *  never offers something nothing is filed under. */
+export function choices(rules: Rule[], entries: ComponentPath[]): { reaches: string[]; owners: string[] } {
+  const reaches = new Set<string>();
+  const owners = new Set<string>();
+  for (const rule of rules) {
+    const where = writtenFor(rule, entries);
+    if (where) reaches.add(where);
+    owners.add(rule.authorName || 'system');
+  }
+  return { reaches: [...reaches].sort(), owners: [...owners].sort() };
+}
+
+/** Which rule the panel opens on, and which it falls back to when the one it
+ *  was showing is gone: the first of what is in front of the person now. */
+export function selectionFor(shown: Rule[], chosen: number | null): number | null {
+  if (chosen !== null && shown.some((r) => r.id === chosen)) return chosen;
+  return shown[0]?.id ?? null;
+}
+
+/** The one before or after the selected rule, for the arrow keys. */
+export function stepped(shown: Rule[], chosen: number | null, by: number): number | null {
+  if (!shown.length) return null;
+  const at = shown.findIndex((r) => r.id === chosen);
+  const next = at === -1 ? 0 : Math.min(shown.length - 1, Math.max(0, at + by));
+  return shown[next]?.id ?? null;
+}
+
+/** Whether this account may change this rule. Authors manage their own until
+ *  it is approved; administrators manage any. The API says the same thing
+ *  again, independently. */
+export function canEdit(me: Me, rule: Rule): boolean {
+  if (me.role === 'admin') return true;
+  return rule.authorId === me.id && rule.status !== 'approved';
+}

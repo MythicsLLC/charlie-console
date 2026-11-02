@@ -268,6 +268,42 @@ class RuleOut(ApiModel):
     updated_at: datetime
 
 
+class RuleEventOut(ApiModel):
+    """One thing that happened to a rule: tested, approved, sent back.
+
+    Read out of the audit trail rather than kept a second time on the rule.
+    The trail is where "who did what, when" already lives, and a copy of it
+    would be a second answer to the same question; the rule itself carries
+    only the last test, because that is what its standing depends on.
+    """
+
+    id: int
+    at: datetime
+    by: str
+    action: str
+    # What the trail recorded about it: the workspace a test read, the status
+    # it moved to, the note a reviewer sent it back with. Empty where that
+    # kind of event says nothing about them.
+    workspace: str = ""
+    status: str = ""
+    note: str = ""
+
+
+class RuleUsageOut(ApiModel):
+    """Where a rule is attached: a row per component of a workspace.
+
+    Scoped the way every other list is - an administrator sees every
+    workspace, an analyst the ones they are a member of - so this can be
+    shorter than the usage count beside it, which counts them all.
+    """
+
+    workspace_id: int
+    workspace_name: str
+    component_id: int
+    component_name: str
+    active: bool
+
+
 # Free text in which `{AttributeName}` stands for that attribute's value in
 # the flagged record (`charlie.services.reasons`).
 Reason = Annotated[str, StringConstraints(strip_whitespace=True, max_length=reasons.LIMIT)]

@@ -1,0 +1,435 @@
+/* ======================================================= the Rule Library
+   A list of rules on the left, the one selected on the right, each scrolling
+   on its own inside a page that does not.
+
+   Its own file because it is its own screen: four hundred lines of layout
+   for one page does not belong in the middle of the shared components.
+
+   The palette is the console's own tokens. The brief's blues, greens and
+   greys are what --accent, --success and the text ramp already say, so they
+   are named once here rather than written as hexadecimal into a stylesheet
+   that has a dark theme to answer to. */
+.rule-page {
+  --rule-gap: 16px;
+  /* Approved is settled, awaiting approval is waiting on somebody, and a
+     draft is nobody else's business yet. */
+  --rule-approved: var(--success);
+  --rule-approved-soft: var(--success-soft);
+  --rule-waiting: var(--accent-text);
+  --rule-waiting-soft: var(--accent-soft);
+  --rule-quiet: var(--text-tertiary);
+  --rule-quiet-soft: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.rule-split {
+  display: grid;
+  grid-template-columns: minmax(320px, 43%) minmax(0, 1fr);
+  gap: var(--rule-gap);
+  align-items: start;
+  min-height: 0;
+}
+
+.rule-split.is-narrow {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.rule-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+  /* Each half is as tall as the room under the page header and scrolls
+     inside itself, so the shell stays still while a library of four hundred
+     rules is read. */
+  max-height: calc(100vh - 210px);
+}
+
+.rule-split.is-narrow .rule-panel {
+  max-height: none;
+}
+
+/* ---------------------------------------------------------- the list */
+.rule-toolbar {
+  display: flex;
+  gap: 8px;
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.rule-search {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.rule-search input {
+  width: 100%;
+  padding: 8px 11px 8px 30px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.rule-search input:focus-visible {
+  outline: 2px solid var(--accent);
+  border-color: var(--accent);
+}
+
+.rule-search-icon {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  translate: 0 -50%;
+  color: var(--text-tertiary);
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.rule-filters {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  padding: 12px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.rule-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.rule-filter label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.rule-filter select {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.rule-filter-clear {
+  grid-column: 1/-1;
+  align-items: flex-start;
+}
+
+.rule-count {
+  padding: 9px 14px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+  border-bottom: 1px solid var(--border);
+}
+
+.rule-list {
+  overflow-y: auto;
+  min-height: 0;
+}
+
+.rule-list:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.rule-item {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  /* The selected row carries a bar on its leading edge and an unselected one
+     carries the same width in nothing, so selecting never moves the text. */
+  box-shadow: inset 3px 0 0 transparent;
+  transition:
+    background 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+.rule-item:last-child {
+  border-bottom: none;
+}
+
+.rule-item:hover {
+  background: var(--surface-2);
+}
+
+.rule-item.is-selected {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.rule-item-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.rule-item-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.rule-item-desc {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  /* Two lines of description and no more: a paragraph in a list is a
+     paragraph nobody reads. */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.rule-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 7px;
+}
+
+.rule-item-where {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  overflow-wrap: anywhere;
+}
+
+/* What a rule's state looks like: a dot in the list, a badge beside a name. */
+.rule-dot {
+  width: 8px;
+  height: 8px;
+  margin-top: 5px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--rule-quiet);
+}
+
+.rule-dot.is-approved {
+  background: var(--rule-approved);
+}
+
+.rule-dot.is-waiting {
+  background: var(--rule-waiting);
+}
+
+.rule-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--rule-quiet-soft);
+  color: var(--text-secondary);
+}
+
+.rule-badge.is-approved {
+  background: var(--rule-approved-soft);
+  color: var(--rule-approved);
+}
+
+.rule-badge.is-waiting,
+.rule-badge.is-warning {
+  background: var(--rule-waiting-soft);
+  color: var(--rule-waiting);
+}
+
+.rule-empty {
+  padding: 18px 14px;
+}
+
+/* ---------------------------------------------------------- the rule */
+.rule-detail-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.rule-detail-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.rule-detail-title h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.rule-detail-where {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.rule-detail.is-empty {
+  padding: 18px;
+}
+
+.rule-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 0 10px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+}
+
+.rule-tab {
+  padding: 10px 12px;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+
+.rule-tab:hover {
+  color: var(--text);
+}
+
+.rule-tab.is-active {
+  color: var(--accent-text);
+  border-bottom-color: var(--accent);
+}
+
+.rule-tabpanel {
+  padding: 16px;
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1;
+}
+
+.rule-tabpanel:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Label and value down the panel: a rule has a dozen facts, and they read as
+   a list of facts rather than as a paragraph. */
+.rule-facts {
+  display: grid;
+  grid-template-columns: minmax(130px, 32%) minmax(0, 1fr);
+  gap: 9px 14px;
+  margin: 0;
+}
+
+.rule-facts dt {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.rule-facts dd {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.rule-expression {
+  margin-top: 18px;
+}
+
+.rule-expression-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 7px;
+}
+
+.rule-expression-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.rule-code {
+  margin: 0;
+  overflow: auto;
+  /* The query as it was written: scrolled sideways rather than wrapped,
+     because a wrapped query says something the query does not. */
+  white-space: pre;
+  max-height: 420px;
+}
+
+.rule-code.is-compact {
+  max-height: 220px;
+}
+
+.rule-table {
+  font-size: 12.5px;
+}
+
+.rule-table td,
+.rule-table th {
+  vertical-align: top;
+}
+
+.rule-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.rule-actions-gap {
+  margin-left: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rule-item {
+    transition: none;
+  }
+}
+
+@media (max-width: 1000px) {
+  .rule-filters {
+    grid-template-columns: 1fr;
+  }
+
+  .rule-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px 0;
+  }
+
+  .rule-facts dd {
+    margin-bottom: 8px;
+  }
+}

@@ -1,0 +1,161 @@
+/* Finding a rule, and keeping something sensible selected while looking.
+ *
+ * The library is searched and filtered in the browser because the API hands
+ * it over whole, so these are the rules about what "matches" means - and
+ * about what the panel shows when the rule it was showing is filtered away,
+ * deleted, or was never there. */
+
+import { describe, expect, it } from 'vitest';
+
+import type { Me } from '../../api/auth';
+import type { ComponentPath, Module, Rule } from '../../api/core';
+import { canEdit, choices, filterRules, keeps, narrowing, NO_FILTERS, selectionFor, stepped } from './library';
+
+const RULE: Rule = {
+  id: 1,
+  name: 'Person number required',
+  description: 'Person number must always be present',
+  scope: 'component',
+  kind: '',
+  componentId: 10,
+  businessObjectId: null,
+  moduleId: null,
+  sql: 'SELECT line_number FROM stg_person_name WHERE person_number IS NULL',
+  severity: 'error',
+  includeInDat: false,
+  reason: '{person_number} is missing',
+  generatedBy: 'manual',
+  status: 'approved',
+  authorId: 7,
+  authorName: 'priya',
+  reviewedBy: 'admin',
+  reviewNote: '',
+  testedAt: null,
+  testedBy: '',
+  testedWorkspaceId: null,
+  testedWorkspaceName: '',
+  usage: 2,
+  updatedAt: '2026-10-01T09:00:00Z',
+};
+
+const rule = (over: Partial<Rule>): Rule => ({ ...RULE, ...over });
+
+const module_: Module = {
+  id: 1,
+  name: 'Core HR',
+  businessObjects: [
+    {
+      id: 5,
+      name: 'Worker',
+      components: [
+        {
+          id: 10,
+          name: 'PersonName',
+          mandatory: true,
+          parentId: null,
+          workspaceCount: 1,
+          ruleCount: 1,
+          attributeCount: 4,
+          template: null,
+        },
+      ],
+    },
+  ],
+};
+const ENTRIES: ComponentPath[] = [
+  {
+    module: module_,
+    businessObject: module_.businessObjects[0]!,
+    component: module_.businessObjects[0]!.components[0]!,
+  },
+];
+
+describe('searching the library', () => {
+  const where = 'PersonName';
+
+  it('looks through the name, the description and the SQL', () => {
+    const search = (text: string) => keeps(RULE, where, { ...NO_FILTERS, search: text });
+    expect(search('person number')).toBe(true);
+    expect(search('always be present')).toBe(true);
+    // The question an author actually has: which rule was it that read this.
+    expect(search('stg_person_name')).toBe(true);
+    expect(search('priya')).toBe(true);
+    expect(search('PersonName')).toBe(true);
+    expect(search('legislation')).toBe(false);
+  });
+
+  it('takes the words in any order', () => {
+    expect(keeps(RULE, where, { ...NO_FILTERS, search: 'number person' })).toBe(true);
+    expect(keeps(RULE, where, { ...NO_FILTERS, search: 'number absent' })).toBe(false);
+  });
+
+  it('narrows by status, severity, level, place and author', () => {
+    expect(keeps(RULE, where, { ...NO_FILTERS, status: 'draft' })).toBe(false);
+    expect(keeps(RULE, where, { ...NO_FILTERS, status: 'approved' })).toBe(true);
+    expect(keeps(RULE, where, { ...NO_FILTERS, severity: 'warning' })).toBe(false);
+    expect(keeps(RULE, where, { ...NO_FILTERS, scope: 'module' })).toBe(false);
+    expect(keeps(RULE, where, { ...NO_FILTERS, reach: 'Assignment' })).toBe(false);
+    expect(keeps(RULE, where, { ...NO_FILTERS, reach: 'PersonName' })).toBe(true);
+    expect(keeps(RULE, where, { ...NO_FILTERS, owner: 'priya' })).toBe(true);
+    expect(keeps(RULE, where, { ...NO_FILTERS, owner: 'admin' })).toBe(false);
+    expect(narrowing({ ...NO_FILTERS, status: 'approved', owner: 'priya' })).toBe(2);
+    expect(narrowing({ ...NO_FILTERS, search: 'anything' })).toBe(0);
+  });
+
+  it('offers only what something is actually filed under', () => {
+    const rules = [RULE, rule({ id: 2, authorName: '', componentId: 999 })];
+    expect(choices(rules, ENTRIES)).toEqual({ reaches: ['PersonName'], owners: ['priya', 'system'] });
+  });
+
+  it('keeps the library in its own order', () => {
+    // Nothing of rule 2 says "person", its component included: a rule filed
+    // under PersonName matches a search for it, which is the point.
+    const rules = [
+      RULE,
+      rule({ id: 2, name: 'Something else', description: '', sql: '', reason: '', componentId: 999 }),
+    ];
+    expect(filterRules(rules, ENTRIES, { ...NO_FILTERS, search: 'person' }).map((r) => r.id)).toEqual([1]);
+    expect(filterRules(rules, ENTRIES, NO_FILTERS).map((r) => r.id)).toEqual([1, 2]);
+  });
+});
+
+describe('what the panel shows', () => {
+  const shown = [RULE, rule({ id: 2 }), rule({ id: 3 })];
+
+  it('opens on the first rule, and keeps the chosen one while it is there', () => {
+    expect(selectionFor(shown, null)).toBe(1);
+    expect(selectionFor(shown, 3)).toBe(3);
+  });
+
+  it('falls back when the chosen rule is deleted or filtered away', () => {
+    expect(selectionFor(shown, 99)).toBe(1);
+    expect(selectionFor([], 3)).toBe(null);
+  });
+
+  it('walks the list with the arrows, and stops at both ends', () => {
+    expect(stepped(shown, 1, 1)).toBe(2);
+    expect(stepped(shown, 3, 1)).toBe(3);
+    expect(stepped(shown, 1, -1)).toBe(1);
+    expect(stepped(shown, null, 1)).toBe(1);
+    expect(stepped([], 1, 1)).toBe(null);
+  });
+});
+
+describe('who may change a rule', () => {
+  const me = (over: Partial<Me>): Me => ({
+    id: 7,
+    username: 'priya',
+    displayName: 'Priya',
+    role: 'analyst',
+    theme: null,
+    csrfToken: '',
+    ...over,
+  });
+
+  it('is its author until it is approved, and an administrator always', () => {
+    expect(canEdit(me({}), rule({ status: 'draft' }))).toBe(true);
+    expect(canEdit(me({}), rule({ status: 'approved' }))).toBe(false);
+    expect(canEdit(me({ id: 8 }), rule({ status: 'draft' }))).toBe(false);
+    expect(canEdit(me({ role: 'admin' }), rule({ status: 'approved' }))).toBe(true);
+  });
+});
