@@ -192,6 +192,36 @@ def test_a_reason_the_sql_does_not_return_is_refused(login: Callable[[str], Api]
     assert "does not return" in refused.json()["detail"]
 
 
+def test_an_approved_rule_can_still_be_tested(login: Callable[[str], Api], ctx: Ctx) -> None:
+    """The library offers Test on every rule, approved ones included.
+
+    An approved rule is the one most worth trying: it is the one running
+    against people's loads, and the rows it was proved against may have been
+    loaded and wiped a dozen times since. A test reads rows in a sandbox, so
+    it costs nothing and takes nothing away - least of all the approval.
+    """
+    admin, analyst = login("admin"), login("user")
+    rule_id = library_rule(admin, ctx)  # tested, approved and attached
+    transformed(analyst, ctx, ROWS)
+
+    again = admin.send(
+        "POST",
+        f"/api/rules/{rule_id}/test",
+        {"workspaceId": ctx.workspace["id"], "componentId": ctx.person},
+    )
+    assert again.status_code == 200, again.text
+    assert again.json()["ok"] is True
+    # Still approved, and still the rule the workspaces are running.
+    assert again.json()["status"] == "approved"
+
+    out = next(r for r in admin.get("/api/rules").json() if r["id"] == rule_id)
+    assert out["status"] == "approved"
+    # And the stamp moved: this is what testing an approved rule is for.
+    assert out["testedWorkspaceName"] == ctx.workspace["name"]
+    actions = [e["action"] for e in admin.get(f"/api/rules/{rule_id}/history").json()]
+    assert actions == ["test", "approve", "test"]
+
+
 # ------------------------------------------------- what the library shows
 def test_a_rule_carries_its_own_history_and_where_it_is_used(
     login: Callable[[str], Api], ctx: Ctx

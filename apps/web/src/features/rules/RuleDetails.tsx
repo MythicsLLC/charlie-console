@@ -132,11 +132,14 @@ export function RuleDetails({
             View SQL
           </Button>
         )}
-        {rule.status !== 'approved' && (
-          <Button size="sm" onClick={actions.onTest}>
-            Run test
-          </Button>
-        )}
+        {/* Always, whatever the rule's standing. An approved rule is the one
+            most worth trying: it is the one running against people's loads,
+            the workspace it was proved against may have been reloaded a dozen
+            times since, and a test costs nothing and changes nothing - it
+            reads rows in a sandbox and writes down when it last passed. */}
+        <Button size="sm" onClick={actions.onTest}>
+          Run test
+        </Button>
         {me.role === 'admin' && rule.status === 'configured' && (
           <>
             <Button size="sm" onClick={actions.onSendBack}>

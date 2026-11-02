@@ -225,6 +225,7 @@ function AttributesTable({
              reads to everybody else as a component that cannot be synced. */
           <Button
             size="sm"
+            variant="primary"
             onClick={askToSync}
             disabled={busy || !admin}
             title={
