@@ -2,19 +2,28 @@
  * components, or take components across from another workspace. Copying
  * only ever adds.
  *
+ * It saves as it is clicked, like the rest of the console's editors. Adding
+ * is free to do and free to undo - a component that has just joined holds
+ * nothing, so it takes nothing with it if it leaves again - and a tick goes
+ * straight in.
+ *
  * Removing is the one that destroys something. A component that leaves takes
  * everything this workspace held for it: the rules attached to it, the rows
  * transformed into its staging table, and the copy of the attributes that
  * named that table's columns. That is also what makes adding it again a
  * fresh copy of the library's template rather than the shape it had the last
- * time it was here, so the dialog says so before anybody saves. */
+ * time it was here. There is no Save button to think twice at any more, so
+ * the thinking happens where the destruction does: an untick asks, once, and
+ * then it is done. Nothing else in the console takes a customer's rows out
+ * without asking either. */
 
-import { Button, Modal, useToast } from '@charlie/ui';
+import { Button, ConfirmModal, Modal, useToast } from '@charlie/ui';
 import { useMemo, useState } from 'react';
 
 import { flattenCatalog, useCatalog, useUpdateWorkspace, useWorkspaces, type Workspace } from '../../api/core';
 import { plural } from '../../lib/format';
-import { quietly, useRun } from '../../lib/useRun';
+import { SaveLine } from '../../lib/SaveLine';
+import { useAutosave } from '../../lib/useAutosave';
 import { countSelection, hasTemplate, toggleOne } from './structure';
 import { StructurePicker } from './StructurePicker';
 
@@ -22,20 +31,19 @@ export function StructureEditor({ workspace, onClose }: { workspace: Workspace; 
   const catalog = useCatalog();
   const workspaces = useWorkspaces();
   const update = useUpdateWorkspace();
-  const run = useRun();
   const toast = useToast();
 
   const original = useMemo(() => new Set(workspace.componentIds), [workspace.componentIds]);
   const [selected, setSelected] = useState<Set<number>>(new Set(workspace.componentIds));
   const [copyFrom, setCopyFrom] = useState<number | null>(null);
+  // An untick waiting to be answered for: which components would leave, and
+  // the selection that would be saved once it is.
+  const [leaving, setLeaving] = useState<{ ids: number[]; next: Set<number> } | null>(null);
 
   const entries = flattenCatalog(catalog.data ?? []);
   const nameOf = (id: number) => entries.find((e) => e.component.id === id)?.component.name ?? `#${id}`;
   const added = [...selected].filter((id) => !original.has(id));
   const removed = [...original].filter((id) => !selected.has(id));
-  const losing = removed
-    .map((id) => ({ id, rules: workspace.rulesByComponent[String(id)] ?? 0 }))
-    .filter((x) => x.rules > 0);
   const counts = countSelection(catalog.data ?? [], selected);
 
   const others = (workspaces.data ?? []).filter((w) => w.id !== workspace.id);
@@ -56,27 +64,56 @@ export function StructureEditor({ workspace, onClose }: { workspace: Workspace; 
     ? source.componentIds.filter((id) => !original.has(id) && !copyRows.some((e) => e.component.id === id)).length
     : 0;
 
-  function save() {
-    quietly(
-      run(
-        () => update.mutateAsync({ id: workspace.id, componentIds: [...selected] }),
-        (saved) => {
-          // Nothing in the picker can ask for a component with no template,
-          // so this is one whose template went while the dialog was open.
-          if (saved.skippedComponents.length) {
-            toast(`Skipped ${saved.skippedComponents.join(', ')} — no template in the HDL Library`, 'error');
-          }
-          // What the save destroyed, where it destroyed anything: a rule
-          // detached is a decision undone, and a staged row is the customer's
-          // data, so neither passes without being said.
-          const said = [
-            saved.droppedRules ? `${plural(saved.droppedRules, 'rule')} detached` : '',
-            saved.droppedRows ? `${plural(saved.droppedRows, 'staged row')} dropped` : '',
-          ].filter(Boolean);
-          return said.length ? `Structure saved — ${said.join(', ')}` : 'Structure saved';
-        },
-      ).then(onClose),
-    );
+  const ids = (set: Set<number>): number[] => [...set].sort((a, b) => a - b);
+
+  const auto = useAutosave({
+    initial: ids(original),
+    // The server refuses a workspace that carries nothing, and saying so
+    // here is better than sending it to be told.
+    can: (chosen: number[]) => (chosen.length ? '' : 'a workspace carries at least one component'),
+    save: async (chosen: number[]) => {
+      const saved = await update.mutateAsync({ id: workspace.id, componentIds: chosen });
+      // Nothing in the picker can ask for a component with no template, so
+      // this is one whose template went while the dialog was open.
+      if (saved.skippedComponents.length) {
+        toast(`Skipped ${saved.skippedComponents.join(', ')} — no template in the HDL Library`, 'error');
+      }
+      // What the save destroyed, where it destroyed anything: a rule
+      // detached is a decision undone and a staged row is the customer's
+      // data, so neither goes by with only a line in the footer. The rest of
+      // the time that line is the whole of what needs saying.
+      const said = [
+        saved.droppedRules ? `${plural(saved.droppedRules, 'rule')} detached` : '',
+        saved.droppedRows ? `${plural(saved.droppedRows, 'staged row')} dropped` : '',
+      ].filter(Boolean);
+      if (said.length) toast(`${plural(saved.removedComponents, 'component')} removed — ${said.join(', ')}`);
+      return saved;
+    },
+  });
+
+  // The rules an untick would detach, for the question it has to answer.
+  const leavingRules = (leaving?.ids ?? []).reduce(
+    (total, id) => total + (workspace.rulesByComponent[String(id)] ?? 0),
+    0,
+  );
+
+  const write = (next: Set<number>) => {
+    setSelected(next);
+    auto.flush(ids(next));
+  };
+
+  /** A tick saves itself. An untick asks first: what it takes with it cannot
+   *  be put back by ticking the box again. */
+  function choose(next: Set<number>) {
+    // Nothing left to carry is not a structure, so it is refused before it
+    // is asked about: the boxes stay as they are and the footer says why.
+    if (!next.size) return auto.flush([]);
+    const going = [...original].filter((id) => selected.has(id) && !next.has(id));
+    if (!going.length) return write(next);
+    // The box answers at once, so the picker does not fight the pointer; the
+    // save waits for the question below to be answered.
+    setSelected(next);
+    setLeaving({ ids: going, next });
   }
 
   return (
@@ -84,18 +121,16 @@ export function StructureEditor({ workspace, onClose }: { workspace: Workspace; 
       open
       onOpenChange={(open) => !open && onClose()}
       title={`${workspace.name} — structure`}
+      footLeft={<SaveLine state={auto.state} idle="Saves as you tick and untick" />}
       foot={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={save} disabled={!counts.components || update.isPending}>
-            Save structure
-          </Button>
-        </>
+        <Button variant="primary" onClick={onClose}>
+          Close
+        </Button>
       }
     >
       <p className="pick-intro">
-        What <b>{workspace.name}</b> carries. Tick to add, untick to remove.{' '}
-        <b>{plural(counts.components, 'component')} selected.</b>
+        What <b>{workspace.name}</b> carries. A tick goes in as you make it; an untick asks first, because a component
+        that leaves takes its transformed rows with it. <b>{plural(counts.components, 'component')} selected.</b>
       </p>
 
       {others.length > 0 && (
@@ -133,7 +168,7 @@ export function StructureEditor({ workspace, onClose }: { workspace: Workspace; 
                     type="checkbox"
                     className="checkbox"
                     checked={selected.has(e.component.id)}
-                    onChange={() => setSelected(toggleOne(e.component.id, selected))}
+                    onChange={() => choose(toggleOne(e.component.id, selected))}
                   />
                   <span className="copy-name">{e.component.name}</span>
                   <span className="copy-path">
@@ -162,21 +197,7 @@ export function StructureEditor({ workspace, onClose }: { workspace: Workspace; 
       )}
       {removed.length > 0 && (
         <div className="verdict warn">
-          <b>Removing {plural(removed.length, 'component')}</b> {removed.map(nameOf).join(', ')}
-          {losing.length > 0 && (
-            <ul>
-              {losing.map((x) => (
-                <li key={x.id}>
-                  {nameOf(x.id)} — {plural(x.rules, 'rule')} detached
-                </li>
-              ))}
-            </ul>
-          )}
-          <p>
-            Each takes everything {workspace.name} held for it: its transformed rows and the table holding them, and how
-            this workspace loaded its attributes. The customer&apos;s uploaded workbook stays. Adding one back later
-            starts it again from the library&apos;s template as it stands then.
-          </p>
+          <b>Waiting on an answer</b> {removed.map(nameOf).join(', ')}
         </div>
       )}
 
@@ -184,13 +205,41 @@ export function StructureEditor({ workspace, onClose }: { workspace: Workspace; 
         <StructurePicker
           catalog={catalog.data ?? []}
           selected={selected}
-          onChange={setSelected}
+          onChange={choose}
           highlight={new Set(added)}
           // What it carries today stays tickable - and untickable - however
           // the library has moved since.
           already={original}
         />
       </div>
+      {leaving && (
+        <ConfirmModal
+          open
+          onOpenChange={(open) => {
+            if (open) return;
+            // Answered with no, or dismissed: the boxes go back to what is
+            // saved, because what is on screen is what this workspace has.
+            setSelected(new Set(original));
+            setLeaving(null);
+          }}
+          title={leaving.ids.length === 1 ? `Remove ${nameOf(leaving.ids[0]!)}?` : 'Remove these components?'}
+          confirmLabel={leaving.ids.length === 1 ? 'Remove it' : `Remove ${plural(leaving.ids.length, 'component')}`}
+          danger
+          onConfirm={() => {
+            const next = leaving.next;
+            setLeaving(null);
+            write(next);
+          }}
+        >
+          <b>{leaving.ids.map(nameOf).join(', ')}</b> leaves {workspace.name} and takes everything this workspace held
+          for it: the rows transformed into its staging table, how this workspace loaded its attributes, and where it
+          stood in the journey.
+          {leavingRules > 0 &&
+            ` ${plural(leavingRules, 'rule')} attached to it ${leavingRules === 1 ? 'is' : 'are'} detached.`}{' '}
+          The customer&apos;s uploaded workbook stays. Adding it back later starts it again from the library&apos;s
+          template as it stands then.
+        </ConfirmModal>
+      )}
     </Modal>
   );
 }
