@@ -510,40 +510,17 @@ function SyncedNote({ component, result, onClose }: { component: string; result:
   );
 }
 
-export function AttributesStep({ workspaceId, component, state, me }: StepProps) {
-  const actions = useJourneyActions(workspaceId);
-  const run = useRun();
-  const reviewed = !!state?.attributesReviewedAt;
-  const confirm = (value: boolean) =>
-    quietly(
-      run(
-        () => actions.progress.mutateAsync({ componentId: component.id, attributesReviewed: value }),
-        value ? 'Attributes confirmed.' : undefined,
-      ),
-    );
-  return (
-    <>
-      <AttributesTable workspaceId={workspaceId} component={component} admin={me.role === 'admin'} />
-      <div className="panel-pad">
-        <div className="hdl-action-row">
-          {reviewed ? (
-            <>
-              <span className="step-done-tag">
-                ✓ Reviewed by {state?.attributesReviewedBy} {relTime(state?.attributesReviewedAt)}
-              </span>
-              <Button size="sm" onClick={() => confirm(false)}>
-                Review again
-              </Button>
-            </>
-          ) : (
-            <Button variant="primary" onClick={() => confirm(true)}>
-              Looks right
-            </Button>
-          )}
-        </div>
-      </div>
-    </>
-  );
+/* How this workspace loads the component, and nothing to press.
+ *
+ * The step used to end in "Looks right", which stamped who had read the
+ * grid and when. It gated nothing - not the transform, not the validation,
+ * not the .dat - so what it actually did was hold the step on "to do" until
+ * somebody clicked past it, and then claim a sign-off that went on standing
+ * while the library moved the attributes underneath it. The grid says what
+ * the component loads; the switches in it are the decisions, and each one is
+ * written down as it is made. */
+export function AttributesStep({ workspaceId, component, me }: StepProps) {
+  return <AttributesTable workspaceId={workspaceId} component={component} admin={me.role === 'admin'} />;
 }
 
 // ---------------------------------------------------------------- Keys

@@ -96,7 +96,6 @@ export interface Facts {
   component: string;
   workbookFile: string | null;
   sheetRows: number | null;
-  attributesReviewed: boolean;
   sourceKeys: number;
   transformedRows: number | null;
   oracleFetched: boolean;
@@ -126,9 +125,10 @@ export function stepStatus(id: StepId, f: Facts): Status {
         ? { state: 'todo', note: `${f.workbookFile} has no sheet named ${f.component}.` }
         : { state: 'done', note: `${f.workbookFile} · ${count(f.sheetRows, 'row')}` };
     case 'attributes':
-      return f.attributesReviewed
-        ? { state: 'done', note: 'Reviewed' }
-        : { state: 'todo', note: 'Check the attributes, then confirm.' };
+      // Nothing to do and nothing to confirm: the grid says how this
+      // workspace loads the component, and every switch in it is written
+      // down as it is thrown (`features/journey/Steps`).
+      return { state: 'done', note: 'How this workspace loads it' };
     case 'keys':
       return f.sourceKeys
         ? { state: 'done', note: `${count(f.sourceKeys, 'attribute')} mapped` }

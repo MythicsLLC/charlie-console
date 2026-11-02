@@ -6,7 +6,6 @@ const fresh = (over: Partial<Facts> = {}): Facts => ({
   component: 'PersonName',
   workbookFile: null,
   sheetRows: null,
-  attributesReviewed: false,
   sourceKeys: 0,
   transformedRows: null,
   oracleFetched: false,
@@ -37,7 +36,9 @@ describe('journey status', () => {
     const f = fresh();
     expect(STEPS.map((s) => stepStatus(s.id, f).state)).toEqual([
       'todo',
-      'todo',
+      // Attributes asks nothing: the grid is what this workspace loads, and
+      // every switch in it is written down as it is thrown.
+      'done',
       'todo',
       'todo',
       'skipped',
@@ -46,7 +47,7 @@ describe('journey status', () => {
       'todo',
       'todo',
     ]);
-    expect(progress(f)).toEqual({ done: 1, total: 9 });
+    expect(progress(f)).toEqual({ done: 2, total: 9 });
     expect(openingStep(f)).toBe(1);
   });
 
@@ -70,14 +71,13 @@ describe('journey status', () => {
     ]);
     const ready = fresh({ workbookFile: 'w.xlsx', sheetRows: 2, sourceKeys: 1, transformedRows: 2 });
     expect(validateBlockers(ready)).toEqual([]);
-    expect(openingStep(ready)).toBe(2); // attributes still to review
+    expect(openingStep(ready)).toBe(8); // nothing left before Validate
   });
 
   it('counts progress and finds the next to-do', () => {
     const almost = fresh({
       workbookFile: 'w.xlsx',
       sheetRows: 2,
-      attributesReviewed: true,
       sourceKeys: 2,
       transformedRows: 2,
       activeRules: 1,

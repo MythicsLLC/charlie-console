@@ -65,7 +65,6 @@ export function factsFor(component: Component, boId: number, journey: Journey | 
     component: component.name,
     workbookFile: book?.fileName ?? null,
     sheetRows: state?.sheet ? state.sheet.rows : null,
-    attributesReviewed: !!state?.attributesReviewedAt,
     sourceKeys: state?.sourceKeys.length ?? 0,
     transformedRows: state?.transformedAt ? state.transformedRows : null,
     oracleFetched: !!state?.oracleFetchedAt,
