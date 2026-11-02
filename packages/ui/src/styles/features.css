@@ -4826,3 +4826,28 @@ button.dash-pod:hover {
   font-family: var(--font-mono);
   font-size: 10.5px;
 }
+
+/* Where a form that saves itself says it has. In a dialog's footer, left of
+   the buttons: quiet when there is nothing to say, and plain when there is. */
+.save-line {
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  align-self: center;
+}
+
+.save-line.is-busy {
+  color: var(--text-secondary);
+}
+
+.save-line.is-saved {
+  color: var(--success);
+}
+
+.save-line.is-blocked {
+  color: var(--warning);
+}
+
+.save-line.is-failed {
+  color: var(--danger);
+  font-weight: 600;
+}

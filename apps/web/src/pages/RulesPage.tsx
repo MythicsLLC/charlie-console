@@ -61,6 +61,8 @@ import { reachLabel, reachOf, same, type Reach } from '../features/rules/reach';
 import { duration, errorText, formatStamp, plural, relTime } from '../lib/format';
 import { useElapsed } from '../lib/useElapsed';
 import { PageState } from '../lib/Loading';
+import { SaveLine } from '../lib/SaveLine';
+import { useAutosave } from '../lib/useAutosave';
 import { quietly, useRun } from '../lib/useRun';
 
 /** A heading inside a long form, so a dialog of eight fields reads as the
@@ -234,6 +236,37 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
     );
   }
 
+  /* The part of a rule that saves itself.
+   *
+   * What it is called, what it checks, what a finding means and what to say
+   * about one: all of them edits to a rule that already exists, none of them
+   * changing what the rule reads. They save as each field is left, and as the
+   * dialog closes.
+   *
+   * The SQL and the reach are not here. Saving either sends an approved rule
+   * back to draft and clears the stamp saying when it last passed, which is
+   * not something to do to somebody halfway through a thought - so those keep
+   * the button, and the button says what it will cost. */
+  const settings = { name: name.trim(), description, severity, includeInDat, reason };
+  const auto = useAutosave({
+    initial: rule
+      ? {
+          name: rule.name,
+          description: rule.description,
+          severity: rule.severity,
+          includeInDat: rule.includeInDat,
+          reason: rule.reason,
+        }
+      : settings,
+    can: (values) => (values.name ? '' : 'a rule needs a name'),
+    save: (values) => update.mutateAsync({ id: rule?.id ?? 0, ...values }),
+  });
+  // A new rule has nothing to save into yet; it is created by the button.
+  const autosaves = !!rule && rule.scope !== 'common';
+  const keep = (next: Partial<typeof settings> = {}) => {
+    if (autosaves) auto.flush({ ...settings, ...next });
+  };
+
   function check() {
     verifySql(reach, sql)
       .then(setVerdict)
@@ -264,6 +297,13 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
         }),
       )
       .finally(() => setTrying(false));
+  }
+
+  /** Closing is not cancelling for a rule that already exists: what was
+   *  typed and not yet left is written on the way out. */
+  function close() {
+    keep();
+    onClose();
   }
 
   function submit(event?: FormEvent) {
@@ -305,14 +345,21 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
       <Modal
         open
         size="large"
-        onOpenChange={(open) => !open && onClose()}
+        onOpenChange={(open) => !open && close()}
         title={rule ? `Edit ${rule.name}` : 'New rule'}
+        // Where an edited rule says it is saved. A new one has nowhere to
+        // save to yet, so it says nothing and keeps its button.
+        footLeft={autosaves ? <SaveLine state={auto.state} idle="Saves as you leave each field" /> : undefined}
         foot={
           <>
-            <Button onClick={onClose}>Cancel</Button>
-            <Button variant="primary" onClick={() => submit()} disabled={busy || !name.trim() || !sql.trim()}>
-              {rule ? 'Save rule' : 'Add rule'}
-            </Button>
+            <Button onClick={close}>{rule ? 'Close' : 'Cancel'}</Button>
+            {/* The one thing left for a button: SQL and reach are what send a
+                rule back to draft, so they are committed on purpose. */}
+            {(!rule || sqlChanged || moved) && (
+              <Button variant="primary" onClick={() => submit()} disabled={busy || !name.trim() || !sql.trim()}>
+                {rule ? 'Save the SQL' : 'Add rule'}
+              </Button>
+            )}
           </>
         }
       >
@@ -328,6 +375,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
               id="r_name"
               value={name}
               onChange={(e) => setName(e.target.value)}
+              onBlur={() => keep()}
               placeholder="Person number required"
               autoFocus
             />
@@ -339,6 +387,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                 id="r_desc"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
+                onBlur={() => keep()}
                 placeholder="Person number must always be present"
               />
             </div>
@@ -580,7 +629,11 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                     name="r_severity"
                     value={choice.id}
                     checked={severity === choice.id}
-                    onChange={() => setSeverity(choice.id)}
+                    onChange={() => {
+                      setSeverity(choice.id);
+                      // A radio is chosen, not typed: there is no leaving it.
+                      keep({ severity: choice.id, includeInDat: choice.id !== 'error' });
+                    }}
                   />
                   <span className="choice-card-text">
                     <b>{choice.title}</b>
@@ -609,6 +662,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
               rows={3}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
+              onBlur={() => keep()}
               placeholder="{stg_person_name.person_number} has no last name, so the record cannot be loaded."
             />
             <span className="field-hint">
@@ -625,7 +679,11 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                     key={column}
                     type="button"
                     className="tag tag-btn mono"
-                    onClick={() => setReason(`${reason}{${column}}`)}
+                    onClick={() => {
+                      const next = `${reason}{${column}}`;
+                      setReason(next);
+                      keep({ reason: next });
+                    }}
                   >
                     {`{${column}}`}
                   </button>
