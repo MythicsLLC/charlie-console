@@ -473,6 +473,68 @@ def test_a_sync_sends_the_component_back_through_transform(
     assert analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate").status_code == 409
 
 
+def test_a_rule_records_when_it_was_last_tested_and_against_what(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """The library said a rule was configured and not when anybody last ran
+    it, or what it ran against - and those decide whether an approval means
+    anything. A test against empty tables proves it compiles; a test against
+    a workspace proves it on rows."""
+    admin, analyst = login("admin"), login("user")
+    created = admin.send(
+        "POST",
+        "/api/rules",
+        {
+            "name": "Legislation is US",
+            "description": "",
+            "componentId": ctx.person,
+            "sql": "SELECT line_number FROM stg_person_name WHERE legislation_code = 'US'",
+        },
+    )
+    assert created.status_code == 201, created.text
+    rule_id = created.json()["id"]
+    assert created.json()["testedAt"] is None
+    assert created.json()["testedWorkspaceName"] == ""
+
+    # Against the empty tables its schema describes: tested, but against
+    # nobody's data, and the library says so.
+    assert admin.send("POST", f"/api/rules/{rule_id}/test").json()["ok"]
+    out = next(r for r in admin.get("/api/rules").json() if r["id"] == rule_id)
+    assert out["testedAt"] and out["testedBy"] == "admin"
+    assert out["testedWorkspaceName"] == "" and out["testedWorkspaceId"] is None
+    assert out["status"] == "configured"
+
+    # Against a workspace's own rows: the workspace is named.
+    upload(
+        analyst,
+        f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook",
+        xlsx({"PersonName": [["PersonNumber", "LastName"], ["100", "Doe"]]}),
+        "w.xlsx",
+    )
+    assert analyst.send("POST", f"{ctx.base}/components/{ctx.person}/transform").status_code == 200
+    again = admin.send(
+        "POST",
+        f"/api/rules/{rule_id}/test",
+        {"workspaceId": ctx.workspace["id"], "componentId": ctx.person},
+    )
+    assert again.status_code == 200, again.text
+    out = next(r for r in admin.get("/api/rules").json() if r["id"] == rule_id)
+    assert out["testedWorkspaceId"] == ctx.workspace["id"]
+    assert out["testedWorkspaceName"] == ctx.workspace["name"]
+
+    # Changing the SQL takes the stamp with the status: it was about a query
+    # that is no longer here.
+    changed = admin.send(
+        "PATCH",
+        f"/api/rules/{rule_id}",
+        {"sql": "SELECT line_number FROM stg_person_name WHERE legislation_code = 'GB'"},
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["status"] == "draft"
+    assert changed.json()["testedAt"] is None
+    assert changed.json()["testedWorkspaceName"] == ""
+
+
 def test_syncing_a_component_in_step_with_the_library_changes_nothing(
     login: Callable[[str], Api], ctx: Ctx, app_db: Session
 ) -> None:

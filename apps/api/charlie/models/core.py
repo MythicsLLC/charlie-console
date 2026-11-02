@@ -363,6 +363,25 @@ class Rule(Timestamped, AppBase):
     author_name: Mapped[str] = mapped_column(String(120), default="")
     reviewed_by: Mapped[str] = mapped_column(String(120), default="")
     review_note: Mapped[str] = mapped_column(Text, default="")
+    # When it last passed a test, and what that test read. A test is what
+    # moves a draft to configured and what an approval is given on, so this
+    # is part of where the rule stands rather than only a line in the audit
+    # trail: a rule approved on a test run a year ago against a workspace
+    # nobody loads any more is a different proposition from one tested
+    # yesterday against the pod it is about to run on.
+    #
+    # Cleared when the SQL or the reach changes, with the status, because
+    # what was tested is then gone (`routers.rules`).
+    tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    tested_by: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    # The workspace whose staged rows it met. Null for a test against the
+    # empty tables its schema describes - which proves it runs and nothing
+    # about anybody's data - and null again once that workspace is deleted,
+    # which is why the name is kept beside the id rather than looked up.
+    tested_workspace_id: Mapped[int | None] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="SET NULL"), index=True
+    )
+    tested_workspace_name: Mapped[str] = mapped_column(String(200), default="", server_default="")
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utcnow, onupdate=utcnow
     )

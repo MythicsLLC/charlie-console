@@ -257,6 +257,13 @@ class RuleOut(ApiModel):
     author_name: str
     reviewed_by: str
     review_note: str
+    # When it last passed a test, who ran it, and the workspace whose rows it
+    # read - empty for a test against the empty tables its schema describes,
+    # and for a rule nobody has tested since its SQL last changed.
+    tested_at: datetime | None = None
+    tested_by: str = ""
+    tested_workspace_id: int | None = None
+    tested_workspace_name: str = ""
     usage: int = 0
     updated_at: datetime
 

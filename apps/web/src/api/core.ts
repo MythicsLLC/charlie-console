@@ -202,6 +202,13 @@ export interface Rule {
   authorName: string;
   reviewedBy: string;
   reviewNote: string;
+  /** When it last passed a test, who ran it, and the workspace whose rows it
+   *  read — empty for a test against the empty tables its schema describes,
+   *  and null for a rule nobody has tested since its SQL last changed. */
+  testedAt: string | null;
+  testedBy: string;
+  testedWorkspaceId: number | null;
+  testedWorkspaceName: string;
   usage: number;
   updatedAt: string;
 }

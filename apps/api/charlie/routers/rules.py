@@ -44,6 +44,7 @@ in, and on an approved rule only an administrator can change them at all.
 
 from collections import Counter
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
@@ -88,9 +89,19 @@ from charlie.schemas.runs import (
     SchemaColumnOut,
     SchemaTableOut,
     SqlIn,
+    SqlOut,
     SqlVerdict,
 )
-from charlie.services import audit, reasons, reports, rule_schema, sandbox, staging, validation
+from charlie.services import (
+    audit,
+    reasons,
+    reports,
+    rule_schema,
+    sandbox,
+    sql_check,
+    staging,
+    validation,
+)
 from charlie.services.access import require_workspace
 from charlie.services.queries import count_by
 from charlie.services.rule_schema import AttrShape, RuleSchema
@@ -496,9 +507,12 @@ def update_rule(
         rule.sql = body.sql.strip()
     if sql_changed or moved:
         # What was tested is gone - a new query, or the same one over other
-        # rows - so testing starts again.
+        # rows - so testing starts again, and the stamp saying when it last
+        # passed goes with it: it was about SQL that is no longer here.
         rule.status = RuleStatus.draft
         rule.reviewed_by = ""
+        rule.tested_at, rule.tested_by = None, ""
+        rule.tested_workspace_id, rule.tested_workspace_name = None, ""
     db.flush()
     audit.record(
         db, user, "update", "rule", rule.id, before=before, after=_snapshot(rule), request=request
@@ -594,6 +608,23 @@ def verify(body: SqlIn, db: Db, user: StaffUser) -> SqlVerdict:
         out.reach = len(reached)
         out.fits = [c.name for c in fitting(db, body.sql, reached)]
     return out
+
+
+@router.post("/format")
+def format_sql(body: SqlIn, db: Db, user: StaffUser) -> SqlOut:
+    """The SQL in the box, laid out: for the editor's Format button.
+
+    Done here rather than in the browser because the layout comes from
+    sqlglot's parse tree - the same reading of the query that decides whether
+    the rule may be saved - so what comes back is the query as the checker
+    sees it, and SQL it cannot read is refused rather than rearranged by
+    guesswork. The wildcard is carried through untouched: the library stores
+    what was written.
+    """
+    try:
+        return SqlOut(sql=sql_check.format_sql(body.sql))
+    except sql_check.Unreadable as err:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(err)) from err
 
 
 def _trial_component(
@@ -776,11 +807,30 @@ def test_rule(
             schema,
             limits,
         )
-    if verdict.ok and rule.status is RuleStatus.draft:
-        rule.status = RuleStatus.configured
+    if verdict.ok:
+        # When it last passed, and what it read. A rule approved on a test
+        # over empty tables has been proved to compile and no more, so the
+        # library says which it was rather than only that it was tested.
+        tested = db.get(Workspace, body.workspace_id) if body and body.workspace_id else None
+        rule.tested_at = datetime.now(UTC)
+        rule.tested_by = user.username
+        rule.tested_workspace_id = tested.id if tested else None
+        rule.tested_workspace_name = tested.name if tested else ""
+        if rule.status is RuleStatus.draft:
+            rule.status = RuleStatus.configured
         audit.record(
-            db, user, "test", "rule", rule.id, after={"status": rule.status.value}, request=request
+            db,
+            user,
+            "test",
+            "rule",
+            rule.id,
+            after={
+                "status": rule.status.value,
+                "workspace": rule.tested_workspace_name or "test rows",
+            },
+            request=request,
         )
+        db.flush()
     return RuleCheck(
         ok=verdict.ok,
         errors=verdict.errors,

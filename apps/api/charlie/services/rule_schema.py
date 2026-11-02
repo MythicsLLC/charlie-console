@@ -118,11 +118,11 @@ PORTABLE = "staging"
 # there is exactly one function that rewrites it and every path that parses
 # or runs a rule goes through it. The library stores what was written; a run
 # records what it executed, with the name filled in.
-WILDCARD_NAME = "component"  # the word inside the braces, as a reason spells it
-WILDCARD = f"{{{WILDCARD_NAME}}}"
-# As the author typed it: the case inside the braces, and a space either side
-# of the word, are not worth a refusal.
-_WILDCARD = re.compile(r"\{\s*" + WILDCARD_NAME + r"\s*\}", re.IGNORECASE)
+# Spelt once, in the module this one is built on, so the checker, the
+# formatter and this all read the same word (`sql_check`).
+WILDCARD_NAME = sql_check.WILDCARD_NAME
+WILDCARD = sql_check.WILDCARD
+_WILDCARD = sql_check.WILDCARD_RE
 
 LIMIT = 63  # PostgreSQL truncates an identifier past this many bytes
 

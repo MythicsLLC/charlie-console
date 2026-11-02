@@ -96,6 +96,40 @@ def test_a_reason_may_name_the_table_the_way_the_sql_did() -> None:
     assert reasons.unknown("{ref_lookup.meaning}", table) == ["ref_lookup.meaning"]
 
 
+def test_the_formatter_lays_the_query_out_and_keeps_the_wildcard(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """Format is the editor's button, and it goes through the same parser the
+    checker uses: what comes back is the query as the checker reads it, with
+    the wildcard carried through rather than filled in."""
+    admin = login("admin")
+    laid = admin.send(
+        "POST",
+        "/api/rules/format",
+        {"sql": "select line_number, person_number from {component} where person_number is null"},
+    )
+    assert laid.status_code == 200, laid.text
+    sql = laid.json()["sql"]
+    assert sql.startswith("SELECT")
+    assert "{component}" in sql and "stg_" not in sql
+    assert sql.count("\n") >= 2  # a clause to a line, not one long one
+    # And what it gives back is still a rule: it verifies where the original
+    # did, which is the whole point of formatting with the parser.
+    verdict = admin.send(
+        "POST",
+        "/api/rules/verify",
+        {"sql": sql, "scope": "component", "componentId": ctx.person},
+    ).json()
+    assert verdict["ok"] and verdict["tables"] == ["stg_person_name"]
+
+
+def test_sql_the_parser_cannot_read_is_not_rearranged(login: Callable[[str], Api]) -> None:
+    """A formatter that guessed would hand back something nobody wrote."""
+    refused = login("admin").send("POST", "/api/rules/format", {"sql": "SELECT FROM WHERE ("})
+    assert refused.status_code == 400
+    assert "does not parse" in refused.json()["detail"]
+
+
 # ------------------------------------------------------------------- the run
 def test_a_rule_written_with_the_wildcard_runs_against_the_component(
     login: Callable[[str], Api], ctx: Ctx

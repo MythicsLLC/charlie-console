@@ -79,6 +79,12 @@ class SqlIn(ApiModel):
     sql: Annotated[str, StringConstraints(max_length=20_000)]
 
 
+class SqlOut(ApiModel):
+    """SQL handed back to the editor, laid out as the checker reads it."""
+
+    sql: str
+
+
 class SqlVerdict(ApiModel):
     ok: bool
     errors: list[str]

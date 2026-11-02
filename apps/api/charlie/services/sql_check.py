@@ -5,6 +5,7 @@ schema, with a SELECT-only role, a statement timeout and a row cap, comes in
 Phase 3 (plan §5.3); this is the first gate, and it stays in front of that.
 """
 
+import re
 from dataclasses import dataclass, field
 
 import sqlglot
@@ -72,12 +73,59 @@ FORBIDDEN_PREFIXES = ("lo_", "pg_read_", "pg_ls_", "pg_advisory", "pg_try_adviso
 
 MAX_SQL_LENGTH = 20_000
 
+# The wildcard a rule may write where a table name goes. Its meaning, and why
+# a rule has one at all, belong to `charlie.services.rule_schema`, which
+# re-exports these and fills it in; the spelling lives here because this is
+# the module both that one and the formatter below are built on, and one
+# spelling is what keeps them agreeing.
+WILDCARD_NAME = "component"
+WILDCARD = f"{{{WILDCARD_NAME}}}"
+WILDCARD_RE = re.compile(r"\{\s*" + WILDCARD_NAME + r"\s*\}", re.IGNORECASE)
+
 
 @dataclass
 class Verdict:
     ok: bool
     errors: list[str] = field(default_factory=list)
     tables: list[str] = field(default_factory=list)
+
+
+class Unreadable(Exception):
+    """The SQL does not parse, so there is nothing to lay out."""
+
+
+# What `rule_schema.WILDCARD` becomes while the query is parsed for layout:
+# an identifier sqlglot carries through untouched, in a spelling no column or
+# table of ours could collide with. The braces are not SQL, so formatting a
+# rule that uses the wildcard means standing something in for it and putting
+# it back - the rule is stored as it was written, wildcard and all.
+STANDIN = "charlie_component_standin"
+
+
+def format_sql(sql: str) -> str:
+    """The same query, laid out: keywords upper, one clause per line.
+
+    sqlglot prints it from the parse tree, so this is the query as the engine
+    that checks the rule reads it - not a guess made with a regular
+    expression. Anything it cannot parse raises, because a formatter that
+    guesses at broken SQL hands back something the author did not write.
+    """
+    text = (sql or "").strip()
+    if not text:
+        return ""
+    stood_in = WILDCARD_RE.sub(STANDIN, text)
+    try:
+        laid_out = sqlglot.transpile(
+            stood_in, read="postgres", write="postgres", pretty=True, identify=False
+        )
+    except (ParseError, sqlglot.errors.TokenError, sqlglot.errors.UnsupportedError) as err:
+        message = str(err).splitlines()[0]
+        raise Unreadable(
+            f"It does not parse as PostgreSQL, so it cannot be laid out: {message}"
+        ) from err
+    if len(laid_out) != 1:
+        raise Unreadable("Write exactly one statement.")
+    return str(laid_out[0]).replace(STANDIN, WILDCARD)
 
 
 def check(sql: str) -> Verdict:

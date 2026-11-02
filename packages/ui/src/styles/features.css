@@ -4665,8 +4665,7 @@ button.dash-pod:hover {
   border-bottom: 1px solid var(--border);
 }
 
-/* Over `.form-field label`, which this one sits inside. */
-.sql-editor .sql-editor-head label {
+.sql-editor-title {
   font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -4777,4 +4776,53 @@ button.dash-pod:hover {
   .form-trio {
     grid-template-columns: 1fr;
   }
+}
+
+/* The wildcard inside the SQL box: one object, not eleven characters. It is
+   contenteditable=false, so a caret steps over it and a backspace takes the
+   whole of it - which is the point, because half a wildcard is a syntax
+   error that only shows up when the rule is saved. */
+.sql-chip {
+  display: inline-block;
+  padding: 0 6px;
+  margin: 0 1px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  user-select: none;
+  cursor: default;
+  vertical-align: baseline;
+}
+
+/* The box itself is a contenteditable, so it needs what a textarea gives
+   for nothing: a minimum height, a scrollbar, and a placeholder. */
+.form-field .sql-editor-area {
+  min-height: 190px;
+  max-height: 420px;
+  overflow: auto;
+  white-space: pre-wrap;
+  tab-size: 2;
+}
+
+.sql-editor-area:empty::before,
+.sql-editor-area[data-empty='true']::before {
+  content: attr(data-placeholder);
+  color: #6b7385;
+  white-space: pre-wrap;
+}
+
+/* What the box holds, under it: a line count and the dialect it is read as. */
+.sql-editor-foot {
+  display: flex;
+  gap: 14px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--code-border);
+  background: var(--code-bg);
+  color: #6b7385;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
 }

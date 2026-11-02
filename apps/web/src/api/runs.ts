@@ -250,6 +250,11 @@ export function useRunActions(ws: number) {
 export const verifySql = (reach: Reach, sql: string) =>
   api<SqlVerdict>('/api/rules/verify', { method: 'POST', body: { ...reach, sql } });
 
+/** The query laid out, by the parser that checks it: keywords up, a clause
+ *  to a line, the wildcard carried through. SQL it cannot read comes back as
+ *  an error and the box is left alone. */
+export const formatSql = (sql: string) => api<{ sql: string }>('/api/rules/format', { method: 'POST', body: { sql } });
+
 /** What SQL did to a workspace's rows: what it read and what it flagged. */
 export interface SqlTrial {
   ok: boolean;

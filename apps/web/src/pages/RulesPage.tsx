@@ -41,6 +41,7 @@ import {
   type RuleSeverity,
 } from '../api/core';
 import {
+  formatSql,
   trialSql,
   useAiStatus,
   useRuleSchema,
@@ -54,19 +55,13 @@ import {
   type SqlVerdict,
 } from '../api/runs';
 import { ComponentPicker } from '../features/rules/ComponentPicker';
+import { SqlEditor, type SqlEditorHandle } from '../features/rules/SqlEditor';
+import { WILDCARD } from '../features/rules/sqlText';
 import { reachLabel, reachOf, same, type Reach } from '../features/rules/reach';
-import { duration, errorText, plural } from '../lib/format';
+import { duration, errorText, formatStamp, plural, relTime } from '../lib/format';
 import { useElapsed } from '../lib/useElapsed';
 import { PageState } from '../lib/Loading';
 import { quietly, useRun } from '../lib/useRun';
-
-/* What an author writes where a table name goes. The server fills it in with
- * the table holding the rows being validated - the component's own
- * `stg_person_name`, or `staging` for a rule written wider - as the rule is
- * checked and again as it runs. A table name is the one thing in a rule its
- * author did not choose, and this is how it stops being typed out: the same
- * query can be refiled to another component, or widened, untouched. */
-const WILDCARD = '{component}';
 
 /** A heading inside a long form, so a dialog of eight fields reads as the
  *  four questions it actually asks. Spans the grid; the first one carries no
@@ -95,6 +90,26 @@ const SEVERITIES: { id: RuleSeverity; title: string; note: string }[] = [
     note: 'The flagged record loads, and is listed on the error report as information. Validation passes.',
   },
 ];
+
+/* When a rule last passed a test, and what that test read.
+ *
+ * "Configured" and "Approved" say a test passed at some point and nothing
+ * about when, or against what. Those are different facts: a rule proved
+ * against the empty tables its schema describes has been proved to compile,
+ * and one proved against a workspace's rows was proved against data - which
+ * has since been loaded, wiped and replaced a few times. The reviewer
+ * approving it could see neither. */
+function LastTested({ rule }: { rule: Rule }) {
+  if (!rule.testedAt) {
+    return <span className="dim">never tested</span>;
+  }
+  const where = rule.testedWorkspaceName || 'test rows';
+  return (
+    <span title={`${formatStamp(rule.testedAt)}${rule.testedBy ? ` by ${rule.testedBy}` : ''}`}>
+      tested {relTime(rule.testedAt)} against <b>{where}</b>
+    </span>
+  );
+}
 
 const STATE_LABEL: Record<Rule['status'], string> = {
   draft: 'Draft',
@@ -159,7 +174,8 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   const waited = useElapsed(startedAt, writing);
   const [verdict, setVerdict] = useState<SqlVerdict | null>(null);
   const [showTables, setShowTables] = useState(false);
-  const sqlBox = useRef<HTMLTextAreaElement>(null);
+  const [formatting, setFormatting] = useState(false);
+  const sqlBox = useRef<SqlEditorHandle | null>(null);
   // Always fetched, not only when the tables are shown: the reason offers the
   // attribute names to insert, and refuses any other.
   const schema = useRuleSchema(reach);
@@ -195,21 +211,27 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
       : [];
   const tokens = table ? columns.map((column) => `${table}.${column}`) : columns;
 
-  /** The wildcard where the caret is, which is where someone typing `FROM `
-   *  wants it. At the end when the box has not been touched yet. */
+  /** The wildcard as a chip, where the caret is. The box owns the caret, so
+   *  it is the box that puts it in; here is only the button that asks. */
   function insertWildcard() {
-    const box = sqlBox.current;
-    const from = box?.selectionStart ?? sql.length;
-    const to = box?.selectionEnd ?? sql.length;
-    setSql(sql.slice(0, from) + WILDCARD + sql.slice(to));
+    sqlBox.current?.insertWildcard();
     setVerdict(null);
-    const caret = from + WILDCARD.length;
-    // After the re-render that the new value causes, or it is put back where
-    // React left it - at the end of the box.
-    requestAnimationFrame(() => {
-      box?.focus();
-      box?.setSelectionRange(caret, caret);
-    });
+  }
+
+  /** The query laid out, by the same parser that checks it. Nothing is
+   *  guessed at: SQL it cannot read comes back as the error it is, and the
+   *  box is left exactly as it was. */
+  function format() {
+    if (!sql.trim()) return;
+    setFormatting(true);
+    quietly(
+      run(() => formatSql(sql), 'Formatted')
+        .then((laid) => {
+          setSql(laid.sql);
+          setVerdict(null);
+        })
+        .finally(() => setFormatting(false)),
+    );
   }
 
   function check() {
@@ -481,16 +503,21 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                 the box above them. */}
             <div className="sql-editor">
               <div className="sql-editor-head">
-                <label htmlFor="r_sql">SQL</label>
+                {/* Not a <label>: the box is a contenteditable, which a label
+                    cannot be for. It carries the name itself (aria-label). */}
+                <span className="sql-editor-title">SQL</span>
                 <div className="sql-editor-tools">
                   <button
                     type="button"
                     className="tag tag-btn mono"
                     onClick={insertWildcard}
-                    title={`Insert ${WILDCARD} — the table holding the rows being validated`}
+                    title={`Put ${WILDCARD} in as a chip — the table holding the rows being validated`}
                   >
                     {WILDCARD}
                   </button>
+                  <Button size="sm" onClick={format} disabled={!sql.trim() || formatting}>
+                    {formatting ? 'Formatting…' : 'Format'}
+                  </Button>
                   <Button size="sm" aria-expanded={showTables} onClick={() => setShowTables(!showTables)}>
                     {showTables ? 'Hide tables' : 'Show tables'}
                   </Button>
@@ -506,24 +533,27 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                   </Button>
                 </div>
               </div>
-              <textarea
+              <SqlEditor
                 id="r_sql"
-                ref={sqlBox}
-                className="code-block sql-editor-area"
-                rows={9}
-                spellCheck={false}
                 value={sql}
-                onChange={(e) => {
-                  setSql(e.target.value);
+                handle={sqlBox}
+                onChange={(next) => {
+                  setSql(next);
                   setVerdict(null);
                 }}
                 placeholder={'SELECT line_number, person_number\nFROM stg_person_name\nWHERE person_number IS NULL'}
               />
+              {/* What the box holds, said plainly: a query is a thing with a
+                  length, and the dialect it is read as is not a guess. */}
+              <div className="sql-editor-foot">
+                <span>{plural(sql ? sql.split('\n').length : 0, 'line')}</span>
+                <span>PostgreSQL</span>
+              </div>
             </div>
             <span className="field-hint">
-              <span className="mono">{WILDCARD}</span> stands for <span className="mono">{table || 'staging'}</span> —
-              the table of whichever component the rule runs against — so moving or widening the rule needs no edit
-              here.
+              The <span className="mono">{WILDCARD}</span> chip stands for{' '}
+              <span className="mono">{table || 'staging'}</span> — the table of whichever component the rule runs
+              against — so moving or widening the rule needs no edit here.
               {reach.scope !== 'component' &&
                 !!ai.data?.configured &&
                 ' Claude writes SQL for one component, so this one is yours.'}
@@ -1185,6 +1215,10 @@ function RuleTrial({
         </>
       }
     >
+      <p className="pick-intro">
+        {mode === 'approve' ? 'Approving this rule. Last ' : 'Last '}
+        <LastTested rule={rule} />.
+      </p>
       {rule.scope === 'common' ? (
         <p className="pick-intro">
           Built in: its SQL is generated for each component when it runs, from that component&apos;s own shape, so there
@@ -1360,6 +1394,9 @@ export function RulesPage() {
                         ·{' '}
                         {rule.usage ? `used ${plural(rule.usage, 'time')}` : <span className="dim">not used yet</span>}{' '}
                         · <UserChip name={rule.authorName || 'system'} admin={rule.authorName === 'admin'} />
+                      </div>
+                      <div className="row-meta">
+                        <LastTested rule={rule} />
                       </div>
                       {rule.reviewNote && rule.status !== 'approved' && (
                         <div className="row-meta review-note">
