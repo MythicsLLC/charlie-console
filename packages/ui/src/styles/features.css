@@ -90,12 +90,27 @@
   flex-shrink: 0;
 }
 
+/* A real button now, so the keyboard can press it - which means undoing
+   what a browser gives a button. The look is the caret's; only the
+   behaviour is the button's. The colour is left to `.tree-caret` above,
+   which both of them carry. */
 .tree-caret-btn {
   cursor: pointer;
   border-radius: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
   transition:
     background 0.12s ease,
     color 0.12s ease;
+}
+
+.tree-caret-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .tree-caret-btn:hover {
@@ -1317,26 +1332,17 @@ button.wizard-step:focus-visible {
   flex-direction: column;
   min-width: 0;
 }
-.tree-panel.is-collapsed {
-  width: 44px;
-  padding: 8px 6px;
-  align-items: center;
-  gap: 10px;
-  overflow: hidden;
-  cursor: pointer;
-}
-.tree-panel.is-collapsed:hover {
-  background: var(--surface-2);
-}
-.tree-rail-label {
-  writing-mode: vertical-rl;
-  rotate: 180deg;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-  white-space: nowrap;
+/* Folded, this pane is a rail with the tree drawn over the page while the
+   pointer is on it (`lib/RailDock`, `styles/panes.css`). Only where the peek
+   sits is this pane's own business. */
+.tree-panel.is-peek {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 20;
+  max-height: calc(100vh - 150px);
+  box-shadow: var(--shadow-lg);
+  animation: pane-peek-in 120ms ease-out;
 }
 .tree-toggle {
   position: absolute;
@@ -1426,18 +1432,23 @@ body.is-col-resizing {
     width: 100%;
     max-height: 260px;
   }
-  .tree-panel.is-collapsed {
+  /* Stacked, the rail lies across the top of the journey rather than down
+     its side, so it reads left to right like everything else on the page. */
+  .tree-dock {
     width: 100%;
+  }
+  .tree-dock .pane-rail {
     flex-direction: row;
+    justify-content: flex-start;
     padding: 6px 10px;
+  }
+  .tree-dock .pane-rail-label {
+    writing-mode: horizontal-tb;
+    rotate: none;
   }
   /* Stacked: the pane is as wide as the page and there is nothing to drag. */
   .tree-resize {
     display: none;
-  }
-  .tree-rail-label {
-    writing-mode: horizontal-tb;
-    rotate: none;
   }
 }
 .tree-head {
@@ -1528,12 +1539,27 @@ body.is-col-resizing {
   border-left: 1px solid var(--border);
   padding-left: 5px;
 }
+/* A real button now, so the keyboard can press it - which means undoing
+   what a browser gives a button. The look is the caret's; only the
+   behaviour is the button's. The colour is left to `.tree-caret` above,
+   which both of them carry. */
 .tree-caret-btn {
   cursor: pointer;
   border-radius: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1;
   transition:
     background 0.12s ease,
     color 0.12s ease;
+}
+
+.tree-caret-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 .tree-caret-btn:hover {
   background: rgba(0, 0, 0, 0.08);

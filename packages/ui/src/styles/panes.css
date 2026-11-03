@@ -1,0 +1,83 @@
+/* ================================================== a pane folded to a rail
+   What a folded pane looks like, for both of the panes that fold: the Rule
+   Library's list and the workspace's HDL structure (`lib/RailDock`).
+
+   The behaviour is shared for the reason the folding itself is, so these are
+   shared too - two stylesheets for one control is how the keyboard ring ends
+   up on one of them and not the other. Each pane keeps only what is its own:
+   how wide its peek is, and where it sits. */
+
+/* What the rail stands in: the width of the fold in the row, holding the
+   rail and - while the pointer is on it - the pane itself, drawn over the
+   page beside it rather than pushing it along. */
+.pane-dock {
+  position: relative;
+  width: 44px;
+  flex-shrink: 0;
+  display: flex;
+}
+
+/* The whole rail is the button, so it is a control everywhere it looks like
+   one. */
+.pane-rail {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 6px;
+  font: inherit;
+  cursor: pointer;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
+}
+
+.pane-rail:hover,
+.pane-dock:focus-within .pane-rail {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+}
+
+.pane-rail-icon {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+
+/* The few words down the rail, reading bottom to top, which is the way a
+   vertical label is read everywhere else in this console. */
+.pane-rail-label {
+  writing-mode: vertical-rl;
+  rotate: 180deg;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  white-space: nowrap;
+}
+
+/* The pane arriving over the page. Each pane says where and how wide; this
+   is only how it comes in. */
+@keyframes pane-peek-in {
+  from {
+    opacity: 0;
+    translate: -8px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pane-rail {
+    transition: none;
+  }
+
+  .is-peek {
+    animation: none;
+  }
+}

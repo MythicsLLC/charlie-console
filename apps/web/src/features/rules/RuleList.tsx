@@ -10,10 +10,11 @@
  * that happens to look like one. */
 
 import { Button, cx, EmptyNote, IconButton, Tag } from '@charlie/ui';
-import { useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent } from 'react';
+import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
 import type { ComponentPath, Rule, RuleScope, RuleSeverity, RuleStatus } from '../../api/core';
 import { cssVar } from '../../lib/css';
+import { RailDock } from '../../lib/RailDock';
 import { plural } from '../../lib/format';
 import { type Pane } from '../../lib/usePane';
 import { choices, narrowing, NO_FILTERS, STATE, stepped, writtenFor, type RuleFilters } from './library';
@@ -65,7 +66,6 @@ export function RuleList({
   onNew: () => void;
 }) {
   const list = useRef<HTMLDivElement>(null);
-  const dock = useRef<HTMLDivElement>(null);
   // Folded, dragged and remembered by the same thing the workspace's HDL
   // structure pane is (`lib/usePane`): a grip on the edge the two panels
   // share, a double-click back to where it started, the arrows for a
@@ -79,11 +79,6 @@ export function RuleList({
   // so nothing moves under the pointer on the way in or out.
   const [peeking, setPeeking] = useState(false);
   const peek = folded && peeking;
-  // Set for the one focus event that Escape itself causes. Escape closes a
-  // peek and hands the focus back to the rail rather than dropping it on the
-  // page - and focus on the rail is what opens a peek, so without this the
-  // two chase each other and Escape never closes anything.
-  const dismissed = useRef(false);
   const { reaches, owners } = choices(rules, entries);
   const narrowed = narrowing(filters);
   const set = <K extends keyof RuleFilters>(key: K, value: RuleFilters[K]) => onFilters({ ...filters, [key]: value });
@@ -328,72 +323,19 @@ export function RuleList({
 
   if (!folded) return panel;
 
+  // Folded: a rail with the list drawn over the page while somebody is
+  // looking at it. The dock is the same one the workspace's HDL structure
+  // folds to (`lib/RailDock`).
   return (
-    // Folded: a rail the width of a scrollbar, with the list it is holding
-    // drawn over the page while the pointer is on it.
-    //
-    // The whole rail is the button. It was a 44px strip that lit up under
-    // the pointer and did nothing, with the one thing that opened the list
-    // a 20px square at the top of it - so the rail looked like a control
-    // everywhere and was one almost nowhere.
-    <div
-      className="rule-dock"
-      ref={dock}
-      onPointerEnter={(event: PointerEvent<HTMLDivElement>) => {
-        // Not on a touch screen: there is no hovering there, only a tap
-        // that is about to land on the rail anyway, and a peek opened by it
-        // would have nothing to close it.
-        if (event.pointerType !== 'touch') setPeeking(true);
-      }}
-      onPointerLeave={() => {
-        // Unless the keyboard is in there. Searching the list means typing
-        // into it, and the pointer is nowhere near the keys - a peek that
-        // closed when the hand left the mouse would take the search box out
-        // from under what was being typed into it.
-        if (!dock.current?.contains(document.activeElement)) setPeeking(false);
-      }}
-      // The keyboard opens it the same way, and closes it when the focus
-      // leaves for something outside - which is what `relatedTarget` is.
-      onFocus={() => {
-        if (dismissed.current) {
-          dismissed.current = false;
-          return;
-        }
-        setPeeking(true);
-      }}
-      onBlur={(event: FocusEvent<HTMLDivElement>) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setPeeking(false);
-      }}
-      // Escape closes it from the keyboard, and hands the focus back to the
-      // rail rather than dropping it on the page.
-      onKeyDown={(event: ReactKeyboardEvent<HTMLDivElement>) => {
-        if (event.key !== 'Escape' || !peeking) return;
-        event.stopPropagation();
-        dismissed.current = true;
-        setPeeking(false);
-        dock.current?.querySelector<HTMLElement>('.rule-rail')?.focus();
-      }}
+    <RailDock
+      label={`Show the rules — ${plural(shown.length, 'rule')}`}
+      rail={plural(shown.length, 'rule')}
+      peeking={peeking}
+      onPeeking={setPeeking}
+      onPin={pane.toggle}
     >
-      <button
-        type="button"
-        className="rule-rail"
-        aria-expanded={false}
-        aria-label={`Show the rules — ${plural(shown.length, 'rule')}`}
-        title="Hover to look, click to keep it open"
-        onClick={() => {
-          setPeeking(false);
-          pane.toggle();
-        }}
-      >
-        <span className="rule-rail-icon" aria-hidden="true">
-          »
-        </span>
-        <span className="rule-rail-label" aria-hidden="true">
-          {plural(shown.length, 'rule')}
-        </span>
-      </button>
       {peeking && panel}
-    </div>
+    </RailDock>
   );
 }
 

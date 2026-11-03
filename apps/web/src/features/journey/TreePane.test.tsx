@@ -9,10 +9,10 @@
  * a mouse is not finished. */
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TreePane } from './TreePane';
 import type { Component, Pod, Workspace } from '../../api/core';
@@ -51,7 +51,7 @@ const WORKSPACE = {
   storage: null,
 } as Workspace;
 
-function show() {
+function show(over: Partial<Parameters<typeof TreePane>[0]> = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <MemoryRouter>
@@ -66,6 +66,7 @@ function show() {
           onPickBo={() => {}}
           onPickComponent={() => {}}
           onEditStructure={() => {}}
+          {...over}
         />
       </QueryClientProvider>
     </MemoryRouter>,
@@ -154,5 +155,102 @@ describe('the HDL structure pane', () => {
     expect(widthOf()).toBe('370px');
     await user.dblClick(edge());
     expect(widthOf()).toBe('250px');
+  });
+});
+
+/* The tree as a tree: one tab stop, the arrows walking it, and the carets
+ * answering a keyboard. Every node used to be its own tab stop, and the
+ * carets were spans wearing `role="button"` - which a keyboard cannot press
+ * at all, so a node with children could only be opened with a mouse. */
+describe('walking the tree', () => {
+  /** By its key, because a workspace can hold a business object and a
+   *  component of the same name - this one does. */
+  const node = (key: string) => document.querySelector<HTMLElement>(`[data-node="${key}"]`)!;
+  const MODULE = 'm1';
+  const BO = 'b5';
+  const WORKER_NODE = `c${WORKER.id}`;
+  const NAME_NODE = `c${PERSON_NAME.id}`;
+
+  it('is one tab stop, and it is on what the page already has open', () => {
+    show();
+    const stops = screen.getAllByRole('treeitem').filter((n) => n.tabIndex === 0);
+    expect(stops).toHaveLength(1);
+    expect(stops[0]).toBe(node(NAME_NODE));
+  });
+
+  it('walks what is on screen with the arrows', async () => {
+    show();
+    node(NAME_NODE).focus();
+    await userEvent.keyboard('{ArrowUp}');
+    await waitFor(() => expect(node(WORKER_NODE)).toHaveFocus());
+    await userEvent.keyboard('{Home}');
+    await waitFor(() => expect(node(MODULE)).toHaveFocus());
+  });
+
+  it('chooses a component with Enter', async () => {
+    const onPickComponent = vi.fn();
+    show({ onPickComponent, selection: { boId: 5, componentId: null } });
+    node(BO).focus();
+    await userEvent.keyboard('{ArrowDown}');
+    await waitFor(() => expect(node(WORKER_NODE)).toHaveFocus());
+    await userEvent.keyboard('{Enter}');
+    expect(onPickComponent).toHaveBeenCalledWith(WORKER.id);
+  });
+
+  it('shuts and opens a module with the arrows', async () => {
+    show();
+    node(MODULE).focus();
+    await userEvent.keyboard('{ArrowLeft}');
+    // The module is shut, so nothing below it is on screen any more.
+    expect(node(NAME_NODE)).toBeNull();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(node(NAME_NODE)).not.toBeNull();
+  });
+
+  it('says how deep each node is, and groups what it holds', () => {
+    show();
+    expect(node(MODULE)).toHaveAttribute('aria-level', '1');
+    expect(node(BO)).toHaveAttribute('aria-level', '2');
+    expect(node(WORKER_NODE).closest('[role="group"]')).not.toBeNull();
+  });
+
+  it('opens a node from the keyboard through its caret', async () => {
+    show();
+    const caret = screen.getByRole('button', { name: /Collapse Core HR/ });
+    // A button, so it can be pressed rather than only clicked.
+    expect(caret.tagName).toBe('BUTTON');
+    await userEvent.click(caret);
+    expect(screen.getByRole('button', { name: /Expand Core HR/ })).toBeInTheDocument();
+  });
+});
+
+describe('folded to a rail', () => {
+  const RAIL = 'Show HDL structure';
+
+  it('opens the tree again on hover, and closes it on the way out', async () => {
+    localStorage.setItem('charlie-tree-collapsed', '1');
+    show();
+    const rail = screen.getByRole('button', { name: RAIL });
+    expect(screen.queryByRole('tree')).not.toBeInTheDocument();
+    await userEvent.hover(rail);
+    expect(screen.getByRole('tree')).toBeInTheDocument();
+    await userEvent.unhover(rail.parentElement!);
+    await waitFor(() => expect(screen.queryByRole('tree')).not.toBeInTheDocument());
+  });
+
+  it('keeps it open when the rail is clicked', async () => {
+    localStorage.setItem('charlie-tree-collapsed', '1');
+    show();
+    await userEvent.click(screen.getByRole('button', { name: RAIL }));
+    expect(screen.getByRole('tree')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: RAIL })).not.toBeInTheDocument();
+    expect(localStorage.getItem('charlie-tree-collapsed')).toBe('0');
+  });
+
+  it('has no edge to drag while it is only a peek', async () => {
+    localStorage.setItem('charlie-tree-collapsed', '1');
+    show();
+    await userEvent.hover(screen.getByRole('button', { name: RAIL }));
+    expect(screen.queryByRole('separator', { name: 'Resize HDL structure' })).not.toBeInTheDocument();
   });
 });
