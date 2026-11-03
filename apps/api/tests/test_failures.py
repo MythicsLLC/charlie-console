@@ -11,6 +11,7 @@ from collections.abc import Callable
 from typing import Any
 
 from openpyxl import load_workbook
+from openpyxl.utils import get_column_letter
 from sqlalchemy.orm import Session
 
 from charlie.models import CatalogComponent
@@ -314,3 +315,48 @@ def test_a_reason_naming_a_flexfield_slot_renders_what_is_in_it(
     said = cell(tab, tab[1], "Warning reason")
     assert "PAYROLL-07" in said, said
     assert "?" not in said, said
+
+
+def test_each_reason_is_on_a_line_of_its_own(login: Callable[[str], Api], ctx: Ctx) -> None:
+    """A record that failed three rules has three sentences in the cell, and
+    they are read one under the other.
+
+    Two things make that true and neither does on its own: the reasons are
+    joined with a newline, and the cell is set to wrap - Excel keeps a
+    newline in an unwrapped cell and draws the lot as one long line running
+    out under the columns beside it.
+    """
+    admin = login("admin")
+    flagged_run(login, ctx, reason="{legislation_code} is not a legislation we load")
+    for name, field in (("Name type is GLOBAL", "name_type"), ("Has a last name", "last_name")):
+        second = library_rule(
+            admin,
+            ctx,
+            name=name,
+            sql=f"SELECT line_number, {field}\nFROM stg_person_name\nWHERE name_type = 'GLOBAL'",
+            severity="warning",
+            reason=f"{name}: {{{field}}}",
+        )
+        admin.send("POST", f"{ctx.base}/components/{ctx.person}/rules", {"ruleIds": [second]})
+    analyst = login("user")
+    analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate")
+
+    data = analyst.client.get(f"{ctx.base}/components/{ctx.person}/failures").content
+    tab = sheets(data)["PersonName"]
+    row = next(r for r in tab[1:] if cell(tab, r, "PersonNumber") == "100024")
+    said = cell(tab, row, "Warning reason")
+    assert len(said.splitlines()) == 3, said
+    assert said.splitlines()[0].startswith("Legislation is US - ")
+    assert "; " not in said, "run together on one line"
+
+    # And the cell says to wrap, or the lines are there and not shown.
+    book = load_workbook(io.BytesIO(data))["PersonName"]
+    at = column(tab, "Warning reason") + 1
+    written = book.cell(row=tab.index(row) + 1, column=at)
+    assert written.alignment.wrap_text is True
+    assert written.alignment.vertical == "top"
+    # The record's own columns top out with it, so a row four lines deep
+    # reads against the first of them rather than the last.
+    assert book.cell(row=tab.index(row) + 1, column=1).alignment.vertical == "top"
+    # And the reason columns are wide enough to read a sentence in.
+    assert book.column_dimensions[get_column_letter(at)].width >= 40

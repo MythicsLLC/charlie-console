@@ -21,7 +21,8 @@ fixed before the record will load, a warning is worth a look. A record that
 collected both has text in both.
 
 Each reason names the rule that gave it, so there is no column of rule names
-to read across to:
+to read across to, and a record that collected several carries them one to a
+line in the one cell:
 
     Lookup Validation - (Invalid lookup value for PersonType) - CONTRACTR
     Required Values - ('LastName' is required and cannot be empty) - (blank)
@@ -33,6 +34,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from openpyxl import Workbook
+from openpyxl.cell import WriteOnlyCell
+from openpyxl.styles import Alignment
+from openpyxl.utils import get_column_letter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -42,7 +46,24 @@ from charlie.services import reasons, rule_schema, staging
 # Appended after the record's own columns, so what comes first is the sheet
 # the customer sent and what follows is what the console has to say about it.
 TRAILER = ("Line", "Validation type", "Error reason", "Warning reason")
-JOIN = "; "  # between the reasons of one record
+# Between the reasons of one record: a line each. A record that failed three
+# rules has three sentences to read, and read end to end on one line they are
+# a paragraph nobody finishes - the rule names that tell them apart are
+# buried in the middle of it.
+JOIN = "\n"
+# How many of the trailing columns hold reasons, counted from the end: the
+# ones that are set to wrap.
+REASONS = 2
+# Wide enough that a reason reads as a sentence rather than as a column of
+# single words. The record's own columns are left alone - they are the
+# customer's sheet, and this file is read against the one they sent.
+REASON_WIDTH = 60
+# Excel shows a newline inside a cell only where the cell is set to wrap, so
+# the join above and this go together. Everything else on the row is topped
+# with it, so a record reads against the first line of its reasons rather
+# than sitting at the foot of a cell four lines deep.
+WRAPPED = Alignment(wrap_text=True, vertical="top")
+TOP = Alignment(vertical="top")
 SHEET = re.compile(r"[\[\]:*?/\\]")
 
 
@@ -189,6 +210,21 @@ def sheet_for(
     return sheet
 
 
+def _row(tab: Any, values: list[Any], wrap_from: int) -> list[Any]:
+    """One record's cells, with its reasons set to wrap.
+
+    Without the wrap the newlines between a record's reasons do not show at
+    all: Excel keeps them in the cell and draws one long line that runs out
+    under the columns beside it.
+    """
+    cells = []
+    for at, value in enumerate(values):
+        cell = WriteOnlyCell(tab, value=value)
+        cell.alignment = WRAPPED if at >= wrap_from else TOP
+        cells.append(cell)
+    return cells
+
+
 def book(sheets: list[Sheet]) -> bytes:
     """The workbook: a tab per component, named as the Customer Data one is."""
     out = Workbook(write_only=True)
@@ -198,9 +234,14 @@ def book(sheets: list[Sheet]) -> bytes:
         if sheet.empty:
             tab.append(["Nothing was flagged for this component."])
             continue
+        # A width belongs to the sheet rather than to a cell, and a
+        # write-only sheet takes one only before its first row is written.
+        reasons_at = len(sheet.headers) - REASONS
+        for at in range(reasons_at, len(sheet.headers)):
+            tab.column_dimensions[get_column_letter(at + 1)].width = REASON_WIDTH
         tab.append(sheet.headers)
         for failure in sheet.failures:
-            tab.append(failure.cells())
+            tab.append(_row(tab, failure.cells(), reasons_at))
         for name in sheet.partial:
             tab.append([f"{name} flagged more records than this file can name."])
     if not out.sheetnames:
