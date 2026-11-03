@@ -24,7 +24,7 @@ from typing import Any
 
 from openpyxl import Workbook
 
-from charlie.services.workbook import SheetData, bad, normalize
+from charlie.services.workbook import SheetData, bad, exact
 
 TOKEN = re.compile(r"\{([^{}]+)\}")
 # The last three read a date that arrived carrying a time: an Excel date
@@ -251,11 +251,11 @@ def fill_template(template: str, row: dict[str, str], index: int, component: str
         name = match.group(1)
         if name == "Iterator":
             return str(index)
-        if normalize(name) == normalize(component):
+        if exact(name) == exact(component):
             return component
         if name == "MERGE":
             return "MERGE"
-        return row.get(normalize(name), "")
+        return row.get(exact(name), "")
 
     return TOKEN.sub(swap, template)
 
@@ -317,7 +317,7 @@ def _template_order(templates: dict[str, str]) -> tuple[list[str], list[str]]:
     second list, for the caller to leave empty and say so.
     """
     waiting = {
-        key: ({normalize(t) for t in TOKEN.findall(value)} & set(templates)) - {key}
+        key: ({exact(t) for t in TOKEN.findall(value)} & set(templates)) - {key}
         for key, value in templates.items()
     }
     order: list[str] = []
@@ -350,33 +350,35 @@ def transform(
     as, one of `DATE_PATTERNS`. Given, it is read as given and nothing is
     inferred; left empty, the column settles its own order as it always did.
     """
-    column = {normalize(h): i for i, h in enumerate(sheet.headers) if h}
+    # Exactly as written, both sides: a column fills an attribute when it is
+    # that attribute's name, not when it looks like it (`workbook.exact`).
+    column = {exact(h): i for i, h in enumerate(sheet.headers) if h}
     # METADATA and the component's own name address the block itself
-    # (see DatShape), so neither fills an attribute of that name.
-    reserved = {"metadata", normalize(component)}
+    # (see DatShape), so neither fills an attribute of that name. METADATA is
+    # HDL's own marker rather than a name anybody typed, so it is recognised
+    # however it is cased.
+    reserved = {exact(component)}
     templates = {
-        normalize(k["key"]): k["value"]
+        exact(k["key"]): k["value"]
         for k in source_keys
-        if normalize(k.get("key", "")) not in reserved
+        if exact(k.get("key", "")) not in reserved and exact(k.get("key", "")).upper() != "METADATA"
     }
     notes: list[str] = []
-    # The attribute's real name by its normalised one: the sheet's headers are
-    # matched loosely, but a mapping names the attribute as the catalog spells
-    # it, which is what the template wrote in its Attribute column.
-    names = {normalize(a.name): a.name for a in attributes}
+    # The attribute by its own name, which is also the header that fills it.
+    names = {exact(a.name): a.name for a in attributes}
     maps = mapping or {}
 
     # Where each attribute is filled from: the column it was mapped to, or
     # the one that shares its name.
-    fills = {normalize(a.name): normalize(a.source or a.name) for a in attributes}
+    fills = {exact(a.name): exact(a.source or a.name) for a in attributes}
     # And the other way about: what each column is filling. A value is read,
     # formatted and reported by the attribute it feeds, which is the same
     # thing as the column it is in only where nothing was mapped.
-    filled_by = {fills[normalize(a.name)]: a for a in attributes}
+    filled_by = {fills[exact(a.name)]: a for a in attributes}
     labels = {header: a.name for header, a in filled_by.items()}
 
     for attr in attributes:
-        key = normalize(attr.name)
+        key = exact(attr.name)
         if attr.required and fills[key] not in column and key not in templates:
             notes.append(f"Required attribute {attr.name} has no column in the sheet.")
 
@@ -397,9 +399,9 @@ def transform(
             token
             for token in {t for t in TOKEN.findall(templates[key])}
             if token not in known
-            and normalize(token) != normalize(component)
-            and normalize(token) not in column
-            and normalize(token) not in templates
+            and exact(token) != exact(component)
+            and exact(token) not in column
+            and exact(token) not in templates
         )
         if unknown:
             named = ", ".join(f"{{{token}}}" for token in unknown)
@@ -452,7 +454,7 @@ def transform(
             by_name[key] = ""
         out: list[str] = []
         for attr in attributes:
-            value = by_name.get(fills[normalize(attr.name)], "")
+            value = by_name.get(fills[exact(attr.name)], "")
             if attr.required and not value:
                 blank_required[attr.name] = blank_required.get(attr.name, 0) + 1
             out.append(value)
@@ -502,13 +504,13 @@ class DatShape:
 
 
 def dat_shape(component: str, source_keys: list[dict[str, str]]) -> DatShape:
-    chosen = {normalize(k.get("key", "")): k.get("value", "") for k in source_keys}
+    chosen = {exact(k.get("key", "")): k.get("value", "") for k in source_keys}
 
     def resolve(key: str, default: str) -> str:
         # Through fill_template so {Worker} and {MERGE} keep meaning what they
         # mean everywhere else in the editor; there is no row to read, so an
         # attribute token resolves empty and falls back.
-        value = fill_template(chosen.get(normalize(key), ""), {}, 1, component).strip()
+        value = fill_template(chosen.get(exact(key), ""), {}, 1, component).strip()
         if not value:
             return default
         if "|" in value:

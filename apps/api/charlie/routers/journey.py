@@ -266,7 +266,7 @@ def _flexfield_counts(
         out[cid] = sum(
             1
             for header in sheet.get("columns", [])
-            if str(header) and workbook.normalize(str(header)) not in carried
+            if str(header) and workbook.exact(str(header)) not in carried
         )
     return out
 
@@ -621,9 +621,9 @@ def _carried(db: Session, workspace_id: int, component: CatalogComponent) -> set
         )
         if a.included
     }
-    return {workbook.normalize(name) for name in names} | {
+    return {workbook.exact(name) for name in names} | {
         "metadata",
-        workbook.normalize(component.name),
+        workbook.exact(component.name),
     }
 
 
@@ -650,7 +650,7 @@ def _flexfields(db: Session, workspace: Workspace, component: CatalogComponent) 
     columns: list[FlexfieldOut] = []
     for header in sheet.get("columns", []) if sheet else []:
         name = str(header)
-        if not name or workbook.normalize(name) in carried:
+        if not name or workbook.exact(name) in carried:
             continue
         row = registry.flex_row(rows, name)
         columns.append(
@@ -693,9 +693,9 @@ def set_flexfields(
     workspace = require_workspace(db, admin, workspace_id)
     component = _component(db, workspace, component_id)
     before = _flexfields(db, workspace, component)
-    known = {workbook.normalize(c.column) for c in before.columns}
+    known = {workbook.exact(c.column) for c in before.columns}
     for item in body.columns:
-        if workbook.normalize(item.column) not in known:
+        if workbook.exact(item.column) not in known:
             raise HTTPException(
                 status.HTTP_400_BAD_REQUEST,
                 f"{item.column} is not a column this sheet has that the template does not.",
@@ -762,7 +762,7 @@ def upload_workbook(
     sheets = workbook.read_shapes(
         data,
         {
-            workbook.normalize(c.name): customer_data.attribute_names(db, c.id)
+            workbook.exact(c.name): customer_data.attribute_names(db, c.id)
             for c in bo.components
         },
     )

@@ -68,7 +68,7 @@ def space(login: Callable[[str], Api], app_db: Session) -> Space:
 
 
 def validated(api: Api, space: Space) -> None:
-    book = xlsx({"PersonName": PERSON_ROWS, "Assignment": [["Assignment Number"], ["E1"]]})
+    book = xlsx({"PersonName": PERSON_ROWS, "Assignment": [["AssignmentNumber"], ["E1"]]})
     path = f"{space.base}/business-objects/{space.worker}/workbook"
     assert upload(api, path, book, "worker.xlsx").status_code == 201
     assert api.send("POST", f"{space.base}/components/{space.person}/transform").status_code == 200

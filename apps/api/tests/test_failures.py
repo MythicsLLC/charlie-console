@@ -19,12 +19,12 @@ from tests.conftest import Api, Ctx, upload, xlsx
 from tests.test_rule_verdicts import MARKED, check_of, library_rule
 
 PERSON_HEADERS = [
-    "Person Number",
-    "Last Name",
-    "First Name",
-    "Effective Start Date",
-    "Legislation Code",
-    "Name Type",
+    "PersonNumber",
+    "LastName",
+    "FirstName",
+    "EffectiveStartDate",
+    "LegislationCode",
+    "NameType",
 ]
 
 # Three records, two of which the rule below flags.

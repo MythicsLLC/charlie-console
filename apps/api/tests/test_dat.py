@@ -152,7 +152,7 @@ KEYED = [
     Attr("SourceSystemOwner", "VARCHAR", False),
     Attr("SourceSystemId", "VARCHAR", False),
 ]
-ONE_ROW = SheetData(headers=["Person Number"], rows=[["100023"]])
+ONE_ROW = SheetData(headers=["PersonNumber"], rows=[["100023"]])
 
 
 def filled(keys: list[dict[str, str]], sheet: SheetData = ONE_ROW) -> dict[str, str]:
@@ -221,7 +221,7 @@ def test_a_token_that_names_nothing_says_so_instead_of_filling_blank() -> None:
 
 
 def test_the_iterator_and_the_component_are_not_mistaken_for_attributes() -> None:
-    sheet = SheetData(headers=["Person Number"], rows=[["100023"], ["100024"]])
+    sheet = SheetData(headers=["PersonNumber"], rows=[["100023"], ["100024"]])
     result = transform(
         "PersonName", KEYED, sheet, [{"key": "SourceSystemId", "value": "{PersonName}{Iterator}"}]
     )

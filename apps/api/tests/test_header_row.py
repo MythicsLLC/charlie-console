@@ -140,7 +140,7 @@ def test_a_sheet_belonging_to_no_component_keeps_its_top_row(
     ],
 )
 def test_where_the_header_lands(rows: list[list[Any]], expected: int) -> None:
-    wanted = {workbook.normalize(n) for n in ("PersonNumber", "LastName")}
+    wanted = {workbook.exact(n) for n in ("PersonNumber", "LastName")}
     data = workbook.read_sheet(xlsx({"PersonName": rows}), "PersonName", wanted)
     assert data.headers[:2] == ["PersonNumber", "LastName"]
     # Everything under the header row is a record, and nothing above it is.

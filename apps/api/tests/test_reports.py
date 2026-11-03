@@ -152,7 +152,7 @@ def fitted_legislation(headers: list[str], rows: list[list[str]]) -> reports.Fit
 
 def test_headers_match_columns_loosely_and_values_get_their_types() -> None:
     fitted = fitted_legislation(
-        ["Legislation Code", "NAME", "Active", "Extra"],
+        ["LegislationCode", "NAME", "Active", "Extra"],
         [
             ["GB", "United Kingdom", "Y", "x"],
             ["US", "United States", "N", "y"],
@@ -208,7 +208,7 @@ def test_a_report_of_its_own_is_shaped_by_what_it_returned() -> None:
 
 
 def test_numbers_stay_text_so_leading_zeros_survive() -> None:
-    fitted = reports.fit("rpt_people", "People", ["Person Number"], [["00123"], ["4567"]])
+    fitted = reports.fit("rpt_people", "People", ["PersonNumber"], [["00123"], ["4567"]])
     assert fitted.table.columns[0].type == "varchar(30)"
     assert fitted.rows == [{"person_number": "00123"}, {"person_number": "4567"}]
 

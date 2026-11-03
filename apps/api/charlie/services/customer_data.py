@@ -312,7 +312,7 @@ def attribute_names(db: Session, component_id: int) -> set[str]:
     rows = db.scalars(
         select(ComponentAttribute.name).where(ComponentAttribute.component_id == component_id)
     )
-    return {workbook.normalize(name) for name in rows}
+    return {workbook.exact(name) for name in rows}
 
 
 def raw_sheet(db: Session, workspace_id: int, component: CatalogComponent) -> SheetData | None:

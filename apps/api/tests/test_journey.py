@@ -225,7 +225,7 @@ def test_the_dat_takes_its_entity_and_action_from_the_source_keys(
 
 def test_transform_reports_what_it_could_not_do(login: Callable[[str], Api], ctx: Ctx) -> None:
     analyst = login("user")
-    sheets = {"PersonName": [["Person Number", "Effective Start Date"], ["1", "someday"]]}
+    sheets = {"PersonName": [["PersonNumber", "EffectiveStartDate"], ["1", "someday"]]}
     upload(
         analyst, f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook", xlsx(sheets), "w.xlsx"
     )

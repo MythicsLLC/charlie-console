@@ -528,14 +528,14 @@ def test_raw_sheet_feeds_transform_without_touching_the_file(
     login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
 ) -> None:
     _upload(
-        ctx, login("user"), {"PersonName": [["Last Name", "Legislation Code"], ["Smith", "US"]]}
+        ctx, login("user"), {"PersonName": [["LastName", "LegislationCode"], ["Smith", "US"]]}
     )
     while customer_data.land_one(maker):
         pass
     component = _component_named(app_db, "PersonName")
     sheet = customer_data.raw_sheet(app_db, ctx.workspace["id"], component)
     assert sheet is not None
-    assert sheet.headers == ["Last Name", "Legislation Code"]
+    assert sheet.headers == ["LastName", "LegislationCode"]
     assert sheet.rows == [["Smith", "US"]]
 
 
@@ -645,7 +645,7 @@ def test_an_unreadable_date_is_still_reported_on_the_table_path(
     not silently blanked into a clean empty cell."""
     analyst = login("user")
     rows = [list(PERSON_ROWS[0]), list(PERSON_ROWS[1])]
-    at = rows[0].index("Effective Start Date")
+    at = rows[0].index("EffectiveStartDate")
     rows[1][at] = "not a date"
 
     path = f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook"
@@ -694,7 +694,7 @@ def test_a_readable_file_still_passes_on_the_table_path(
     genuinely empty cell is readable, not unreadable."""
     analyst = login("user")
     rows = [list(PERSON_ROWS[0]), list(PERSON_ROWS[1]), list(PERSON_ROWS[2])]
-    rows[2][rows[0].index("First Name")] = ""  # blank, and not required
+    rows[2][rows[0].index("FirstName")] = ""  # blank, and not required
     path = f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook"
     assert upload(analyst, path, xlsx({"PersonName": rows}), "worker.xlsx").status_code == 201
     while customer_data.land_one(maker):

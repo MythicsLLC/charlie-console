@@ -208,12 +208,12 @@ def xlsx(sheets: dict[str, list[list[Any]]]) -> bytes:
 
 PERSON_ROWS: list[list[Any]] = [
     [
-        "Person Number",
-        "Last Name",
-        "First Name",
-        "Effective Start Date",
-        "Legislation Code",
-        "Name Type",
+        "PersonNumber",
+        "LastName",
+        "FirstName",
+        "EffectiveStartDate",
+        "LegislationCode",
+        "NameType",
     ],
     ["100023", "Whitfield", "Marta", datetime(2024, 1, 15), "GB", "GLOBAL"],
     ["100024", "Ndiaye", "Ibrahim", "2024/02/01", "GB", "GLOBAL"],
@@ -221,7 +221,7 @@ PERSON_ROWS: list[list[Any]] = [
 
 
 def worker_workbook() -> bytes:
-    return xlsx({"PersonName": PERSON_ROWS, "Assignment": [["Assignment Number"], ["E100023"]]})
+    return xlsx({"PersonName": PERSON_ROWS, "Assignment": [["AssignmentNumber"], ["E100023"]]})
 
 
 class Ctx:

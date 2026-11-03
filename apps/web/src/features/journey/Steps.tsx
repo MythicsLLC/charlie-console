@@ -105,7 +105,7 @@ export function CustomerDataStep({
       {workbookFile && !sheet && (
         <div className="jr-blocked">
           <b>No sheet for {component.name}.</b> The workbook needs a sheet named{' '}
-          <span className="mono">{component.name}</span> (case and spaces don&apos;t matter). Add it and upload again.
+          <span className="mono">{component.name}</span>, spelled exactly that way. Add it and upload again.
         </div>
       )}
       {sheet && (

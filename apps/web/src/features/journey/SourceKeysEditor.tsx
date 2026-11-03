@@ -11,7 +11,7 @@ import { SaveLine } from '../../lib/SaveLine';
 import { useAutosave } from '../../lib/useAutosave';
 
 /** Loosely, the way the server compares these names (services/workbook.normalize):
- *  case, spaces, underscores and dashes don't matter. */
+ *  the attribute's name, spelled exactly as the catalog spells it. */
 const same = (a: string, b: string) =>
   a.replace(/[\s_-]+/g, '').toLowerCase() === b.replace(/[\s_-]+/g, '').toLowerCase();
 

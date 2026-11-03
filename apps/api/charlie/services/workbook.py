@@ -41,8 +41,30 @@ def bad(message: str) -> HTTPException:
 
 
 def normalize(name: str) -> str:
-    """Compare names loosely: case, spaces, underscores and dashes don't matter."""
+    """Compare names loosely: case, spaces, underscores and dashes don't matter.
+
+    For the HDL templates Oracle ships, where a block's component is written
+    the way that file writes it. The customer's own workbook is matched
+    exactly instead (`exact`).
+    """
     return re.sub(r"[\s_\-]+", "", str(name or "")).lower()
+
+
+def exact(name: Any) -> str:
+    """A name as written, for matching that has to be exact.
+
+    A sheet fills a component and a column fills an attribute when the names
+    are the same name - not when they look alike. Matching loosely meant
+    `Person Number` filled `PersonNumber`, which is kind until two columns
+    differ only by a space and one silently takes the other's place; and the
+    customer data template carries the attribute names on row 3 exactly as
+    the catalog spells them, so there is nothing to be kind about.
+
+    Surrounding whitespace is still trimmed. A trailing space in a
+    spreadsheet cell is invisible to whoever typed it and is not a different
+    name; a space in the middle of one is.
+    """
+    return str(name if name is not None else "").strip()
 
 
 def check_zip(data: bytes) -> None:
@@ -100,7 +122,7 @@ def _header_row(ws: Any, wanted: set[str] | None, label: str = "") -> tuple[int,
     would read a template's title row, or an extract's fourth record, as the
     column names and load nonsense from then on.
 
-    `wanted` is those attribute names, normalised. Without them - a sheet that
+    `wanted` is those attribute names, as written. Without them - a sheet that
     belongs to no component, a workbook that is not customer data - the first
     non-empty row is the header, which is what this always did.
     """
@@ -116,7 +138,7 @@ def _header_row(ws: Any, wanted: set[str] | None, label: str = "") -> tuple[int,
         return rows[0][0], _header(rows[0][1])
 
     def score(row: tuple[Any, ...]) -> int:
-        return sum(1 for value in row if value not in (None, "") and normalize(value) in wanted)
+        return sum(1 for value in row if value not in (None, "") and exact(value) in wanted)
 
     index, row = max(rows, key=lambda pair: (score(pair[1]), -pair[0]))
     if not score(row):
@@ -131,15 +153,16 @@ def _header_row(ws: Any, wanted: set[str] | None, label: str = "") -> tuple[int,
 def read_shapes(data: bytes, attributes: dict[str, set[str]] | None = None) -> list[Sheet]:
     """Every sheet's name, column names and row count.
 
-    `attributes` is what each component is known to have, by normalised sheet
-    name, so the column names can be found rather than assumed (`_header_row`).
+    `attributes` is what each component is known to have, by sheet name as
+    written, so the column names can be found rather than assumed
+    (`_header_row`).
     """
     book = _open(data)
     wanted = attributes or {}
     try:
         sheets: list[Sheet] = []
         for ws in book.worksheets:
-            start, headers = _header_row(ws, wanted.get(normalize(ws.title)), str(ws.title))
+            start, headers = _header_row(ws, wanted.get(exact(ws.title)), str(ws.title))
             rows = 0
             if start >= 0:
                 for index, row in enumerate(ws.iter_rows(values_only=True)):
@@ -174,6 +197,6 @@ def read_sheet(data: bytes, sheet_name: str, attributes: set[str] | None = None)
 
 
 def match_sheet(component: str, sheets: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """The sheet for a component: same name, ignoring case, spaces and underscores."""
-    wanted = normalize(component)
-    return next((s for s in sheets if normalize(s.get("name", "")) == wanted), None)
+    """The sheet for a component: the same name, exactly."""
+    wanted = exact(component)
+    return next((s for s in sheets if exact(s.get("name", "")) == wanted), None)

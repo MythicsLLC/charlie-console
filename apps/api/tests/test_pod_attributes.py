@@ -62,7 +62,7 @@ def test_the_mandatory_fields_report_is_recognized_by_its_columns() -> None:
 
 
 def test_any_other_report_is_recognized_as_neither() -> None:
-    assert pod_attributes.recognize(columns_for(["Person Number", "Full Name"])) is None
+    assert pod_attributes.recognize(columns_for(["PersonNumber", "Full Name"])) is None
 
 
 def test_the_two_reports_cannot_be_mistaken_for_each_other() -> None:
@@ -318,7 +318,7 @@ def test_reloading_one_report_replaces_only_its_own_rows(app_db: Session, seeded
 def test_a_report_of_neither_shape_projects_nothing(app_db: Session, seeded: None) -> None:
     pod_id = app_db.scalars(select(Pod.id).order_by(Pod.id)).first()
     assert pod_id is not None
-    columns = columns_for(["Person Number", "Full Name"])
-    rows = rows_for(["Person Number", "Full Name"], [["1", "Ada"]])
+    columns = columns_for(["PersonNumber", "Full Name"])
+    rows = rows_for(["PersonNumber", "Full Name"], [["1", "Ada"]])
     assert pod_attributes.project(app_db, pod_id, "rpt_workers", columns, rows) is None
     assert app_db.scalars(select(PodAttributeLookup.id)).all() == []
