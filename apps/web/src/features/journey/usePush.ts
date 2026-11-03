@@ -29,7 +29,16 @@ export interface PushState {
 export function usePushState(workspaceId: number, boId: number): PushState {
   const uploads = useUploads(workspaceId, boId);
   const [picked, setPicked] = useState<number | null>(null);
-  const shownId = picked ?? uploads.data?.[0]?.id ?? null;
+  // A push belongs to the business object that pushed it. Picking an older
+  // one out of the history and then opening another business object used to
+  // leave it on screen under the new one's heading: the id was still held
+  // here, and the panel fetches whatever id it is holding.
+  const [forBo, setForBo] = useState(boId);
+  if (forBo !== boId) {
+    setForBo(boId);
+    setPicked(null);
+  }
+  const shownId = (forBo === boId ? picked : null) ?? uploads.data?.[0]?.id ?? null;
   const shown = useUpload(shownId);
   const gate = usePushGate(workspaceId, boId, true);
   const actions = useUploadActions(workspaceId, boId);

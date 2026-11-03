@@ -130,6 +130,11 @@ export function WorkspaceDetailPage() {
             />
           ) : boEntry ? (
             <BoScreen
+              // Keyed like the journey's step panel, and for the same
+              // reason: a different business object is a different page,
+              // and what this screen is holding about one is never about
+              // the next.
+              key={boEntry.bo.id}
               workspaceId={workspaceId}
               module={boEntry.module}
               bo={boEntry.bo}

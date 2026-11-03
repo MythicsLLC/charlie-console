@@ -82,6 +82,10 @@ const RUNNING: Upload = {
   archive: null,
 };
 
+/** An earlier, finished push, for the history list and for what happens to
+ *  the one being shown when another business object is opened. */
+const OLDER: Upload = { ...RUNNING, id: 88, status: 'Succeeded', phase: 'done', canCancel: false };
+
 /** What the server is answering in this test: the gate's verdict, and the
  *  pushes this business object already has. */
 let reason: string | null = null;
@@ -118,7 +122,7 @@ function fakeApi(input: string | URL | Request, init?: RequestInit): Promise<Res
       : method === 'POST'
         ? RUNNING
         : /\/api\/uploads\/\d+$/.test(url)
-          ? history[0]
+          ? (history.find((u) => u.id === Number(url.split('/').pop())) ?? history[0])
           : history;
   return Promise.resolve(
     new Response(JSON.stringify(body ?? null), { status: 200, headers: { 'content-type': 'application/json' } }),
@@ -127,21 +131,27 @@ function fakeApi(input: string | URL | Request, init?: RequestInit): Promise<Res
 
 /* The two halves as the business-object screen puts them on the page: the
  * card's buttons and the panel below, off one `usePushState`. */
-function Screen({ dat }: { dat: DatFile | null }) {
-  const push = usePushState(1, BO.id);
+function Screen({ dat, boId = BO.id }: { dat: DatFile | null; boId?: number }) {
+  const push = usePushState(1, boId);
   return (
     <>
       <div className="bo-card-actions">
         <PushActions push={push} />
+        {/* The history list lives further down the panel; this is the same
+            choice, made where a test can reach it. */}
+        <button type="button" onClick={() => push.pick(OLDER.id)}>
+          pick the older push
+        </button>
+        <span data-testid="shown">{String(push.shownId)}</span>
       </div>
-      <PushPanel push={push} bo={BO} pod={POD} dat={dat} />
+      <PushPanel push={push} bo={{ ...BO, id: boId }} pod={POD} dat={dat} />
     </>
   );
 }
 
 function show(dat: DatFile | null = DAT) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  return render(
     <MemoryRouter>
       <QueryClientProvider client={client}>
         <ToastProvider>
@@ -224,8 +234,7 @@ describe('starting a push', () => {
   });
 
   it('shows the push that is running, and the ones before it', async () => {
-    const earlier: Upload = { ...RUNNING, id: 88, status: 'Succeeded', canCancel: false };
-    history = [RUNNING, earlier];
+    history = [RUNNING, OLDER];
     show();
     // The newest is the one shown; the earlier one is offered to switch to.
     expect(await screen.findByRole('heading', { name: /What's happening/ })).toBeInTheDocument();
@@ -302,5 +311,34 @@ describe('what Oracle said', () => {
 
     await waitFor(() => expect(screen.getByText('Worker.dat')).toBeInTheDocument());
     expect(screen.queryByRole('heading', { name: /What Oracle said/ })).not.toBeInTheDocument();
+  });
+});
+
+/* A push belongs to the business object that pushed it. The panel lets an
+ * older one be picked out of the history, and that choice is about this
+ * business object alone - opening another one used to leave the old push on
+ * screen under the new one's heading, because the id was still being held
+ * and the panel fetches whatever id it has. */
+describe('opening another business object', () => {
+  it('forgets the push that was picked out of this one’s history', async () => {
+    const user = userEvent.setup();
+    history = [RUNNING, OLDER];
+    const view = show();
+    await user.click(await screen.findByRole('button', { name: 'pick the older push' }));
+    await waitFor(() => expect(screen.getByTestId('shown')).toHaveTextContent(String(OLDER.id)));
+
+    view.rerender(
+      <MemoryRouter>
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <ToastProvider>
+            <Screen dat={DAT} boId={BO.id + 1} />
+          </ToastProvider>
+        </QueryClientProvider>
+      </MemoryRouter>,
+    );
+
+    // Back to the newest push of whatever is open now, not the one that was
+    // picked out of the business object that was open before.
+    await waitFor(() => expect(screen.getByTestId('shown')).toHaveTextContent(String(RUNNING.id)));
   });
 });
