@@ -86,16 +86,27 @@ describe('the library’s landing page', () => {
   it('says what is in the library instead of showing one rule’s SQL', () => {
     panel();
     expect(screen.getByRole('region', { name: 'Rule library overview' })).toBeInTheDocument();
-    expect(screen.getByText(/3 rules written here/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /3 rules in the library/ })).toBeInTheDocument();
     // Nothing of a rule's own: no SQL, no tabs, no approve button.
     expect(screen.queryByText('SELECT 1')).not.toBeInTheDocument();
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
   });
 
-  it('narrows the list to what a number counted', async () => {
+  it('leaves the one "+ New rule" to the list, rather than offering a second', () => {
+    panel();
+    expect(screen.queryByRole('button', { name: '+ New rule' })).not.toBeInTheDocument();
+  });
+
+  it('narrows the list to what a count counted', async () => {
     const { onNarrow } = panel();
-    await userEvent.click(screen.getByRole('button', { name: /1 Awaiting approval/i }));
+    await userEvent.click(screen.getByRole('button', { name: /1 awaiting approval/i }));
     expect(onNarrow).toHaveBeenCalledWith(expect.objectContaining({ status: 'configured' }));
+  });
+
+  it('does not offer a count of none as a way into an empty list', () => {
+    panel([BASE]);
+    expect(screen.getByText(/awaiting approval/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /awaiting approval/i })).not.toBeInTheDocument();
   });
 
   it('asks an administrator to clear the approval queue', async () => {

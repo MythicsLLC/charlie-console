@@ -39,8 +39,11 @@
   flex-shrink: 0;
 }
 
+/* Whatever is in the right-hand slot takes what the list leaves: the rule,
+   the overview the library opens on, or the note where there is neither. */
 .rule-detail,
-.rule-detail.is-empty {
+.rule-detail.is-empty,
+.rule-overview {
   flex: 1;
   min-width: 0;
 }
@@ -558,121 +561,195 @@
 }
 
 /* ------------------------------------------------- the library's overview
-   What the right half shows before a rule is chosen. Everything on it is a
-   button into the list beside it, so it is laid out as cards of rows rather
-   than as a report: a number, what it counts, and the way in. */
+   What the right half shows before a rule is chosen.
+
+   Written flat on the panel: a line of standing, then short lists under
+   plain headings. The first draft of this was a dashboard - four number
+   tiles and four bordered cards inside a bordered panel inside the page -
+   and it read as borders rather than as facts. Nothing here is boxed:
+   headings, hairlines, and air do the dividing. */
 .rule-overview {
   overflow: hidden;
-}
-
-.rule-ov-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 14px;
-  border-bottom: 1px solid var(--border);
-}
-
-.rule-ov-head-text {
-  flex: 1;
-  min-width: 0;
-}
-
-.rule-ov-head h2 {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-}
-
-.rule-ov-head p {
-  margin: 3px 0 0;
-  font-size: 12px;
-  color: var(--text-secondary);
 }
 
 .rule-ov-body {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 14px;
+  gap: 22px;
+  padding: 18px;
+  /* A line of text has a width past which it stops being a line of text.
+     The panel can be dragged much wider than this; the reading does not
+     get better for it. */
+  max-width: 1120px;
   overflow-y: auto;
   min-height: 0;
   flex: 1;
 }
 
-/* The four totals. A fit-to-content grid, so three of them on a half-width
-   panel wrap rather than squeeze. */
-.rule-ov-counts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
-}
-
-.rule-ov-count {
+/* ---- how the library stands */
+.rule-ov-top {
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  padding: 12px 14px;
-  text-align: left;
-  font: inherit;
-  cursor: pointer;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--rule-quiet);
-  border-radius: var(--radius-md);
-  transition:
-    background 0.12s ease,
-    border-color 0.12s ease;
+  gap: 10px;
+  /* The bar is a measure, not a rule across the page: past about this width
+     it stops reading as a proportion and starts reading as a divider. */
+  max-width: 760px;
 }
 
-.rule-ov-count:hover {
+.rule-ov-top h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.rule-ov-top h2 b {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.6px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  margin-right: 4px;
+}
+
+/* The legend drawn to scale: one reading says whether this is a library in
+   force or a pile of drafts. */
+.rule-ov-bar {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
   background: var(--surface-2);
 }
 
-.rule-ov-count.is-approved {
-  border-left-color: var(--rule-approved);
+.rule-ov-seg {
+  flex-basis: 0;
+  background: var(--rule-quiet);
 }
 
-.rule-ov-count.is-waiting {
-  border-left-color: var(--rule-waiting);
+.rule-ov-seg.is-approved {
+  background: var(--rule-approved);
 }
 
-.rule-ov-count b {
-  font-size: 26px;
+.rule-ov-seg.is-waiting {
+  background: var(--rule-waiting);
+}
+
+.rule-ov-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.rule-ov-means {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+
+.rule-ov-sep {
+  color: var(--text-tertiary);
+  padding: 0 4px;
+}
+
+/* One count in a line of them. A button where there is something behind it;
+   where the count is none it is the same line, dimmed and inert. */
+.rule-ov-key {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 0;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+}
+
+.rule-ov-key b {
   font-weight: 700;
-  line-height: 1.1;
-  letter-spacing: -0.6px;
+  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 
-.rule-ov-count span {
-  font-size: 12px;
-  font-weight: 600;
+.rule-ov-key:hover {
   color: var(--text);
 }
 
-.rule-ov-count small {
-  font-size: 11px;
+.rule-ov-key:hover b {
+  text-decoration: underline;
+}
+
+.rule-ov-key.is-none {
+  cursor: default;
   color: var(--text-tertiary);
 }
 
-.rule-ov-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 12px 14px;
+.rule-ov-key.is-none b {
+  color: var(--text-tertiary);
 }
 
-.rule-ov-card-head {
+.rule-ov-key.is-quiet {
+  font-size: 12px;
+}
+
+.rule-ov-key-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--rule-quiet);
+  translate: 0 -1px;
+}
+
+.rule-ov-key-dot.is-approved {
+  background: var(--rule-approved);
+}
+
+.rule-ov-key-dot.is-waiting {
+  background: var(--rule-waiting);
+}
+
+.rule-ov-key-dot.is-error {
+  background: var(--danger);
+}
+
+.rule-ov-key-dot.is-warning {
+  background: var(--rule-waiting);
+}
+
+.rule-ov-key.is-none .rule-ov-key-dot {
+  opacity: 0.45;
+}
+
+/* ---- the lists under it */
+/* Two columns where there is room for two. The panel's width is dragged, so
+   it is the column that decides and not the viewport. */
+.rule-ov-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: 22px 30px;
+  align-items: start;
+}
+
+/* The short blocks share a column, so none of them is stranded in the white
+   space beside the long one. */
+.rule-ov-col {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 8px;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
 }
 
-.rule-ov-card-head h3 {
-  margin: 0;
+.rule-ov-block h3 {
+  margin: 0 0 2px;
   font-size: 11px;
   font-weight: 600;
   color: var(--text-tertiary);
@@ -680,43 +757,32 @@
   letter-spacing: 0.5px;
 }
 
-.rule-ov-card-head .dim {
-  font-size: 11px;
+.rule-ov-none {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  color: var(--text-tertiary);
 }
 
-/* Two columns where there is room for two, one where there is not: this
-   panel is half of a page whose width is dragged. */
-.rule-ov-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-  gap: 14px;
-  align-items: start;
-}
-
-.rule-ov-col {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-width: 0;
-}
-
-.rule-ov-queue,
-.rule-ov-recent {
+.rule-ov-rows {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-/* One row of a card: a mark, two lines of text, and something on the right.
-   The whole row is the button, so the target is the row and not a link
-   inside it. */
+.rule-ov-rows > li + li {
+  border-top: 1px solid var(--border);
+}
+
+/* The whole row is the button, so the target is the row and not a word
+   inside it. Pulled into the panel's gutter by its own padding, so the text
+   still lines up with the heading above it. */
 .rule-ov-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 8px 6px;
-  margin: 0 -6px;
+  gap: 11px;
+  padding: 9px 8px;
+  margin: 0 -8px;
+  width: calc(100% + 16px);
   text-align: left;
   font: inherit;
   background: none;
@@ -738,94 +804,56 @@
 }
 
 .rule-ov-row-text b {
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 .rule-ov-row-text .dim {
-  font-size: 11px;
+  font-size: 11.5px;
   overflow-wrap: anywhere;
 }
 
-/* A row's own badge: the count on the left of a queue, the standing on the
-   right of a rule. Wide enough that a one-digit count is not a pinprick. */
+.rule-ov-row .rule-dot,
 .rule-ov-row .rule-badge {
   flex-shrink: 0;
-  min-width: 26px;
-  padding: 3px 7px;
-  font-size: 11.5px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-/* The dot is nudged down in the list, where it sits against the first line
-   of three; here it is centred in the row with everything else. */
-.rule-ov-row .rule-dot {
   margin-top: 0;
 }
 
-.rule-ov-row-go {
+/* The count at the head of a queue row: a number, not a pill - the pill
+   beside it on the right says the standing, and two pills in one row read
+   as two of the same thing. */
+.rule-ov-n {
   flex-shrink: 0;
-  font-size: 15px;
-  color: var(--text-tertiary);
-}
-
-/* What a finding means: the two cards of the editor's own choice, as the
-   split the library has made of it. */
-.rule-ov-sevs {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 10px;
-}
-
-.rule-ov-sev {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 10px 12px;
-  text-align: left;
-  font: inherit;
-  cursor: pointer;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-}
-
-.rule-ov-sev:hover {
-  border-color: var(--border-strong);
-}
-
-.rule-ov-sev b {
-  font-size: 20px;
+  min-width: 22px;
+  font-size: 17px;
   font-weight: 700;
+  line-height: 1;
+  color: var(--text);
   font-variant-numeric: tabular-nums;
 }
 
-.rule-ov-sev span {
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.rule-ov-sev small {
-  font-size: 11px;
-  color: var(--text-tertiary);
-}
-
-.rule-ov-sev.is-error b {
-  color: var(--danger);
-}
-
-.rule-ov-sev.is-warning b {
+.rule-ov-n.is-waiting {
   color: var(--rule-waiting);
 }
 
-.rule-ov-cover {
+.rule-ov-go {
+  flex-shrink: 0;
+  font-size: 16px;
+  color: var(--text-tertiary);
+}
+
+.rule-ov-row:hover .rule-ov-go {
+  color: var(--text-secondary);
+}
+
+/* ---- what the library is written against */
+.rule-ov-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   list-style: none;
-  margin: 0;
+  margin: 6px 0 0;
   padding: 0;
 }
 
@@ -833,11 +861,11 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 8px;
+  padding: 4px 10px;
   font: inherit;
   font-size: 11.5px;
   cursor: pointer;
-  background: var(--surface-2);
+  background: none;
   border: 1px solid var(--border);
   border-radius: 999px;
   color: var(--text-secondary);
@@ -846,17 +874,17 @@
 .rule-ov-chip:hover {
   color: var(--text);
   border-color: var(--border-strong);
+  background: var(--surface-2);
 }
 
 .rule-ov-chip-n {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: var(--text);
+  color: var(--text-tertiary);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .rule-item,
-  .rule-ov-count,
   .rule-resize::after,
   .rule-resize-grip {
     transition: none;

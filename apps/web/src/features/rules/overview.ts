@@ -28,8 +28,12 @@ export const filtersFor = (patch: Narrowing): RuleFilters => ({ ...NO_FILTERS, .
 export interface Count {
   id: string;
   label: string;
-  note: string;
   count: number;
+  /** The same label for more than one of them, where the plural is not the
+   *  label with an "s" on it and the line reads as a sentence. */
+  plural?: string;
+  /** A line under the label, where there is more to say than the label. */
+  note?: string;
   /** The status colour, where the number has one. */
   tone?: string;
   filters: RuleFilters;
@@ -39,23 +43,17 @@ export interface Count {
  *  there is none of it: an empty queue is not news. */
 export interface Queue extends Count {
   tone: string;
+  note: string;
 }
 
 /** The library at a glance: how many rules there are, and how they stand. */
 export function counts(rules: Rule[], entries: ComponentPath[]): Count[] {
   const of = (patch: Narrowing) => filterRules(rules, entries, filtersFor(patch)).length;
   return [
-    {
-      id: 'all',
-      label: 'Rules',
-      note: 'in the library',
-      count: rules.length,
-      filters: filtersFor({}),
-    },
+    { id: 'all', label: 'Rules', count: rules.length, filters: filtersFor({}) },
     {
       id: 'approved',
       label: 'Approved',
-      note: 'ready for a workspace to use',
       count: of({ status: 'approved' }),
       tone: 'is-approved',
       filters: filtersFor({ status: 'approved' }),
@@ -63,15 +61,14 @@ export function counts(rules: Rule[], entries: ComponentPath[]): Count[] {
     {
       id: 'configured',
       label: 'Awaiting approval',
-      note: 'tested, waiting on an administrator',
       count: of({ status: 'configured' }),
       tone: 'is-waiting',
       filters: filtersFor({ status: 'configured' }),
     },
     {
       id: 'draft',
-      label: 'Drafts',
-      note: 'still being written',
+      label: 'Draft',
+      plural: 'drafts',
       count: of({ status: 'draft' }),
       tone: 'is-draft',
       filters: filtersFor({ status: 'draft' }),
@@ -125,7 +122,8 @@ export function bySeverity(rules: Rule[], entries: ComponentPath[]): Count[] {
     {
       id: 'error',
       label: 'Error',
-      note: 'the record is left out of the load',
+      plural: 'errors',
+      note: 'left out of the load',
       count: of({ severity: 'error' }),
       tone: 'is-error',
       filters: filtersFor({ severity: 'error' }),
@@ -133,7 +131,8 @@ export function bySeverity(rules: Rule[], entries: ComponentPath[]): Count[] {
     {
       id: 'warning',
       label: 'Warning',
-      note: 'the record loads and is reported',
+      plural: 'warnings',
+      note: 'loaded and reported',
       count: of({ severity: 'warning' }),
       tone: 'is-warning',
       filters: filtersFor({ severity: 'warning' }),

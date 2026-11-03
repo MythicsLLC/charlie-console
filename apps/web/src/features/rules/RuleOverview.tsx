@@ -4,13 +4,21 @@
  * asked for a rule at all: whichever one happened to sort first, read as
  * though the library meant to start there. Nothing is selected on arrival
  * now, and this is what is there instead - the few things worth knowing
- * about four hundred checks before picking one of them out.
+ * about the library before picking one rule out of it.
+ *
+ * It is written flat on the panel: a line of standing, then short lists
+ * under plain headings. The first draft of it was a dashboard - four number
+ * tiles, four bordered cards, a second "+ New rule" beside the list's own -
+ * which said "5" three times and boxed every one of them. A panel inside a
+ * panel inside a page is three borders to read past before the first fact,
+ * so there are no boxes here at all: headings, hairlines, and air.
  *
  * Everything on it is a way into the list. A number narrows the list to the
  * rules it counted (and opens the filter panel, so what was applied is in
- * plain sight and can be undone), and a rule's name selects it. Nothing here
- * changes a rule; the arithmetic is in `overview.ts`, where it can be read
- * without rendering anything.
+ * plain sight and can be undone), and a rule's name selects it. A count of
+ * none is not a button - it is dimmed, because there is nothing behind it to
+ * open. Nothing here changes a rule; the arithmetic is in `overview.ts`,
+ * where it can be read without rendering anything.
  */
 
 import { Button, cx, EmptyNote } from '@charlie/ui';
@@ -55,68 +63,121 @@ export function RuleOverview({
     );
   }
 
-  const totals = counts(rules, entries);
+  const standing = counts(rules, entries).filter((c) => c.id !== 'all');
   const queue = queues(rules, entries, me);
   const severities = bySeverity(rules, entries);
-  const changed = recent(rules);
+  const changed = recent(rules, 5);
   const cover = coverage(rules, entries);
-  const approved = totals.find((c) => c.id === 'approved')?.count ?? 0;
-  const share = Math.round((approved / rules.length) * 100);
 
   return (
     <section className="rule-panel rule-overview" aria-label="Rule library overview">
-      <header className="rule-ov-head">
-        <div className="rule-ov-head-text">
-          <h2>What is in the library</h2>
-          <p>
-            {plural(rules.length, 'rule')} written here, {share}% of them approved and ready for a workspace to pick up.
-            Choose one on the left to see what it checks.
-          </p>
-        </div>
-        <Button size="sm" variant="primary" onClick={onNew}>
-          + New rule
-        </Button>
-      </header>
-
       <div className="rule-ov-body">
-        <section className="rule-ov-counts" aria-label="Totals">
-          {totals.map((c) => (
-            <Tally key={c.id} count={c} onNarrow={onNarrow} />
-          ))}
-        </section>
+        <header className="rule-ov-top">
+          <h2>
+            <b>{rules.length}</b> {rules.length === 1 ? 'rule' : 'rules'} in the library
+          </h2>
 
-        {queue.length > 0 && (
-          <section className="rule-ov-card" aria-labelledby="rule-ov-queue">
-            <div className="rule-ov-card-head">
-              <h3 id="rule-ov-queue">Worth a look</h3>
-              <span className="dim">Each one opens the rules it counted</span>
-            </div>
-            <ul className="rule-ov-queue">
-              {queue.map((q) => (
-                <li key={q.id}>
-                  <button type="button" className="rule-ov-row" onClick={() => onNarrow(q.filters)}>
-                    <span className={cx('rule-badge', q.tone)}>{q.count}</span>
-                    <span className="rule-ov-row-text">
-                      <b>{q.label}</b>
-                      <span className="dim">{q.note}</span>
-                    </span>
-                    <span className="rule-ov-row-go" aria-hidden="true">
-                      ›
-                    </span>
-                  </button>
-                </li>
+          {/* How the library stands, to scale: one reading of the bar says
+              whether this is a library in force or a pile of drafts. */}
+          <div
+            className="rule-ov-bar"
+            role="img"
+            aria-label={standing.map((c) => `${c.count} ${c.label.toLowerCase()}`).join(', ')}
+          >
+            {standing
+              .filter((c) => c.count > 0)
+              .map((c) => (
+                <span
+                  key={c.id}
+                  className={cx('rule-ov-seg', c.tone)}
+                  style={{ flexGrow: c.count }}
+                  title={`${c.count} ${c.label.toLowerCase()}`}
+                />
               ))}
-            </ul>
-          </section>
-        )}
+          </div>
 
+          <ul className="rule-ov-legend">
+            {standing.map((c) => (
+              <li key={c.id}>
+                <Key count={c} onNarrow={onNarrow} />
+              </li>
+            ))}
+          </ul>
+
+          {/* What a finding means, in the one line it takes to say it. */}
+          <p className="rule-ov-means">
+            {severities.map((s, at) => (
+              <span key={s.id}>
+                {at > 0 && <span className="rule-ov-sep"> · </span>}
+                <Key count={s} onNarrow={onNarrow} quiet />
+              </span>
+            ))}
+          </p>
+        </header>
+
+        {/* Two columns where the panel is wide enough for two, one where it
+            is not: the list beside this one is dragged to whatever width
+            suits the person reading it, so neither can be assumed. The short
+            blocks share a column, so none of them is left hanging in the
+            white space under the long one. */}
         <div className="rule-ov-grid">
-          <section className="rule-ov-card" aria-labelledby="rule-ov-recent">
-            <div className="rule-ov-card-head">
-              <h3 id="rule-ov-recent">Changed lately</h3>
-              <span className="dim">Newest first</span>
-            </div>
-            <ul className="rule-ov-recent">
+          <div className="rule-ov-col">
+            <section className="rule-ov-block" aria-labelledby="rule-ov-queue">
+              <h3 id="rule-ov-queue">Worth a look</h3>
+              {queue.length ? (
+                <ul className="rule-ov-rows">
+                  {queue.map((q) => (
+                    <li key={q.id}>
+                      <button
+                        type="button"
+                        className="rule-ov-row"
+                        onClick={() => onNarrow(q.filters)}
+                        aria-label={`${q.label}: ${q.count} — show them`}
+                      >
+                        <span className={cx('rule-ov-n', q.tone)}>{q.count}</span>
+                        <span className="rule-ov-row-text">
+                          <b>{q.label}</b>
+                          <span className="dim">{q.note}</span>
+                        </span>
+                        <span className="rule-ov-go" aria-hidden="true">
+                          ›
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="rule-ov-none">
+                  Nothing is waiting on anybody: every rule has been tested, and none is sitting unapproved.
+                </p>
+              )}
+            </section>
+
+            {cover.length > 0 && (
+              <section className="rule-ov-block" aria-labelledby="rule-ov-cover">
+                <h3 id="rule-ov-cover">Most written against</h3>
+                <ul className="rule-ov-chips">
+                  {cover.map((c) => (
+                    <li key={c.name}>
+                      <button
+                        type="button"
+                        className="rule-ov-chip"
+                        onClick={() => onNarrow(c.filters)}
+                        aria-label={`${c.name}: ${plural(c.count, 'rule')} — show them`}
+                      >
+                        {c.name}
+                        <span className="rule-ov-chip-n">{c.count}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </div>
+
+          <section className="rule-ov-block" aria-labelledby="rule-ov-recent">
+            <h3 id="rule-ov-recent">Changed lately</h3>
+            <ul className="rule-ov-rows">
               {changed.map((rule) => {
                 const state = STATE[rule.status];
                 const where = reachLabel(reachOf(rule), entries);
@@ -137,65 +198,46 @@ export function RuleOverview({
               })}
             </ul>
           </section>
-
-          <div className="rule-ov-col">
-            <section className="rule-ov-card" aria-labelledby="rule-ov-sev">
-              <div className="rule-ov-card-head">
-                <h3 id="rule-ov-sev">What a finding means</h3>
-              </div>
-              <div className="rule-ov-sevs">
-                {severities.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    className={cx('rule-ov-sev', s.tone)}
-                    onClick={() => onNarrow(s.filters)}
-                  >
-                    <b>{s.count}</b>
-                    <span>{s.label}</span>
-                    <small>{s.note}</small>
-                  </button>
-                ))}
-              </div>
-            </section>
-
-            {cover.length > 0 && (
-              <section className="rule-ov-card" aria-labelledby="rule-ov-cover">
-                <div className="rule-ov-card-head">
-                  <h3 id="rule-ov-cover">Most written against</h3>
-                </div>
-                <ul className="rule-ov-cover">
-                  {cover.map((c) => (
-                    <li key={c.name}>
-                      <button type="button" className="rule-ov-chip" onClick={() => onNarrow(c.filters)}>
-                        {c.name}
-                        <span className="rule-ov-chip-n">{c.count}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
-          </div>
         </div>
       </div>
     </section>
   );
 }
 
-/** One of the four numbers across the top. A button, because every number on
- *  this page is a way into the list. */
-function Tally({ count, onNarrow }: { count: Count; onNarrow: (filters: RuleFilters) => void }) {
+/** One count in a line of them: a dot, the number, what it counts. A button
+ *  where there is something behind it, and dimmed where there is not — a
+ *  "0 drafts" that opens an empty list is a button that lies. */
+function Key({
+  count,
+  onNarrow,
+  quiet = false,
+}: {
+  count: Count;
+  onNarrow: (filters: RuleFilters) => void;
+  /** The second line, which says what a finding means rather than how a rule
+   *  stands: the same shape, said more softly. */
+  quiet?: boolean;
+}) {
+  const many = count.count !== 1;
+  const said = (many && count.plural) || count.label.toLowerCase();
+  const inside = (
+    <>
+      <span className={cx('rule-ov-key-dot', count.tone)} aria-hidden="true" />
+      <b>{count.count}</b> {said}
+      {quiet && count.note && <span className="dim"> — {count.note}</span>}
+    </>
+  );
+  if (!count.count) {
+    return <span className={cx('rule-ov-key', 'is-none', quiet && 'is-quiet')}>{inside}</span>;
+  }
   return (
     <button
       type="button"
-      className={cx('rule-ov-count', count.tone)}
+      className={cx('rule-ov-key', quiet && 'is-quiet')}
       onClick={() => onNarrow(count.filters)}
-      aria-label={`${count.count} ${count.label} — show them`}
+      aria-label={`${count.count} ${said} — show them`}
     >
-      <b>{count.count}</b>
-      <span>{count.label}</span>
-      <small>{count.note}</small>
+      {inside}
     </button>
   );
 }
