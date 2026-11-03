@@ -99,9 +99,18 @@ export function WorkspaceDetailPage() {
           onPickComponent={pickComponent}
           onEditStructure={() => setEditing(true)}
         />
+        {/* One state at a time. The journey decides what every step says
+            about itself, so until it has arrived there is nothing honest to
+            draw: built from no journey at all, each step reads "To do" and
+            each gate reads as though nothing had been done, and the whole
+            page rewrites itself a moment later. An error used to be shown
+            *above* that same wrong page rather than instead of it. */}
         <div className={picked ? 'detail-pane' : 'detail-pane bo-pane'}>
-          {journey.error && <PageState error={journey.error} />}
-          {picked && facts ? (
+          {journey.error ? (
+            <PageState error={journey.error} />
+          ) : journey.isPending ? (
+            <PageState />
+          ) : picked && facts ? (
             <Journey
               module={picked.module}
               bo={picked.bo}

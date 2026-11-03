@@ -136,7 +136,23 @@ export function Journey({
               <span className="dim">{status.note}</span>
             </div>
           </div>
-          <Panel {...panelProps} bo={bo} component={component} goStep={onStep} blockers={validateBlockers(facts)} />
+          {/* Keyed by the component, so changing which component is open
+              starts its panel fresh. The step panels hold a good deal of
+              state about the component in front of them - which page of the
+              attributes, which rules are ticked to be added, which dialog is
+              open, what the last sync changed - and React keeps a component
+              of the same type mounted across a prop change. So picking
+              another component in the tree carried all of it across: an open
+              "Add rules" dialog stayed open over the new component, still
+              holding the rules ticked for the old one. */}
+          <Panel
+            key={component.id}
+            {...panelProps}
+            bo={bo}
+            component={component}
+            goStep={onStep}
+            blockers={validateBlockers(facts)}
+          />
         </div>
         <div className="jr-foot">
           {index > 0 ? <Button onClick={() => onStep(index)}>← Back</Button> : <span />}
