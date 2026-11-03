@@ -10,7 +10,7 @@
  * that happens to look like one. */
 
 import { Button, cx, EmptyNote, IconButton, Tag } from '@charlie/ui';
-import { useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent } from 'react';
 
 import type { ComponentPath, Rule, RuleScope, RuleSeverity, RuleStatus } from '../../api/core';
 import { cssVar } from '../../lib/css';
@@ -66,6 +66,13 @@ export function RuleList({
   // share, a double-click back to where it started, the arrows for a
   // keyboard, and both remembered in this browser.
   const pane = usePane(KEYS, WIDTH);
+  // Folded, the rail opens the list again on hover and closes it when the
+  // pointer leaves: a look at the library without giving up the width, and
+  // without the click-to-open, read, click-to-close that folding it cost
+  // before. A peek is drawn over the rule beside it rather than beside it,
+  // so nothing moves under the pointer on the way in or out.
+  const [peeking, setPeeking] = useState(false);
+  const peek = pane.collapsed && peeking;
   const { reaches, owners } = choices(rules, entries);
   const narrowed = narrowing(filters);
   const set = <K extends keyof RuleFilters>(key: K, value: RuleFilters[K]) => onFilters({ ...filters, [key]: value });
@@ -83,45 +90,40 @@ export function RuleList({
             : null;
     if (to === null) return;
     event.preventDefault();
+    // The arrows walk the list without closing a peek: moving the selection
+    // is reading, and the panel still has the focus that holds it open.
     onSelect(to);
     // Keep the row the keyboard moved to in view, without moving the page.
     list.current?.querySelector<HTMLElement>(`[data-rule="${to}"]`)?.scrollIntoView({ block: 'nearest' });
   }
 
-  if (pane.collapsed) {
-    return (
-      // Folded to a rail: the rule beside it gets the whole page, and the
-      // rail says what is behind it and brings it back.
-      <aside className="rule-panel is-rail" aria-label="Rules">
-        <IconButton
-          className="icon-btn-sm rule-toggle"
-          label="Show the rules"
-          aria-expanded={false}
-          onClick={pane.toggle}
-        >
-          »
-        </IconButton>
-        <span className="rule-rail-label">{plural(shown.length, 'rule')}</span>
-      </aside>
-    );
-  }
+  /** Picking a rule out of a peek is what the peek was opened for, so it
+   *  closes behind the choice rather than sitting over what was chosen. */
+  const choose = (id: number) => {
+    setPeeking(false);
+    onSelect(id);
+  };
 
-  return (
+  const panel = (
     <section
-      className="rule-panel rule-list-panel"
+      className={cx('rule-panel', 'rule-list-panel', peek && 'is-peek')}
       aria-label="Rules"
       style={cssVar('--rule-list-w', `${pane.width}px`)}
     >
-      <div
-        className={cx('rule-resize', pane.dragging && 'is-dragging')}
-        aria-label="Resize the rule list"
-        title="Drag to resize · double-click to reset"
-        {...pane.handle}
-      >
-        {/* The grip is what makes the edge look draggable. It is inert to the
-            pointer, so the press lands on the separator around it. */}
-        <span className="rule-resize-grip" aria-hidden="true" />
-      </div>
+      {/* A peek is temporary and sits over the page, so there is no shared
+          edge to drag: the handle belongs to the pane that is really open. */}
+      {!peek && (
+        <div
+          className={cx('rule-resize', pane.dragging && 'is-dragging')}
+          aria-label="Resize the rule list"
+          title="Drag to resize · double-click to reset"
+          {...pane.handle}
+        >
+          {/* The grip is what makes the edge look draggable. It is inert to
+              the pointer, so the press lands on the separator around it. */}
+          <span className="rule-resize-grip" aria-hidden="true" />
+        </div>
+      )}
       <div className="rule-toolbar">
         <div className="rule-search">
           <span className="rule-search-icon" aria-hidden="true">
@@ -148,8 +150,18 @@ export function RuleList({
         <Button size="sm" variant="primary" onClick={onNew}>
           + New rule
         </Button>
-        <IconButton className="icon-btn-sm rule-toggle" label="Hide the rules" aria-expanded onClick={pane.toggle}>
-          «
+        {/* Open for good, or folded again: from a peek the one thing worth
+            offering is keeping it, since letting go of it closes it anyway. */}
+        <IconButton
+          className="icon-btn-sm rule-toggle"
+          label={peek ? 'Keep the rules open' : 'Hide the rules'}
+          aria-expanded={!pane.collapsed}
+          onClick={() => {
+            setPeeking(false);
+            pane.toggle();
+          }}
+        >
+          {peek ? '»' : '«'}
         </IconButton>
       </div>
 
@@ -273,7 +285,7 @@ export function RuleList({
               rule={rule}
               where={writtenFor(rule, entries)}
               chosen={rule.id === selected}
-              onSelect={() => onSelect(rule.id)}
+              onSelect={() => choose(rule.id)}
             />
           ))}
         </div>
@@ -291,6 +303,54 @@ export function RuleList({
         </div>
       )}
     </section>
+  );
+
+  if (!pane.collapsed) return panel;
+
+  return (
+    // Folded: a rail the width of a scrollbar, with the list it is holding
+    // drawn over the page while the pointer is on it.
+    //
+    // The whole rail is the button. It was a 44px strip that lit up under
+    // the pointer and did nothing, with the one thing that opened the list
+    // a 20px square at the top of it - so the rail looked like a control
+    // everywhere and was one almost nowhere.
+    <div
+      className="rule-dock"
+      onPointerEnter={(event: PointerEvent<HTMLDivElement>) => {
+        // Not on a touch screen: there is no hovering there, only a tap
+        // that is about to land on the rail anyway, and a peek opened by it
+        // would have nothing to close it.
+        if (event.pointerType !== 'touch') setPeeking(true);
+      }}
+      onPointerLeave={() => setPeeking(false)}
+      // The keyboard opens it the same way, and closes it when the focus
+      // leaves for something outside - which is what `relatedTarget` is.
+      onFocus={() => setPeeking(true)}
+      onBlur={(event: FocusEvent<HTMLDivElement>) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setPeeking(false);
+      }}
+    >
+      <button
+        type="button"
+        className="rule-rail"
+        aria-expanded={false}
+        aria-label={`Show the rules — ${plural(shown.length, 'rule')}`}
+        title="Hover to look, click to keep it open"
+        onClick={() => {
+          setPeeking(false);
+          pane.toggle();
+        }}
+      >
+        <span className="rule-rail-icon" aria-hidden="true">
+          »
+        </span>
+        <span className="rule-rail-label" aria-hidden="true">
+          {plural(shown.length, 'rule')}
+        </span>
+      </button>
+      {peeking && panel}
+    </div>
   );
 }
 
