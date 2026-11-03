@@ -234,7 +234,7 @@ function AttributesTable({
                 : 'Only an administrator can sync a component with the library'
             }
           >
-            {busy ? 'Syncing…' : 'Sync HDL library'}
+            {busy ? 'Syncing…' : 'Sync HDL template library'}
           </Button>
         }
       />
