@@ -1,94 +1,82 @@
-/* Mapping a component's descriptive flexfields to the customer's columns.
+/* The columns a customer's workbook has that the golden template has not,
+ * and what this workspace does with each.
  *
- * Every other attribute is filled from the column that shares its name,
- * because both sides are Oracle's own: the golden template says
- * `EffectiveStartDate` and so does the workbook. A flexfield has no such
- * luck. The instance calls the segment `PER_INFO_DFF_Cost_Centre` because
- * that is what the customer's administrator called it years ago, and the
- * workbook says "Cost Centre" - so until somebody says those are the same
- * thing, the flexfield loads empty, quietly, because an empty flexfield is
- * an ordinary thing for a load to carry.
+ * The template is the HDL shape: its METADATA line is every attribute HDL
+ * will take. A customer's sheet routinely holds more than that - an
+ * instance's own descriptive segments, filled in columns of the customer's
+ * naming - and such a column has nowhere to go in the file, or in this
+ * workspace's staging table. That is what the fifteen reserved slots are
+ * for, and this is where a column is put in one.
  *
- * So this says it: a row per flexfield, the column it is filled from, and
- * what its values mean. The slot itself is text for every workspace - a slot
- * cannot be a date here and a number next door - so the type here is this
- * workspace's reading of the values, which is what the transform formats by.
+ * They are found, not configured: the sheet says what it holds, the
+ * workspace says what it loads, and the difference is this list. All anybody
+ * chooses here is which slot carries which column, and what its values mean
+ * - the slot itself is text for every workspace, so the type is this
+ * workspace's reading of the values, which the transform formats by.
  */
 
 import { Button, EmptyNote, Loading, Modal, Tag } from '@charlie/ui';
 import { useState } from 'react';
 
-import { useAttributes, useJourneyActions, type Attribute, type FlexfieldIn, type Sheet } from '../../api/journey';
+import { useFlexfields, useJourneyActions, type Flexfield, type FlexType } from '../../api/journey';
 import { plural } from '../../lib/format';
 import { SaveLine } from '../../lib/SaveLine';
 import { useAutosave } from '../../lib/useAutosave';
 
-/** What a flexfield's values can be read as. The slot holds text whatever is
- *  chosen; this is what the transform formats by, and what a validation run
- *  then checks is readable. */
-const TYPES: { id: FlexfieldIn['declaredType']; label: string }[] = [
+/** What a column's values can be read as. */
+const TYPES: { id: FlexType; label: string }[] = [
   { id: '', label: 'Text (as written)' },
   { id: 'DATE', label: 'Date → YYYY-MM-DD' },
   { id: 'NUMBER', label: 'Number' },
 ];
 
-const sameish = (a: string, b: string) =>
-  a.replace(/[\s_-]+/g, '').toLowerCase() === b.replace(/[\s_-]+/g, '').toLowerCase();
+const NOT_LOADED = '';
 
 export function FlexfieldDialog({
   workspaceId,
   componentId,
   component,
-  sheet,
   admin,
   onClose,
 }: {
   workspaceId: number;
   componentId: number;
   component: string;
-  /** The uploaded sheet for this component, where there is one: its columns
-   *  are what there is to map to. */
-  sheet: Sheet | null;
   admin: boolean;
   onClose: () => void;
 }) {
-  const attrs = useAttributes(workspaceId, componentId);
+  const found = useFlexfields(workspaceId, componentId);
   const actions = useJourneyActions(workspaceId);
-  const [mapping, setMapping] = useState<Record<number, FlexfieldIn>>({});
+  // What has been chosen here but not yet read back from the server.
+  const [chosen, setChosen] = useState<Record<string, Flexfield>>({});
 
-  const flexfields = (attrs.data ?? []).filter((a) => a.flexfield && !a.removed);
-  const held = (attr: Attribute): FlexfieldIn =>
-    mapping[attr.id] ?? {
-      attributeId: attr.id,
-      sourceColumn: attr.sourceColumn,
-      declaredType: attr.declaredType,
-    };
-  const all = (): FlexfieldIn[] => flexfields.map(held);
+  const columns = found.data?.columns ?? [];
+  const slots = found.data?.slots ?? {};
+  const held = (column: Flexfield): Flexfield => chosen[column.column] ?? column;
+  const all = (): Flexfield[] => columns.map(held);
 
-  /* Saved as each row is left, like every other editor here. Saved whole,
-     because two flexfields filled from one column is the mistake worth
-     catching and it is only visible in the set - the server refuses it and
-     the line below says so. */
+  /* Saved as each choice is made, and whole: a slot carries one column, so
+     what is in which slot can only be sent as a set. The server refuses a
+     slot asked for twice, and the line in the footer says so. */
   const auto = useAutosave({
-    initial: flexfields.map((a) => ({
-      attributeId: a.id,
-      sourceColumn: a.sourceColumn,
-      declaredType: a.declaredType,
-    })),
-    save: (flex: FlexfieldIn[]) => actions.setFlexfields.mutateAsync({ componentId, flexfields: flex }),
+    initial: columns,
+    save: (next: Flexfield[]) => actions.setFlexfields.mutateAsync({ componentId, columns: next }),
   });
 
-  const set = (attr: Attribute, part: Partial<FlexfieldIn>) => {
-    const next = { ...held(attr), ...part };
-    const held_ = { ...mapping, [attr.id]: next };
-    setMapping(held_);
-    if (admin) auto.flush(flexfields.map((a) => held_[a.id] ?? held(a)));
+  const set = (column: Flexfield, part: Partial<Flexfield>) => {
+    const next = { ...chosen, [column.column]: { ...held(column), ...part } };
+    setChosen(next);
+    if (admin) auto.flush(columns.map((c) => next[c.column] ?? held(c)));
   };
 
   const close = () => {
     if (admin) auto.flush(all());
     onClose();
   };
+
+  /** Which slots a column may be put in: the free ones, and its own. */
+  const offered = (column: Flexfield): string[] =>
+    Object.keys(slots).filter((slot) => !slots[slot] || slot === held(column).slot);
 
   return (
     <Modal
@@ -104,66 +92,59 @@ export function FlexfieldDialog({
       }
     >
       <p className="pick-intro">
-        A flexfield is this instance&apos;s own segment, so its name is the instance&apos;s and the column in the
-        workbook is the customer&apos;s. Say which fills which, and what the values in it mean.
+        Columns in <b>{found.data?.sheet || component}</b> that the golden template does not carry. The template is the
+        HDL shape, so a column outside it has nowhere to go — unless it is put in one of this component&apos;s fifteen
+        flexfield slots, which is what this does.
         {!admin && ' Only an administrator can change this.'}
       </p>
 
-      {!attrs.data ? (
-        <Loading>Loading flexfields…</Loading>
-      ) : !flexfields.length ? (
+      {!found.data ? (
+        <Loading>Loading the sheet…</Loading>
+      ) : !found.data.sheet ? (
         <EmptyNote>
-          {component} loads no flexfields. They arrive with the golden template an instance generates, or from the
-          mandatory-fields report its pod answers with.
+          No workbook has been uploaded for this business object yet. Upload one and its extra columns are listed here.
+        </EmptyNote>
+      ) : !columns.length ? (
+        <EmptyNote>
+          Every column in <span className="mono">{found.data.sheet}</span> is one the template carries, so there is
+          nothing to put in a slot.
         </EmptyNote>
       ) : (
         <>
-          <div className="flex-map" role="group" aria-label={`Flexfields of ${component}`}>
+          <div className="flex-map" role="group" aria-label={`Extra columns of ${component}`}>
             <div className="flex-map-head">
-              <span>In the tool</span>
-              <span>Filled from the workbook</span>
+              <span>In the customer&apos;s workbook</span>
+              <span>Carried in</span>
               <span>Read its values as</span>
             </div>
-            {flexfields.map((attr) => {
-              const row = held(attr);
-              // A column of the sheet whose name is near enough the
-              // flexfield's own: what it would have been filled from anyway.
-              const itsOwn = (sheet?.columns ?? []).find((c) => sameish(c, attr.name));
+            {columns.map((column) => {
+              const row = held(column);
               return (
-                <div className="flex-map-row" key={attr.id}>
+                <div className="flex-map-row" key={column.column}>
                   <div className="flex-map-name">
-                    <b>{attr.name}</b>
-                    <span className="dim mono">{attr.column || 'slot assigned at the first transform'}</span>
+                    <b>{column.column}</b>
+                    <span className="dim">
+                      {row.slot ? `loaded as ${column.column}` : 'not loaded — the .dat will not carry it'}
+                    </span>
                   </div>
-                  {sheet ? (
-                    <select
-                      aria-label={`Column that fills ${attr.name}`}
-                      value={row.sourceColumn}
-                      disabled={!admin}
-                      onChange={(e) => set(attr, { sourceColumn: e.target.value })}
-                    >
-                      <option value="">{itsOwn ? `Its own name — ${itsOwn}` : 'Its own name — no such column'}</option>
-                      {sheet.columns.map((column) => (
-                        <option key={column} value={column}>
-                          {column}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      aria-label={`Column that fills ${attr.name}`}
-                      value={row.sourceColumn}
-                      disabled={!admin}
-                      placeholder="Upload the workbook to choose a column"
-                      onChange={(e) => set(attr, { sourceColumn: e.target.value })}
-                      onBlur={() => admin && auto.flush(all())}
-                    />
-                  )}
                   <select
-                    aria-label={`What ${attr.name} holds`}
-                    value={row.declaredType}
+                    aria-label={`Slot that carries ${column.column}`}
+                    value={row.slot}
                     disabled={!admin}
-                    onChange={(e) => set(attr, { declaredType: e.target.value as FlexfieldIn['declaredType'] })}
+                    onChange={(e) => set(column, { slot: e.target.value })}
+                  >
+                    <option value={NOT_LOADED}>Do not load it</option>
+                    {offered(column).map((slot) => (
+                      <option key={slot} value={slot}>
+                        {slot}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    aria-label={`What ${column.column} holds`}
+                    value={row.declaredType}
+                    disabled={!admin || !row.slot}
+                    onChange={(e) => set(column, { declaredType: e.target.value as FlexType })}
                   >
                     {TYPES.map((type) => (
                       <option key={type.id} value={type.id}>
@@ -176,18 +157,14 @@ export function FlexfieldDialog({
             })}
           </div>
           <p className="field-hint hint-gap">
-            {plural(flexfields.length, 'flexfield')} · the slot itself holds text for every workspace, so the type here
-            is how this one reads the values: a date is written as YYYY-MM-DD in the .dat, and anything that will not
-            read as one is reported by the transform rather than loaded as it stands.
+            {plural(columns.length, 'extra column')} · {plural(Object.values(slots).filter(Boolean).length, 'slot')} of{' '}
+            {Object.keys(slots).length} in use. A slot carries one column; the slot itself holds text for every
+            workspace, so the type here is how this one reads the values — a date is written YYYY-MM-DD in the .dat, and
+            anything that will not read as one is reported by the transform rather than loaded as it stands.
           </p>
-          {sheet && (
-            <p className="field-hint">
-              Columns offered are the ones in <span className="mono">{sheet.name}</span>, as uploaded. Mapping one sends
-              the component back through Transform: what was transformed was built from the old mapping.
-            </p>
-          )}
           <p className="field-hint">
-            <Tag>note</Tag> One column fills one flexfield. Mapping two of them to the same column is refused.
+            <Tag>note</Tag> Mapping a column sends the component back through Transform: what was transformed was built
+            without it.
           </p>
         </>
       )}

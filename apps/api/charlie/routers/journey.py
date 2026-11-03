@@ -10,7 +10,7 @@ from urllib.parse import quote
 from uuid import uuid4
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile, status
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from charlie.auth.deps import AdminUser, Db, StaffUser
@@ -26,7 +26,6 @@ from charlie.models import (
     RuleScope,
     RuleStatus,
     Workspace,
-    WorkspaceAttribute,
     WorkspaceRule,
 )
 from charlie.models.base import utcnow
@@ -39,7 +38,9 @@ from charlie.schemas.journey import (
     AttributeSyncOut,
     ComponentState,
     DatPreview,
+    FlexfieldOut,
     FlexfieldsIn,
+    FlexfieldsOut,
     IncludedIn,
     JourneyOut,
     LookupValue,
@@ -206,24 +207,32 @@ def effective_attributes(db: Session, workspace_id: int, component_id: int) -> l
     return out
 
 
-def _flexfield_counts(db: Session, workspace_id: int) -> dict[int, int]:
-    """How many descriptive flexfields this workspace loads, by component.
+def _flexfield_counts(
+    db: Session,
+    workspace_id: int,
+    components: dict[int, CatalogComponent],
+    books: dict[int, CustomerWorkbook],
+) -> dict[int, int]:
+    """How many columns each component's sheet has that its template has not.
 
-    Counted here rather than asked for per component: the Customer Data
-    dialog lists every component of a business object and has to know which
-    of them have anything to map before anybody opens one.
+    This is what the Customer Data dialog offers a mapping for, so it has to
+    be known for every component of a business object before anybody opens
+    one. Counted from the sheet and the workspace's own copy of the template,
+    which are both already in hand here.
     """
-    rows = db.execute(
-        select(WorkspaceAttribute.component_id, func.count())
-        .where(
-            WorkspaceAttribute.workspace_id == workspace_id,
-            WorkspaceAttribute.source != registry.CATALOG,
-            WorkspaceAttribute.retired_at.is_(None),
-            WorkspaceAttribute.removed_at.is_(None),
+    out: dict[int, int] = {}
+    for cid, component in components.items():
+        book = books.get(component.business_object_id)
+        sheet = workbook.match_sheet(component.name, book.sheets) if book else None
+        if not sheet:
+            continue
+        carried = _carried(db, workspace_id, component)
+        out[cid] = sum(
+            1
+            for header in sheet.get("columns", [])
+            if str(header) and workbook.normalize(str(header)) not in carried
         )
-        .group_by(WorkspaceAttribute.component_id)
-    )
-    return {component_id: count for component_id, count in rows}
+    return out
 
 
 def _active_rules(db: Session, workspace_id: int) -> dict[int, int]:
@@ -293,7 +302,7 @@ def journey(workspace_id: int, db: Db, user: StaffUser) -> JourneyOut:
         )
     }
     active = _active_rules(db, workspace.id)
-    flexfields = _flexfield_counts(db, workspace.id)
+    flexfields = _flexfield_counts(db, workspace.id, components, books)
     chosen = {c.component_id: c for c in workspace.components}
     states: list[ComponentState] = []
     for cid in sorted(component_ids):
@@ -547,6 +556,89 @@ def set_attribute(
     return effective_attributes(db, workspace.id, component_id)
 
 
+# ------------------------------------------------------------- flexfields
+# A flexfield is a column the customer's workbook has that the golden
+# template does not. The template is the HDL shape - its METADATA line is
+# every attribute HDL will take - so a column outside it has nowhere to go in
+# the file, and nowhere to go in this workspace's staging table either. That
+# is what the fifteen reserved slots are for: a column somebody wants carried
+# is put in one, and from there it is an attribute like any other.
+#
+# They are found rather than configured: the sheet says what it holds, the
+# workspace says what it loads, and the difference is the list.
+
+
+def _carried(db: Session, workspace_id: int, component: CatalogComponent) -> set[str]:
+    """Every name this component already loads, loosely, as a sheet header
+    would be matched to it: the workspace's own copy of the template, the
+    library's where it has no copy yet, and the two names that address the
+    HDL block rather than fill anything (`services/transform`)."""
+    names = {
+        row.name
+        for row in registry.live(db, workspace_id, component.id)
+        if row.source == registry.CATALOG and row.removed_at is None
+    }
+    names |= {
+        a.name
+        for a in db.scalars(
+            select(ComponentAttribute).where(ComponentAttribute.component_id == component.id)
+        )
+        if a.included
+    }
+    return {workbook.normalize(name) for name in names} | {
+        "metadata",
+        workbook.normalize(component.name),
+    }
+
+
+def _flexfields(db: Session, workspace: Workspace, component: CatalogComponent) -> FlexfieldsOut:
+    """The columns this component's sheet has that its template does not, and
+    what this workspace does with each."""
+    book = db.scalar(
+        select(CustomerWorkbook).where(
+            CustomerWorkbook.workspace_id == workspace.id,
+            CustomerWorkbook.business_object_id == component.business_object_id,
+            CustomerWorkbook.current,
+        )
+    )
+    sheet = workbook.match_sheet(component.name, book.sheets) if book else None
+    carried = _carried(db, workspace.id, component)
+    rows = registry.live(db, workspace.id, component.id)
+    slots = {
+        slot: next(
+            (r.name for r in rows if r.column_name == slot and r.removed_at is None),
+            "",
+        )
+        for slot in rule_schema.FLEX_NAMES
+    }
+    columns: list[FlexfieldOut] = []
+    for header in sheet.get("columns", []) if sheet else []:
+        name = str(header)
+        if not name or workbook.normalize(name) in carried:
+            continue
+        row = registry.flex_row(rows, name)
+        columns.append(
+            FlexfieldOut(
+                column=name,
+                slot=row.column_name if row else "",
+                declared_type=row.declared_type if row else "",
+            )
+        )
+    return FlexfieldsOut(
+        sheet=str(sheet.get("name", "")) if sheet else "",
+        columns=columns,
+        slots=slots,
+    )
+
+
+@router.get("/components/{component_id}/flexfields")
+def flexfields(workspace_id: int, component_id: int, db: Db, user: StaffUser) -> FlexfieldsOut:
+    """What this component's sheet holds that its template does not."""
+    workspace = require_workspace(db, user, workspace_id)
+    component = _component(db, workspace, component_id)
+    return _flexfields(db, workspace, component)
+
+
 @router.put("/components/{component_id}/flexfields")
 def set_flexfields(
     workspace_id: int,
@@ -555,61 +647,38 @@ def set_flexfields(
     db: Db,
     admin: AdminUser,
     request: Request,
-) -> list[AttributeOut]:
-    """Which column of the customer's workbook fills each flexfield, and what
-    its values mean.
+) -> FlexfieldsOut:
+    """Carry these extra columns in flexfield slots, or stop carrying them.
 
-    Every other attribute is filled from the column that shares its name,
-    because both sides are Oracle's own. A descriptive flexfield has no such
-    luck: the instance calls the segment `PER_INFO_DFF_Cost_Centre`, the
-    customer calls the column "Cost Centre", and until somebody says they are
-    the same thing the flexfield loads empty - quietly, because an empty
-    flexfield is a perfectly ordinary thing for a load to carry.
-
-    Saved whole rather than a field at a time: two flexfields filled from one
-    column is the mistake worth catching, and it can only be seen in the set.
-    The declared type is this workspace's reading of the values, not the
-    slot's shape - the slot is text for everyone (`WorkspaceAttribute`).
+    Saved whole, because a slot carries one column and which column is in
+    which slot can only be read as a set. A column pointed at no slot stops
+    being loaded and gives its slot back.
     """
     workspace = require_workspace(db, admin, workspace_id)
-    _component(db, workspace, component_id)
-    rows = {row.id: row for row in registry.live(db, workspace.id, component_id)}
-    # The grid addresses a flexfield by its row id, negated: there is no
-    # catalog attribute behind it to name (`set_attribute`).
-    chosen: dict[int, WorkspaceAttribute] = {}
-    for item in body.flexfields:
-        row = rows.get(-item.attribute_id)
-        if row is None or row.source == registry.CATALOG:
+    component = _component(db, workspace, component_id)
+    before = _flexfields(db, workspace, component)
+    known = {workbook.normalize(c.column) for c in before.columns}
+    for item in body.columns:
+        if workbook.normalize(item.column) not in known:
             raise HTTPException(
-                status.HTTP_404_NOT_FOUND, "That flexfield is not one of this component's"
+                status.HTTP_400_BAD_REQUEST,
+                f"{item.column} is not a column this sheet has that the template does not.",
             )
-        chosen[row.id] = row
+    try:
+        registry.map_workbook_columns(
+            db,
+            workspace.id,
+            component_id,
+            [registry.FlexMap(item.column, item.slot, item.declared_type) for item in body.columns],
+        )
+    except registry.SlotTaken as err:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(err)) from err
 
-    taken: dict[str, str] = {}
-    for item in body.flexfields:
-        row = rows[-item.attribute_id]
-        column = item.source_column
-        if column:
-            clash = taken.get(workbook.normalize(column))
-            if clash:
-                raise HTTPException(
-                    status.HTTP_400_BAD_REQUEST,
-                    f"{clash} and {row.name} would both be filled from {column}. "
-                    "One column fills one flexfield.",
-                )
-            taken[workbook.normalize(column)] = row.name
-
-    before = {row.name: (row.source_column, row.declared_type) for row in chosen.values()}
-    for item in body.flexfields:
-        row = rows[-item.attribute_id]
-        row.source_column = item.source_column
-        row.declared_type = item.declared_type
-    after = {row.name: (row.source_column, row.declared_type) for row in chosen.values()}
+    after = _flexfields(db, workspace, component)
     if before != after:
-        # The rows were transformed by the old mapping, so they no longer
-        # stand for what the sheet says. They stay where they are and stop
-        # counting as a transform, like every other change of shape
-        # (`sync_attributes`).
+        # What was transformed was built without these columns, or with them
+        # somewhere else, so it no longer stands: the rows stay where they
+        # are and stop counting as a transform (`sync_attributes`).
         staging.unstamp(db, workspace.id, component_id)
         progress = db.get(ComponentProgress, (workspace.id, component_id))
         if progress is not None:
@@ -622,12 +691,12 @@ def set_flexfields(
             "map flexfields",
             "component",
             f"{workspace.id}/{component_id}",
-            before=dict(before),
-            after=dict(after),
+            before={c.column: c.slot for c in before.columns},
+            after={c.column: c.slot for c in after.columns},
             request=request,
         )
     db.flush()
-    return effective_attributes(db, workspace.id, component_id)
+    return after
 
 
 # ------------------------------------------------------- Customer Data upload

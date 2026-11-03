@@ -58,11 +58,24 @@ export interface Journey {
   components: ComponentState[];
 }
 
-/** One flexfield's mapping, as the dialog sends it. */
-export interface FlexfieldIn {
-  attributeId: number;
-  sourceColumn: string;
-  declaredType: '' | 'VARCHAR' | 'DATE' | 'NUMBER';
+/** What a flexfield's values are read as. The slot holds text whatever is
+ *  chosen; this is what the transform formats by. */
+export type FlexType = '' | 'VARCHAR' | 'DATE' | 'NUMBER';
+
+/** One column the customer's workbook has that the template has not, and
+ *  what this workspace does with it: a slot to carry it in, or nothing. */
+export interface Flexfield {
+  column: string;
+  slot: string;
+  declaredType: FlexType;
+}
+
+/** A component's flexfields: the extra columns, and the fifteen slots there
+ *  are to carry them in, each with the column it carries now. */
+export interface Flexfields {
+  sheet: string;
+  columns: Flexfield[];
+  slots: Record<string, string>;
 }
 
 export interface Attribute {
@@ -177,6 +190,7 @@ export interface AttachedRule {
 export const journeyKeys = {
   journey: (ws: number) => ['journey', ws] as const,
   attributes: (ws: number, c: number) => ['attributes', ws, c] as const,
+  flexfields: (ws: number, c: number) => ['flexfields', ws, c] as const,
   drift: (ws: number, c: number) => ['attribute-drift', ws, c] as const,
   lookupValues: (ws: number, c: number, a: number, code: string, q: string, page: number) =>
     ['lookup-values', ws, c, a, code, q, page] as const,
@@ -194,6 +208,15 @@ export const useAttributes = (ws: number, c: number) =>
   useQuery({
     queryKey: journeyKeys.attributes(ws, c),
     queryFn: () => api<Attribute[]>(`${base(ws)}/components/${c}/attributes`),
+  });
+
+/** What this component's sheet holds that its template does not, and where
+ *  each of those columns goes. Asked for the component being mapped alone. */
+export const useFlexfields = (ws: number, c: number, enabled = true) =>
+  useQuery({
+    queryKey: journeyKeys.flexfields(ws, c),
+    queryFn: () => api<Flexfields>(`${base(ws)}/components/${c}/flexfields`),
+    enabled,
   });
 
 /* Whether the library's template has moved since this workspace took its
@@ -344,20 +367,21 @@ export function useJourneyActions(ws: number) {
         return refresh(journeyKeys.available(ws, v.componentId));
       },
     }),
-    /* Which column of the customer's workbook fills each flexfield, and what
-     * its values mean. Saved whole: two flexfields filled from one column is
-     * the mistake worth catching, and it is only visible in the set. */
+    /* Which slot carries each extra column, and what its values mean. Saved
+     * whole: a slot carries one column, and which column is in which slot
+     * can only be read as a set. */
     setFlexfields: useMutation({
-      mutationFn: ({ componentId, flexfields }: { componentId: number; flexfields: FlexfieldIn[] }) =>
-        api<Attribute[]>(`${base(ws)}/components/${componentId}/flexfields`, {
+      mutationFn: ({ componentId, columns }: { componentId: number; columns: Flexfield[] }) =>
+        api<Flexfields>(`${base(ws)}/components/${componentId}/flexfields`, {
           method: 'PUT',
-          body: { flexfields },
+          body: { columns },
         }),
       onSuccess: (data, v) => {
-        client.setQueryData(journeyKeys.attributes(ws, v.componentId), data);
+        client.setQueryData(journeyKeys.flexfields(ws, v.componentId), data);
         // A mapping changes what a transform would write, so what was
-        // written under the old one stops counting as one.
-        return refresh();
+        // written under the old one stops counting as one - and the
+        // attributes the component loads have changed with it.
+        return refresh(journeyKeys.attributes(ws, v.componentId));
       },
     }),
     attachRules: useMutation({

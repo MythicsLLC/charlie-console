@@ -301,6 +301,116 @@ def release(db: Session, workspace_id: int, component_id: int) -> int:
     return len(rows)
 
 
+@dataclass(frozen=True)
+class FlexMap:
+    """One column the customer's sheet has and the template has not, and what
+    this workspace does with it: a slot to carry it in, and what its values
+    mean. An empty slot means "do not load this one"."""
+
+    column: str
+    slot: str = ""
+    declared_type: str = ""
+
+
+class SlotTaken(Exception):
+    """Two columns were pointed at one slot. A slot carries one column."""
+
+
+def flex_row(rows: Sequence[WorkspaceAttribute], column: str) -> WorkspaceAttribute | None:
+    """The row carrying this column of the customer's sheet, if one does.
+
+    Matched the way the transform matches a header - loosely - because that
+    is how the column reached the row in the first place.
+    """
+    wanted = rule_schema.snake(column)
+    for row in rows:
+        if row.source != WORKBOOK or row.retired_at is not None:
+            continue
+        if rule_schema.snake(row.source_column or row.name) == wanted:
+            return row
+    return None
+
+
+def map_workbook_columns(
+    db: Session, workspace_id: int, component_id: int, mapping: Sequence[FlexMap]
+) -> list[WorkspaceAttribute]:
+    """Carry these columns of the customer's sheet in flexfield slots.
+
+    A flexfield is a column the customer's workbook has that the golden
+    template does not: the instance has segments the template never carried,
+    and the customer fills them in columns of their own naming. There is
+    nowhere in the HDL shape for such a column, which is what the fifteen
+    reserved slots are for - this is what puts one in a slot.
+
+    Mapping is per workspace and undone by unmapping: a column pointed at no
+    slot stops being loaded and its row goes, so the slot is free for the
+    next one. The slot keeps whatever was staged in it until the next
+    transform rewrites the table, which is the same promise every other
+    column here makes.
+    """
+    rows = all_rows(db, workspace_id, component_id)
+    live_rows = [row for row in rows if row.retired_at is None]
+    # What each slot is carrying now, so a slot is never handed to two
+    # columns and a column never quietly takes somebody else's.
+    held = {
+        row.column_name: row
+        for row in live_rows
+        if row.column_name in rule_schema.FLEX_NAMES and row.removed_at is None
+    }
+    position = max((row.position for row in rows), default=-1)
+
+    asked: dict[str, str] = {}
+    for item in mapping:
+        if not item.slot:
+            continue
+        if item.slot not in rule_schema.FLEX_NAMES:
+            raise SlotTaken(f"{item.slot} is not one of this component's flexfield slots.")
+        clash = asked.get(item.slot)
+        if clash:
+            raise SlotTaken(f"{clash} and {item.column} were both pointed at {item.slot}.")
+        asked[item.slot] = item.column
+
+    for item in mapping:
+        row = flex_row(live_rows, item.column)
+        if not item.slot:
+            # No longer loaded. The row goes; the column in the table stays
+            # until a transform rewrites it, and `staging.reclaim_slots`
+            # hands the slot back once it holds nothing.
+            if row is not None:
+                db.delete(row)
+            continue
+        taken = held.get(item.slot)
+        if taken is not None and taken is not row:
+            raise SlotTaken(f"{item.slot} already carries {taken.name}. A slot carries one column.")
+        if row is None:
+            position += 1
+            row = WorkspaceAttribute(
+                workspace_id=workspace_id,
+                component_id=component_id,
+                attribute_id=None,
+                name=item.column,
+                column_name=item.slot,
+                # The slot's own type, which is text for every workspace;
+                # what the values mean travels as `declared_type`.
+                data_type="VARCHAR",
+                source=WORKBOOK,
+                position=position,
+            )
+            db.add(row)
+        elif row.column_name != item.slot:
+            # Moved to another slot: the column it was in keeps whatever was
+            # staged there, and the next transform writes the new one.
+            row.column_name = item.slot
+        held.pop(row.column_name, None)
+        held[item.slot] = row
+        row.name = item.column
+        row.source_column = item.column
+        row.declared_type = item.declared_type
+        row.included = True
+    db.flush()
+    return live(db, workspace_id, component_id)
+
+
 def unlink(db: Session, attribute_ids: Collection[int]) -> None:
     """Let go of catalog attributes that are about to be deleted.
 

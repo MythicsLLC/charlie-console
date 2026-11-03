@@ -140,8 +140,8 @@ export function CustomerDataModal({
                 aria-haspopup={flexfields ? 'dialog' : undefined}
                 title={
                   flexfields
-                    ? `Map the ${plural(flexfields, 'flexfield')} of ${component.name} to the workbook's columns`
-                    : `${component.name} loads no flexfields, so there is nothing to map`
+                    ? `${plural(flexfields, 'column')} in this sheet that the template does not carry — put them in ${component.name}'s flexfield slots`
+                    : `Every column of this sheet is one ${component.name}'s template carries, so there is nothing to map`
                 }
                 onClick={() => setMapping(component)}
               >
@@ -160,16 +160,15 @@ export function CustomerDataModal({
         })}
       </div>
       <p className="field-hint hint-gap">
-        A component with flexfields is a button: open it to say which column of the workbook fills each one. Customer
-        workbooks contain personal data. They are kept only on the Mythics server, used only to prepare this load, and
-        never written to logs.
+        A component whose sheet holds columns the template does not is a button: open it to put those columns in its
+        flexfield slots. Customer workbooks contain personal data. They are kept only on the Mythics server, used only
+        to prepare this load, and never written to logs.
       </p>
       {mapping && (
         <FlexfieldDialog
           workspaceId={workspaceId}
           componentId={mapping.id}
           component={mapping.name}
-          sheet={stateOf(journey, mapping.id)?.sheet ?? null}
           admin={admin}
           onClose={() => setMapping(null)}
         />

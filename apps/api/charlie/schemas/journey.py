@@ -134,26 +134,41 @@ class AttributePatch(ApiModel):
 
 
 class FlexfieldIn(ApiModel):
-    """One flexfield's mapping: where it is filled from, and what the values
-    in it mean."""
+    """What this workspace does with one column the template does not carry:
+    which slot carries it, and what its values mean."""
 
-    # The attribute as the grid addresses it: the library's id where it still
-    # carries the attribute, and the row's own negated where it does not -
-    # which a flexfield's always is (`routers.journey.set_attribute`).
-    attribute_id: int
-    # A column of the customer's sheet. Empty means its own name, which is
-    # what every attribute the golden template carries uses.
-    source_column: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)] = ""
-    # VARCHAR, DATE or NUMBER. Empty means text, which is what a slot holds.
+    column: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
+    # flex1 .. flex15, or empty to stop loading it.
+    slot: Annotated[str, StringConstraints(strip_whitespace=True, max_length=20)] = ""
     declared_type: Literal["", "VARCHAR", "DATE", "NUMBER"] = ""
 
 
 class FlexfieldsIn(ApiModel):
-    """The dialog saves the component's flexfields in one call: a mapping is
-    read as a whole - two of them must not name the same column - so it is
-    written as a whole."""
+    """Saved whole: a slot carries one column, and which column is in which
+    slot can only be read as a set."""
 
-    flexfields: list[FlexfieldIn] = Field(default_factory=list)
+    columns: list[FlexfieldIn] = Field(default_factory=list)
+
+
+class FlexfieldOut(ApiModel):
+    """One column of the customer's sheet that the golden template does not
+    carry, and where this workspace puts it."""
+
+    column: str
+    slot: str = ""
+    declared_type: str = ""
+
+
+class FlexfieldsOut(ApiModel):
+    """A component's flexfields: the extra columns, and the slots there are
+    to carry them in."""
+
+    # The sheet these came from, empty when no workbook is uploaded yet.
+    sheet: str = ""
+    columns: list[FlexfieldOut] = Field(default_factory=list)
+    # Every slot, and the column it carries now - so the dialog can offer the
+    # free ones and say what the taken ones are busy with.
+    slots: dict[str, str] = Field(default_factory=dict)
 
 
 class AttributeDriftOut(ApiModel):
