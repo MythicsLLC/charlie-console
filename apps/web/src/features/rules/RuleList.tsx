@@ -207,6 +207,21 @@ export function RuleList({
               ))}
             </select>
           </div>
+          {/* Whether anything has ever been proved about it. The library's
+              overview counts the rules nobody has run, and this is where
+              that count lands. */}
+          <div className="rule-filter">
+            <label htmlFor="rule_tested">Tested</label>
+            <select
+              id="rule_tested"
+              value={filters.tested}
+              onChange={(e) => set('tested', e.target.value as RuleFilters['tested'])}
+            >
+              <option value="">Either way</option>
+              <option value="never">Never tested</option>
+              <option value="yes">Tested at least once</option>
+            </select>
+          </div>
           <div className="rule-filter">
             <label htmlFor="rule_owner">Written by</label>
             <select id="rule_owner" value={filters.owner} onChange={(e) => set('owner', e.target.value)}>
@@ -223,7 +238,10 @@ export function RuleList({
               <Button
                 size="sm"
                 onClick={() =>
-                  onFilters({ ...filters, ...{ status: '', severity: '', scope: '', reach: '', owner: '' } })
+                  onFilters({
+                    ...filters,
+                    ...{ status: '', severity: '', scope: '', reach: '', owner: '', tested: '' as const },
+                  })
                 }
               >
                 Clear filters

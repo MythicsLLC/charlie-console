@@ -557,8 +557,306 @@
   margin-left: auto;
 }
 
+/* ------------------------------------------------- the library's overview
+   What the right half shows before a rule is chosen. Everything on it is a
+   button into the list beside it, so it is laid out as cards of rows rather
+   than as a report: a number, what it counts, and the way in. */
+.rule-overview {
+  overflow: hidden;
+}
+
+.rule-ov-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.rule-ov-head-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.rule-ov-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.rule-ov-head p {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.rule-ov-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px;
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1;
+}
+
+/* The four totals. A fit-to-content grid, so three of them on a half-width
+   panel wrap rather than squeeze. */
+.rule-ov-counts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.rule-ov-count {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 12px 14px;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--rule-quiet);
+  border-radius: var(--radius-md);
+  transition:
+    background 0.12s ease,
+    border-color 0.12s ease;
+}
+
+.rule-ov-count:hover {
+  background: var(--surface-2);
+}
+
+.rule-ov-count.is-approved {
+  border-left-color: var(--rule-approved);
+}
+
+.rule-ov-count.is-waiting {
+  border-left-color: var(--rule-waiting);
+}
+
+.rule-ov-count b {
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.rule-ov-count span {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.rule-ov-count small {
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.rule-ov-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+}
+
+.rule-ov-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.rule-ov-card-head h3 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.rule-ov-card-head .dim {
+  font-size: 11px;
+}
+
+/* Two columns where there is room for two, one where there is not: this
+   panel is half of a page whose width is dragged. */
+.rule-ov-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.rule-ov-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.rule-ov-queue,
+.rule-ov-recent {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* One row of a card: a mark, two lines of text, and something on the right.
+   The whole row is the button, so the target is the row and not a link
+   inside it. */
+.rule-ov-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 6px;
+  margin: 0 -6px;
+  text-align: left;
+  font: inherit;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.rule-ov-row:hover {
+  background: var(--surface-2);
+}
+
+.rule-ov-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+}
+
+.rule-ov-row-text b {
+  font-size: 12.5px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.rule-ov-row-text .dim {
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+/* A row's own badge: the count on the left of a queue, the standing on the
+   right of a rule. Wide enough that a one-digit count is not a pinprick. */
+.rule-ov-row .rule-badge {
+  flex-shrink: 0;
+  min-width: 26px;
+  padding: 3px 7px;
+  font-size: 11.5px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The dot is nudged down in the list, where it sits against the first line
+   of three; here it is centred in the row with everything else. */
+.rule-ov-row .rule-dot {
+  margin-top: 0;
+}
+
+.rule-ov-row-go {
+  flex-shrink: 0;
+  font-size: 15px;
+  color: var(--text-tertiary);
+}
+
+/* What a finding means: the two cards of the editor's own choice, as the
+   split the library has made of it. */
+.rule-ov-sevs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+}
+
+.rule-ov-sev {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 10px 12px;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.rule-ov-sev:hover {
+  border-color: var(--border-strong);
+}
+
+.rule-ov-sev b {
+  font-size: 20px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.rule-ov-sev span {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.rule-ov-sev small {
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.rule-ov-sev.is-error b {
+  color: var(--danger);
+}
+
+.rule-ov-sev.is-warning b {
+  color: var(--rule-waiting);
+}
+
+.rule-ov-cover {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.rule-ov-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-secondary);
+}
+
+.rule-ov-chip:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.rule-ov-chip-n {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .rule-item,
+  .rule-ov-count,
   .rule-resize::after,
   .rule-resize-grip {
     transition: none;

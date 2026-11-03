@@ -46,6 +46,7 @@ export function RuleDetails({
   onTab,
   actions,
   onBack,
+  backLabel = '‹ All rules',
 }: {
   rule: Rule;
   entries: ComponentPath[];
@@ -53,8 +54,10 @@ export function RuleDetails({
   tab: RuleTab;
   onTab: (tab: RuleTab) => void;
   actions: RuleActions;
-  /** Shown only where the list and the panel cannot both be on screen. */
+  /** Where back goes: to the list on a narrow screen, where the two cannot
+   *  both be shown, and to the library's overview on a wide one. */
   onBack?: () => void;
+  backLabel?: string;
 }) {
   const state = STATE[rule.status];
   const where = reachLabel(reachOf(rule), entries);
@@ -67,7 +70,7 @@ export function RuleDetails({
       <header className="rule-detail-head">
         {onBack && (
           <Button size="sm" onClick={onBack}>
-            ‹ All rules
+            {backLabel}
           </Button>
         )}
         <span className={cx('rule-dot', state.tone)} aria-hidden="true" />

@@ -8,7 +8,7 @@
  * free text in which {stg_person_name.person_number} - table and column, as
  * the SQL beside it reads one - stands for that column's value. */
 
-import { Button, ConfirmModal, cx, EmptyNote, Modal, PageHeader, TableWrap, Tag } from '@charlie/ui';
+import { Button, ConfirmModal, cx, Modal, PageHeader, TableWrap, Tag } from '@charlie/ui';
 import { Fragment, useRef, useState, type FormEvent } from 'react';
 
 import { useSignedIn } from '../api/auth';
@@ -43,9 +43,10 @@ import {
   type SqlVerdict,
 } from '../api/runs';
 import { ComponentPicker } from '../features/rules/ComponentPicker';
-import { filterRules, NO_FILTERS, selectionFor, type RuleFilters } from '../features/rules/library';
+import { filterRules, narrowing, NO_FILTERS, selectionFor, type RuleFilters } from '../features/rules/library';
 import { RuleDetails, type RuleTab } from '../features/rules/RuleDetails';
 import { RuleList } from '../features/rules/RuleList';
+import { RuleOverview } from '../features/rules/RuleOverview';
 import { useNarrow } from '../features/rules/useNarrow';
 import { SqlEditor, type SqlEditorHandle } from '../features/rules/SqlEditor';
 import { WILDCARD } from '../features/rules/sqlText';
@@ -1375,8 +1376,10 @@ export function RulesPage() {
 
   const shown = filterRules(rules.data, entries, filters);
   // What the panel shows: the chosen rule while it is still in front of us,
-  // and otherwise the first that is - so deleting one, or filtering it away,
-  // lands on something real rather than on nothing.
+  // and otherwise nothing - which is the library's own overview, not a blank
+  // panel. So the page opens on what the library is rather than on whichever
+  // rule sorted first, and deleting a rule or filtering it away lands back
+  // there instead of on a stranger's draft.
   const selected = selectionFor(shown, chosen);
   const rule = shown.find((r) => r.id === selected) ?? null;
   const waiting = rules.data.filter((r) => r.status === 'configured').length;
@@ -1384,6 +1387,16 @@ export function RulesPage() {
   const pick = (id: number) => {
     setChosen(id);
     setOnDetails(true);
+  };
+
+  // A number on the overview narrows the list to the rules it counted, with
+  // the filter panel opened on what was applied so it is plain what changed
+  // and can be put back.
+  const narrowTo = (next: RuleFilters) => {
+    setFilters(next);
+    setFiltersOpen(narrowing(next) > 0);
+    setChosen(null);
+    setOnDetails(false);
   };
 
   const list = (
@@ -1407,7 +1420,11 @@ export function RulesPage() {
       me={me}
       tab={tab}
       onTab={setTab}
-      onBack={narrow ? () => setOnDetails(false) : undefined}
+      // Narrow, the list is the page, so back goes to it; wide, the list is
+      // already beside this panel and the only place there is no other way
+      // back to is the overview.
+      onBack={narrow ? () => setOnDetails(false) : () => setChosen(null)}
+      backLabel={narrow ? '‹ All rules' : '‹ Overview'}
       actions={{
         onEdit: () => setDialog({ kind: 'edit', rule }),
         onTest: () => setDialog({ kind: 'trial', rule, mode: 'test' }),
@@ -1417,17 +1434,14 @@ export function RulesPage() {
       }}
     />
   ) : (
-    <section className="rule-panel rule-detail is-empty" aria-label="No rule selected">
-      <EmptyNote
-        action={
-          <Button variant="primary" onClick={() => setDialog({ kind: 'new' })}>
-            + New rule
-          </Button>
-        }
-      >
-        {rules.data.length ? 'Choose a rule to see what it checks.' : 'No rules yet.'}
-      </EmptyNote>
-    </section>
+    <RuleOverview
+      rules={rules.data}
+      entries={entries}
+      me={me}
+      onNarrow={narrowTo}
+      onSelect={pick}
+      onNew={() => setDialog({ kind: 'new' })}
+    />
   );
 
   return (

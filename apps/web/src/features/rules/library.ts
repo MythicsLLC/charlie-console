@@ -33,13 +33,25 @@ export interface RuleFilters {
   reach: string;
   /** Who wrote it. */
   owner: string;
+  /** Whether a test has ever passed against it. "Awaiting approval" and
+   *  "Approved" say nothing about that, and a rule nobody has run is the one
+   *  worth finding. */
+  tested: '' | 'never' | 'yes';
 }
 
-export const NO_FILTERS: RuleFilters = { search: '', status: '', severity: '', scope: '', reach: '', owner: '' };
+export const NO_FILTERS: RuleFilters = {
+  search: '',
+  status: '',
+  severity: '',
+  scope: '',
+  reach: '',
+  owner: '',
+  tested: '',
+};
 
 /** How many of the filters are narrowing anything, for the button's count. */
 export const narrowing = (f: RuleFilters): number =>
-  [f.status, f.severity, f.scope, f.reach, f.owner].filter(Boolean).length;
+  [f.status, f.severity, f.scope, f.reach, f.owner, f.tested].filter(Boolean).length;
 
 /** What a rule is written for, as the lists and the search read it: the
  *  component, business object or module the catalog names. */
@@ -61,6 +73,8 @@ export function keeps(rule: Rule, where: string, f: RuleFilters): boolean {
   if (f.scope && rule.scope !== f.scope) return false;
   if (f.reach && where !== f.reach) return false;
   if (f.owner && (rule.authorName || 'system') !== f.owner) return false;
+  if (f.tested === 'never' && rule.testedAt) return false;
+  if (f.tested === 'yes' && !rule.testedAt) return false;
   const wanted = f.search.trim().toLowerCase();
   if (!wanted) return true;
   // Every word, anywhere: "person draft" finds the draft about person
@@ -87,11 +101,18 @@ export function choices(rules: Rule[], entries: ComponentPath[]): { reaches: str
   return { reaches: [...reaches].sort(), owners: [...owners].sort() };
 }
 
-/** Which rule the panel opens on, and which it falls back to when the one it
- *  was showing is gone: the first of what is in front of the person now. */
+/** Which rule the panel shows: the chosen one, while it is still in front of
+ *  the person, and otherwise none.
+ *
+ *  None is a place of its own - the library's overview - rather than a blank
+ *  panel, so nothing is selected on arrival and nothing is selected again
+ *  when the chosen rule is deleted or filtered away. It used to fall through
+ *  to the first rule of the list, which opened the library on whichever rule
+ *  happened to sort first: a stranger's draft, read as though it were where
+ *  the page meant to start. */
 export function selectionFor(shown: Rule[], chosen: number | null): number | null {
   if (chosen !== null && shown.some((r) => r.id === chosen)) return chosen;
-  return shown[0]?.id ?? null;
+  return null;
 }
 
 /** The one before or after the selected rule, for the arrow keys. */

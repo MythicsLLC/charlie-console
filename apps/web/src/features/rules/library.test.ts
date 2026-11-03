@@ -102,6 +102,15 @@ describe('searching the library', () => {
     expect(narrowing({ ...NO_FILTERS, search: 'anything' })).toBe(0);
   });
 
+  it('narrows by whether anything has ever been proved about it', () => {
+    const proved = rule({ id: 4, testedAt: '2026-10-02T09:00:00Z' });
+    expect(keeps(RULE, where, { ...NO_FILTERS, tested: 'never' })).toBe(true);
+    expect(keeps(RULE, where, { ...NO_FILTERS, tested: 'yes' })).toBe(false);
+    expect(keeps(proved, where, { ...NO_FILTERS, tested: 'never' })).toBe(false);
+    expect(keeps(proved, where, { ...NO_FILTERS, tested: 'yes' })).toBe(true);
+    expect(narrowing({ ...NO_FILTERS, tested: 'never' })).toBe(1);
+  });
+
   it('offers only what something is actually filed under', () => {
     const rules = [RULE, rule({ id: 2, authorName: '', componentId: 999 })];
     expect(choices(rules, ENTRIES)).toEqual({ reaches: ['PersonName'], owners: ['priya', 'system'] });
@@ -122,13 +131,16 @@ describe('searching the library', () => {
 describe('what the panel shows', () => {
   const shown = [RULE, rule({ id: 2 }), rule({ id: 3 })];
 
-  it('opens on the first rule, and keeps the chosen one while it is there', () => {
-    expect(selectionFor(shown, null)).toBe(1);
+  it('opens on no rule at all, and keeps the chosen one while it is there', () => {
+    // Nothing selected is the library's overview, not a blank panel: the
+    // page says what is in the library rather than opening whichever rule
+    // happened to sort first.
+    expect(selectionFor(shown, null)).toBe(null);
     expect(selectionFor(shown, 3)).toBe(3);
   });
 
-  it('falls back when the chosen rule is deleted or filtered away', () => {
-    expect(selectionFor(shown, 99)).toBe(1);
+  it('goes back to the overview when the chosen rule is deleted or filtered away', () => {
+    expect(selectionFor(shown, 99)).toBe(null);
     expect(selectionFor([], 3)).toBe(null);
   });
 
