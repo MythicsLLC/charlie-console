@@ -262,10 +262,20 @@ def adopt(
 
     Called when the component joins a workspace, and again on first read for
     a workspace that predates a0034. Idempotent: a workspace that already has
-    rows for the component has already answered this, and the library is not
-    allowed to answer it a second time - that is what `sync` is for.
+    the template's rows for the component has already answered this, and the
+    library is not allowed to answer it a second time - that is what `sync`
+    is for.
+
+    What counts as having answered is a row the template put there, not any
+    row at all. A flexfield is a column the template never carried, and
+    mapping one is allowed before the component has ever been transformed -
+    so "any row" let a single mapped flexfield stand for the whole template.
+    The copy was never taken, and the component staged that one column and
+    nothing else: a .dat of one flexfield where the customer's data should
+    have been. A row this workspace stopped loading still counts, removed or
+    retired: that is an answer, and the library does not get to overrule it.
     """
-    if all_rows(db, workspace_id, component_id):
+    if any(row.source == CATALOG for row in all_rows(db, workspace_id, component_id)):
         return live(db, workspace_id, component_id)
     wanted = (
         copied_from(db, clone_of, component_id)

@@ -216,3 +216,38 @@ def test_only_an_administrator_maps_them(login: Callable[[str], Api], ctx: Ctx) 
         {"columns": [{"column": "Cost Centre", "slot": "flex1"}]},
     )
     assert refused.status_code == 403
+
+
+def test_mapping_before_anything_else_does_not_cost_the_template_its_columns(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
+) -> None:
+    """A workspace takes its copy of the template the first time anything
+    asks for the component's attributes, and `registry.adopt` answers "has it
+    already?" by whether there are rows.
+
+    A flexfield is a row, and mapping one is allowed before the component has
+    been opened or transformed - so one mapped flexfield stood for the whole
+    template, the copy was never taken, and the component staged that single
+    column and nothing else. The .dat that came out of it held the flexfield
+    where the customer's data should have been.
+    """
+    admin, analyst = login("admin"), login("user")
+    component = app_db.get(CatalogComponent, ctx.person)
+    assert component is not None
+    with_extras(analyst, ctx)
+
+    # Straight to the mapping: nothing has read this component's attributes.
+    path = f"{ctx.base}/components/{ctx.person}"
+    mapped = admin.send(
+        "PUT", f"{path}/flexfields", {"columns": [{"column": "Cost Centre", "slot": "flex1"}]}
+    )
+    assert mapped.status_code == 200, mapped.text
+    assert analyst.send("POST", f"{path}/transform").status_code == 200
+    app_db.expire_all()
+
+    headers, rows = staging.read(app_db, ctx.workspace["id"], component)
+    assert "Cost Centre" in headers, "the flexfield is carried"
+    # And the template's own columns are still there, which is the regression.
+    assert "PersonNumber" in headers and "LastName" in headers
+    assert rows[0][headers.index("PersonNumber")] == "100"
+    assert rows[0][headers.index("Cost Centre")] == "FINANCE-01"
