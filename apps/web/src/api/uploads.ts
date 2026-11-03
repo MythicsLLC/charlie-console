@@ -129,6 +129,9 @@ export const uploadKeys = {
   one: (id: number) => ['upload', id] as const,
   messages: (id: number, errorsOnly: boolean, offset: number) => ['upload-messages', id, errorsOnly, offset] as const,
   gate: (ws: number, bo: number) => ['upload-gate', ws, bo] as const,
+  /** Every business object's gate in one workspace, for sending them all
+   *  back at once: a write rarely knows which business object it reached. */
+  gates: (ws: number) => ['upload-gate', ws] as const,
   logs: (errorsOnly: boolean, uploadId: number | null) => ['logs', errorsOnly, uploadId] as const,
   logResponse: (callId: number) => ['log-response', callId] as const,
 };

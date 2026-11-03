@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from './client';
 import { keys as coreKeys } from './core';
-import { journeyKeys } from './journey';
+import { fileKeys, journeyKeys } from './journey';
 import type { Reach } from '../features/rules/reach';
 
 export type RunStatus = 'Passed' | 'Failed';
@@ -227,8 +227,11 @@ export function useRunActions(ws: number) {
   const client = useQueryClient();
   const after = (run: Run) => {
     client.setQueryData(runKeys.run(run.id), run);
+    // And what the business object would push: a validation is what makes a
+    // component ready for the file, and what makes a file already built
+    // from it out of date.
     return Promise.all(
-      [journeyKeys.journey(ws), runKeys.all, coreKeys.overview].map((queryKey) =>
+      [journeyKeys.journey(ws), runKeys.all, coreKeys.overview, ...fileKeys(ws)].map((queryKey) =>
         client.invalidateQueries({ queryKey: [...queryKey] }),
       ),
     );

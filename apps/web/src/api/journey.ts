@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api, withBase } from './client';
 import { keys as coreKeys } from './core';
+import { uploadKeys } from './uploads';
 
 export interface Sheet {
   name: string;
@@ -276,9 +277,15 @@ export const useDatPreview = (ws: number, c: number, enabled: boolean) =>
 /** Journey mutations: each refreshes the journey and whatever else it touched. */
 export function useJourneyActions(ws: number) {
   const client = useQueryClient();
+  // Every write here changes what the journey says, and may change what the
+  // business object would push - a transform, an included component, a
+  // workbook, a flexfield in a slot all move the staged rows the .dat is
+  // built from. So both go back together rather than each write guessing.
   const refresh = (...extra: (readonly unknown[])[]) =>
     Promise.all(
-      [journeyKeys.journey(ws), ...extra].map((queryKey) => client.invalidateQueries({ queryKey: [...queryKey] })),
+      [journeyKeys.journey(ws), ...fileKeys(ws), ...extra].map((queryKey) =>
+        client.invalidateQueries({ queryKey: [...queryKey] }),
+      ),
     );
 
   return {
@@ -441,6 +448,20 @@ export interface DatFile {
 
 const datKey = (ws: number, bo: number) => ['bo-dat', ws, bo] as const;
 
+/** The queries that say what a business object would push: the file it has,
+ *  and whether the server would accept it.
+ *
+ *  Both are worked out from the staged rows and the validations behind them,
+ *  so every write that touches those has to send them back. A gate still
+ *  answering "Generate the .dat first" after one was generated leaves Start
+ *  upload refusing a file sitting right there - which is what it did, until
+ *  the page was reloaded.
+ *
+ *  Sent back a workspace at a time rather than a business object at a time:
+ *  a write to one component rarely knows which file it reached, and these
+ *  are two small reads. */
+export const fileKeys = (ws: number) => [['bo-dat', ws] as const, uploadKeys.gates(ws)];
+
 /** The newest .dat of a business object; null until one is generated. */
 export const useLatestDat = (ws: number, bo: number) =>
   useQuery({
@@ -452,6 +473,16 @@ export function useGenerateDat(ws: number, bo: number) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: () => api<DatFile>(`${base(ws)}/business-objects/${bo}/dat`, { method: 'POST' }),
-    onSuccess: (dat) => client.setQueryData(datKey(ws, bo), dat),
+    onSuccess: (dat) => {
+      client.setQueryData(datKey(ws, bo), dat);
+      // The file now exists, which is the one thing the push gate was
+      // waiting for. Without this it went on saying "Generate the .dat
+      // first" and Start upload went on refusing, until a reload.
+      return Promise.all(
+        [uploadKeys.gate(ws, bo), journeyKeys.journey(ws)].map((queryKey) =>
+          client.invalidateQueries({ queryKey: [...queryKey] }),
+        ),
+      );
+    },
   });
 }
