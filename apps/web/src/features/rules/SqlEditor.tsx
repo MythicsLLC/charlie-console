@@ -100,6 +100,10 @@ function setCaret(root: HTMLElement, offset: number): void {
 export interface SqlEditorHandle {
   /** Put the wildcard in as a chip, where the caret is. */
   insertWildcard: () => void;
+  /** Put text in where the caret is: a pod's own code, written as the SQL
+   *  would write it. The box owns the caret, so it is the box that puts it
+   *  in; the chips beside it are the buttons that ask. */
+  insert: (text: string) => void;
 }
 
 export function SqlEditor({
@@ -140,19 +144,22 @@ export function SqlEditor({
     onChange(sql);
   }
 
+  function put(text: string): void {
+    const root = box.current;
+    if (!root) return;
+    const at = caretOffset(root);
+    const sql = serialize(root);
+    const next = sql.slice(0, at) + text + sql.slice(at);
+    held.current = next;
+    render(root, next);
+    root.focus();
+    setCaret(root, at + text.length);
+    onChange(next);
+  }
+
   useImperativeHandle(handle, () => ({
-    insertWildcard() {
-      const root = box.current;
-      if (!root) return;
-      const at = caretOffset(root);
-      const sql = serialize(root);
-      const next = sql.slice(0, at) + WILDCARD + sql.slice(at);
-      held.current = next;
-      render(root, next);
-      root.focus();
-      setCaret(root, at + WILDCARD.length);
-      onChange(next);
-    },
+    insertWildcard: () => put(WILDCARD),
+    insert: put,
   }));
 
   /** Paste as text: a query copied out of a mail client brings its fonts. */

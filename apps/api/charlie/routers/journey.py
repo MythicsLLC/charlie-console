@@ -761,10 +761,7 @@ def upload_workbook(
     # assuming it is the first one.
     sheets = workbook.read_shapes(
         data,
-        {
-            workbook.exact(c.name): customer_data.attribute_names(db, c.id)
-            for c in bo.components
-        },
+        {workbook.exact(c.name): customer_data.attribute_names(db, c.id) for c in bo.components},
     )
     stored = files.save_bytes(data, f"workbooks/{workspace.id}/{bo.id}", ".xlsx")
 

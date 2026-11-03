@@ -123,6 +123,23 @@ class SchemaTableOut(ApiModel):
     columns: list[SchemaColumnOut] = Field(default_factory=list)
 
 
+class PodValue(ApiModel):
+    """One permitted value a pod's instance defines."""
+
+    value: str
+    meaning: str = ""
+    enabled: bool = True
+
+
+class PodValuesOut(ApiModel):
+    """What a rule's author can put in their SQL without typing it from
+    memory: the lookups this pod has values for, and the codes in the one
+    they asked about."""
+
+    lookups: list[str] = Field(default_factory=list)
+    values: list[PodValue] = Field(default_factory=list)
+
+
 class RuleSchemaOut(ApiModel):
     component_id: int | None = None
     scope: RuleScope = RuleScope.component

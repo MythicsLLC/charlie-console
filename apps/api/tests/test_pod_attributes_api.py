@@ -290,3 +290,96 @@ def test_an_attribute_of_another_component_is_not_readable_here(
         f"{ctx.base}/components/{ctx.person}/attributes/{other['id']}/lookup-values"
     )
     assert answer.status_code == 404
+
+
+# ---------------------------------------- the codes a rule's SQL can name
+"""A rule comparing `action_code = 'HIRE'` names a value the customer's
+instance defines, and one instance's actions are not the next one's. Typed
+from memory, a rule goes looking for TERMINATION where the pod says TERM and
+passes every record it was written to catch. The editor offers the pod's own
+codes instead, from the lookups its report already loaded."""
+
+ACTIONS = [
+    {
+        "attribute_name": "ActionCode",
+        "code_name": "ACTION_TYPE",
+        "value": "HIRE",
+        "meaning": "Hire",
+    },
+    {
+        "attribute_name": "ActionCode",
+        "code_name": "ACTION_TYPE",
+        "value": "REHIRE",
+        "meaning": "Rehire",
+    },
+    {
+        "attribute_name": "ActionCode",
+        "code_name": "ACTION_TYPE",
+        "value": "TERM",
+        "meaning": "Termination",
+    },
+    {
+        "attribute_name": "ActionCode",
+        "code_name": "ACTION_TYPE",
+        "value": "GLB_TRANSFER",
+        "meaning": "Global transfer",
+        "enabled_flag": "N",
+    },
+    # The same code reaching the instance through a second attribute: an
+    # author wants it once, not twice.
+    {"attribute_name": "Action", "code_name": "ACTION_TYPE", "value": "HIRE", "meaning": "Hire"},
+    {
+        "attribute_name": "AssignmentStatus",
+        "code_name": "ASSIGNMENT_STATUS",
+        "value": "ACTIVE",
+        "meaning": "Active",
+    },
+]
+
+
+def test_a_rules_author_is_offered_the_pods_own_codes(
+    login: Callable[[str], Api], ctx: Ctx, maker: sessionmaker[Session]
+) -> None:
+    seed_pod(maker, ctx.workspace["podId"], lookups=ACTIONS)
+    api = login("user")
+
+    # Which lookups this pod has anything for.
+    found = api.get(f"/api/rules/pod-values?podId={ctx.workspace['podId']}").json()
+    assert found["lookups"] == ["ACTION_TYPE", "ASSIGNMENT_STATUS"]
+    assert found["values"] == [], "nothing until a lookup is named"
+
+    # And the codes in one of them, each once, whatever reached it.
+    actions = api.get(
+        f"/api/rules/pod-values?podId={ctx.workspace['podId']}&lookup=ACTION_TYPE"
+    ).json()
+    assert [v["value"] for v in actions["values"]] == ["GLB_TRANSFER", "HIRE", "REHIRE", "TERM"]
+    assert [v["meaning"] for v in actions["values"]][1] == "Hire"
+    # A code the instance has turned off is still offered - a rule may be
+    # about exactly that - and says so.
+    assert actions["values"][0]["enabled"] is False
+    assert actions["values"][1]["enabled"] is True
+
+
+def test_the_codes_can_be_searched(
+    login: Callable[[str], Api], ctx: Ctx, maker: sessionmaker[Session]
+) -> None:
+    seed_pod(maker, ctx.workspace["podId"], lookups=ACTIONS)
+    api = login("user")
+    found = api.get(
+        f"/api/rules/pod-values?podId={ctx.workspace['podId']}&lookup=ACTION_TYPE&q=hire"
+    ).json()
+    assert [v["value"] for v in found["values"]] == ["HIRE", "REHIRE"]
+    # By what it means as well as by its code, which is how an analyst knows
+    # it: nobody looks for GLB_TRANSFER.
+    by_meaning = api.get(
+        f"/api/rules/pod-values?podId={ctx.workspace['podId']}&lookup=ACTION_TYPE&q=transfer"
+    ).json()
+    assert [v["value"] for v in by_meaning["values"]] == ["GLB_TRANSFER"]
+
+
+def test_a_pod_nobody_has_loaded_says_so_rather_than_failing(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    found = login("user").get(f"/api/rules/pod-values?podId={ctx.workspace['podId']}").json()
+    assert found == {"lookups": [], "values": []}
+    assert login("user").client.get("/api/rules/pod-values?podId=99999").status_code == 404

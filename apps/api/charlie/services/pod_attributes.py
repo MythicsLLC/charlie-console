@@ -455,6 +455,71 @@ class Values:
     loaded_at: datetime | None
 
 
+@dataclass(frozen=True)
+class Code:
+    """One permitted value, as a rule's author would write it."""
+
+    value: str
+    meaning: str
+    enabled: bool
+
+
+def lookup_types(db: Session, pod_id: int | None, limit: int = 200) -> list[str]:
+    """Every lookup this pod has values for, by the name the instance calls
+    it - `ACTION_TYPE`, `EMPLOYEE_CATEGORY`. What the rule editor offers to
+    pick a set of codes from."""
+    if pod_id is None:
+        return []
+    rows = db.scalars(
+        select(PodAttributeLookup.code_name)
+        .where(PodAttributeLookup.pod_id == pod_id, PodAttributeLookup.code_name != "")
+        .group_by(PodAttributeLookup.code_name)
+        .order_by(PodAttributeLookup.code_name)
+        .limit(limit)
+    )
+    return list(rows)
+
+
+def codes(
+    db: Session, pod_id: int | None, code_name: str, query: str = "", limit: int = 60
+) -> list[Code]:
+    """The codes in one of this pod's lookups, for the chips a rule's author
+    puts in their SQL.
+
+    By the lookup rather than by an attribute: an author writing
+    `action_code = 'HIRE'` is naming a value the instance defines, not a
+    column of the component they happen to be writing about. Deduplicated,
+    because the same code reaches an instance through several attributes and
+    an author wants each one once.
+    """
+    if pod_id is None or not code_name:
+        return []
+    where = [PodAttributeLookup.pod_id == pod_id, PodAttributeLookup.code_name == code_name]
+    if query:
+        like = f"%{query.strip()}%"
+        where.append(
+            or_(PodAttributeLookup.value.ilike(like), PodAttributeLookup.meaning.ilike(like))
+        )
+    rows = db.execute(
+        select(
+            PodAttributeLookup.value,
+            func.max(PodAttributeLookup.meaning),
+            # The flag is the instance's own text, "Y" or "N", in every
+            # dialect this runs on - so the greatest of them is "Y" where any
+            # row says the code is enabled.
+            func.max(PodAttributeLookup.enabled_flag),
+        )
+        .where(*where)
+        .group_by(PodAttributeLookup.value)
+        .order_by(PodAttributeLookup.value)
+        .limit(limit)
+    ).all()
+    return [
+        Code(value=r[0], meaning=r[1] or "", enabled=str(r[2] or "").strip().upper() != "N")
+        for r in rows
+    ]
+
+
 def values(
     db: Session,
     pod_id: int | None,

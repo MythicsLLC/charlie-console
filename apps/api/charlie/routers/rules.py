@@ -59,6 +59,7 @@ from charlie.models import (
     CatalogComponent,
     CatalogModule,
     ComponentAttribute,
+    Pod,
     Role,
     Rule,
     RuleScope,
@@ -88,6 +89,8 @@ from charlie.schemas.core import (
     TrialOut,
 )
 from charlie.schemas.runs import (
+    PodValue,
+    PodValuesOut,
     RuleSchemaOut,
     SchemaColumnOut,
     SchemaTableOut,
@@ -97,6 +100,7 @@ from charlie.schemas.runs import (
 )
 from charlie.services import (
     audit,
+    pod_attributes,
     reasons,
     reports,
     rule_schema,
@@ -553,6 +557,34 @@ def _table_out(table: rule_schema.Table) -> SchemaTableOut:
             )
             for c in table.columns
         ],
+    )
+
+
+@router.get("/pod-values")
+def pod_values(
+    db: Db,
+    user: StaffUser,
+    pod_id: Annotated[int, Query(alias="podId")],
+    lookup: Annotated[str, Query(max_length=120)] = "",
+    q: Annotated[str, Query(max_length=120)] = "",
+) -> PodValuesOut:
+    """The codes one of a pod's lookups holds, for a rule's author to put in
+    their SQL.
+
+    A rule comparing `action_code = 'HIRE'` is naming a value the instance
+    defines, and an instance's own actions are not the next one's: typing
+    them from memory is how a rule goes out looking for `TERMINATION` where
+    the pod says `TERM`. These are the values that pod returned, read from
+    the lookups its report already loaded (`services/pod_attributes`).
+
+    Without a lookup named, the lookups it has values for.
+    """
+    if db.get(Pod, pod_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such pod")
+    found = pod_attributes.codes(db, pod_id, lookup, q)
+    return PodValuesOut(
+        lookups=pod_attributes.lookup_types(db, pod_id),
+        values=[PodValue(value=c.value, meaning=c.meaning, enabled=c.enabled) for c in found],
     )
 
 

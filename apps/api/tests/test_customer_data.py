@@ -527,9 +527,7 @@ def test_a_cell_that_will_not_convert_is_kept_as_its_text(
 def test_raw_sheet_feeds_transform_without_touching_the_file(
     login: Callable[[str], Api], ctx: Ctx, app_db: Session, maker: sessionmaker[Session]
 ) -> None:
-    _upload(
-        ctx, login("user"), {"PersonName": [["LastName", "LegislationCode"], ["Smith", "US"]]}
-    )
+    _upload(ctx, login("user"), {"PersonName": [["LastName", "LegislationCode"], ["Smith", "US"]]})
     while customer_data.land_one(maker):
         pass
     component = _component_named(app_db, "PersonName")

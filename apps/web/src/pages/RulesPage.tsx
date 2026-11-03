@@ -43,6 +43,7 @@ import {
   type SqlVerdict,
 } from '../api/runs';
 import { ComponentPicker } from '../features/rules/ComponentPicker';
+import { PodValueChips } from '../features/rules/PodValueChips';
 import { filterRules, narrowing, NO_FILTERS, selectionFor, type RuleFilters } from '../features/rules/library';
 import { RuleDetails, type RuleTab } from '../features/rules/RuleDetails';
 import { RuleList } from '../features/rules/RuleList';
@@ -552,6 +553,9 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                   <Button size="sm" aria-haspopup="dialog" onClick={() => setShowTables(true)}>
                     Show tables
                   </Button>
+                  {/* The pod's own codes, so a rule compares against a value
+                      that exists rather than one typed from memory. */}
+                  <PodValueChips onInsert={(text) => sqlBox.current?.insert(text)} />
                   <Button
                     size="sm"
                     onClick={() => {
