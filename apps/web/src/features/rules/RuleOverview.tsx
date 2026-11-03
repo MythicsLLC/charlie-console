@@ -8,10 +8,11 @@
  *
  * It is written flat on the panel: a line of standing, then short lists
  * under plain headings. The first draft of it was a dashboard - four number
- * tiles, four bordered cards, a second "+ New rule" beside the list's own -
- * which said "5" three times and boxed every one of them. A panel inside a
- * panel inside a page is three borders to read past before the first fact,
- * so there are no boxes here at all: headings, hairlines, and air.
+ * tiles, four bordered cards and a "+ New rule" of its own - which said "5"
+ * three times and boxed every one of them. A panel inside a panel inside a
+ * page is three borders to read past before the first fact, so there are no
+ * boxes here at all: headings, hairlines, and air. Writing a rule is the
+ * page header's business, where this console keeps every page's one action.
  *
  * Everything on it is a way into the list. A number narrows the list to the
  * rules it counted (and opens the filter panel, so what was applied is in

@@ -92,7 +92,7 @@ describe('the library’s landing page', () => {
     expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
   });
 
-  it('leaves the one "+ New rule" to the list, rather than offering a second', () => {
+  it('leaves "+ New rule" to the page header, rather than offering a second', () => {
     panel();
     expect(screen.queryByRole('button', { name: '+ New rule' })).not.toBeInTheDocument();
   });

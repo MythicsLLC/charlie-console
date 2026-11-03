@@ -32,6 +32,10 @@ export interface Pane {
   width: number;
   collapsed: boolean;
   toggle: () => void;
+  /** Unfold it, wherever it stands. For the page around the pane: something
+   *  outside has just changed what is in it, and a pane that stayed folded
+   *  would have swallowed the change. */
+  open: () => void;
   /** Whether a drag is in progress, for the handle's own styling. */
   dragging: boolean;
   /** Everything the separator needs: spread onto the handle element. */
@@ -111,8 +115,7 @@ export function usePane(keys: PaneKeys, bounds: PaneBounds): Pane {
     keep(keys.width, String(width));
   }, [from, width, keys.width]);
 
-  function toggle() {
-    const next = !collapsed;
+  function fold(next: boolean) {
     setCollapsed(next);
     keep(keys.collapsed, next ? '1' : '0');
   }
@@ -120,7 +123,10 @@ export function usePane(keys: PaneKeys, bounds: PaneBounds): Pane {
   return {
     width,
     collapsed,
-    toggle,
+    toggle: () => fold(!collapsed),
+    open: () => {
+      if (collapsed) fold(false);
+    },
     dragging: !!from,
     handle: {
       role: 'separator',

@@ -15,8 +15,8 @@ import { useRef, useState, type FocusEvent, type KeyboardEvent as ReactKeyboardE
 import type { ComponentPath, Rule, RuleScope, RuleSeverity, RuleStatus } from '../../api/core';
 import { cssVar } from '../../lib/css';
 import { plural } from '../../lib/format';
-import { usePane } from '../../lib/usePane';
-import { choices, narrowing, STATE, stepped, writtenFor, type RuleFilters } from './library';
+import { type Pane } from '../../lib/usePane';
+import { choices, narrowing, NO_FILTERS, STATE, stepped, writtenFor, type RuleFilters } from './library';
 
 const SCOPES: { id: RuleScope; label: string }[] = [
   { id: 'component', label: 'One component' },
@@ -29,13 +29,9 @@ const SCOPES: { id: RuleScope; label: string }[] = [
 const STATUSES: RuleStatus[] = ['draft', 'configured', 'approved'];
 const SEVERITIES: RuleSeverity[] = ['error', 'warning'];
 
-/** Where this pane's width and fold are remembered, and how far it may go.
- *  The floor keeps a rule's name and its badges readable; the ceiling leaves
- *  the rule itself the larger half of a 1100px screen. */
-const KEYS = { collapsed: 'charlie-rules-collapsed', width: 'charlie-rules-width' };
-const WIDTH = { min: 280, max: 720, start: 440 };
-
 export function RuleList({
+  pane,
+  split = true,
   rules,
   shown,
   entries,
@@ -47,6 +43,14 @@ export function RuleList({
   onFiltersOpen,
   onNew,
 }: {
+  pane: Pane;
+  /** Whether there is anything beside this list. On a screen too narrow to
+   *  hold the list and a rule at once the list is the page, and both of the
+   *  things this pane can do are about sharing a row: folding it would leave
+   *  a 44px rail where the page should be, and dragging its edge would move
+   *  an edge that is the page's. The fold is remembered and ignored until
+   *  there is something to fold it out of the way of. */
+  split?: boolean;
   /** Every rule there is, for the filter panel's own choices. */
   rules: Rule[];
   /** The ones the search and the filters leave. */
@@ -61,18 +65,25 @@ export function RuleList({
   onNew: () => void;
 }) {
   const list = useRef<HTMLDivElement>(null);
+  const dock = useRef<HTMLDivElement>(null);
   // Folded, dragged and remembered by the same thing the workspace's HDL
   // structure pane is (`lib/usePane`): a grip on the edge the two panels
   // share, a double-click back to where it started, the arrows for a
-  // keyboard, and both remembered in this browser.
-  const pane = usePane(KEYS, WIDTH);
+  // keyboard, and both remembered in this browser. The pane itself is the
+  // page's (`useRulePane`), because the page has to be able to unfold it.
+  const folded = pane.collapsed && split;
   // Folded, the rail opens the list again on hover and closes it when the
   // pointer leaves: a look at the library without giving up the width, and
   // without the click-to-open, read, click-to-close that folding it cost
   // before. A peek is drawn over the rule beside it rather than beside it,
   // so nothing moves under the pointer on the way in or out.
   const [peeking, setPeeking] = useState(false);
-  const peek = pane.collapsed && peeking;
+  const peek = folded && peeking;
+  // Set for the one focus event that Escape itself causes. Escape closes a
+  // peek and hands the focus back to the rail rather than dropping it on the
+  // page - and focus on the rail is what opens a peek, so without this the
+  // two chase each other and Escape never closes anything.
+  const dismissed = useRef(false);
   const { reaches, owners } = choices(rules, entries);
   const narrowed = narrowing(filters);
   const set = <K extends keyof RuleFilters>(key: K, value: RuleFilters[K]) => onFilters({ ...filters, [key]: value });
@@ -111,8 +122,9 @@ export function RuleList({
       style={cssVar('--rule-list-w', `${pane.width}px`)}
     >
       {/* A peek is temporary and sits over the page, so there is no shared
-          edge to drag: the handle belongs to the pane that is really open. */}
-      {!peek && (
+          edge to drag; neither is there one where the list is the page. The
+          handle belongs to a pane that is really open beside something. */}
+      {!peek && split && (
         <div
           className={cx('rule-resize', pane.dragging && 'is-dragging')}
           aria-label="Resize the rule list"
@@ -147,22 +159,24 @@ export function RuleList({
         >
           Filters{narrowed > 0 ? ` (${narrowed})` : ''}
         </Button>
-        <Button size="sm" variant="primary" onClick={onNew}>
-          + New rule
-        </Button>
         {/* Open for good, or folded again: from a peek the one thing worth
-            offering is keeping it, since letting go of it closes it anyway. */}
-        <IconButton
-          className="icon-btn-sm rule-toggle"
-          label={peek ? 'Keep the rules open' : 'Hide the rules'}
-          aria-expanded={!pane.collapsed}
-          onClick={() => {
-            setPeeking(false);
-            pane.toggle();
-          }}
-        >
-          {peek ? '»' : '«'}
-        </IconButton>
+            offering is keeping it, since letting go of it closes it anyway.
+            Where there is nothing to fold it out of the way of, it is not
+            offered at all - a button that folds the page away is not a
+            button. */}
+        {split && (
+          <IconButton
+            className="icon-btn-sm rule-toggle"
+            label={peek ? 'Keep the rules open' : 'Hide the rules'}
+            aria-expanded={!folded}
+            onClick={() => {
+              setPeeking(false);
+              pane.toggle();
+            }}
+          >
+            {peek ? '»' : '«'}
+          </IconButton>
+        )}
       </div>
 
       {filtersOpen && (
@@ -291,11 +305,18 @@ export function RuleList({
         </div>
       ) : (
         <div className="rule-empty">
+          {/* Nothing matched, which is a different thing from nothing being
+              there: the way out of a search that found nothing is the search,
+              not a new rule. */}
           <EmptyNote
             action={
-              <Button variant="primary" onClick={onNew}>
-                + New rule
-              </Button>
+              rules.length ? (
+                <Button onClick={() => onFilters(NO_FILTERS)}>Clear search and filters</Button>
+              ) : (
+                <Button variant="primary" onClick={onNew}>
+                  + New rule
+                </Button>
+              )
             }
           >
             {rules.length ? 'No rule matches that.' : 'No rules yet.'}
@@ -305,7 +326,7 @@ export function RuleList({
     </section>
   );
 
-  if (!pane.collapsed) return panel;
+  if (!folded) return panel;
 
   return (
     // Folded: a rail the width of a scrollbar, with the list it is holding
@@ -317,18 +338,40 @@ export function RuleList({
     // everywhere and was one almost nowhere.
     <div
       className="rule-dock"
+      ref={dock}
       onPointerEnter={(event: PointerEvent<HTMLDivElement>) => {
         // Not on a touch screen: there is no hovering there, only a tap
         // that is about to land on the rail anyway, and a peek opened by it
         // would have nothing to close it.
         if (event.pointerType !== 'touch') setPeeking(true);
       }}
-      onPointerLeave={() => setPeeking(false)}
+      onPointerLeave={() => {
+        // Unless the keyboard is in there. Searching the list means typing
+        // into it, and the pointer is nowhere near the keys - a peek that
+        // closed when the hand left the mouse would take the search box out
+        // from under what was being typed into it.
+        if (!dock.current?.contains(document.activeElement)) setPeeking(false);
+      }}
       // The keyboard opens it the same way, and closes it when the focus
       // leaves for something outside - which is what `relatedTarget` is.
-      onFocus={() => setPeeking(true)}
+      onFocus={() => {
+        if (dismissed.current) {
+          dismissed.current = false;
+          return;
+        }
+        setPeeking(true);
+      }}
       onBlur={(event: FocusEvent<HTMLDivElement>) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setPeeking(false);
+      }}
+      // Escape closes it from the keyboard, and hands the focus back to the
+      // rail rather than dropping it on the page.
+      onKeyDown={(event: ReactKeyboardEvent<HTMLDivElement>) => {
+        if (event.key !== 'Escape' || !peeking) return;
+        event.stopPropagation();
+        dismissed.current = true;
+        setPeeking(false);
+        dock.current?.querySelector<HTMLElement>('.rule-rail')?.focus();
       }}
     >
       <button

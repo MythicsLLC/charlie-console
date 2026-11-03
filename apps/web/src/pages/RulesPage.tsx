@@ -46,6 +46,7 @@ import { ComponentPicker } from '../features/rules/ComponentPicker';
 import { filterRules, narrowing, NO_FILTERS, selectionFor, type RuleFilters } from '../features/rules/library';
 import { RuleDetails, type RuleTab } from '../features/rules/RuleDetails';
 import { RuleList } from '../features/rules/RuleList';
+import { useRulePane } from '../features/rules/pane';
 import { RuleOverview } from '../features/rules/RuleOverview';
 import { useNarrow } from '../features/rules/useNarrow';
 import { SqlEditor, type SqlEditorHandle } from '../features/rules/SqlEditor';
@@ -1367,6 +1368,10 @@ export function RulesPage() {
   // Narrow enough that the list and the rule cannot both be read: the list is
   // the page, and choosing one opens it over the top with a way back.
   const narrow = useNarrow();
+  // The list's pane is held here rather than inside the list: a number on
+  // the overview narrows the list, and a list that was folded would have
+  // swallowed the change silently.
+  const pane = useRulePane();
   const [onDetails, setOnDetails] = useState(false);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const close = () => setDialog(null);
@@ -1391,16 +1396,22 @@ export function RulesPage() {
 
   // A number on the overview narrows the list to the rules it counted, with
   // the filter panel opened on what was applied so it is plain what changed
-  // and can be put back.
+  // and can be put back - and the list unfolded, because the whole of what
+  // was asked for is in it.
   const narrowTo = (next: RuleFilters) => {
     setFilters(next);
     setFiltersOpen(narrowing(next) > 0);
     setChosen(null);
     setOnDetails(false);
+    pane.open();
   };
 
   const list = (
     <RuleList
+      pane={pane}
+      // Narrow, the list is the page: there is nothing beside it to fold it
+      // out of the way of, nor an edge between two panels to drag.
+      split={!narrow}
       rules={rules.data}
       shown={shown}
       entries={entries}
@@ -1453,6 +1464,15 @@ export function RulesPage() {
             Checks that run before data loads. Tested and approved before use.
             {me.role === 'admin' && waiting > 0 && <b> {waiting} awaiting approval.</b>}
           </>
+        }
+        // Where every other page in the console keeps its one action, and
+        // the only place it is always reachable: the list's toolbar goes
+        // with the list when it is folded, and offering it a second time on
+        // the overview put two of the same button on screen at once.
+        actions={
+          <Button variant="primary" onClick={() => setDialog({ kind: 'new' })}>
+            + New rule
+          </Button>
         }
       />
       {/* The list and the rule side by side, each scrolling on its own, so

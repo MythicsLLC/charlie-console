@@ -13,7 +13,8 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ComponentPath, Module, Rule } from '../../api/core';
-import { NO_FILTERS } from './library';
+import { NO_FILTERS, type RuleFilters } from './library';
+import { useRulePane } from './pane';
 import { RuleList } from './RuleList';
 
 const BASE: Rule = {
@@ -71,21 +72,43 @@ const RULES: Rule[] = [BASE, { ...BASE, id: 2, name: 'Nationality is a known cou
 
 const RAIL = /Show the rules/;
 
-function list(onSelect = vi.fn()) {
-  render(
+/** The list with its pane, which the page owns. */
+function Harness({
+  onSelect,
+  split,
+  rules = RULES,
+  shown = RULES,
+  filters = NO_FILTERS,
+  onFilters = () => {},
+}: {
+  onSelect: (id: number) => void;
+  split?: boolean;
+  rules?: Rule[];
+  shown?: Rule[];
+  filters?: RuleFilters;
+  onFilters?: (next: RuleFilters) => void;
+}) {
+  const pane = useRulePane();
+  return (
     <RuleList
-      rules={RULES}
-      shown={RULES}
+      pane={pane}
+      split={split}
+      rules={rules}
+      shown={shown}
       entries={ENTRIES}
       selected={null}
       onSelect={onSelect}
-      filters={NO_FILTERS}
-      onFilters={() => {}}
+      filters={filters}
+      onFilters={onFilters}
       filtersOpen={false}
       onFiltersOpen={() => {}}
       onNew={() => {}}
-    />,
+    />
   );
+}
+
+function list(onSelect = vi.fn(), split?: boolean) {
+  render(<Harness onSelect={onSelect} split={split} />);
   return { onSelect };
 }
 
@@ -174,5 +197,63 @@ describe('the rule list folded to a rail', () => {
     expect(shown()).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: RAIL })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Hide the rules' })).toBeInTheDocument();
+  });
+
+  it('keeps a peek open while the keyboard is in it', async () => {
+    folded();
+    list();
+    const rail = screen.getByRole('button', { name: RAIL });
+    await userEvent.hover(rail);
+    await userEvent.click(screen.getByRole('searchbox', { name: 'Search rules' }));
+    // The hand leaves the mouse to type; the search box must not go with it.
+    await userEvent.unhover(rail.parentElement!);
+    expect(shown()).toBeInTheDocument();
+  });
+
+  it('closes a peek on Escape, and hands the rail back the focus', async () => {
+    folded();
+    list();
+    await userEvent.hover(screen.getByRole('button', { name: RAIL }));
+    await userEvent.click(screen.getByRole('searchbox', { name: 'Search rules' }));
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(shown()).not.toBeInTheDocument());
+    expect(screen.getByRole('button', { name: RAIL })).toHaveFocus();
+  });
+
+  it('ignores the fold where the list is the whole page', () => {
+    // Remembered from a wide screen, where there was a rule beside it. Here
+    // folding it would leave a 44px rail and nothing else.
+    folded();
+    list(vi.fn(), false);
+    expect(shown()).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: RAIL })).not.toBeInTheDocument();
+    // Neither folding nor dragging is offered: both are about sharing a row
+    // with something, and here there is nothing to share it with.
+    expect(screen.queryByRole('button', { name: 'Hide the rules' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('separator', { name: 'Resize the rule list' })).not.toBeInTheDocument();
+  });
+});
+
+describe('when nothing matches', () => {
+  it('offers the way out of the search rather than a new rule', async () => {
+    const onFilters = vi.fn();
+    render(
+      <Harness
+        onSelect={vi.fn()}
+        shown={[]}
+        filters={{ ...NO_FILTERS, search: 'nothing like it' }}
+        onFilters={onFilters}
+      />,
+    );
+    expect(screen.getByText('No rule matches that.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '+ New rule' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Clear search and filters' }));
+    expect(onFilters).toHaveBeenCalledWith(NO_FILTERS);
+  });
+
+  it('offers a first rule where there are none at all', () => {
+    render(<Harness onSelect={vi.fn()} rules={[]} shown={[]} />);
+    expect(screen.getByText('No rules yet.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '+ New rule' })).toBeInTheDocument();
   });
 });
