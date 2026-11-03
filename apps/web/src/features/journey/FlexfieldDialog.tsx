@@ -113,9 +113,12 @@ export function FlexfieldDialog({
         <>
           <div className="flex-map" role="group" aria-label={`Extra columns of ${component}`}>
             <div className="flex-map-head">
-              <span>In the customer&apos;s workbook</span>
-              <span>Carried in</span>
-              <span>Read its values as</span>
+              {/* The three names in the words the rest of the console uses:
+                  the customer's column, the flexfield slot it is carried in,
+                  and what its values are read as. */}
+              <span>Customer Data Column</span>
+              <span>Flexfields</span>
+              <span>Data Type</span>
             </div>
             {columns.map((column) => {
               const row = held(column);

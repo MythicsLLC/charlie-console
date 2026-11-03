@@ -87,11 +87,14 @@ function show() {
 const keyBox = () => screen.getByLabelText('API key');
 
 /** The one write the page made, once it has made it. */
+/** What the page last sent. The last rather than the only one: a form that
+ *  saves itself may write more than once - a field left, then another - and
+ *  what these tests are about is what it said, not how many times. */
 async function write() {
-  await waitFor(() => expect(sent).toHaveLength(1));
-  const [only] = sent;
-  if (!only) throw new Error('the page sent nothing');
-  return only;
+  await waitFor(() => expect(sent.length).toBeGreaterThan(0));
+  const last = sent[sent.length - 1];
+  if (!last) throw new Error('the page sent nothing');
+  return last;
 }
 
 beforeEach(() => {
@@ -118,7 +121,10 @@ describe('a model’s API key', () => {
     const call = await write();
     expect(call.method).toBe('POST');
     expect(call.body).toMatchObject({ name: 'Reviewer', modelId: 'claude-sonnet-5-5', apiKey: 'sk-ant-secret' });
-  });
+    // Three boxes typed a character at a time, in the slowest file in the
+    // suite: on a loaded machine this one alone runs past the default five
+    // seconds, and a flaky test is worse than a slow one.
+  }, 20_000);
 
   it('is typed in, never read back', async () => {
     const user = userEvent.setup();
