@@ -118,6 +118,10 @@ export interface Workspace {
   ruleCount: number;
   /** Component id -> how many rules are attached to it here. */
   rulesByComponent: Record<string, number>;
+  /** What this customer's dates are written as, as the dropdown beside the
+   *  workbook upload offers it. Empty: nobody has said, and each date column
+   *  settles its own order from its values. */
+  dateFormat: string;
   createdAt: string;
   /** Null for an analyst. */
   storage: WorkspaceStorage | null;
@@ -141,7 +145,21 @@ export interface WorkspaceInput {
   componentIds: number[];
   memberIds: number[];
   cloneFrom?: number;
+  dateFormat?: string;
 }
+
+/** The date formats the console reads a customer's workbook with. Empty is
+ *  "work it out from the file", which reads each column's own values and
+ *  falls back to day first. The rest are read as given: a value in another
+ *  shape is handed back as unreadable rather than read a second way round.
+ *  Mirrors `transform.DATE_PATTERNS` on the server. */
+export const DATE_FORMATS: { id: string; label: string }[] = [
+  { id: '', label: 'Work it out from the file' },
+  { id: 'DD/MM/YYYY', label: 'DD/MM/YYYY — 31/12/2024' },
+  { id: 'MM/DD/YYYY', label: 'MM/DD/YYYY — 12/31/2024' },
+  { id: 'YYYY-MM-DD', label: 'YYYY-MM-DD — 2024-12-31' },
+  { id: 'DD-MON-YYYY', label: 'DD-MON-YYYY — 31-Dec-2024' },
+];
 
 export interface UserRow {
   id: number;
@@ -368,7 +386,17 @@ export const useCatalogChange = () =>
   );
 
 // ------------------------------------------------------------- workspaces
-const workspacesChanged = [keys.workspaces, keys.catalog, keys.pods, keys.overview, keys.users, keys.rules];
+const workspacesChanged = [
+  keys.workspaces,
+  keys.catalog,
+  keys.pods,
+  keys.overview,
+  keys.users,
+  keys.rules,
+  // Changing the date format sends every component back through Transform,
+  // and the journey is what says so.
+  ['journey'] as const,
+];
 export const useCreateWorkspace = () =>
   useChange(
     (body: WorkspaceInput) => api<WorkspaceSaved>('/api/workspaces', { method: 'POST', body }),

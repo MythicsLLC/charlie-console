@@ -885,7 +885,9 @@ def run_transform(
     # What the pod's transformation file says these values become, applied to
     # each raw cell before it is formatted for its type (`services/value_maps`).
     maps = value_maps.lookup(db, workspace.pod_id, component.name)
-    result = tx.transform(component.name, attrs, content, list(row.source_keys), maps)
+    result = tx.transform(
+        component.name, attrs, content, list(row.source_keys), maps, workspace.date_format
+    )
     # The rows into this workspace's own table, whole: its columns are the
     # attributes above, plus the segments the pod reports and the golden
     # template does not carry. Nothing partial survives the call, so a run

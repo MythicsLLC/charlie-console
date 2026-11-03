@@ -120,3 +120,56 @@ def test_a_column_written_both_ways_is_reported_not_guessed() -> None:
     assert result.rows[1][1] == "11/23/1987"
     assert any("both ways round" in note for note in result.notes)
     assert any("could not be read as a date" in note for note in result.notes)
+
+
+# ------------------------------------------------- the format, asked for
+"""Reading the column works for a file that settles the question itself.
+For one where every value reads both ways there is nothing to read, and the
+console picked day first and said nothing - so a US workbook loaded with its
+months and days swapped. These are the answer being given instead."""
+
+AMBIGUOUS: list[list[Any]] = [
+    ["300008", "3/4/2024", "5/6/2024"],
+    ["300009", "1/2/2024", "7/8/2024"],
+]
+
+
+def told(rows: list[list[Any]], date_format: str) -> Any:
+    return transform("Worker", ATTRIBUTES, SheetData(HEADERS, rows), [], None, date_format)
+
+
+def test_a_stated_format_is_read_as_given_where_nothing_settles_it() -> None:
+    """The whole point: every one of these reads both ways, so the file says
+    nothing and only the analyst can."""
+    assert [r[1] for r in told(AMBIGUOUS, "MM/DD/YYYY").rows] == ["2024-03-04", "2024-01-02"]
+    assert [r[1] for r in told(AMBIGUOUS, "DD/MM/YYYY").rows] == ["2024-04-03", "2024-02-01"]
+
+
+def test_a_stated_format_beats_what_the_column_would_have_said() -> None:
+    """A column of US dates read as month first on its own. Told day first,
+    the ones that cannot be read that way are handed back as the customer
+    wrote them rather than read the other way round - which is what being
+    asked is for."""
+    result = told(US_ROWS, "DD/MM/YYYY")
+    # 12/31/4712 is no 31st month: unreadable, and kept as its own text.
+    assert result.rows[0][1] == "12/31/4712"
+    # And the one that does read that way is read that way.
+    assert told([["300009", "23/11/1987", ""]], "DD/MM/YYYY").rows[0][1] == "1987-11-23"
+
+
+def test_every_date_reaches_the_table_as_yyyy_mm_dd() -> None:
+    """Whatever shape it was written in, one shape is stored."""
+    rows: list[list[Any]] = [["300008", "31-Dec-2024", "1 Jan 2025"]]
+    result = transform("Worker", ATTRIBUTES, SheetData(HEADERS, rows), [], None, "DD-MON-YYYY")
+    assert [result.rows[0][1], result.rows[0][2]] == ["2024-12-31", "2025-01-01"]
+
+
+def test_the_analyst_is_told_which_format_was_used() -> None:
+    assert "read as MM/DD/YYYY" in " ".join(told(AMBIGUOUS, "MM/DD/YYYY").notes)
+    # And nothing is guessed on top of it.
+    assert not any("month first" in note for note in told(AMBIGUOUS, "MM/DD/YYYY").notes)
+
+
+def test_saying_nothing_leaves_every_file_reading_as_it_did() -> None:
+    assert [r[1] for r in told(AMBIGUOUS, "").rows] == ["2024-04-03", "2024-02-01"]
+    assert [r[1] for r in run(US_ROWS).rows] == ["4712-12-31", "1969-01-06"]

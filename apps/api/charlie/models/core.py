@@ -168,6 +168,10 @@ class Workspace(Timestamped, AppBase):
     name: Mapped[str] = mapped_column(String(200), unique=True)
     pod_id: Mapped[int] = mapped_column(ForeignKey("pods.id", ondelete="RESTRICT"), index=True)
     created_by: Mapped[int | None] = mapped_column(Integer)
+    # How this customer writes dates, as the person uploading their workbook
+    # said (`charlie.services.transform.DATE_PATTERNS`). Empty means nobody
+    # has said, and each column settles its own order from its values.
+    date_format: Mapped[str] = mapped_column(String(20), default="", server_default="")
 
     pod: Mapped[Pod] = relationship(back_populates="workspaces")
     components: Mapped[list["WorkspaceComponent"]] = relationship(

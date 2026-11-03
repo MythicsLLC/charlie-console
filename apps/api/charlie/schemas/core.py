@@ -163,6 +163,10 @@ class WorkspaceOut(ApiModel):
     rule_count: int
     # How many rules hang off each component here (component id -> count).
     rules_by_component: dict[int, int] = Field(default_factory=dict)
+    # What this customer's dates are written as, as the dropdown beside the
+    # workbook upload offers it. Empty means nobody has said, and each date
+    # column settles its own order from its values.
+    date_format: str = ""
     created_at: datetime
     # Where this workspace's customer rows are held, and how much of it there
     # is. Filled for administrators only: inside a workspace a table is
@@ -184,6 +188,7 @@ class WorkspacePatch(ApiModel):
     pod_id: int | None = None
     component_ids: list[int] | None = None
     member_ids: list[int] | None = None
+    date_format: str | None = None
 
 
 class WorkspaceSaved(WorkspaceOut):

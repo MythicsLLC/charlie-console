@@ -4885,3 +4885,29 @@ button.dash-pod:hover {
   align-items: center;
   gap: 10px;
 }
+
+/* The date format beside the workbook upload: a label, the dropdown, and the
+   line that says what the choice does. Shares the strip the file chooser
+   uses, so the two read as one pair of questions about the same file. */
+.excel-dates {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.excel-dates select {
+  max-width: 280px;
+  padding: 6px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.excel-dates .field-hint {
+  margin: 0;
+}

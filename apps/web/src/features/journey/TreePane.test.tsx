@@ -47,6 +47,7 @@ const WORKSPACE = {
   memberIds: [],
   ruleCount: 0,
   rulesByComponent: {},
+  dateFormat: '',
   createdAt: new Date().toISOString(),
   storage: null,
 } as Workspace;

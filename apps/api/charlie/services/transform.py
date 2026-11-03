@@ -51,6 +51,38 @@ NUMERIC_DATE = re.compile(r"^\s*(\d{1,2})\s*[/.-]\s*(\d{1,2})\s*[/.-]\s*(\d{4})\
 DAY_FIRST = ("%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y")
 MONTH_FIRST = ("%m/%d/%Y", "%m-%d-%Y", "%m.%d.%Y")
 ORDERS = {"day": DAY_FIRST, "month": MONTH_FIRST, "": DAY_FIRST, "mixed": DAY_FIRST}
+# What an analyst can say the customer's dates are written as, as the
+# dropdown offers it. Reading the column works for a file that settles the
+# question itself (11/23/1987 has no 23rd month); it cannot work for a file
+# where every value reads both ways, and there the console used to pick day
+# first and say nothing. This is the answer being given rather than guessed.
+#
+# Each one takes the separators of its own convention, because 31/12 and
+# 31-12 and 31.12 are the same convention written three ways. Nothing else
+# is tried: a value that is not in the stated shape is handed back as
+# unreadable, with the text the customer wrote, rather than read a second
+# way round - which is the whole point of having been asked.
+DATE_PATTERNS: dict[str, tuple[str, ...]] = {
+    "DD/MM/YYYY": ("%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y"),
+    "MM/DD/YYYY": ("%m/%d/%Y", "%m-%d-%Y", "%m.%d.%Y"),
+    "YYYY-MM-DD": ("%Y-%m-%d", "%Y/%m/%d", "%Y%m%d"),
+    "DD-MON-YYYY": ("%d-%b-%Y", "%d %b %Y", "%d-%B-%Y", "%d %B %Y"),
+}
+
+
+def date_formats(order: str) -> tuple[str, ...]:
+    """The patterns a date column is read with.
+
+    A stated format is read with that and nothing else. Otherwise everything
+    that says what it means is tried first, then the way round the column
+    itself settled on.
+    """
+    stated = DATE_PATTERNS.get(order)
+    if stated:
+        return stated
+    return (*DATE_FORMATS, *ORDERS.get(order, DAY_FIRST))
+
+
 TIME_FORMATS = ("%H:%M:%S", "%H:%M", "%I:%M %p")
 STAMP_FORMATS = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d")
 # Fusion has no boolean: HDL ships Y/N, so that is what is stored and sent.
@@ -123,9 +155,10 @@ def date_order(values: Iterable[Any]) -> str:
 def format_value(value: Any, data_type: str, order: str = "") -> tuple[str, bool]:
     """The value as HDL text, and whether it was readable for its type.
 
-    `order` is what the column's own values said about day-first or
-    month-first (`date_order`); it only matters for a date written as two
-    numbers and a year.
+    `order` is either what the column's own values said about day-first or
+    month-first (`date_order`), which only matters for a date written as two
+    numbers and a year, or one of `DATE_PATTERNS` - the format an analyst
+    said this customer's files are written in, which is read as given.
     """
     if value is None:
         return "", True
@@ -137,7 +170,7 @@ def format_value(value: Any, data_type: str, order: str = "") -> tuple[str, bool
         text = str(value).strip()
         if not text:
             return "", True
-        for fmt in (*DATE_FORMATS, *ORDERS.get(order, DAY_FIRST)):
+        for fmt in date_formats(order):
             try:
                 return datetime.strptime(text, fmt).date().isoformat(), True
             except ValueError:
@@ -233,6 +266,7 @@ def _date_orders(
     sheet: SheetData,
     maps: dict[tuple[str, str], str],
     names: dict[str, str],
+    stated: str = "",
 ) -> dict[str, str]:
     """Each date column's order, with the sheet standing in for a column whose
     own values settle nothing.
@@ -255,6 +289,10 @@ def _date_orders(
         return out
 
     dates = [h for h in column if types.get(h) == "DATE"]
+    # Told, rather than read: every date column is in the format the analyst
+    # said this customer writes, and nothing is inferred from the values.
+    if stated in DATE_PATTERNS:
+        return {header: stated for header in dates}
     own = {header: date_order(values(header)) for header in dates}
     whole = date_order([v for header in dates for v in values(header)])
     return {
@@ -299,6 +337,7 @@ def transform(
     sheet: SheetData,
     source_keys: list[dict[str, str]],
     mapping: dict[tuple[str, str], str] | None = None,
+    date_format: str = "",
 ) -> Result:
     """`mapping` is what the pod's transformation file says a value becomes,
     keyed by the attribute's name and the customer's text
@@ -306,6 +345,10 @@ def transform(
     is formatted for its type: a mapping is what the value should have been,
     so `15/01/2024` mapped to `2024-01-15` must then be read as a date.
     Defaulting to none leaves every other caller transforming as before.
+
+    `date_format` is what the analyst said this customer's dates are written
+    as, one of `DATE_PATTERNS`. Given, it is read as given and nothing is
+    inferred; left empty, the column settles its own order as it always did.
     """
     column = {normalize(h): i for i, h in enumerate(sheet.headers) if h}
     # METADATA and the component's own name address the block itself
@@ -371,7 +414,9 @@ def transform(
     types = {header: a.data_type for header, a in filled_by.items()}
     # Which way round each date column is written, settled before a single
     # value is read, because one row cannot tell and the column can.
-    orders = _date_orders(column, types, sheet, maps, labels)
+    orders = _date_orders(column, types, sheet, maps, labels, date_format)
+    if date_format in DATE_PATTERNS and orders:
+        notes.append(f"Dates were read as {date_format}, as set for this workspace.")
     for header, order in orders.items():
         if order == "mixed":
             notes.append(

@@ -31,6 +31,7 @@ from sqlalchemy.orm import Session
 from charlie.auth.deps import AdminUser, Db, IdentityDb, StaffUser
 from charlie.models import (
     CatalogComponent,
+    ComponentProgress,
     ComponentTemplate,
     Pod,
     Role,
@@ -47,7 +48,7 @@ from charlie.schemas.core import (
     WorkspaceSaved,
     WorkspaceStorage,
 )
-from charlie.services import audit, registry, staging, wipe
+from charlie.services import audit, registry, staging, transform, wipe
 from charlie.services.access import require_workspace, workspaces_query
 from charlie.services.queries import count_by
 
@@ -80,6 +81,7 @@ def _out(db: Session, workspace: Workspace, *, admin: bool = False) -> Workspace
         member_ids=sorted(m.user_id for m in workspace.members),
         rule_count=sum(by_component.values()),
         rules_by_component=dict(by_component),
+        date_format=workspace.date_format,
         created_at=workspace.created_at,
         storage=_storage(db, workspace) if admin else None,
     )
@@ -282,6 +284,26 @@ def update_workspace(
     if body.pod_id is not None:
         _check_pod(db, body.pod_id)
         workspace.pod_id = body.pod_id
+    if body.date_format is not None and body.date_format != workspace.date_format:
+        if body.date_format and body.date_format not in transform.DATE_PATTERNS:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                f"{body.date_format} is not a date format this console reads.",
+            )
+        workspace.date_format = body.date_format
+        # What was transformed was read the other way round, so it no longer
+        # stands: the rows stay where they are and stop counting as a
+        # transform, which sends each component back through Transform before
+        # it can be validated again. The same promise mapping a flexfield
+        # makes, for the same reason - the staged values mean something else
+        # now (`routers/journey.set_flexfields`).
+        for link in workspace.components:
+            staging.unstamp(db, workspace.id, link.component_id)
+            progress = db.get(ComponentProgress, (workspace.id, link.component_id))
+            if progress is not None:
+                progress.transformed_at, progress.transformed_by = None, ""
+                progress.validated_at = None
+                progress.dat_reviewed_at, progress.dat_reviewed_by = None, ""
     if body.component_ids is not None:
         current = {c.component_id: c for c in workspace.components}
         # What it already carries is kept whatever the library says about it
