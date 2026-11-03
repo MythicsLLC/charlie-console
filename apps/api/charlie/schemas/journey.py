@@ -140,7 +140,14 @@ class FlexfieldIn(ApiModel):
     column: Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
     # flex1 .. flex15, or empty to stop loading it.
     slot: Annotated[str, StringConstraints(strip_whitespace=True, max_length=20)] = ""
-    declared_type: Literal["", "VARCHAR", "DATE", "NUMBER"] = ""
+    # What the values in this column mean, which is what the transform reads
+    # them as and what the staging table ends up holding. Every one of these
+    # fits the slot it is carried in - the slots are varchar(240) for every
+    # workspace, because a rule written against `flex3` has to find the same
+    # shape wherever it runs - so the type says how to read the text, not how
+    # wide the column is. BLOB and CLOB are not offered: nothing in a
+    # spreadsheet cell becomes either, and neither would fit.
+    declared_type: Literal["", "VARCHAR", "NUMBER", "DATE", "TIMESTAMP", "TIME", "FLAG"] = ""
 
 
 class FlexfieldsIn(ApiModel):

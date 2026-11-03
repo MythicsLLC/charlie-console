@@ -891,3 +891,24 @@
     margin-bottom: 8px;
   }
 }
+
+/* The tables a rule can join, under the one it is about: a section of their
+   own, so the component's own columns are what the dialog opens on. */
+.rule-schema-refs {
+  margin-top: 22px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.rule-schema-refs h3 {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.rule-schema-refs > .field-hint {
+  margin: 4px 0 0;
+}

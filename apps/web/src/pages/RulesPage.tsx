@@ -737,15 +737,17 @@ function SchemaTablesBox({
   onClose: () => void;
 }) {
   const where = reachLabel(reach, entries);
-  /* The component's own table, and nothing else.
+  /* Everything a rule written here may read, in the order it is wanted: the
+   * rows being validated first, then the tables they can be joined to.
    *
-   * The reference tables the pod fills - the lookups, the HCM entities
-   * already live there, the table each library report writes - were listed
-   * here too, which made a dozen tables to read past to reach the one the
-   * rule is about. They are still there to be joined: what a rule may name
-   * has not changed, only what this dialog puts in front of somebody looking
-   * up a column of the component they are writing about. */
-  const own = (tables ?? []).filter((t) => t.name === stagingTable || !t.reference);
+   * These were one undivided list, which made a dozen tables to read past to
+   * reach the one the rule is about; then the reference tables were dropped
+   * from the dialog altogether, which left an author writing a join with
+   * nowhere to look up the column they were joining on. They are a section
+   * of their own now - under the component's table, not in front of it. */
+  const all = tables ?? [];
+  const own = all.filter((t) => t.name === stagingTable || !t.reference);
+  const refs = all.filter((t) => !own.includes(t));
   return (
     <Modal
       open
@@ -760,10 +762,22 @@ function SchemaTablesBox({
     >
       <p className="pick-intro">
         The rows being validated, column by column — the table the chip in the SQL box reads, whichever component the
-        rule meets.
+        rule meets — and under them the tables a rule here can join to.
       </p>
       {tables ? (
-        <SchemaTables tables={own} stagingTable={stagingTable} />
+        <>
+          <SchemaTables tables={own} stagingTable={stagingTable} />
+          {refs.length > 0 && (
+            <section className="rule-schema-refs">
+              <h3>Tables a rule can join</h3>
+              <p className="field-hint">
+                Filled by the pod and by the library&apos;s reports, and the same for every component here:{' '}
+                {plural(refs.length, 'table')}, named in a rule&apos;s SQL as they are written below.
+              </p>
+              <SchemaTables tables={refs} stagingTable={stagingTable} />
+            </section>
+          )}
+        </>
       ) : (
         <p className="field-hint">{error || 'Loading…'}</p>
       )}

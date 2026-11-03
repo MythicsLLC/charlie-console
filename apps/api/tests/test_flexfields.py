@@ -251,3 +251,69 @@ def test_mapping_before_anything_else_does_not_cost_the_template_its_columns(
     assert "PersonNumber" in headers and "LastName" in headers
     assert rows[0][headers.index("PersonNumber")] == "100"
     assert rows[0][headers.index("Cost Centre")] == "FINANCE-01"
+
+
+def test_a_slot_is_read_as_the_type_it_was_given(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
+) -> None:
+    """The type is the whole reason the dialog asks: the slot is text in
+    every workspace, so what the values mean has to be said, and saying it
+    changes what reaches the table. A number keeps its thousands separators
+    as written and loses them as a number; a flag becomes Y or N."""
+    admin, analyst = login("admin"), login("user")
+    component = app_db.get(CatalogComponent, ctx.person)
+    assert component is not None
+    rows: list[list[Any]] = [
+        ["PersonNumber", "LastName", "Headcount", "On payroll"],
+        ["100", "Doe", "1,250", "yes"],
+    ]
+    with_extras(analyst, ctx, rows)
+    path = f"{ctx.base}/components/{ctx.person}"
+    saved = admin.send(
+        "PUT",
+        f"{path}/flexfields",
+        {
+            "columns": [
+                {"column": "Headcount", "slot": "flex1", "declaredType": "NUMBER"},
+                {"column": "On payroll", "slot": "flex2", "declaredType": "FLAG"},
+            ]
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    assert analyst.send("POST", f"{path}/transform").status_code == 200
+    app_db.expire_all()
+
+    headers, staged = staging.read(app_db, ctx.workspace["id"], component)
+    assert staged[0][headers.index("Headcount")] == "1250"
+    assert staged[0][headers.index("On payroll")] == "Y"
+
+
+def test_changing_the_type_sends_the_component_back_through_transform(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
+) -> None:
+    """The staged values were read as the old type, so they no longer stand -
+    the same promise mapping a column into a slot already makes."""
+    admin, analyst = login("admin"), login("user")
+    component = app_db.get(CatalogComponent, ctx.person)
+    assert component is not None
+    with_extras(analyst, ctx, [["PersonNumber", "Joined on"], ["100", "15/01/2024"]])
+    path = f"{ctx.base}/components/{ctx.person}"
+    admin.send("PUT", f"{path}/flexfields", {"columns": [{"column": "Joined on", "slot": "flex1"}]})
+    assert analyst.send("POST", f"{path}/transform").status_code == 200
+    app_db.expire_all()
+    headers, staged = staging.read(app_db, ctx.workspace["id"], component)
+    assert staged[0][headers.index("Joined on")] == "15/01/2024", "as written"
+
+    # Said to be a date: the component is unstamped, and transforming again
+    # reads the same text into the one shape a rule can compare.
+    admin.send(
+        "PUT",
+        f"{path}/flexfields",
+        {"columns": [{"column": "Joined on", "slot": "flex1", "declaredType": "DATE"}]},
+    )
+    app_db.expire_all()
+    assert state_of(analyst.get(f"{ctx.base}/journey").json(), ctx.person)["transformedAt"] is None
+    assert analyst.send("POST", f"{path}/transform").status_code == 200
+    app_db.expire_all()
+    headers, staged = staging.read(app_db, ctx.workspace["id"], component)
+    assert staged[0][headers.index("Joined on")] == "2024-01-15"

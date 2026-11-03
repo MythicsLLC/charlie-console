@@ -23,11 +23,25 @@ import { plural } from '../../lib/format';
 import { SaveLine } from '../../lib/SaveLine';
 import { useAutosave } from '../../lib/useAutosave';
 
-/** What a column's values can be read as. */
+/** What a column's values are read as, and so what the staging table holds.
+ *
+ *  The slot itself is `varchar(240)` in every workspace - a rule written
+ *  against `flex3` has to find the same shape wherever it runs - so the type
+ *  says how to read the customer's text, not how wide the column is. Each
+ *  one is converted on the way in and stored in one shape, so a rule can
+ *  compare it: a date becomes YYYY-MM-DD, a number loses its thousands
+ *  separators, a flag becomes Y or N. A value that will not read as its type
+ *  is kept as the customer wrote it and reported, rather than silently
+ *  emptied.
+ *
+ *  The SQL beside each one is the type a rule sees it as. */
 const TYPES: { id: FlexType; label: string }[] = [
-  { id: '', label: 'Text (as written)' },
-  { id: 'DATE', label: 'Date → YYYY-MM-DD' },
-  { id: 'NUMBER', label: 'Number' },
+  { id: '', label: 'VARCHAR2 — as written (default)' },
+  { id: 'NUMBER', label: 'NUMBER — numeric' },
+  { id: 'DATE', label: 'DATE — stored as YYYY-MM-DD' },
+  { id: 'TIMESTAMP', label: 'TIMESTAMP — date and time' },
+  { id: 'TIME', label: 'TIME — time of day' },
+  { id: 'FLAG', label: 'FLAG — Y or N' },
 ];
 
 const NOT_LOADED = '';

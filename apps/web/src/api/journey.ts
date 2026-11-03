@@ -61,7 +61,7 @@ export interface Journey {
 
 /** What a flexfield's values are read as. The slot holds text whatever is
  *  chosen; this is what the transform formats by. */
-export type FlexType = '' | 'VARCHAR' | 'DATE' | 'NUMBER';
+export type FlexType = '' | 'VARCHAR' | 'NUMBER' | 'DATE' | 'TIMESTAMP' | 'TIME' | 'FLAG';
 
 /** One column the customer's workbook has that the template has not, and
  *  what this workspace does with it: a slot to carry it in, or nothing. */
