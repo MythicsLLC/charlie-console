@@ -207,6 +207,42 @@ def effective_attributes(db: Session, workspace_id: int, component_id: int) -> l
     return out
 
 
+def workspace_shapes(
+    db: Session, workspace_id: int, component_id: int, attrs: list[AttributeOut] | None = None
+) -> list[rule_schema.AttrShape]:
+    """Every attribute this workspace loads, under the column it is really in.
+
+    The column matters as much as the name. A flexfield is carried in one of
+    the reserved slots - `flex1`, not a column named after it - and that is
+    what a rule's SQL names, because that is what the table has. A schema
+    built from names alone invents a column for the flexfield and leaves the
+    slot anonymous, so nothing joins `flex1` to the name the customer calls
+    it: a reason that names `{flex1}` has nothing to fill it from, and the
+    workbook that goes back to the customer renders it as `?`.
+
+    One function because this was three, each building the same schema from
+    the same attributes: the validation run passed the registry's columns,
+    the rule list and the failed-records workbook did not, and only the run
+    was right.
+    """
+    rows = attrs if attrs is not None else effective_attributes(db, workspace_id, component_id)
+    shapes = [
+        rule_schema.AttrShape(a.name, a.data_type, a.required, a.key, a.column)
+        for a in rows
+        if a.included
+    ]
+    staged = {shape.name for shape in shapes}
+    # A pod's own segment, with no catalog attribute behind it to be included
+    # by: nothing in the template says to load it, and it is a column of the
+    # table all the same, so a rule can read it.
+    shapes += [
+        rule_schema.AttrShape(row.name, row.data_type, False, False, row.column_name)
+        for row in registry.live(db, workspace_id, component_id)
+        if row.source == registry.POD and row.name not in staged
+    ]
+    return shapes
+
+
 def _flexfield_counts(
     db: Session,
     workspace_id: int,
@@ -1047,11 +1083,15 @@ def dat_preview(workspace_id: int, component_id: int, db: Db, user: StaffUser) -
 def _failure_sheet(
     db: Session, workspace: Workspace, component: CatalogComponent
 ) -> failures.Sheet:
-    """One component's flagged records, with the schema its reasons name."""
-    attrs = [a for a in effective_attributes(db, workspace.id, component.id) if a.included]
+    """One component's flagged records, with the schema its reasons name.
+
+    This workspace's own schema, not the catalog's: the sheet names each
+    column by what the customer calls it, and only the registry knows which
+    slot holds which of those. Built from the catalog's names, a reason that
+    named a flexfield rendered as `?`.
+    """
     table = rule_schema.staging_table(
-        component.name,
-        [rule_schema.AttrShape(a.name, a.data_type, a.required, a.key) for a in attrs],
+        component.name, workspace_shapes(db, workspace.id, component.id)
     )
     return failures.sheet_for(db, workspace.id, component, table)
 
@@ -1152,15 +1192,12 @@ def _component_schema(
     db: Session, workspace_id: int, component: CatalogComponent, attrs: list[AttributeOut]
 ) -> rule_schema.RuleSchema:
     """What a rule would see if it ran here: this workspace's own attributes,
-    under the component's table name and the portable one alike."""
+    in the columns it really holds them in, under the component's table name
+    and the portable one alike."""
     return rule_schema.build(
         component.name,
         component.business_object.module.name,
-        [
-            rule_schema.AttrShape(a.name, a.data_type, a.required, a.key)
-            for a in attrs
-            if a.included
-        ],
+        workspace_shapes(db, workspace_id, component.id, attrs),
         reports.report_tables(db),
     )
 

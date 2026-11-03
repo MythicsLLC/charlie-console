@@ -33,13 +33,12 @@ from charlie.models import (
     WorkspaceComponent,
     WorkspaceRule,
 )
-from charlie.routers.journey import _component, effective_attributes
+from charlie.routers.journey import _component, workspace_shapes
 from charlie.schemas.runs import CheckOut, RunOut, RunSummary
 from charlie.services import (
     audit,
     common_rules,
     pod_attributes,
-    registry,
     reports,
     rule_schema,
     sandbox,
@@ -71,29 +70,13 @@ def workspace_schema(
 ) -> rule_schema.RuleSchema:
     """The schema as this workspace loads the component: its overrides
     applied, its pod's extra segments included, and every column named as the
-    registry named it in the table itself."""
-    columns = {row.name: row for row in registry.live(db, workspace_id, component.id)}
-    attrs = [
-        rule_schema.AttrShape(
-            a.name,
-            a.data_type,
-            a.required,
-            a.key,
-            columns[a.name].column_name if a.name in columns else "",
-        )
-        for a in effective_attributes(db, workspace_id, component.id)
-        if a.included
-    ]
-    staged = {a.name for a in attrs}
-    # A pod's segment has no catalog attribute to carry required/key, so it is
-    # neither: what the instance says is shown beside a load, never in place
-    # of it (`routers/journey.effective_attributes`).
-    attrs += [
-        rule_schema.AttrShape(row.name, row.data_type, False, False, row.column_name)
-        for row in columns.values()
-        if row.source == registry.POD and row.name not in staged
-    ]
-    return rule_schema.build(component.name, module_of(component), attrs, reports.report_tables(db))
+    registry named it in the table itself (`journey.workspace_shapes`)."""
+    return rule_schema.build(
+        component.name,
+        module_of(component),
+        workspace_shapes(db, workspace_id, component.id),
+        reports.report_tables(db),
+    )
 
 
 def catalog_schema(db: Session, component: CatalogComponent) -> rule_schema.RuleSchema:

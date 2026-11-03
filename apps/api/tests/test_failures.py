@@ -256,3 +256,61 @@ def test_an_outsider_cannot_take_the_records(login: Callable[[str], Api], ctx: C
         outsider.client.get(f"{ctx.base}/business-objects/{ctx.worker['id']}/failures").status_code
         == 404
     )
+
+
+# The columns of a customer's own making, carried in the reserved slots. A
+# rule reads one by its slot - `flex1` is what its SQL names and what the
+# editor offers it - so a reason that names the slot has to render the value
+# that is in it, in the workbook as well as on the screen.
+FLEX_HEADERS = [*PERSON_HEADERS, "Cost Centre"]
+FLEX_ROWS: list[list[Any]] = [
+    FLEX_HEADERS,
+    ["100023", "Whitfield", "Marta", "2024-01-15", "GB", "GLOBAL", "FINANCE-01"],
+    [*MARKED, "PAYROLL-07"],
+]
+
+FLAG_US_WITH_FLEX = (
+    "SELECT line_number, person_number, flex1\nFROM stg_person_name\nWHERE legislation_code = 'US'"
+)
+
+
+def test_a_reason_naming_a_flexfield_slot_renders_what_is_in_it(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """The workbook reads the record by its attribute names, and the slot is
+    not one of them: `flex1` is the column, "Cost Centre" is what the customer
+    calls it. The schema the reasons are rendered against has to be this
+    workspace's own - the one that knows which slot holds what - or the value
+    renders as `?` and the sheet that goes back says nothing.
+    """
+    admin, analyst = login("admin"), login("user")
+    upload(
+        analyst,
+        f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook",
+        xlsx({"PersonName": FLEX_ROWS}),
+        "worker.xlsx",
+    )
+    mapped = admin.send(
+        "PUT",
+        f"{ctx.base}/components/{ctx.person}/flexfields",
+        {"columns": [{"column": "Cost Centre", "slot": "flex1"}]},
+    )
+    assert mapped.status_code == 200, mapped.text
+    assert analyst.send("POST", f"{ctx.base}/components/{ctx.person}/transform").status_code == 200
+
+    rule_id = library_rule(
+        admin,
+        ctx,
+        sql=FLAG_US_WITH_FLEX,
+        severity="warning",
+        reason="Cost centre {flex1} is not one we load",
+    )
+    run = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate").json()
+    assert check_of(run, rule_id)["findings"] == 1
+
+    tab = sheets(analyst.client.get(f"{ctx.base}/components/{ctx.person}/failures").content)[
+        "PersonName"
+    ]
+    said = cell(tab, tab[1], "Warning reason")
+    assert "PAYROLL-07" in said, said
+    assert "?" not in said, said
