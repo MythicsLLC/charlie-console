@@ -86,6 +86,9 @@ export interface SchemaTable {
   name: string;
   /** The table as a rule has to write it: `"PersonName"`. */
   sqlName: string;
+  /** The component whose table it is, where it is one: the editor reads the
+   *  path out of the catalog it already holds. */
+  componentId: number | null;
   description: string;
   reference: boolean;
   columns: SchemaColumn[];
@@ -100,6 +103,13 @@ export interface RuleSchema {
   tables: SchemaTable[];
   /** The component's attributes, as a rule's reason names them. */
   attributes: string[];
+  /** One table per component the rule reaches, each under its own name: what
+   *  Show tables puts in front of an author. */
+  componentTables: SchemaTable[];
+  /** Where the flexfield slots were named from, and how many tables the
+   *  reach has beyond the ones here. */
+  workspaceId: number | null;
+  moreTables: number;
 }
 
 export type AiModelCategory = 'writing' | 'drafting' | 'review';
@@ -203,11 +213,22 @@ export const useRunDetail = (id: number | null) =>
     enabled: id !== null,
   });
 
-/** What a rule at this reach may read. `reach` is the picker's value. */
-export const useRuleSchema = (reach: Reach | null) =>
+/** What a rule at this reach may read. `reach` is the picker's value, and
+ *  `workspaceId` - a workspace chosen in Show tables - names the flexfield
+ *  slots: which attribute is in `flex1` is that workspace's own answer. */
+export const useRuleSchema = (reach: Reach | null, workspaceId: number | null = null) =>
   useQuery({
-    queryKey: [...runKeys.schema(reach?.componentId ?? 0), reach?.scope, reach?.businessObjectId, reach?.moduleId],
-    queryFn: () => api<RuleSchema>(`/api/rules/schema?${reachQuery(reach as Reach)}`),
+    queryKey: [
+      ...runKeys.schema(reach?.componentId ?? 0),
+      reach?.scope,
+      reach?.businessObjectId,
+      reach?.moduleId,
+      workspaceId ?? 0,
+    ],
+    queryFn: () => {
+      const where = workspaceId === null ? '' : `&workspaceId=${workspaceId}`;
+      return api<RuleSchema>(`/api/rules/schema?${reachQuery(reach as Reach)}${where}`);
+    },
     enabled: reach !== null && reachChosen(reach),
   });
 

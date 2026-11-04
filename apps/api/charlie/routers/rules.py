@@ -542,7 +542,13 @@ def delete_rule(rule_id: int, db: Db, user: StaffUser, request: Request) -> None
     db.delete(rule)
 
 
-def _table_out(table: rule_schema.Table) -> SchemaTableOut:
+# How many component tables one answer carries. A module holds a handful and
+# a business object fewer; the whole catalog is what this is for, where
+# listing every table says less than the first screenful of them.
+MAX_TABLES = 40
+
+
+def _table_out(table: rule_schema.Table, component_id: int | None = None) -> SchemaTableOut:
     """One table as the editor shows it: a row per column, saying what it is.
 
     Each name twice over: as it is spelt, which is what a reason names and
@@ -553,6 +559,7 @@ def _table_out(table: rule_schema.Table) -> SchemaTableOut:
     return SchemaTableOut(
         name=table.name,
         sql_name=rule_schema.sql_name(table.name),
+        component_id=component_id,
         description=table.description,
         reference=table.reference,
         columns=[
@@ -662,6 +669,37 @@ def pod_values(
     )
 
 
+def _component_tables(
+    db: Session, reach: Reach, workspace_id: int | None
+) -> tuple[list[SchemaTableOut], int]:
+    """Every component this reach runs against, each under its own table name.
+
+    A rule written for a module reads `staging`, which is one name over the
+    columns its components share - and that is what the SQL names, but it is
+    not what the author is looking at when they ask which tables are here. So
+    the tables themselves are listed, one per component, by name.
+
+    With a workspace, the columns are that workspace's own: the flexfield
+    slots carry the attribute that landed in each, which is the only place
+    `flex1` means anything (`charlie.services.registry`).
+    """
+    components = (
+        [_catalog_component(db, reach.component_id)]
+        if reach.scope is RuleScope.component
+        else in_reach(db, reach)
+    )
+    kept, more = components[:MAX_TABLES], max(0, len(components) - MAX_TABLES)
+    out: list[SchemaTableOut] = []
+    for component in kept:
+        built = (
+            workspace_schema(db, workspace_id, component)
+            if workspace_id is not None
+            else catalog_schema(db, component)
+        )
+        out.append(_table_out(built.staging, component.id))
+    return out, more
+
+
 @router.get("/schema")
 def schema(
     db: Db,
@@ -669,23 +707,36 @@ def schema(
     component_id: Annotated[int | None, Query(alias="componentId")] = None,
     business_object_id: Annotated[int | None, Query(alias="businessObjectId")] = None,
     module_id: Annotated[int | None, Query(alias="moduleId")] = None,
+    workspace_id: Annotated[int | None, Query(alias="workspaceId")] = None,
     scope: RuleScope = RuleScope.component,
 ) -> RuleSchemaOut:
     """The tables a rule at this level may read, column by column.
 
-    For one component that is its own table; wider, it is `staging` with the
-    columns its reach has between them, each saying how much of the reach
-    loads it.
+    `tables` is what the SQL may name: for one component its own table;
+    wider, `staging` with the columns its reach has between them, each saying
+    how much of the reach loads it.
+
+    `componentTables` is what the author is shown when they ask which tables
+    are here - one per component the rule reaches, under its own name. With
+    `workspaceId` they are that workspace's: the flexfield slots say which
+    attribute is in each, which the catalog cannot know.
     """
-    built = scope_schema(db, Reach(scope, component_id, business_object_id, module_id))
+    reach = Reach(scope, component_id, business_object_id, module_id)
+    if workspace_id is not None:
+        require_workspace(db, user, workspace_id)  # a workspace this account is not in
+    built = scope_schema(db, reach)
+    tables, more = _component_tables(db, reach, workspace_id)
     return RuleSchemaOut(
         component_id=component_id,
         scope=scope,
         business_object_id=business_object_id,
         module_id=module_id,
+        workspace_id=workspace_id,
         staging_table=built.staging.name,
         staging_table_sql=rule_schema.sql_name(built.staging.name),
         tables=[_table_out(t) for t in rule_schema.shown_tables(built)],
+        component_tables=tables,
+        more_tables=more,
         # The columns as the table has them, which is what the SQL beside the
         # reason names: an author writing {PersonNumber} is reading the same
         # word in both boxes - without the quotes SQL needs, because a reason

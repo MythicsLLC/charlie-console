@@ -971,3 +971,19 @@
     gap: 2px;
   }
 }
+
+/* Which workspace names the flexfield slots, above the tables it names them
+   in: a row of its own, so the tables start where they always did. */
+.schema-slots {
+  margin-bottom: 14px;
+}
+
+.schema-slots select {
+  max-width: 340px;
+}
+
+/* The component a table belongs to, beside the table's own name. */
+.rule-schema-table h4 .dim {
+  font-size: 12px;
+  font-weight: 500;
+}

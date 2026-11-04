@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from charlie.models import CatalogComponent, Rule, RuleScope
 from charlie.services import rule_schema
-from tests.conftest import Api, Ctx
+from tests.conftest import Api, Ctx, upload, xlsx
 from tests.test_rule_verdicts import ROWS, check_of, transformed
 
 # Written over the portable name, so it fits any component that loads a
@@ -493,3 +493,90 @@ def test_the_portable_name_does_not_read_as_pod_reference_data(
     assert check_of(run, rule_id)["status"] != "Skipped"
     verdict = rule_schema.verify(PORTABLE_SQL, rule_schema.build("PersonName", "Core HR", []))
     assert verdict.references == []
+
+
+# ------------------------------------------------- the tables, by their names
+def test_a_wider_rule_is_shown_a_table_per_component_it_reaches(
+    login: Callable[[str], Api],
+) -> None:
+    """`staging` is one name over the columns a reach shares, which is what
+    the SQL names and not what an author asks for when they ask which tables
+    are here. So the tables themselves come back, one per component."""
+    admin = login("admin")
+    worker = next(
+        bo
+        for module in admin.get("/api/catalog").json()
+        for bo in module["businessObjects"]
+        if bo["name"] == "Worker"
+    )
+    schema = admin.get(
+        f"/api/rules/schema?scope=business_object&businessObjectId={worker['id']}"
+    ).json()
+
+    # What the SQL may name is unchanged: the portable table.
+    assert schema["stagingTable"] == rule_schema.PORTABLE
+    # And beside it, the table each component in reach really has.
+    names = [t["name"] for t in schema["componentTables"]]
+    assert names == [c["name"].replace(" ", "_") for c in worker["components"]]
+    assert "PersonName" in names and "Assignment" in names
+    by_name = {t["name"]: t for t in schema["componentTables"]}
+    assert by_name["PersonName"]["sqlName"] == '"PersonName"'
+    assert by_name["PersonName"]["componentId"] == next(
+        c["id"] for c in worker["components"] if c["name"] == "PersonName"
+    )
+    # Each carries its own columns, not the reach's between them.
+    assert "LastName" in {c["name"] for c in by_name["PersonName"]["columns"]}
+    assert "LastName" not in {c["name"] for c in by_name["Assignment"]["columns"]}
+
+
+def test_one_component_is_shown_its_own_table(login: Callable[[str], Api], ctx: Ctx) -> None:
+    schema = login("admin").get(f"/api/rules/schema?componentId={ctx.person}").json()
+    assert [t["name"] for t in schema["componentTables"]] == ["PersonName"]
+    assert schema["componentTables"][0]["componentId"] == ctx.person
+    assert schema["moreTables"] == 0
+
+
+def test_the_slots_are_named_by_the_workspace_that_filled_them(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """`flex1` means nothing by itself: which attribute landed in it is the
+    workspace's own answer, so Show tables asks for one."""
+    admin, analyst = login("admin"), login("user")
+    upload(
+        analyst,
+        f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook",
+        xlsx({"PersonName": [["PersonNumber", "Cost Centre"], ["100", "FIN-01"]]}),
+        "w.xlsx",
+    )
+    saved = admin.send(
+        "PUT",
+        f"{ctx.base}/components/{ctx.person}/flexfields",
+        {"columns": [{"column": "Cost Centre", "slot": "flex1"}]},
+    )
+    assert saved.status_code == 200, saved.text
+
+    # Without a workspace the slot is a reserved column and nothing more.
+    bare = admin.get(f"/api/rules/schema?componentId={ctx.person}").json()
+    flex = next(c for c in bare["componentTables"][0]["columns"] if c["name"] == "flex1")
+    assert flex["attribute"] == ""
+
+    # With one, it says what this customer put in it.
+    named = admin.get(
+        f"/api/rules/schema?componentId={ctx.person}&workspaceId={ctx.workspace['id']}"
+    ).json()
+    assert named["workspaceId"] == ctx.workspace["id"]
+    filled = next(c for c in named["componentTables"][0]["columns"] if c["name"] == "flex1")
+    assert filled["attribute"] == "Cost Centre" and filled["kind"] == "flex"
+    # The slots nothing landed in stay as they are.
+    spare = next(c for c in named["componentTables"][0]["columns"] if c["name"] == "flex2")
+    assert spare["attribute"] == ""
+
+
+def test_a_workspace_this_account_is_not_in_names_nothing(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    outsider = login("john.doe")
+    refused = outsider.client.get(
+        f"/api/rules/schema?componentId={ctx.person}&workspaceId={ctx.workspace['id']}"
+    )
+    assert refused.status_code == 404

@@ -164,11 +164,14 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   const waited = useElapsed(startedAt, writing);
   const [verdict, setVerdict] = useState<SqlVerdict | null>(null);
   const [showTables, setShowTables] = useState(false);
+  // Which workspace names the flexfield slots in Show tables: `flex1`
+  // says nothing until a workspace says what it put there.
+  const [slotsFrom, setSlotsFrom] = useState<number | null>(null);
   const [formatting, setFormatting] = useState(false);
   const sqlBox = useRef<SqlEditorHandle | null>(null);
   // Always fetched, not only when the tables are shown: the reason offers the
   // attribute names to insert, and refuses any other.
-  const schema = useRuleSchema(reach);
+  const schema = useRuleSchema(reach, slotsFrom);
 
   function write() {
     setWriting(true);
@@ -724,8 +727,11 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
         <SchemaTablesBox
           reach={reach}
           entries={entries}
-          tables={schema.data?.tables}
+          tables={schema.data?.componentTables}
+          more={schema.data?.moreTables ?? 0}
           stagingTable={table}
+          workspaceId={slotsFrom}
+          setWorkspaceId={setSlotsFrom}
           error={schema.error ? schema.error.message : ''}
           onClose={() => setShowTables(false)}
         />
@@ -747,24 +753,36 @@ function SchemaTablesBox({
   reach,
   entries,
   tables,
+  more,
   stagingTable,
+  workspaceId,
+  setWorkspaceId,
   error,
   onClose,
 }: {
   reach: Reach;
   entries: ComponentPath[];
   tables?: SchemaTable[];
+  more: number;
   stagingTable: string;
+  workspaceId: number | null;
+  setWorkspaceId: (id: number | null) => void;
   error: string;
   onClose: () => void;
 }) {
   const where = reachLabel(reach, entries);
-  /* The rows being validated, and nothing else. The pod's own tables - the
-   * reference data its reports fill - were a section underneath, which made
-   * a dozen tables to read past to reach the one the rule is about. A rule
-   * is written about the customer's records; what the pod holds is read
-   * where the pod is, not here. */
-  const own = (tables ?? []).filter((t) => t.name === stagingTable || !t.reference);
+  const workspaces = useWorkspaces();
+  const wide = reach.scope !== 'component';
+  /* A table per component the rule reaches, each under its own name. A wider
+   * rule writes `staging` for whichever of them it meets, so one merged list
+   * of columns was all this showed - which is not what somebody asking which
+   * tables are here wants to read. The pod's own tables are not here at all:
+   * a rule is written about the customer's records, and what the pod holds
+   * is read where the pod is. */
+  const pathOf = (id: number | null) => {
+    const entry = entries.find((e) => e.component.id === id);
+    return entry ? `${entry.module.name} › ${entry.businessObject.name} › ${entry.component.name}` : '';
+  };
   return (
     <Modal
       open
@@ -778,11 +796,45 @@ function SchemaTablesBox({
       }
     >
       <p className="pick-intro">
-        The rows being validated, column by column — the table the chip in the SQL box reads, whichever component the
-        rule meets.
+        The tables a rule here reads, one per component it runs against.
+        {wide && (
+          <>
+            {' '}
+            The SQL names <span className="mono">{stagingTable}</span> — the component being validated — and these are
+            the tables it will be.
+          </>
+        )}
       </p>
+      {/* The slots are fifteen reserved columns until a workspace says what
+          it put in them, which is the one thing the catalog cannot know. */}
+      <div className="form-field schema-slots">
+        <label htmlFor="schemaWorkspace">Flexfield names from</label>
+        <select
+          id="schemaWorkspace"
+          value={workspaceId ?? ''}
+          onChange={(e) => setWorkspaceId(e.target.value ? Number(e.target.value) : null)}
+        >
+          <option value="">No workspace — the slots as they are reserved</option>
+          {(workspaces.data ?? []).map((w) => (
+            <option key={w.id} value={w.id}>
+              {w.name}
+            </option>
+          ))}
+        </select>
+        <span className="field-hint">
+          A workspace fills two or three of the fifteen slots, and names them: <span className="mono">flex1</span> reads
+          as <span className="mono">flex1 (Cost Centre)</span> where that is what it carries.
+        </span>
+      </div>
       {tables ? (
-        <SchemaTables tables={own} stagingTable={stagingTable} />
+        <>
+          <SchemaTables tables={tables} stagingTable={stagingTable} pathOf={pathOf} />
+          {more > 0 && (
+            <p className="field-hint">
+              And {plural(more, 'table')} more. Narrow the rule to a module or a business object to read them.
+            </p>
+          )}
+        </>
       ) : (
         <p className="field-hint">{error || 'Loading…'}</p>
       )}
@@ -809,19 +861,32 @@ const GROUPS: { kind: SchemaColumnKind; title: string; note: string }[] = [
   { kind: 'data', title: '', note: '' },
 ];
 
-function SchemaTables({ tables, stagingTable }: { tables: SchemaTable[]; stagingTable: string }) {
+function SchemaTables({
+  tables,
+  stagingTable,
+  pathOf,
+}: {
+  tables: SchemaTable[];
+  stagingTable: string;
+  pathOf?: (id: number | null) => string;
+}) {
   return (
     <div className="rule-schema hint-gap">
       {tables.map((table) => (
         // The rows being validated are also what the wildcard names, so the
         // table says so where somebody is reading its columns to write SQL.
-        <SchemaTableView key={table.name} table={table} wildcard={table.name === stagingTable} />
+        <SchemaTableView
+          key={table.name}
+          table={table}
+          wildcard={table.name === stagingTable}
+          where={pathOf ? pathOf(table.componentId) : ''}
+        />
       ))}
     </div>
   );
 }
 
-function SchemaTableView({ table, wildcard }: { table: SchemaTable; wildcard: boolean }) {
+function SchemaTableView({ table, wildcard, where = '' }: { table: SchemaTable; wildcard: boolean; where?: string }) {
   // The empty slots are gathered into one line. A workspace fills two or
   // three of the fifteen, and thirteen rows reading "spare slot" would push
   // the columns somebody came to read off the screen.
@@ -840,6 +905,7 @@ function SchemaTableView({ table, wildcard }: { table: SchemaTable; wildcard: bo
       <h4>
         {/* The spelling a rule has to use, quotes and all. */}
         <span className="mono">{table.sqlName || table.name}</span>
+        {where && <span className="dim">{where}</span>}
         {table.reference && <Tag>reference</Tag>}
         {wildcard && <Tag mono>{WILDCARD}</Tag>}
       </h4>
@@ -873,6 +939,10 @@ function SchemaTableView({ table, wildcard }: { table: SchemaTable; wildcard: bo
                   <tr key={column.name}>
                     <td className="mono">
                       {column.sqlName || column.name}
+                      {/* What this workspace put in the slot, where one has
+                          said: `flex1` is a reserved column and nothing more
+                          until then. */}
+                      {column.kind === 'flex' && column.attribute && <span className="dim"> ({column.attribute})</span>}
                       {column.key && <Tag>user key</Tag>}
                       {column.required && !column.key && <Tag>required</Tag>}
                     </td>
@@ -881,7 +951,14 @@ function SchemaTableView({ table, wildcard }: { table: SchemaTable; wildcard: bo
                         is nothing left for this cell to say and a dash would
                         read as something missing. */}
                     {says && (
-                      <td>{holds(column) || (column.kind === 'template' ? '' : <span className="dim">–</span>)}</td>
+                      <td>
+                        {/* A template column is named after its attribute and
+                            a filled slot says so beside its name, so neither
+                            has anything left for this cell. */}
+                        {column.kind === 'flex' && column.attribute
+                          ? ''
+                          : holds(column) || (column.kind === 'template' ? '' : <span className="dim">–</span>)}
+                      </td>
                     )}
                   </tr>
                 ))}

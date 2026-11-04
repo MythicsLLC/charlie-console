@@ -125,6 +125,10 @@ class SchemaTableOut(ApiModel):
     name: str
     # The table as a rule has to name it, quotes and all.
     sql_name: str = ""
+    # The component whose table this is, where it is one: the editor reads
+    # the catalog it already holds to say which, rather than being told the
+    # same path twice.
+    component_id: int | None = None
     description: str
     reference: bool = False
     columns: list[SchemaColumnOut] = Field(default_factory=list)
@@ -191,6 +195,15 @@ class RuleSchemaOut(ApiModel):
     # these to insert, and the library refuses a reason that names anything
     # else (`charlie.services.reasons`).
     attributes: list[str] = Field(default_factory=list)
+    # One table per component the rule reaches, each under its own name. For
+    # one component that is its table; wider, it is every table the rule
+    # could run against, which `tables` cannot say - there the rule names
+    # `staging` and the columns are the reach's between them.
+    component_tables: list[SchemaTableOut] = Field(default_factory=list)
+    # Where the flexfield slots are named from, and how many tables were left
+    # out of `component_tables` because the reach is bigger than the cap.
+    workspace_id: int | None = None
+    more_tables: int = 0
 
 
 # ------------------------------------------------------------ the assistant
