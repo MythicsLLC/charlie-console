@@ -53,6 +53,7 @@ import { RuleOverview } from '../features/rules/RuleOverview';
 import { useNarrow } from '../features/rules/useNarrow';
 import { SqlEditor, type SqlEditorHandle } from '../features/rules/SqlEditor';
 import { PodCodeChips } from '../features/rules/PodCodeChips';
+import { PodValueChips } from '../features/rules/PodValueChips';
 import { WILDCARD } from '../features/rules/sqlText';
 import { reachLabel, reachOf, same, type Reach } from '../features/rules/reach';
 import { duration, errorText, formatStamp, plural, relTime } from '../lib/format';
@@ -146,6 +147,9 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   // The pod's own codes, under the SQL box: which instance they come from is
   // the workspace chosen to test against, so there is nothing to pick here.
   const [codesOpen, setCodesOpen] = useState(false);
+  // And the pod's lookups, browsed by name: the codes the setup does not
+  // speak for - a status, a category, anything an instance defines.
+  const [valuesOpen, setValuesOpen] = useState(false);
   const busy = create.isPending || update.isPending;
   const sqlChanged = !!rule && sql.trim() !== rule.sql;
   const moved = !!rule && !same(reach, reachOf(rule));
@@ -571,6 +575,11 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                   <Button size="sm" aria-expanded={codesOpen} onClick={() => setCodesOpen(!codesOpen)}>
                     Pod codes
                   </Button>
+                  {/* Any lookup the pod holds, by name: what the four events
+                      do not cover. */}
+                  <Button size="sm" aria-expanded={valuesOpen} onClick={() => setValuesOpen(!valuesOpen)}>
+                    Pod values
+                  </Button>
                   <Button
                     size="sm"
                     onClick={() => {
@@ -603,6 +612,11 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                 workspaceId={trialWorkspace}
                 open={codesOpen}
                 onClose={() => setCodesOpen(false)}
+                onInsert={(text) => sqlBox.current?.insert(text)}
+              />
+              <PodValueChips
+                open={valuesOpen}
+                onClose={() => setValuesOpen(false)}
                 onInsert={(text) => sqlBox.current?.insert(text)}
               />
             </div>
