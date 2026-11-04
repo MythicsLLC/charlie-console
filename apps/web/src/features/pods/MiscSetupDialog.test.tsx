@@ -1,9 +1,8 @@
-/* A pod's miscellaneous setup, per assignment type.
+/* A pod's miscellaneous setup: a row per assignment type.
  *
- * What matters is that the types are the instance's own - read off the pod,
- * never typed - that each one's codes are saved under it, and that an
- * instance which reports none can still be set up by naming the lookup that
- * holds them.
+ * What matters is that a type is typed in and its four events are saved under
+ * it, that rows are added and taken away, and that what the pod reports is
+ * offered as a suggestion without being the only thing that can be entered.
  */
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -36,8 +35,14 @@ const TYPES = {
   actionCodes: [{ value: 'ADD_CWK', meaning: 'Add contingent worker', enabled: true }],
 };
 
+interface Setup {
+  version: number;
+  actionCodes: Record<string, Record<string, string[]>>;
+}
+
 let types: unknown = TYPES;
-const saved: unknown[] = [];
+const saved: Setup[] = [];
+const last = () => saved[saved.length - 1]!;
 
 function fakeApi(input: string | URL | Request, init?: RequestInit): Promise<Response> {
   const url = String(typeof input === 'string' ? input : input instanceof URL ? input : input.url);
@@ -45,7 +50,7 @@ function fakeApi(input: string | URL | Request, init?: RequestInit): Promise<Res
   if (url.includes('/assignment-types')) {
     body = types;
   } else if (url.includes('/misc-setup')) {
-    saved.push(JSON.parse(String(init?.body ?? '{}')));
+    saved.push(JSON.parse(String(init?.body ?? '{}')) as Setup);
     body = POD;
   }
   return Promise.resolve(
@@ -53,10 +58,10 @@ function fakeApi(input: string | URL | Request, init?: RequestInit): Promise<Res
   );
 }
 
-function show() {
+function show(pod: Pod = POD) {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <MiscSetupDialog pod={POD} onClose={vi.fn()} />
+      <MiscSetupDialog pod={pod} onClose={vi.fn()} />
     </QueryClientProvider>,
   );
 }
@@ -69,40 +74,61 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('a pod’s miscellaneous setup', () => {
-  it('asks the pod for its assignment types and gives each one its four events', async () => {
+  it('saves a typed assignment type with its own codes', async () => {
     show();
-    // One box per event, per type: a contingent worker is added, not hired.
-    expect(await screen.findByLabelText('Hire', { selector: '#misc_E_hire' })).toBeInTheDocument();
-    // Named as the instance names them, and said to come from its own lookup.
-    expect(screen.getByText('PER_ASG_TYPE')).toBeInTheDocument();
-    expect(screen.getByText(/Employee$/)).toBeInTheDocument();
-    expect(screen.getByLabelText('Hire', { selector: '#misc_C_hire' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Global transfer', { selector: '#misc_E_globalTransfer' })).toBeInTheDocument();
-  });
-
-  it('saves a code under the assignment type it was typed against', async () => {
-    show();
-    const box = await screen.findByLabelText('Hire', { selector: '#misc_C_hire' });
-    await userEvent.type(box, 'ADD_CWK');
+    await userEvent.type(screen.getByLabelText('Assignment type 1'), 'C');
+    await userEvent.type(screen.getByLabelText('Assignment type 1 — Hire'), 'ADD_CWK');
     await userEvent.tab();
 
     await waitFor(() => expect(saved.length).toBeGreaterThan(0));
-    const last = saved[saved.length - 1] as {
-      version: number;
-      actionCodes: Record<string, Record<string, string[]>>;
-    };
-    expect(last.version).toBe(2);
-    expect(last.actionCodes.C?.hire).toEqual(['ADD_CWK']);
-    expect(last.actionCodes.E?.hire).toEqual([]);
+    expect(last().version).toBe(2);
+    expect(last().actionCodes.C?.hire).toEqual(['ADD_CWK']);
+    expect(last().actionCodes.C?.rehire).toEqual([]);
   });
 
-  it('lets an administrator name the lookup when the pod reports no types', async () => {
-    types = { ...TYPES, lookup: '', types: [] };
+  it('adds a row for the next kind of assignment, and takes one away', async () => {
     show();
-    const picker = await screen.findByLabelText(/Which of its lookups holds them/);
-    expect(screen.queryByLabelText('Hire', { selector: '#misc_E_hire' })).not.toBeInTheDocument();
-    await userEvent.selectOptions(picker, 'PER_ASG_TYPE');
-    await waitFor(() => expect(saved.length).toBeGreaterThan(0));
-    expect((saved[saved.length - 1] as { assignmentTypeLookup: string }).assignmentTypeLookup).toBe('PER_ASG_TYPE');
+    await userEvent.type(screen.getByLabelText('Assignment type 1'), 'E');
+    await userEvent.click(screen.getByRole('button', { name: '+ Add assignment type' }));
+    await userEvent.type(screen.getByLabelText('Assignment type 2'), 'C');
+    await userEvent.type(screen.getByLabelText('Assignment type 2 — Termination'), 'CWK_TERM');
+    await userEvent.tab();
+
+    await waitFor(() => expect(Object.keys(last().actionCodes)).toEqual(['E', 'C']));
+    expect(last().actionCodes.C?.termination).toEqual(['CWK_TERM']);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove assignment type 1' }));
+    await waitFor(() => expect(Object.keys(last().actionCodes)).toEqual(['C']));
+  });
+
+  it('offers what the pod reports without being limited to it', async () => {
+    show();
+    // The suggestions are a datalist - the browser offers them, and the box
+    // still takes anything.
+    const values = (id: string) => [...document.querySelectorAll(`#${id} option`)].map((o) => o.getAttribute('value'));
+    await waitFor(() => expect(values('misc_pod_types')).toEqual(['E', 'C']));
+    expect(values('misc_pod_codes')).toEqual(['ADD_CWK']);
+
+    await userEvent.type(screen.getByLabelText('Assignment type 1'), 'APPRENTICE');
+    await userEvent.type(screen.getByLabelText('Assignment type 1 — Hire'), 'ADD_APPR');
+    await userEvent.tab();
+    await waitFor(() => expect(last().actionCodes.APPRENTICE?.hire).toEqual(['ADD_APPR']));
+  });
+
+  it('opens on what was saved before', () => {
+    const setUp = {
+      ...POD,
+      miscSetup: {
+        version: 2,
+        actionCodes: {
+          E: { hire: ['HIRE'], rehire: [], termination: ['TERM'], globalTransfer: [] },
+        },
+        statusMapping: { rules: [], else: 'INACTIVE' },
+      },
+    } as unknown as Pod;
+    show(setUp);
+    expect(screen.getByLabelText('Assignment type 1')).toHaveValue('E');
+    expect(screen.getByLabelText('Assignment type 1 — Hire')).toHaveValue('HIRE');
+    expect(screen.getByLabelText('Assignment type 1 — Termination')).toHaveValue('TERM');
   });
 });

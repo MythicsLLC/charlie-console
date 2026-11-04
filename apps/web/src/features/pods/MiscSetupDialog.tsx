@@ -6,9 +6,15 @@
  * The codes are held per assignment type, because what a worker's hire,
  * rehire, termination and global transfer are called depends on the kind of
  * assignment: an employee is hired by HIRE and a contingent worker added by
- * ADD_CWK. The types are the instance's own and are read off the pod's report
- * rather than typed (`useAssignmentTypes`); the boxes offer the action codes
- * that pod holds, so nothing here is remembered. */
+ * ADD_CWK. A row is a type and its four events, and rows are added as the
+ * instance needs them — typed in, because only this customer knows which
+ * kinds of assignment it loads.
+ *
+ * What the pod reports fills in behind both: the assignment types it has
+ * (`useAssignmentTypes`) and the action codes it holds are offered as you
+ * type, so a code is picked rather than remembered. Neither constrains what
+ * can be typed.
+ */
 
 import { Button, Modal } from '@charlie/ui';
 import { useState } from 'react';
@@ -25,7 +31,9 @@ import { SaveLine } from '../../lib/SaveLine';
 import { useAutosave } from '../../lib/useAutosave';
 
 const MAX_RULES = 20;
-const CODES = 'misc_pod_codes'; // the datalist every code box reads
+const MAX_TYPES = 40; // as the server holds it
+const CODES = 'misc_pod_codes'; // the action codes this pod holds
+const TYPES = 'misc_pod_types'; // the assignment types it reports
 
 const split = (text: string) =>
   text
@@ -33,63 +41,58 @@ const split = (text: string) =>
     .map((c) => c.trim())
     .filter(Boolean);
 
-/** The codes typed for one assignment type, one box per event. */
-type Boxes = Record<ActionGroup, string>;
+/** One row: an assignment type, and what each of its events is called. */
+interface Row {
+  kind: string;
+  codes: Record<ActionGroup, string>;
+}
 
-const blank = (): Boxes => Object.fromEntries(ACTION_GROUPS.map(({ key }) => [key, ''])) as Boxes;
+const blank = (): Row => ({
+  kind: '',
+  codes: Object.fromEntries(ACTION_GROUPS.map(({ key }) => [key, ''])) as Record<ActionGroup, string>,
+});
 
 export function MiscSetupDialog({ pod, onClose }: { pod: Pod; onClose: () => void }) {
   const saved = pod.miscSetup;
   const save = useSaveMiscSetup();
-  // What an administrator named, where the pod's report binds the assignment
-  // types to no lookup. Empty while the pod answers for itself.
-  const [picked, setPicked] = useState(saved?.assignmentTypeLookup ?? '');
-  const found = useAssignmentTypes(pod.id, picked);
-  const reported = found.data?.types ?? [];
+  const found = useAssignmentTypes(pod.id);
+  const podTypes = found.data?.types ?? [];
   const podCodes = found.data?.actionCodes ?? [];
 
-  const [codes, setCodes] = useState<Record<string, Boxes>>(() =>
-    Object.fromEntries(
-      Object.entries(saved?.actionCodes ?? {}).map(([kind, groups]) => [
-        kind,
-        Object.fromEntries(ACTION_GROUPS.map(({ key }) => [key, (groups[key] ?? []).join(', ')])) as Boxes,
-      ]),
-    ),
-  );
+  const [rows, setRows] = useState<Row[]>(() => {
+    const held = Object.entries(saved?.actionCodes ?? {}).map(([kind, groups]) => ({
+      kind,
+      codes: Object.fromEntries(ACTION_GROUPS.map(({ key }) => [key, (groups[key] ?? []).join(', ')])) as Record<
+        ActionGroup,
+        string
+      >,
+    }));
+    return held.length ? held : [blank()];
+  });
   const [rules, setRules] = useState(
     (saved?.statusMapping.rules ?? []).map((r) => ({ codes: r.ifActionCodes.join(', '), then: r.then })),
   );
   const [otherwise, setOtherwise] = useState(saved?.statusMapping.else ?? '');
 
-  /* The types the dialog has a row for: what the pod reports, then anything
-   * the setup already names that it no longer does. A report loaded again
-   * without a type must not take its codes away silently — the row stays, so
-   * they can be read and cleared. */
-  const names = reported.map((t) => t.value);
-  const dropped = Object.keys(codes).filter((kind) => !names.includes(kind));
-  const rows = [
-    ...reported.map((t) => ({ value: t.value, meaning: t.meaning, reported: true })),
-    ...dropped.map((value) => ({ value, meaning: '', reported: false })),
-  ];
-
   /** The setup as the server holds it, built from what the boxes say. */
-  const built = (
-    next: { codes?: Record<string, Boxes>; rules?: typeof rules; otherwise?: string; lookup?: string } = {},
-  ): MiscSetup => {
-    const theCodes = next.codes ?? codes;
+  const built = (next: { rows?: Row[]; rules?: typeof rules; otherwise?: string } = {}): MiscSetup => {
+    const theRows = next.rows ?? rows;
     const theRules = next.rules ?? rules;
     return {
       version: 2,
+      // A row nobody has named yet is an untouched row, not a type: it is
+      // left out rather than refused, the way a blank mapping rule is.
       actionCodes: Object.fromEntries(
-        rows.map(({ value }) => [
-          value,
-          Object.fromEntries(ACTION_GROUPS.map(({ key }) => [key, split(theCodes[value]?.[key] ?? '')])) as Record<
-            ActionGroup,
-            string[]
-          >,
-        ]),
+        theRows
+          .filter((row) => row.kind.trim())
+          .map((row) => [
+            row.kind.trim(),
+            Object.fromEntries(ACTION_GROUPS.map(({ key }) => [key, split(row.codes[key] ?? '')])) as Record<
+              ActionGroup,
+              string[]
+            >,
+          ]),
       ),
-      assignmentTypeLookup: next.lookup ?? picked,
       statusMapping: {
         rules: theRules.map((r) => ({ ifActionCodes: split(r.codes), then: r.then })),
         else: next.otherwise ?? otherwise,
@@ -105,8 +108,17 @@ export function MiscSetupDialog({ pod, onClose }: { pod: Pod; onClose: () => voi
   });
   const keep = (next?: Parameters<typeof built>[0]) => auto.flush(built(next));
 
-  function setCode(kind: string, group: ActionGroup, value: string) {
-    setCodes({ ...codes, [kind]: { ...(codes[kind] ?? blank()), [group]: value } });
+  /** Types named by more than one row. The server holds the codes by type,
+   *  so the last row of a repeated one is all that survives. */
+  const named = rows.map((row) => row.kind.trim().toUpperCase()).filter(Boolean);
+  const twice = [...new Set(named.filter((kind, i) => named.indexOf(kind) !== i))];
+
+  function setRow(i: number, change: Partial<Row>) {
+    setRows(rows.map((row, j) => (j === i ? { ...row, ...change } : row)));
+  }
+
+  function setCode(i: number, group: ActionGroup, value: string) {
+    setRow(i, { codes: { ...rows[i]!.codes, [group]: value } });
   }
 
   function setRule(i: number, field: 'codes' | 'then', value: string) {
@@ -134,17 +146,19 @@ export function MiscSetupDialog({ pod, onClose }: { pod: Pod; onClose: () => voi
       <form className="form-grid" onSubmit={(event) => event.preventDefault()}>
         <h4 className="push-h full">Action codes</h4>
         <p className="field-hint full">
-          What this instance calls each event, per assignment type: an employee is hired by one code and a contingent
-          worker added by another.{' '}
-          {found.data?.lookup ? (
-            <>
-              The types come from <span className="mono">{found.data.lookup}</span>, as {pod.name} reports it.
-            </>
-          ) : null}
+          A row per kind of assignment this instance loads: an employee is hired by one code and a contingent worker
+          added by another. {pod.name} suggests what it has as you type — its own types and its own codes — and you can
+          put in anything else it uses.
         </p>
-        {/* The codes the pod holds for an action, offered to every box: typed
-            from memory is how a rule goes looking for TERMINATION where the
-            instance says TERM. */}
+        {/* What the pod holds, offered to the boxes. Suggestions only: an
+            instance that has reported nothing yet still gets typed in. */}
+        <datalist id={TYPES}>
+          {podTypes.map((type) => (
+            <option key={type.value} value={type.value}>
+              {type.meaning}
+            </option>
+          ))}
+        </datalist>
         <datalist id={CODES}>
           {podCodes.map((code) => (
             <option key={code.value} value={code.value}>
@@ -152,56 +166,74 @@ export function MiscSetupDialog({ pod, onClose }: { pod: Pod; onClose: () => voi
             </option>
           ))}
         </datalist>
-        {found.isPending && <p className="field-hint full">Reading {pod.name}&apos;s assignment types…</p>}
-        {!found.isPending && rows.length === 0 && (
-          <div className="form-field full">
-            <label htmlFor="misc_lookup">
-              {pod.name} has not reported its assignment types. Which of its lookups holds them?
-            </label>
-            <select
-              id="misc_lookup"
-              value={picked}
-              onChange={(e) => {
-                setPicked(e.target.value);
-                keep({ lookup: e.target.value });
-              }}
-            >
-              <option value="">Choose a lookup…</option>
-              {(found.data?.lookups ?? []).map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
-            <span className="field-hint">
-              Load the pod&apos;s lookup report and the types answer for themselves; until then, naming the lookup here
-              is what the setup is written against.
-            </span>
-          </div>
-        )}
-        {rows.map(({ value, meaning, reported: isReported }) => (
-          <fieldset className="misc-type full" key={value}>
-            <legend>
-              <span className="mono">{value}</span>
-              {meaning && <span className="dim"> · {meaning}</span>}
-              {!isReported && <span className="dim"> · no longer reported by {pod.name}</span>}
-            </legend>
+        <div className="misc-types full">
+          <div className="misc-type-head" aria-hidden="true">
+            <span>Assignment type</span>
             {ACTION_GROUPS.map(({ key, label }) => (
-              <div className="form-field" key={key}>
-                <label htmlFor={`misc_${value}_${key}`}>{label}</label>
+              <span key={key}>{label}</span>
+            ))}
+            <span />
+          </div>
+          {rows.map((row, i) => (
+            <div className="misc-type-row" key={i}>
+              <input
+                aria-label={`Assignment type ${i + 1}`}
+                className="mono"
+                list={TYPES}
+                value={row.kind}
+                onChange={(e) => setRow(i, { kind: e.target.value })}
+                onBlur={() => keep()}
+                placeholder="E"
+              />
+              {ACTION_GROUPS.map(({ key, label }) => (
                 <input
-                  id={`misc_${value}_${key}`}
+                  key={key}
+                  // The row first, then the column: `Hire for assignment
+                  // type 1` sits inside `Rehire for assignment type 1`, and a
+                  // name that is a substring of its neighbour's is a name
+                  // nothing can pick out.
+                  aria-label={`Assignment type ${i + 1} — ${label}`}
                   className="mono"
                   list={CODES}
-                  value={codes[value]?.[key] ?? ''}
-                  onChange={(e) => setCode(value, key, e.target.value)}
+                  value={row.codes[key] ?? ''}
+                  onChange={(e) => setCode(i, key, e.target.value)}
                   onBlur={() => keep()}
                   placeholder={key === 'globalTransfer' ? 'GLB_TRANSFER' : key.toUpperCase()}
                 />
-              </div>
-            ))}
-          </fieldset>
-        ))}
+              ))}
+              <Button
+                size="sm"
+                variant="ghost"
+                aria-label={`Remove assignment type ${i + 1}`}
+                onClick={() => {
+                  const left = rows.filter((_, j) => j !== i);
+                  const next = left.length ? left : [blank()];
+                  setRows(next);
+                  keep({ rows: next }); // removing a row is the act itself
+                }}
+              >
+                Remove
+              </Button>
+            </div>
+          ))}
+        </div>
+        <div className="form-field full">
+          <Button
+            size="sm"
+            blockedReason={rows.length >= MAX_TYPES ? `At most ${MAX_TYPES} assignment types` : undefined}
+            onClick={() => setRows([...rows, blank()])}
+          >
+            + Add assignment type
+          </Button>
+          {/* Two rows for one type are one row to the server, which holds the
+              codes by type: the second quietly replaces the first. */}
+          {twice.length > 0 && (
+            <span className="field-hint is-warn">
+              {twice.join(', ')} {twice.length === 1 ? 'is' : 'are'} on more than one row. Only the last row of each is
+              kept — put a type&apos;s codes together, or give the row its own type.
+            </span>
+          )}
+        </div>
         <h4 className="push-h full">Status mapping</h4>
         {rules.map((rule, i) => (
           <div className="form-field full misc-rule" key={i}>
