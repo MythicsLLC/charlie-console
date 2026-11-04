@@ -52,6 +52,7 @@ import { useRulePane } from '../features/rules/pane';
 import { RuleOverview } from '../features/rules/RuleOverview';
 import { useNarrow } from '../features/rules/useNarrow';
 import { SqlEditor, type SqlEditorHandle } from '../features/rules/SqlEditor';
+import { PodCodeChips } from '../features/rules/PodCodeChips';
 import { WILDCARD } from '../features/rules/sqlText';
 import { reachLabel, reachOf, same, type Reach } from '../features/rules/reach';
 import { duration, errorText, formatStamp, plural, relTime } from '../lib/format';
@@ -142,6 +143,9 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   const [trial, setTrial] = useState<SqlTrial | null>(null);
   const [trying, setTrying] = useState(false);
   const [trialOpen, setTrialOpen] = useState(false);
+  // The pod's own codes, under the SQL box: which instance they come from is
+  // the workspace chosen to test against, so there is nothing to pick here.
+  const [codesOpen, setCodesOpen] = useState(false);
   const busy = create.isPending || update.isPending;
   const sqlChanged = !!rule && sql.trim() !== rule.sql;
   const moved = !!rule && !same(reach, reachOf(rule));
@@ -557,6 +561,13 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                   <Button size="sm" aria-haspopup="dialog" onClick={() => setShowTables(true)}>
                     Show tables
                   </Button>
+                  {/* The codes this rule will meet, from the pod behind the
+                      workspace it is tested against: an employee's hire is
+                      not a contingent worker's, and neither is remembered.
+                      The panel itself opens under the box. */}
+                  <Button size="sm" aria-expanded={codesOpen} onClick={() => setCodesOpen(!codesOpen)}>
+                    Pod codes
+                  </Button>
                   <Button
                     size="sm"
                     onClick={() => {
@@ -585,6 +596,12 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                 <span>{plural(sql ? sql.split('\n').length : 0, 'line')}</span>
                 <span>PostgreSQL</span>
               </div>
+              <PodCodeChips
+                workspaceId={trialWorkspace}
+                open={codesOpen}
+                onClose={() => setCodesOpen(false)}
+                onInsert={(text) => sqlBox.current?.insert(text)}
+              />
             </div>
             <span className="field-hint">
               The <span className="mono">{WILDCARD}</span> chip stands for{' '}

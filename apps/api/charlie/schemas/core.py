@@ -467,8 +467,19 @@ class OverviewOut(ApiModel):
 
 
 # --------------------------------------------------- pods' miscellaneous setup
+# What happens to a worker, in the four events a load is about. Which code an
+# instance uses for each of them depends on the kind of assignment: an
+# employee is hired by `HIRE` and a contingent worker added by `ADD_CWK`, and
+# the same split runs through rehiring, terminating and transferring. So the
+# codes are held per assignment type, and the types are the instance's own
+# (`charlie.services.pod_attributes.assignment_types`).
 MISC_GROUPS = ("hire", "rehire", "termination", "globalTransfer")
 MISC_MAX_RULES = 20
+# A pod has a handful of assignment types - four in a standard instance - and
+# this is the cap on what one setup may carry, so a malformed body cannot
+# write an unbounded map.
+MISC_MAX_TYPES = 40
+MISC_VERSION = 2
 
 
 def _codes(value: list[str] | None) -> list[str]:
@@ -492,20 +503,48 @@ class MiscMapping(ApiModel):
 
 
 class MiscSetupIn(ApiModel):
-    """Action codes per event, and the rule-based status mapping (the mockup's
-    miscSetupData.js rules, with its messages)."""
+    """A pod's action codes, per assignment type, and the status mapping.
+
+    `action_codes` is keyed by the assignment type the instance reports - `E`,
+    `C` - and each holds the four events: `{"E": {"hire": ["HIRE"], ...}}`. A
+    type the setup does not name has no codes; nothing falls back to anything,
+    because a code that is right for an employee is wrong for a contingent
+    worker and a quiet default is how the wrong one gets loaded.
+
+    Version 1 held one set of codes for the whole pod (`{"hire": [...]}`) and
+    is not accepted: the console asks for the types afresh rather than
+    pretending the old codes belong to one of them.
+    """
 
     version: int
-    action_codes: dict[str, list[str]] = Field(default_factory=dict)
+    # Read as it arrives rather than typed into shape, so a body a version
+    # behind is told the version is wrong - which it is - instead of being
+    # told its codes are not a dictionary.
+    action_codes: dict[str, Any] = Field(default_factory=dict)
+    # Where the assignment types came from, when the instance's report does
+    # not bind `AssignmentType` to a lookup and an administrator said which of
+    # its lookups holds them. Empty when the pod answered for itself.
+    assignment_type_lookup: str = ""
     status_mapping: MiscMapping = Field(default_factory=MiscMapping)
 
     @model_validator(mode="after")
     def _clean(self) -> "MiscSetupIn":
-        if self.version != 1:
-            raise ValueError("version must be 1")
+        if self.version != MISC_VERSION:
+            raise ValueError(f"version must be {MISC_VERSION}")
         if len(self.status_mapping.rules) > MISC_MAX_RULES:
             raise ValueError(f"Use at most {MISC_MAX_RULES} rules")
-        self.action_codes = {k: _codes(self.action_codes.get(k)) for k in MISC_GROUPS}
+        if len(self.action_codes) > MISC_MAX_TYPES:
+            raise ValueError(f"Use at most {MISC_MAX_TYPES} assignment types")
+        self.assignment_type_lookup = self.assignment_type_lookup.strip()
+        by_type: dict[str, dict[str, list[str]]] = {}
+        for raw, groups in self.action_codes.items():
+            kind = raw.strip().upper()
+            if not kind:
+                raise ValueError("An assignment type needs a code")
+            if not isinstance(groups, dict):
+                raise ValueError(f"{kind} must hold the action codes for each event")
+            by_type[kind] = {k: _codes(groups.get(k)) for k in MISC_GROUPS}
+        self.action_codes = by_type
         rules = []
         for i, rule in enumerate(self.status_mapping.rules, start=1):
             codes, then = _codes(rule.if_action_codes), rule.then.strip()
@@ -523,13 +562,49 @@ class MiscSetupIn(ApiModel):
 
 
 def misc_summary(setup: dict[str, Any] | None) -> str:
+    """The line the pods list shows under a pod.
+
+    A setup saved before the assignment types - version 1, one set of codes
+    for the whole pod - counts no types, which is what it has: the codes it
+    held said nothing about which kind of assignment they were for.
+    """
     if not setup:
         return ""
-    codes = setup.get("actionCodes", {})
-    filled = sum(1 for k in MISC_GROUPS if codes.get(k))
+    by_type = setup.get("actionCodes") or {}
+    filled = sum(
+        1
+        for groups in by_type.values()
+        if isinstance(groups, dict) and any(groups.get(k) for k in MISC_GROUPS)
+    )
     rules = len(setup.get("statusMapping", {}).get("rules", []))
     other = setup.get("statusMapping", {}).get("else") or "not set"
     return (
-        f"{filled} of {len(MISC_GROUPS)} action codes set · {rules} "
+        f"{filled} assignment {'type' if filled == 1 else 'types'} set · {rules} "
         f"{'rule' if rules == 1 else 'rules'} · else → {other}"
     )
+
+
+class LookupCode(ApiModel):
+    """One value the instance defines, as an author would write it."""
+
+    value: str
+    meaning: str = ""
+    enabled: bool = True
+
+
+class AssignmentTypesOut(ApiModel):
+    """What a pod says about its assignment types, for the setup dialog.
+
+    `lookup` is the one the codes came from - the instance's own name for it -
+    and `chosen` says whether an administrator named it or the pod's report
+    did. `lookups` is every lookup the pod holds, which is what the dialog
+    offers when the report binds `AssignmentType` to none of them.
+    """
+
+    lookup: str = ""
+    chosen: bool = False
+    types: list[LookupCode] = Field(default_factory=list)
+    lookups: list[str] = Field(default_factory=list)
+    # The codes the instance holds for `ActionCode`, so the setup's boxes
+    # offer what the pod has rather than what somebody remembers.
+    action_codes: list[LookupCode] = Field(default_factory=list)

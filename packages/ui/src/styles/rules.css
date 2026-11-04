@@ -891,3 +891,83 @@
     margin-bottom: 8px;
   }
 }
+
+/* The pod's own codes, under the SQL box: the assignment types the instance
+   reports, and under each the codes its setup calls hiring, rehiring,
+   terminating and transferring. Clicking one puts it in the query. */
+/* Inside the editor's own frame, under the box and its foot. */
+.pod-codes {
+  padding: 10px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.pod-codes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pod-codes-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+/* One assignment type: its own code, then a line per event. The whole panel
+   is four or five of these, so each is compact. */
+.pod-codes-type {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.pod-codes-type h5 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pod-codes-row {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.pod-codes-event {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.pod-codes-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* A code is matched exactly, so it is shown exactly: `.tag` reads its labels
+   down in lower case, and a chip that says `add_cwk` while putting ADD_CWK in
+   the query is the confusion these are here to end. */
+.pod-codes .tag {
+  text-transform: none;
+}
+
+.pod-codes .field-hint {
+  margin: 6px 0 0;
+}
+
+@media (max-width: 700px) {
+  .pod-codes-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+}

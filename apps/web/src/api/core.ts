@@ -33,6 +33,10 @@ export interface Pod {
   canLoad: boolean;
 }
 
+/* The four events a load is about. Which code an instance uses for each of
+ * them depends on the kind of assignment - an employee is hired by HIRE and a
+ * contingent worker added by ADD_CWK - so the codes are held per assignment
+ * type and the types are read off the pod (`useAssignmentTypes`). */
 export const ACTION_GROUPS = [
   { key: 'hire', label: 'Hire' },
   { key: 'rehire', label: 'Rehire' },
@@ -40,12 +44,38 @@ export const ACTION_GROUPS = [
   { key: 'globalTransfer', label: 'Global transfer' },
 ] as const;
 
+export type ActionGroup = (typeof ACTION_GROUPS)[number]['key'];
+
 export interface MiscSetup {
-  version: 1;
-  actionCodes: Record<(typeof ACTION_GROUPS)[number]['key'], string[]>;
+  version: 2;
+  /** Keyed by the assignment type the instance reports: `{ E: { hire: [...] } }`. */
+  actionCodes: Record<string, Record<ActionGroup, string[]>>;
+  /** Set only where the pod's report binds AssignmentType to no lookup and an
+   *  administrator said which of its lookups holds the types. */
+  assignmentTypeLookup?: string;
   statusMapping: { rules: Array<{ ifActionCodes: string[]; then: string }>; else: string };
   updatedBy?: string;
   updatedAt?: string;
+}
+
+/** One value a pod's instance defines, as an author would write it. */
+export interface LookupCode {
+  value: string;
+  meaning: string;
+  enabled: boolean;
+}
+
+/** What a pod says about its assignment types, for the setup dialog. */
+export interface AssignmentTypes {
+  /** The lookup the codes came from, by the instance's own name for it. */
+  lookup: string;
+  /** Whether an administrator named it rather than the pod's report. */
+  chosen: boolean;
+  types: LookupCode[];
+  /** Every lookup the pod holds, for naming it by hand. */
+  lookups: string[];
+  /** The codes the instance holds for ActionCode, to fill the boxes from. */
+  actionCodes: LookupCode[];
 }
 
 export interface PodInput {
@@ -351,6 +381,19 @@ export const useDeletePod = () =>
   useChange((id: number) => api<void>(`/api/pods/${id}`, { method: 'DELETE' }), podsChanged);
 export const useTestPod = () =>
   useChange((id: number) => api<Pod>(`/api/pods/${id}/test`, { method: 'POST' }), [keys.pods]);
+/** The assignment types a pod reports, and the action codes it holds.
+ *  `lookup` names the lookup to read them from, where the pod's report does
+ *  not bind one to AssignmentType. */
+export const useAssignmentTypes = (podId: number | null, lookup = '') =>
+  useQuery({
+    queryKey: ['assignment-types', podId ?? 0, lookup] as const,
+    enabled: podId !== null,
+    queryFn: () => {
+      const search = lookup ? `?lookup=${encodeURIComponent(lookup)}` : '';
+      return api<AssignmentTypes>(`/api/pods/${podId}/assignment-types${search}`);
+    },
+  });
+
 export const useSaveMiscSetup = () =>
   useChange(
     ({ id, setup }: { id: number; setup: MiscSetup }) =>

@@ -648,6 +648,37 @@ textarea.code-block {
   gap: 8px;
 }
 
+/* One assignment type in a pod's miscellaneous setup: the four events side
+   by side, under the type the instance reports. */
+.misc-type {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.misc-type legend {
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+@media (max-width: 900px) {
+  .misc-type {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* The heading's own line, under it rather than beside it: `.full` is a
+   `.form-field` rule, and these two are neither. */
+.form-grid > .field-hint.full,
+.form-grid > .misc-type {
+  grid-column: 1 / -1;
+}
+
 /* Report Library: browsing a pod's BI Publisher catalog. */
 .catalog-list {
   display: flex;

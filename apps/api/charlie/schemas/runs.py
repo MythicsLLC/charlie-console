@@ -138,6 +138,34 @@ class PodValue(ApiModel):
     enabled: bool = True
 
 
+class AssignmentTypeCodes(ApiModel):
+    """One assignment type, and what the pod's setup calls its four events.
+
+    `value` is the code itself (`E`), `meaning` the instance's word for it
+    ("Employee"). The groups are the pod's miscellaneous setup, so a chip puts
+    the code this customer really uses into the SQL.
+    """
+
+    value: str
+    meaning: str = ""
+    # By `charlie.schemas.core.MISC_GROUPS`: hire, rehire, termination,
+    # globalTransfer. A group the setup leaves empty is left out.
+    groups: dict[str, list[str]] = Field(default_factory=dict)
+
+
+class PodCodesOut(ApiModel):
+    """What the rule editor offers as chips: the workspace's pod, the
+    assignment types it reports, and the action codes its setup names for
+    each. Empty where the pod has reported nothing and nothing is set up."""
+
+    pod_id: int | None = None
+    pod_name: str = ""
+    assignment_types: list[AssignmentTypeCodes] = Field(default_factory=list)
+    # Said once rather than per type: what the dialog would have an
+    # administrator fix, when there is nothing to offer.
+    note: str = ""
+
+
 class PodValuesOut(ApiModel):
     """What a rule's author can put in their SQL without typing it from
     memory: the lookups this pod has values for, and the codes in the one

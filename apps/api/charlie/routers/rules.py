@@ -77,6 +77,7 @@ from charlie.routers.runs import (
     workspace_schema,
 )
 from charlie.schemas.core import (
+    MISC_GROUPS,
     ReviewIn,
     RuleCheck,
     RuleEventOut,
@@ -89,6 +90,8 @@ from charlie.schemas.core import (
     TrialOut,
 )
 from charlie.schemas.runs import (
+    AssignmentTypeCodes,
+    PodCodesOut,
     PodValue,
     PodValuesOut,
     RuleSchemaOut,
@@ -565,6 +568,69 @@ def _table_out(table: rule_schema.Table) -> SchemaTableOut:
             )
             for c in table.columns
         ],
+    )
+
+
+@router.get("/pod-codes")
+def pod_codes(
+    db: Db,
+    user: StaffUser,
+    workspace_id: Annotated[int, Query(alias="workspaceId")],
+) -> PodCodesOut:
+    """The codes a rule here will actually meet, by assignment type.
+
+    A rule comparing `"ActionCode" = \'HIRE\'` is naming a value one
+    instance defines, and what the next one calls it is not the same word -
+    nor is it the same word for a contingent worker as for an employee. So
+    the editor offers the codes rather than asking an author to remember
+    them: the assignment types the pod reports
+    (`services/pod_attributes.assignment_types`), and under each the hire,
+    rehire, termination and global-transfer codes its miscellaneous setup
+    names (`routers/pods.save_misc_setup`).
+
+    Scoped to the workspace the author is testing against, exactly as the
+    trial is: the codes come from that workspace's pod, and a workspace this
+    account is not in does not exist to it.
+    """
+    workspace = require_workspace(db, user, workspace_id)
+    pod = workspace.pod
+    setup = (pod.misc_setup if pod else None) or {}
+    by_type: dict[str, Any] = setup.get("actionCodes") or {}
+    _, reported = pod_attributes.assignment_types(
+        db, pod.id if pod else None, str(setup.get("assignmentTypeLookup") or "")
+    )
+    meanings = {c.value: c.meaning for c in reported}
+    # The pod's own types first, then any the setup names that it no longer
+    # reports: a code an author needs must not vanish because a report was
+    # loaded again without it.
+    order = [c.value for c in reported] + [k for k in by_type if k not in meanings]
+    types = [
+        AssignmentTypeCodes(
+            value=value,
+            meaning=meanings.get(value, ""),
+            groups={
+                group: list(codes)
+                for group, codes in (by_type.get(value) or {}).items()
+                if group in MISC_GROUPS and codes
+            },
+        )
+        for value in order
+    ]
+    note = ""
+    if pod is None:
+        note = "This workspace has no pod, so there are no codes to offer."
+    elif not reported:
+        note = (
+            f"{pod.name} has not reported its assignment types yet. "
+            "Load the lookup report, or name the lookup in the pod's miscellaneous setup."
+        )
+    elif not any(t.groups for t in types):
+        note = f"No action codes are set up for {pod.name} yet."
+    return PodCodesOut(
+        pod_id=pod.id if pod else None,
+        pod_name=pod.name if pod else "",
+        assignment_types=types,
+        note=note,
     )
 
 

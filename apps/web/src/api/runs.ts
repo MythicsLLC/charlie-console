@@ -4,7 +4,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from './client';
-import { keys as coreKeys } from './core';
+import { keys as coreKeys, type ActionGroup } from './core';
 import { fileKeys, journeyKeys } from './journey';
 import type { Reach } from '../features/rules/reach';
 
@@ -256,6 +256,32 @@ export function useRunActions(ws: number) {
     }),
   };
 }
+
+/** One assignment type, and what this pod's setup calls its four events. */
+export interface AssignmentTypeCodes {
+  value: string;
+  meaning: string;
+  /** By ACTION_GROUPS; an event the setup says nothing about is left out. */
+  groups: Partial<Record<ActionGroup, string[]>>;
+}
+
+export interface PodCodes {
+  podId: number | null;
+  podName: string;
+  assignmentTypes: AssignmentTypeCodes[];
+  /** What an administrator would have to fix, when there is nothing to offer. */
+  note: string;
+}
+
+/** The codes a rule written here will actually meet: the workspace's pod, by
+ *  assignment type. The workspace is the one the author is testing against,
+ *  so the chips are the instance's own words rather than remembered ones. */
+export const usePodCodes = (workspaceId: number | null) =>
+  useQuery({
+    queryKey: ['pod-codes', workspaceId ?? 0] as const,
+    enabled: workspaceId !== null,
+    queryFn: () => api<PodCodes>(`/api/rules/pod-codes?workspaceId=${workspaceId}`),
+  });
 
 export const verifySql = (reach: Reach, sql: string) =>
   api<SqlVerdict>('/api/rules/verify', { method: 'POST', body: { ...reach, sql } });
