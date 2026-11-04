@@ -6,12 +6,14 @@
  * goes out looking for TERMINATION where the pod says TERM, matches nothing,
  * and passes every record it was written to catch.
  *
- * So the chips are read from the pod: the assignment types it reports, and
- * under each the hire, rehire, termination and global-transfer codes its
- * miscellaneous setup names. The pod is the one behind the workspace the
- * author is testing against — the rows the rule will run on — so there is
- * nothing to choose here and nothing to get wrong. Clicking a chip puts the
- * code in quoted, which is how the SQL beside it reads a value.
+ * So the chips are the pod's miscellaneous setup, as somebody filled it in:
+ * the assignment types it names, and under each the hire, rehire, termination
+ * and global-transfer codes put against them. Nothing else is here — what a
+ * lookup holds is every code the instance ever defined and says nothing about
+ * which of them this customer loads, and that is what Pod values is for. The
+ * pod is the one behind the workspace the author is testing against, so there
+ * is nothing to choose here and nothing to get wrong. Clicking a chip puts
+ * the code in quoted, which is how the SQL beside it reads a value.
  */
 
 import { Button, Loading } from '@charlie/ui';
@@ -66,7 +68,6 @@ export function PodCodeChips({
               <h5>
                 {/* The type itself is a value a rule compares against too. */}
                 <Chip value={type.value} onInsert={onInsert} />
-                {type.meaning && <span className="dim">{type.meaning}</span>}
               </h5>
               {ACTION_GROUPS.map(({ key, label }) => {
                 const group = type.groups[key as ActionGroup] ?? [];

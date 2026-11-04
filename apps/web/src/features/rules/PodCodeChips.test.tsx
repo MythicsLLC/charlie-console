@@ -19,12 +19,8 @@ const CODES = {
   podName: 'ACME-UAT',
   note: '',
   assignmentTypes: [
-    {
-      value: 'E',
-      meaning: 'Employee',
-      groups: { hire: ['HIRE'], rehire: ['REHIRE'], termination: ['TERM'] },
-    },
-    { value: 'C', meaning: 'Contingent worker', groups: { hire: ['ADD_CWK'] } },
+    { value: 'E', groups: { hire: ['HIRE'], rehire: ['REHIRE'], termination: ['TERM'] } },
+    { value: 'C', groups: { hire: ['ADD_CWK'] } },
   ],
 };
 
@@ -72,7 +68,7 @@ describe('the pod’s codes in the SQL editor', () => {
     expect(await screen.findByText(/Codes from ACME-UAT/)).toBeInTheDocument();
     // The type itself is a value a rule compares against, so it is a chip too.
     expect(screen.getByRole('button', { name: 'E' })).toBeInTheDocument();
-    expect(screen.getByText('Employee')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'C' })).toBeInTheDocument();
     // An employee is hired by one code and a contingent worker added by
     // another; both are offered under their own type.
     expect(screen.getByRole('button', { name: 'HIRE' })).toBeInTheDocument();

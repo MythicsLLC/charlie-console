@@ -476,46 +476,42 @@ def test_an_administrator_names_the_lookup_when_the_report_does_not(
     assert kept["lookup"] == "PER_ASG_TYPE" and [t["value"] for t in kept["types"]] == ["C", "E"]
 
 
-def test_a_rules_author_is_offered_the_codes_by_assignment_type(
-    login: Callable[[str], Api], ctx: Ctx, maker: sessionmaker[Session]
+def test_a_rules_author_is_offered_the_setups_own_codes(
+    login: Callable[[str], Api], ctx: Ctx
 ) -> None:
-    """The chips in the SQL editor: the types the pod reports, and under each
-    the codes its setup names for hiring, rehiring, terminating and
-    transferring. An employee's HIRE is a contingent worker's ADD_CWK, and the
-    author picks rather than remembers."""
+    """The chips in the SQL editor are the pod's miscellaneous setup, as it
+    was filled in: the assignment types it names and the codes put against
+    them. An employee's HIRE is a contingent worker's ADD_CWK, and the author
+    picks rather than remembers."""
     pod = ctx.workspace["podId"]
-    seed_pod(maker, pod, lookups=ASSIGNMENT_TYPES)
     admin, analyst = login("admin"), login("user")
     assert admin.send("PUT", f"/api/pods/{pod}/misc-setup", SETUP).status_code == 200
 
     found = analyst.get(f"/api/rules/pod-codes?workspaceId={ctx.workspace['id']}").json()
     assert found["podId"] == pod and found["note"] == ""
-    assert [t["value"] for t in found["assignmentTypes"]] == ["C", "E"]
-    contingent, employee = found["assignmentTypes"]
-    assert contingent["meaning"] == "Contingent worker"
+    # In the setup's own order, which is the order its rows were filled in.
+    assert [t["value"] for t in found["assignmentTypes"]] == ["E", "C"]
+    employee, contingent = found["assignmentTypes"]
     # Only what the setup names: an event it says nothing about offers nothing.
-    assert contingent["groups"] == {"hire": ["ADD_CWK"], "globalTransfer": ["GLB_TRANSFER"]}
     assert employee["groups"] == {"hire": ["HIRE"], "rehire": ["REHIRE"], "termination": ["TERM"]}
+    assert contingent["groups"] == {"hire": ["ADD_CWK"], "globalTransfer": ["GLB_TRANSFER"]}
 
 
-def test_the_codes_are_the_workspaces_own_and_say_when_there_are_none(
+def test_the_pods_own_lookups_are_not_offered_here(
     login: Callable[[str], Api], ctx: Ctx, maker: sessionmaker[Session]
 ) -> None:
+    """A lookup holds every code the instance has ever defined and says
+    nothing about which of them this customer loads. That is what the setup
+    is for, and browsing a lookup is what `pod-values` is for."""
     pod = ctx.workspace["podId"]
     workspace = ctx.workspace["id"]
     analyst = login("user")
+    seed_pod(maker, pod, lookups=ASSIGNMENT_TYPES)  # E, C and every action code
 
-    # Nothing loaded and nothing set up: the answer says what to do about it.
-    empty = analyst.get(f"/api/rules/pod-codes?workspaceId={workspace}").json()
-    assert empty["assignmentTypes"] == []
-    assert "has not reported its assignment types" in empty["note"]
-
-    # Reported, but nobody has said what its codes mean yet.
-    seed_pod(maker, pod, lookups=ASSIGNMENT_TYPES)
     bare = analyst.get(f"/api/rules/pod-codes?workspaceId={workspace}").json()
-    assert [t["value"] for t in bare["assignmentTypes"]] == ["C", "E"]
-    assert all(t["groups"] == {} for t in bare["assignmentTypes"])
+    assert bare["assignmentTypes"] == [], "nothing until somebody sets it up"
     assert "No action codes are set up" in bare["note"]
+    assert "Miscellaneous setup" in bare["note"]
 
     # And a workspace this account is not in does not exist to it.
     assert (
@@ -524,18 +520,17 @@ def test_the_codes_are_the_workspaces_own_and_say_when_there_are_none(
     )
 
 
-def test_a_type_the_setup_names_and_the_pod_no_longer_reports_is_still_offered(
-    login: Callable[[str], Api], ctx: Ctx, maker: sessionmaker[Session]
+def test_a_type_the_instance_never_reported_is_offered_all_the_same(
+    login: Callable[[str], Api], ctx: Ctx
 ) -> None:
-    """A report loaded again without a type must not take its codes away: the
-    rule being written is about records that are already staged."""
+    """The setup is somebody's answer for this customer, so what it names is
+    what the editor offers - including a kind of assignment no report of the
+    instance mentions."""
     pod = ctx.workspace["podId"]
-    seed_pod(maker, pod, lookups=ASSIGNMENT_TYPES[1:])  # only the contingent worker
     admin, analyst = login("admin"), login("user")
-    assert admin.send("PUT", f"/api/pods/{pod}/misc-setup", SETUP).status_code == 200
+    setup = {**SETUP, "actionCodes": {"APPRENTICE": {"hire": ["ADD_APPR"]}}}
+    assert admin.send("PUT", f"/api/pods/{pod}/misc-setup", setup).status_code == 200
 
     found = analyst.get(f"/api/rules/pod-codes?workspaceId={ctx.workspace['id']}").json()
-    assert [t["value"] for t in found["assignmentTypes"]] == ["C", "E"]
-    gone = found["assignmentTypes"][1]
-    assert gone["meaning"] == "", "the pod does not report it any more"
-    assert gone["groups"]["hire"] == ["HIRE"]
+    assert [t["value"] for t in found["assignmentTypes"]] == ["APPRENTICE"]
+    assert found["assignmentTypes"][0]["groups"] == {"hire": ["ADD_APPR"]}

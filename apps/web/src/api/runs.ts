@@ -278,10 +278,9 @@ export function useRunActions(ws: number) {
   };
 }
 
-/** One assignment type, and what this pod's setup calls its four events. */
+/** One assignment type in a pod's setup, and what it calls its events. */
 export interface AssignmentTypeCodes {
   value: string;
-  meaning: string;
   /** By ACTION_GROUPS; an event the setup says nothing about is left out. */
   groups: Partial<Record<ActionGroup, string[]>>;
 }
@@ -294,9 +293,10 @@ export interface PodCodes {
   note: string;
 }
 
-/** The codes a rule written here will actually meet: the workspace's pod, by
- *  assignment type. The workspace is the one the author is testing against,
- *  so the chips are the instance's own words rather than remembered ones. */
+/** The codes a rule written here will actually meet: the miscellaneous setup
+ *  of the pod behind the workspace the author is testing against, by
+ *  assignment type. Nothing else - a lookup is browsed through `usePodValues`,
+ *  and what it holds says nothing about which codes this customer loads. */
 export const usePodCodes = (workspaceId: number | null) =>
   useQuery({
     queryKey: ['pod-codes', workspaceId ?? 0] as const,
