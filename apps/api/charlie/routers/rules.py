@@ -540,14 +540,22 @@ def delete_rule(rule_id: int, db: Db, user: StaffUser, request: Request) -> None
 
 
 def _table_out(table: rule_schema.Table) -> SchemaTableOut:
-    """One table as the editor shows it: a row per column, saying what it is."""
+    """One table as the editor shows it: a row per column, saying what it is.
+
+    Each name twice over: as it is spelt, which is what a reason names and
+    what the console reads it back by, and as SQL has to write it - quoted,
+    because a column named after an HDL attribute is `"PersonNumber"` and an
+    unquoted reference to it would reach for `personnumber`.
+    """
     return SchemaTableOut(
         name=table.name,
+        sql_name=rule_schema.sql_name(table.name),
         description=table.description,
         reference=table.reference,
         columns=[
             SchemaColumnOut(
                 name=c.name,
+                sql_name=rule_schema.sql_name(c.name),
                 type=c.type,
                 note=c.note,
                 kind=rule_schema.column_kind(table, c),
@@ -610,11 +618,13 @@ def schema(
         business_object_id=business_object_id,
         module_id=module_id,
         staging_table=built.staging.name,
+        staging_table_sql=rule_schema.sql_name(built.staging.name),
         tables=[_table_out(t) for t in rule_schema.shown_tables(built)],
         # The columns as the table has them, which is what the SQL beside the
-        # reason names: an author writing {person_number} is reading the same
-        # word in both boxes. The bookkeeping columns are left out - a reason
-        # is about the record's own values, and the finding names the line.
+        # reason names: an author writing {PersonNumber} is reading the same
+        # word in both boxes - without the quotes SQL needs, because a reason
+        # is a sentence. The bookkeeping columns are left out: a reason is
+        # about the record's own values, and the finding names the line.
         attributes=[c.name for c in built.staging.columns if c.attribute],
     )
 
@@ -816,7 +826,7 @@ def _against_workspace(
 ) -> tuple[rule_schema.Verification, dict[str, Any]]:
     """The SQL over a workspace's own staged rows, the way a run reads them.
 
-    The same schema, the same view onto `ws_<id>.stg_<component>`, the same
+    The same schema, the same view onto `ws_<id>."<Component>"`, the same
     lookups and reference tables, the same sandbox role under the same limits
     - everything a run does except writing a run down. What comes back is what
     the SQL flagged, so "it compiles" and "it finds the right records" stop

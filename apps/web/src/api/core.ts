@@ -100,7 +100,7 @@ export interface Module {
 
 /**
  * Where a workspace's customer rows are held. Administrators only: inside a
- * workspace a table is `stg_person_name` and the schema is never shown, so
+ * workspace a table is `"PersonName"` and the schema is never shown, so
  * the list of workspaces is the one place the identifier belongs.
  */
 export interface WorkspaceStorage {

@@ -2,7 +2,12 @@
 touches it.
 
 One table per component per workspace, in a schema of the workspace's own:
-`ws_7.stg_person_name`. Its columns are the component's attributes as *this*
+`ws_7."PersonName"`. The table is named after the component and its columns
+after the attributes, as HDL spells them, so the word an analyst reads in the
+template is the word in the SQL - which is also why nearly every name here is
+quoted (`rule_schema.sql_name`): PostgreSQL would fold an unquoted
+`PersonName` to `personname`. Its columns are the component's attributes as
+*this*
 workspace loads them (`charlie.services.registry`), which is why the table is
 per workspace and not per component: the golden template is the default shape,
 and a pod's descriptive flexfields widen it for one customer and not another,
@@ -35,7 +40,7 @@ workspace, so a crashed delete cannot leave customer rows behind.
 SQLite has no schemas, and `services/sandbox` already states it is a stand-in
 for convenience there rather than a security boundary. The tests therefore
 hold these tables in `main` under the name the schema would have qualified -
-`ws_7__stg_person_name` - and the sandbox keeps copying rows into its own
+`ws_7__PersonName` - and the sandbox keeps copying rows into its own
 in-memory database. Only the PostgreSQL path reads in place.
 """
 
@@ -68,7 +73,9 @@ from charlie.services import banks, customer_data, registry, rule_schema, transf
 
 log = logging.getLogger("charlie.staging")
 
-IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
+# Mixed case, because an HDL name is mixed case. Every statement here quotes
+# the names it puts in, so case is carried through rather than folded.
+IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
 SCHEMA = re.compile(r"^ws_(\d+)$")
 # An attribute that will not convert keeps its text here, by column, so
 # validation still sees what the customer wrote: a date column cannot hold
@@ -198,9 +205,9 @@ def ensure_table(db: Session, workspace_id: int, component: CatalogComponent) ->
 
 
 def registry_table_name(component_name: str, taken: set[str]) -> str:
-    """`stg_person_name`, and a free variant where two components snake
-    alike. Sticky from here on: it is stored on the link row."""
-    return rule_schema.column_for(rule_schema.staging_name(component_name), taken)
+    """`PersonName`, and a free variant where two components are named alike
+    but for case. Sticky from here on: it is stored on the link row."""
+    return rule_schema.identifier(component_name, taken)
 
 
 def _sql_name(table: Table) -> str:

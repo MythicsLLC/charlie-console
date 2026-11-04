@@ -98,8 +98,9 @@ class WorkspaceAttribute(AppBase):
     `required`, `key` and `included` are therefore this workspace's, not the
     catalog's with an override beside it. A run stages what they say.
 
-    `column_name` is the physical column in `ws_<workspace>.stg_<component>`.
-    It is assigned once and never renamed or reused, so rows written by an
+    `column_name` is the physical column in `ws_<workspace>."<Component>"`,
+    named after the attribute as HDL spells it (`PersonNumber`), or one of the
+    fifteen flexfield slots. It is assigned once and never renamed or reused, so rows written by an
     earlier build still read correctly - the promise
     `ComponentAttribute.column_name` makes for bank slots. A change of type
     retires the row and allocates a new column rather than retyping one.

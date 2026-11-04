@@ -104,6 +104,11 @@ class SqlVerdict(ApiModel):
 
 class SchemaColumnOut(ApiModel):
     name: str
+    # The name as a rule has to write it: quoted, unless PostgreSQL would
+    # read it back unquoted as itself (`rule_schema.sql_name`). A column is
+    # named after its attribute, so this is `"PersonNumber"` far more often
+    # than not, and the editor shows this spelling rather than the bare name.
+    sql_name: str = ""
     type: str
     note: str = ""
     # "template" for a column the HDL template brings, "flex" for a
@@ -118,6 +123,8 @@ class SchemaColumnOut(ApiModel):
 
 class SchemaTableOut(ApiModel):
     name: str
+    # The table as a rule has to name it, quotes and all.
+    sql_name: str = ""
     description: str
     reference: bool = False
     columns: list[SchemaColumnOut] = Field(default_factory=list)
@@ -146,6 +153,8 @@ class RuleSchemaOut(ApiModel):
     business_object_id: int | None = None
     module_id: int | None = None
     staging_table: str
+    # And as a rule has to write it: `"PersonName"`.
+    staging_table_sql: str = ""
     # The tables a rule here may read, in the order to show them: the rows
     # being validated first, then the reference tables. DDL is what a model
     # is given (`rule_schema.render_ddl`); a person is given the columns.

@@ -497,8 +497,9 @@ def test_a_rule_may_read_a_report_table(
         {
             "componentId": ctx.person,
             "sql": (
-                "SELECT s.line_number FROM stg_person_name s "
-                "LEFT JOIN rpt_hdl_bo_lookups_against_setups r ON r.lookup_type = s.last_name "
+                'SELECT s.line_number FROM "PersonName" s '
+                "LEFT JOIN rpt_hdl_bo_lookups_against_setups r "
+                'ON r.lookup_type = s."LastName" '
                 "WHERE r.lookup_type IS NULL"
             ),
         },
@@ -596,19 +597,26 @@ def test_a_pasted_address_is_refused_with_what_to_paste(login: Callable[[str], A
     assert "path" in refused.json()["detail"][0]["msg"]
 
 
-def test_a_report_cannot_take_a_components_staging_table(login: Callable[[str], Api]) -> None:
+def test_a_report_cannot_take_the_name_the_loaded_rows_answer_to(
+    login: Callable[[str], Api],
+) -> None:
+    """`staging` is the rows being validated, under the name a rule past one
+    component reads them by, and `component` is the wildcard's own word. A
+    component's own table is named after the component and cannot collide
+    with a report's, which is lower case and `rpt_`-prefixed."""
     admin = login("admin")
-    refused = admin.send(
-        "POST",
-        "/api/reports",
-        {
-            "name": "Sneaky",
-            "catalogPath": "/x.xdo",
-            "category": "lookup",
-            "tableName": "stg_person_name",
-        },
-    )
-    assert refused.status_code == 422
+    for name in ("staging", "component"):
+        refused = admin.send(
+            "POST",
+            "/api/reports",
+            {
+                "name": "Sneaky",
+                "catalogPath": "/x.xdo",
+                "category": "lookup",
+                "tableName": name,
+            },
+        )
+        assert refused.status_code == 422, name
 
 
 def test_who_may_do_what(login: Callable[[str], Api], ctx: Ctx, app_db: Session) -> None:

@@ -71,6 +71,9 @@ export type SchemaColumnKind = 'template' | 'flex' | 'load' | 'data';
 
 export interface SchemaColumn {
   name: string;
+  /** The column as a rule has to write it: `"PersonNumber"`, since a column
+   *  is named after its attribute and PostgreSQL folds an unquoted name. */
+  sqlName: string;
   type: string;
   note: string;
   kind: SchemaColumnKind;
@@ -81,6 +84,8 @@ export interface SchemaColumn {
 
 export interface SchemaTable {
   name: string;
+  /** The table as a rule has to write it: `"PersonName"`. */
+  sqlName: string;
   description: string;
   reference: boolean;
   columns: SchemaColumn[];
@@ -89,6 +94,8 @@ export interface SchemaTable {
 export interface RuleSchema {
   componentId: number;
   stagingTable: string;
+  /** And as a rule has to write it, quotes and all. */
+  stagingTableSql: string;
   /** The tables a rule here may read, the rows being validated first. */
   tables: SchemaTable[];
   /** The component's attributes, as a rule's reason names them. */

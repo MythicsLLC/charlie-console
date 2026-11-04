@@ -87,8 +87,8 @@ def rejecting_rule(api: Api, space: Space, person_number: str) -> int:
             "name": f"Not {person_number}",
             "componentId": space.person,
             "sql": (
-                "SELECT line_number, person_number\n"
-                f"FROM stg_person_name\nWHERE person_number = '{person_number}'"
+                'SELECT line_number, "PersonNumber"\n'
+                f'FROM "PersonName"\nWHERE "PersonNumber" = \'{person_number}\''
             ),
             "severity": "warning",
             "includeInDat": False,

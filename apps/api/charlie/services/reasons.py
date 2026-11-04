@@ -7,13 +7,14 @@ anyone can act on. The reason is that sentence: free text in which
 template written once renders one line per record.
 
 A template names the staging table's columns, which is what the SQL beside it
-names. Every spelling of the same column is taken, so no habit is wrong:
-`{stg_person_name.person_number}` as the editor offers it, table and column
-the way SQL reads; `{person_number}`, the column on its own; `{PersonNumber}`,
-the attribute as the catalog spells it; and the two names the query may have
-read the table by, `{staging.person_number}` and `{component.person_number}`.
-Anything else is refused when the rule is saved, rather than rendering as a
-puzzle in a run three weeks later.
+names - and since a column is named after its attribute, that is the one word
+an analyst already knows. Every spelling of it is taken, so no habit is wrong
+and the quotes SQL needs are not wanted here: `{PersonName.PersonNumber}` as
+the editor offers it, table and column the way SQL reads them; `{PersonNumber}`
+on its own; `{person_number}`, in whatever case it was typed; and the two names
+the query may have read the table by, `{staging.PersonNumber}` and
+`{component.PersonNumber}`. Anything else is refused when the rule is saved,
+rather than rendering as a puzzle in a run three weeks later.
 """
 
 import re
@@ -42,13 +43,14 @@ def names(template: str) -> list[str]:
 def _column(name: str, table: Table) -> Column | None:
     """The table's column a template's name refers to.
 
-    Three spellings are accepted: `{stg_person_name.person_number}`, table and
-    column as SQL reads it; `{person_number}`, the column the author's own SQL
-    names; and `{PersonNumber}`, the attribute as an analyst sees it.
+    Three spellings are accepted: `{PersonName.PersonNumber}`, table and
+    column as SQL reads them; `{PersonNumber}`, the column the author's own
+    SQL names; and any case of either, because a reason is a sentence and not
+    SQL: the name is matched without case and needs no quotes.
 
     A qualified name has to name this table - its own, `staging`, which is
     the same rows under the name a rule past one component reads them by, or
-    `component`, the wildcard its SQL reads them by (`{component.last_name}`:
+    `component`, the wildcard its SQL reads them by (`{component.LastName}`:
     the braces are the token's already). All three are the table in hand, and
     an author who wrote one of them in the query should not be told off for
     writing it in the sentence. A reason that qualifies some other table is

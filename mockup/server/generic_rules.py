@@ -8,6 +8,8 @@ the moment it is used, which is why it always names real columns.
 """
 from __future__ import annotations
 
+from .schema import sql_name
+
 
 def _attribute_columns(schema):
     """Real attribute columns, skipping the load bookkeeping ones."""
@@ -19,9 +21,10 @@ def _is_text(column):
 
 
 def _blank_test(column):
+    name = sql_name(column["name"])
     if _is_text(column):
-        return "%s IS NULL OR btrim(%s) = ''" % (column["name"], column["name"])
-    return "%s IS NULL" % column["name"]
+        return "%s IS NULL OR btrim(%s) = ''" % (name, name)
+    return "%s IS NULL" % name
 
 
 # -- generators -------------------------------------------------------------
@@ -30,12 +33,12 @@ def _required_populated(schema, table):
     if not columns:
         return None
     tests = "\n   OR ".join(_blank_test(c) for c in columns)
-    names = ", ".join(c["name"] for c in columns)
+    names = ", ".join(sql_name(c["name"]) for c in columns)
     return "SELECT line_number, %s\nFROM %s\nWHERE %s" % (names, table, tests)
 
 
 def _keys_unique(schema, table):
-    keys = [c["name"] for c in _attribute_columns(schema) if c["key"]]
+    keys = [sql_name(c["name"]) for c in _attribute_columns(schema) if c["key"]]
     if not keys:
         return None
     joined = ", ".join(keys)
@@ -46,7 +49,7 @@ def _keys_unique(schema, table):
 
 
 def _no_surrounding_whitespace(schema, table):
-    columns = [c["name"] for c in _attribute_columns(schema) if _is_text(c)]
+    columns = [sql_name(c["name"]) for c in _attribute_columns(schema) if _is_text(c)]
     if not columns:
         return None
     tests = "\n   OR ".join("%s <> btrim(%s)" % (c, c) for c in columns)
@@ -54,7 +57,7 @@ def _no_surrounding_whitespace(schema, table):
 
 
 def _dates_not_future(schema, table):
-    columns = [c["name"] for c in _attribute_columns(schema) if c["type"] == "date"]
+    columns = [sql_name(c["name"]) for c in _attribute_columns(schema) if c["type"] == "date"]
     if not columns:
         return None
     tests = "\n   OR ".join("%s > CURRENT_DATE" % c for c in columns)
@@ -99,7 +102,7 @@ def build(schema, kind):
     generator = GENERATORS.get(kind)
     if not generator:
         return None
-    return generator["build"](schema, schema["stagingTable"])
+    return generator["build"](schema, sql_name(schema["stagingTable"]))
 
 
 def requirement(kind):

@@ -49,8 +49,22 @@ def snake(label):
     return re.sub(r"_+", "_", text).strip("_").lower()
 
 
+def identifier(name):
+    """The identifier a component or attribute takes: its own name, as HDL
+    spells it. Only what cannot stand in an identifier is changed."""
+    base = re.sub(r"[^A-Za-z0-9_]+", "_", (name or "").strip()).strip("_") or "column"
+    return "_" + base if base[0].isdigit() else base
+
+
+def sql_name(name):
+    """The identifier as a rule has to write it. `PersonNumber` is not
+    `personnumber` to PostgreSQL, so anything but a plain lower-case name
+    is written quoted."""
+    return name if re.match(r"^[a-z_][a-z0-9_]*$", name or "") else '"%s"' % name
+
+
 def staging_table_name(component):
-    return "stg_" + snake(component)
+    return identifier(component)
 
 
 def staging_table(state, component):
@@ -66,7 +80,7 @@ def staging_table(state, component):
         if not attr.get("included", True):
             notes.append("excluded from this load")
         columns.append({
-            "name": snake(attr["name"]),
+            "name": identifier(attr["name"]),
             "type": TYPE_MAP.get(attr["type"], "varchar(240)"),
             "note": ", ".join(notes),
             "attribute": attr["name"],
@@ -110,14 +124,18 @@ def render_ddl(schema):
     lines = []
     for table in schema["tables"]:
         lines.append("-- %s" % table["description"])
-        lines.append("CREATE TABLE %s (" % table["name"])
-        name_width = max(len(c["name"]) for c in table["columns"])
+        lines.append("CREATE TABLE %s (" % sql_name(table["name"]))
+        # Quoted as a rule has to write them, so SQL copied out of this DDL
+        # reads the columns that are there.
+        written = {c["name"]: sql_name(c["name"]) for c in table["columns"]}
+        name_width = max(len(n) for n in written.values())
         type_width = max(len(c["type"]) for c in table["columns"])
         last = len(table["columns"]) - 1
         for index, column in enumerate(table["columns"]):
             # The comma belongs to the column, not to the trailing comment.
             decl = "    %-*s %s%s" % (
-                name_width, column["name"], column["type"], "" if index == last else ",",
+                name_width, written[column["name"]], column["type"],
+                "" if index == last else ",",
             )
             if column.get("note"):
                 pad = name_width + type_width + 6
@@ -168,7 +186,10 @@ def verify(sql, schema):
     if not re.match(r"^\s*(with|select)\b", lowered):
         errors.append("A rule must start with SELECT (or WITH ... SELECT).")
 
-    known_tables = {t["name"]: t for t in schema["tables"]}
+    # Keyed without case, because the scan below reads lowered SQL and an
+    # unquoted name is lower case to PostgreSQL as well.
+    known_tables = {t["name"].lower(): t for t in schema["tables"]}
+    offered = ", ".join(sorted(sql_name(t["name"]) for t in schema["tables"]))
     referenced = []
     aliases = {}
     for match in re.finditer(r"\b(?:from|join)\s+([a-zA-Z_][a-zA-Z0-9_]*)(?:\s+(?:as\s+)?([a-zA-Z_][a-zA-Z0-9_]*))?", lowered):
@@ -182,12 +203,12 @@ def verify(sql, schema):
                 aliases[alias] = table
         elif table not in known_tables:
             errors.append(
-                "Table '%s' does not exist. Available: %s." % (table, ", ".join(sorted(known_tables)))
+                "Table '%s' does not exist. Available: %s." % (table, offered)
             )
 
     if not referenced:
         warnings.append("The SQL does not read from any table.")
-    elif schema["stagingTable"] not in referenced:
+    elif schema["stagingTable"].lower() not in referenced:
         warnings.append(
             "The SQL never reads %s, so it cannot report findings against the loaded records."
             % schema["stagingTable"]
@@ -199,11 +220,11 @@ def verify(sql, schema):
         table = aliases.get(prefix)
         if not table:
             continue
-        columns = {c["name"] for c in known_tables[table]["columns"]}
+        columns = {c["name"].lower(): c["name"] for c in known_tables[table]["columns"]}
         if column != "*" and column not in columns:
             warnings.append(
                 "%s.%s is not a column of %s. Columns: %s."
-                % (prefix, column, table, ", ".join(sorted(columns)))
+                % (prefix, column, table, ", ".join(sorted(columns.values())))
             )
 
     # With a single table in play, a bare identifier is unambiguous enough
@@ -212,7 +233,7 @@ def verify(sql, schema):
     if len(distinct) == 1 and not errors:
         only = distinct.pop()
         if only in known_tables:
-            columns = {c["name"] for c in known_tables[only]["columns"]}
+            columns = {c["name"].lower(): c["name"] for c in known_tables[only]["columns"]}
             seen = set()
             # Output aliases (`count(*) AS occurrences`) are names the query
             # creates, not columns it reads.
@@ -229,7 +250,7 @@ def verify(sql, schema):
                 seen.add(word)
                 warnings.append(
                     "'%s' is not a column of %s. Columns: %s."
-                    % (word, only, ", ".join(sorted(columns)))
+                    % (word, only, ", ".join(sorted(columns.values())))
                 )
 
     return {

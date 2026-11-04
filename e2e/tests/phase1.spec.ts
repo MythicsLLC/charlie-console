@@ -94,7 +94,7 @@ test.describe('rules workflow', () => {
     await editor.getByRole('button', { name: 'Add rule' }).click();
     await expect(page.locator('.toast.error')).toContainText('SQL rejected');
 
-    await editor.getByLabel('SQL').fill('SELECT line_number FROM stg_person_name WHERE first_name IS NULL');
+    await editor.getByLabel('SQL').fill('SELECT line_number FROM "PersonName" WHERE "FirstName" IS NULL');
     await editor.getByRole('button', { name: 'Add rule' }).click();
     const row = page.locator('.row-item', { hasText: name });
     await expect(row).toContainText('Draft');

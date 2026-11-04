@@ -32,8 +32,8 @@ ROWS: list[list[Any]] = [*PERSON_ROWS, MARKED]
 MARKED_LINE = 4
 
 FLAG_US = (
-    "SELECT line_number, person_number, legislation_code\n"
-    "FROM stg_person_name\nWHERE legislation_code = 'US'"
+    'SELECT line_number, "PersonNumber", "LegislationCode"\n'
+    'FROM "PersonName"\nWHERE "LegislationCode" = \'US\''
 )
 
 
@@ -91,7 +91,7 @@ def test_a_reason_fills_in_the_values_the_record_holds() -> None:
     table = person_table()
     rendered = reasons.render(
         "{PersonNumber} has no last name ({LastName})",
-        ["person_number", "last_name"],
+        ["PersonNumber", "LastName"],
         ["100025", ""],
         table,
     )
@@ -100,10 +100,10 @@ def test_a_reason_fills_in_the_values_the_record_holds() -> None:
     assert rendered == "100025 has no last name ((blank))"
     # The column's own name works as well as the attribute's: it is what the
     # author's SQL says.
-    assert reasons.render("{person_number}", ["person_number"], ["100025"], table) == "100025"
+    assert reasons.render("{PersonNumber}", ["PersonNumber"], ["100025"], table) == "100025"
     # Something the query did not return cannot be filled in, and says so
     # rather than reading as empty.
-    assert reasons.render("{LastName}", ["person_number"], ["100025"], table) == "?"
+    assert reasons.render("{LastName}", ["PersonNumber"], ["100025"], table) == "?"
 
 
 def test_a_reason_names_the_table_and_the_column() -> None:
@@ -111,23 +111,20 @@ def test_a_reason_names_the_table_and_the_column() -> None:
     and the attribute still work: rules were written with them."""
     table = person_table()
     assert (
-        reasons.render("{stg_person_name.person_number}", ["person_number"], ["100025"], table)
-        == "100025"
+        reasons.render("{PersonName.PersonNumber}", ["PersonNumber"], ["100025"], table) == "100025"
     )
-    assert reasons.unknown("{stg_person_name.person_number}", table) == []
+    assert reasons.unknown("{PersonName.PersonNumber}", table) == []
     # `staging` is the same rows under the name a rule past one component
     # reads them by, so a reason written there renders against the component
     # the run put in it.
-    assert (
-        reasons.render("{staging.person_number}", ["person_number"], ["100025"], table) == "100025"
-    )
-    assert reasons.unknown("{staging.last_name}", table) == []
+    assert reasons.render("{staging.PersonNumber}", ["PersonNumber"], ["100025"], table) == "100025"
+    assert reasons.unknown("{staging.LastName}", table) == []
     # Another table is something this rule will never have in hand.
-    assert reasons.unknown("{stg_other.person_number}", table) == ["stg_other.person_number"]
-    assert reasons.unknown("{stg_person_name.nickname}", table) == ["stg_person_name.nickname"]
+    assert reasons.unknown("{Other.PersonNumber}", table) == ["Other.PersonNumber"]
+    assert reasons.unknown("{PersonName.nickname}", table) == ["PersonName.nickname"]
     # And the SQL still has to return it.
-    assert reasons.absent("{stg_person_name.last_name}", table, {"person_number"}) == [
-        "stg_person_name.last_name"
+    assert reasons.absent("{PersonName.LastName}", table, {"PersonNumber"}) == [
+        "PersonName.LastName"
     ]
 
 
@@ -135,9 +132,9 @@ def test_a_reason_is_checked_against_the_component_and_the_sql() -> None:
     table = person_table()
     assert reasons.unknown("{PersonNumber} and {Nickname}", table) == ["Nickname"]
     assert reasons.unknown("{PersonNumber}", table) == []
-    # The SQL returns person_number only, so a reason naming LastName would
+    # The SQL returns \"PersonNumber\" only, so a reason naming LastName would
     # render as `?`: refused at the library instead.
-    assert reasons.absent("{LastName}", table, {"line_number", "person_number"}) == ["LastName"]
+    assert reasons.absent("{LastName}", table, {"line_number", "PersonNumber"}) == ["LastName"]
     # A query that does not say what it returns gets no opinion.
     assert reasons.absent("{LastName}", table, None) == []
 
@@ -172,7 +169,7 @@ def test_a_reason_naming_an_attribute_the_component_has_not_is_refused(
     assert refused.status_code == 400
     assert "{Nickname}" in refused.json()["detail"]
     # And what it could have said, in the words the table uses.
-    assert "person_number" in refused.json()["detail"]
+    assert "PersonNumber" in refused.json()["detail"]
 
 
 def test_a_reason_the_sql_does_not_return_is_refused(login: Callable[[str], Api], ctx: Ctx) -> None:
@@ -184,7 +181,7 @@ def test_a_reason_the_sql_does_not_return_is_refused(login: Callable[[str], Api]
         {
             "name": "Unfillable reason",
             "componentId": ctx.person,
-            "sql": "SELECT line_number FROM stg_person_name WHERE legislation_code = 'US'",
+            "sql": 'SELECT line_number FROM "PersonName" WHERE "LegislationCode" = \'US\'',
             "reason": "{PersonNumber} is wrong",
         },
     )
@@ -356,7 +353,7 @@ def test_an_error_that_cannot_name_its_records_is_refused_when_it_is_written(
         {
             "name": "Counts them but cannot name them",
             "componentId": ctx.person,
-            "sql": "SELECT person_number FROM stg_person_name WHERE legislation_code = 'US'",
+            "sql": 'SELECT "PersonNumber" FROM "PersonName" WHERE "LegislationCode" = \'US\'',
         },
     )
     assert blind.status_code == 400
@@ -369,7 +366,7 @@ def test_an_error_that_cannot_name_its_records_is_refused_when_it_is_written(
             {
                 "name": "Counts them, and that is all it claims",
                 "componentId": ctx.person,
-                "sql": "SELECT person_number FROM stg_person_name WHERE legislation_code = 'US'",
+                "sql": 'SELECT "PersonNumber" FROM "PersonName" WHERE "LegislationCode" = \'US\'',
                 "severity": "warning",
             },
         ).status_code
@@ -442,7 +439,7 @@ def test_a_rule_that_rejects_records_has_to_say_which(
         {
             "name": "Rejects without naming",
             "componentId": ctx.person,
-            "sql": "SELECT person_number FROM stg_person_name WHERE legislation_code = 'US'",
+            "sql": 'SELECT "PersonNumber" FROM "PersonName" WHERE "LegislationCode" = \'US\'',
             "include_in_dat": False,
         },
     )
@@ -467,7 +464,7 @@ def test_a_run_refuses_to_exclude_records_it_cannot_identify(
             validation.RuleToRun(
                 7,
                 "Blank last name",
-                "SELECT last_name FROM stg_person_name WHERE btrim(last_name) = ''",
+                'SELECT "LastName" FROM "PersonName" WHERE btrim("LastName") = \'\'',
                 include_in_dat=False,
             )
         ],
@@ -490,7 +487,7 @@ def test_the_lines_a_rule_flags_come_back_whole_not_sampled(
     out = sandbox.run(
         engines["app"],
         [staged_people()],
-        {"all": "SELECT line_number FROM stg_person_name"},
+        {"all": 'SELECT line_number FROM "PersonName"'},
         capped,
         lines={"all"},
     )
@@ -502,7 +499,7 @@ def test_the_lines_a_rule_flags_come_back_whole_not_sampled(
     plain = sandbox.run(
         engines["app"],
         [staged_people()],
-        {"all": "SELECT line_number FROM stg_person_name"},
+        {"all": 'SELECT line_number FROM "PersonName"'},
         capped,
     )
     assert plain["all"].lines == []
@@ -630,8 +627,10 @@ def test_the_editor_is_told_which_columns_a_reason_may_name(
     """The table's columns, not the catalog's attribute names: it is the same
     word the SQL beside the reason has to use."""
     schema = login("admin").get(f"/api/rules/schema?componentId={ctx.person}").json()
-    assert "person_number" in schema["attributes"]
-    assert "PersonNumber" not in schema["attributes"]
+    # The column and the attribute are one word now, so the editor offers
+    # the name an analyst reads in the HDL template either way.
+    assert "PersonNumber" in schema["attributes"]
+    assert "person_number" not in schema["attributes"]
     # Bookkeeping columns are not offered: a reason is about the record's own
     # values, and the finding already names the line.
     assert "line_number" not in schema["attributes"]

@@ -95,7 +95,7 @@ div.modal-box
     p.pick-intro "Module › Worker › Component — Person number must always be present"
       b "Core HR"
       … 1 more b
-    div.code-block "SELECT line_number, person_number FROM stg_person_name WHERE person_number IS NULL OR btr…"
+    div.code-block "SELECT line_number, \"PersonNumber\" FROM \"PersonName\" WHERE \"PersonNumber\" IS NULL…"
   div.modal-foot
     button.btn.btn-primary "Close"
 ```

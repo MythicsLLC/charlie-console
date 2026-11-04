@@ -20,10 +20,10 @@ const RULE: Rule = {
   componentId: 10,
   businessObjectId: null,
   moduleId: null,
-  sql: 'SELECT line_number FROM stg_person_name WHERE person_number IS NULL',
+  sql: 'SELECT line_number FROM "PersonName" WHERE "PersonNumber" IS NULL',
   severity: 'error',
   includeInDat: false,
-  reason: '{person_number} is missing',
+  reason: '{PersonNumber} is missing',
   generatedBy: 'manual',
   status: 'approved',
   authorId: 7,
@@ -78,7 +78,7 @@ describe('searching the library', () => {
     expect(search('person number')).toBe(true);
     expect(search('always be present')).toBe(true);
     // The question an author actually has: which rule was it that read this.
-    expect(search('stg_person_name')).toBe(true);
+    expect(search('PersonNumber')).toBe(true);
     expect(search('priya')).toBe(true);
     expect(search('PersonName')).toBe(true);
     expect(search('legislation')).toBe(false);

@@ -155,13 +155,19 @@ test("the library's Test runs the SQL, so a wrong column is caught before approv
   await expect(editor.getByRole('button', { name: 'Describe it' })).toHaveCount(0);
   await editor.getByLabel('Rule name').fill(name);
   await editor.getByLabel('Component').selectOption({ label: 'Core HR › Worker › PersonName' });
-  await editor.getByLabel('SQL').fill('SELECT line_number FROM stg_person_name WHERE lastname IS NULL');
+  // The column is `"LastName"`, and PostgreSQL folds the unquoted `lastname`
+  // to something the table has not got: the check says which spelling it is
+  // rather than letting the rule through to fail in a run.
+  await editor.getByLabel('SQL').fill('SELECT line_number FROM "PersonName" WHERE lastname IS NULL');
   await editor.getByRole('button', { name: 'Check SQL' }).click();
-  await expect(editor.getByRole('status')).toContainText('lastname is not a column of stg_person_name');
+  await expect(editor.getByRole('status')).toContainText('lastname is spelt "LastName"');
   await editor.getByRole('button', { name: 'Show tables' }).click();
-  await expect(editor.getByRole('region', { name: 'Tables a rule for this component can read' })).toContainText(
-    'CREATE TABLE stg_person_name',
-  );
+  // The columns as a rule has to write them, quotes and all.
+  await expect(page.getByRole('dialog', { name: /^Columns/ })).toContainText('"PersonNumber"');
+  await page
+    .getByRole('dialog', { name: /^Columns/ })
+    .getByRole('button', { name: 'Close' })
+    .click();
   await editor.getByRole('button', { name: 'Add rule' }).click();
   await expect(page.locator('.toast')).toContainText(`Added "${name}" as a draft`);
 

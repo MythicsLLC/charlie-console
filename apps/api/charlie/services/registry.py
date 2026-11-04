@@ -16,6 +16,12 @@ flexfield segment reaches the catalog the way every other attribute does: it
 is in the METADATA line of the template that instance generates, so uploading
 that template gives it a column named after itself rather than a slot.
 
+A column is named after the attribute, as HDL spells it: `PersonNumber`, not
+`person_number`. The naming itself is `rule_schema.identifier`, so the
+catalog's schema outside any workspace is named the same way, and
+`rule_schema.sql_name` is what puts the quotes a mixed-case name needs around
+it wherever one is written into SQL.
+
 The slots stay. Workspaces already hold rows in them, a row without a catalog
 attribute still has to be placed somewhere, and `staging.reclaim_slots` gives
 back the ones nothing is using.
@@ -29,9 +35,7 @@ a new column rather than retyping one in place.
 This module is the only place a column name is assigned and stored.
 `charlie.services.staging` builds every statement from the names it keeps, and
 `rule_schema.staging_table` renders the DDL from the same rows, so what a rule
-author reads and what the database holds cannot drift. The naming itself is
-`rule_schema.column_for`, so the catalog's schema outside any workspace is
-named the same way.
+author reads and what the database holds cannot drift.
 """
 
 from collections.abc import Collection, Sequence
@@ -103,8 +107,10 @@ class Drift:
 
 
 def table_for(component_name: str, taken: Collection[str]) -> str:
-    """The staging table this component takes in its workspace's schema."""
-    return rule_schema.column_for(rule_schema.staging_name(component_name), taken)
+    """The staging table this component takes in its workspace's schema: the
+    component's own name, and a free variant where two of them agree but for
+    case (`charlie.services.rule_schema.identifier`)."""
+    return rule_schema.identifier(component_name, taken)
 
 
 def all_rows(db: Session, workspace_id: int, component_id: int) -> list[WorkspaceAttribute]:
@@ -164,7 +170,7 @@ def ensure(
                 continue
             seen.retired_at = utcnow()
         position += 1
-        column = _slot(taken) if flex else rule_schema.column_for(item.name, taken)
+        column = _slot(taken) if flex else rule_schema.identifier(item.name, taken)
         taken.add(column)
         fresh = WorkspaceAttribute(
             workspace_id=workspace_id,

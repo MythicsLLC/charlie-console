@@ -68,7 +68,7 @@ def person_schema() -> rule_schema.RuleSchema:
 # -------------------------------------------------------------- the schema
 def test_schema_is_built_from_the_attributes() -> None:
     schema = person_schema()
-    assert schema.staging.name == "stg_person_name"
+    assert schema.staging.name == "PersonName"
     assert [c.name for c in schema.staging.columns] == [
         "line_number",
         "load_id",
@@ -77,10 +77,10 @@ def test_schema_is_built_from_the_attributes() -> None:
         "unreadable",
         # The template's own, before the slots: they are what a rule is
         # written about.
-        "person_number",
-        "effective_start_date",
-        "last_name",
-        "salary",
+        "PersonNumber",
+        "EffectiveStartDate",
+        "LastName",
+        "Salary",
         # The flexfield slots, in every table whether this component fills any
         # of them or not: nothing can name a descriptive flexfield ahead of
         # time, so the columns are reserved rather than derived.
@@ -89,8 +89,8 @@ def test_schema_is_built_from_the_attributes() -> None:
     assert {t.name for t in schema.references} >= {"ref_lookup", "ref_legislation", "hcm_worker"}
     assert "ref_element" not in {t.name for t in schema.references}  # Payroll only
     ddl = rule_schema.render_ddl(schema)
-    assert "CREATE TABLE stg_person_name (" in ddl
-    assert "effective_start_date date" in ddl and "-- user key, required by HDL" in ddl
+    assert 'CREATE TABLE "PersonName" (' in ddl
+    assert '"EffectiveStartDate" date' in ddl and "-- user key, required by HDL" in ddl
     assert rule_schema.snake("National Identifier") == "national_identifier"
 
 
@@ -106,7 +106,7 @@ def test_the_schema_endpoint_says_what_each_column_is() -> None:
             AttrShape("Cost Centre", "VARCHAR", False, False, column="flex1"),
         ],
     )
-    staging = next(t for t in rule_schema.shown_tables(schema) if t.name == "stg_person_name")
+    staging = next(t for t in rule_schema.shown_tables(schema) if t.name == "PersonName")
     kinds = [rule_schema.column_kind(staging, c) for c in staging.columns]
     # The load's own, then the template's, then the slots: never interleaved.
     assert kinds == ["load"] * 3 + ["template"] + ["flex"] * rule_schema.FLEX
@@ -129,8 +129,8 @@ def test_the_schema_endpoint_says_what_each_column_is() -> None:
         ("SELECT pg_sleep(10)", "pg_sleep() is not allowed"),
         ("SELECT lo_import('/etc/passwd')", "lo_import() is not allowed"),
         ("SELECT pg_read_file('x')", "pg_read_file() is not allowed"),
-        ("SELECT * FROM stg_person_name FOR UPDATE", "LOCK is not allowed"),
-        ("DELETE FROM stg_person_name", "must be a SELECT"),
+        ('SELECT * FROM "PersonName" FOR UPDATE', "LOCK is not allowed"),
+        ('DELETE FROM "PersonName"', "must be a SELECT"),
     ],
 )
 def test_verify_refuses_what_a_rule_must_not_do(sql: str, error: str) -> None:
@@ -142,25 +142,25 @@ def test_verify_refuses_what_a_rule_must_not_do(sql: str, error: str) -> None:
 def test_verify_warns_about_columns_it_cannot_find() -> None:
     schema = person_schema()
     ok = rule_schema.verify(
-        "WITH dup AS (SELECT person_number FROM stg_person_name)\n"
-        "SELECT s.line_number, count(*) AS n FROM stg_person_name s JOIN dup d "
-        "ON d.person_number = s.person_number GROUP BY s.line_number",
+        'WITH dup AS (SELECT "PersonNumber" FROM "PersonName")\n'
+        'SELECT s.line_number, count(*) AS n FROM "PersonName" s JOIN dup d '
+        'ON d."PersonNumber" = s."PersonNumber" GROUP BY s.line_number',
         schema,
     )
-    assert ok.ok and ok.warnings == [] and ok.tables == ["stg_person_name"]
-    typo = rule_schema.verify("SELECT line_number FROM stg_person_name WHERE lastname = ''", schema)
-    assert typo.ok and "lastname is not a column of stg_person_name" in typo.warnings[0]
+    assert ok.ok and ok.warnings == [] and ok.tables == ["PersonName"]
+    typo = rule_schema.verify("SELECT line_number FROM \"PersonName\" WHERE lastname = ''", schema)
+    assert typo.ok and 'lastname is spelt "LastName"' in typo.warnings[0]
     aliased = rule_schema.verify(
-        "SELECT s.nope FROM stg_person_name s LEFT JOIN ref_legislation r ON r.bad = s.last_name",
+        'SELECT s.nope FROM "PersonName" s LEFT JOIN ref_legislation r ON r.bad = s."LastName"',
         schema,
     )
     assert len(aliased.warnings) == 2 and aliased.references == ["ref_legislation"]
     elsewhere = rule_schema.verify("SELECT legislation_code FROM ref_legislation", schema)
-    assert "never reads stg_person_name" in elsewhere.warnings[0]
+    assert 'never reads "PersonName"' in elsewhere.warnings[0]
 
 
 def test_sql_check_still_allows_ordinary_functions() -> None:
-    sql = "SELECT line_number FROM stg_person_name WHERE btrim(last_name) = '' OR x ~ '^E'"
+    sql = "SELECT line_number FROM \"PersonName\" WHERE btrim(\"LastName\") = '' OR x ~ '^E'"
     assert sql_check.check(sql).ok
 
 
@@ -172,24 +172,24 @@ def staged_people() -> sandbox.Staged:
         [
             {
                 "line_number": 2,
-                "person_number": "1",
-                "effective_start_date": date(2024, 1, 1),
-                "last_name": "Ng",
-                "salary": None,
+                "PersonNumber": "1",
+                "EffectiveStartDate": date(2024, 1, 1),
+                "LastName": "Ng",
+                "Salary": None,
             },
             {
                 "line_number": 3,
-                "person_number": "1",
-                "effective_start_date": date(2024, 1, 1),
-                "last_name": " ",
-                "salary": None,
+                "PersonNumber": "1",
+                "EffectiveStartDate": date(2024, 1, 1),
+                "LastName": " ",
+                "Salary": None,
             },
             {
                 "line_number": 4,
-                "person_number": "2",
-                "effective_start_date": date(2999, 1, 1),
-                "last_name": "Li",
-                "salary": None,
+                "PersonNumber": "2",
+                "EffectiveStartDate": date(2999, 1, 1),
+                "LastName": "Li",
+                "Salary": None,
             },
         ],
     )
@@ -197,17 +197,16 @@ def staged_people() -> sandbox.Staged:
 
 def test_sandbox_runs_rules_and_reports_findings(engines: dict[str, Any]) -> None:
     queries = {
-        "blank": "SELECT line_number, last_name FROM stg_person_name "
-        "WHERE last_name IS NULL OR btrim(last_name) = ''",
-        "future": "SELECT line_number FROM stg_person_name "
-        "WHERE effective_start_date > CURRENT_DATE",
-        "regex": "SELECT line_number FROM stg_person_name WHERE person_number !~ '^[0-9]+$'",
-        "clean": "SELECT line_number FROM stg_person_name WHERE line_number < 0 -- none\n",
-        "broken": "SELECT nope FROM stg_person_name",
+        "blank": 'SELECT line_number, "LastName" FROM "PersonName" '
+        'WHERE "LastName" IS NULL OR btrim("LastName") = \'\'',
+        "future": 'SELECT line_number FROM "PersonName" WHERE "EffectiveStartDate" > CURRENT_DATE',
+        "regex": 'SELECT line_number FROM "PersonName" WHERE "PersonNumber" !~ \'^[0-9]+$\'',
+        "clean": 'SELECT line_number FROM "PersonName" WHERE line_number < 0 -- none\n',
+        "broken": 'SELECT nope FROM "PersonName"',
     }
     out = sandbox.run(engines["app"], [staged_people()], queries, LIMITS)
     assert out["blank"].ok and out["blank"].total == 1
-    assert out["blank"].columns == ["line_number", "last_name"]
+    assert out["blank"].columns == ["line_number", "LastName"]
     assert out["blank"].sample == [["3", " "]]
     assert out["future"].total == 1 and out["future"].sample == [["4"]]
     assert out["regex"].total == 0
@@ -220,7 +219,7 @@ def test_sandbox_caps_findings_and_counts_them_all(engines: dict[str, Any]) -> N
     out = sandbox.run(
         engines["app"],
         [staged_people()],
-        {"all": "SELECT line_number FROM stg_person_name"},
+        {"all": 'SELECT line_number FROM "PersonName"'},
         capped,
     )
     assert out["all"].total == 3 and len(out["all"].sample) == 2
@@ -254,7 +253,7 @@ def test_postgres_sandbox_is_read_only_and_walled_off(postgres: Any) -> None:
         "write": "SELECT nextval('public.runs_id_seq')",
         "settings": "SELECT set_config('transaction_read_only', 'off', true)",
         "sleep": "SELECT pg_sleep(5)",
-        "fine": "SELECT count(*) AS n FROM stg_person_name",
+        "fine": 'SELECT count(*) AS n FROM "PersonName"',
     }
     quick = sandbox.Limits(LIMITS.password, 300, 50)
     out = sandbox.run(postgres, [staged_people()], queries, quick)
@@ -307,7 +306,7 @@ def test_a_trial_transforms_a_component_that_has_nothing_staged(
     assert upload(analyst, path, book, "worker.xlsx").status_code == 201
 
     body = {
-        "sql": "SELECT line_number, last_name FROM stg_person_name WHERE last_name IS NOT NULL",
+        "sql": 'SELECT line_number, "LastName" FROM "PersonName" WHERE "LastName" IS NOT NULL',
         "scope": "component",
         "componentId": ctx.person,
         "workspaceId": ctx.workspace["id"],
@@ -334,7 +333,7 @@ def test_a_trial_says_what_is_missing_rather_than_failing_on_a_table(
         "POST",
         "/api/rules/trial",
         {
-            "sql": "SELECT line_number FROM stg_person_name",
+            "sql": 'SELECT line_number FROM "PersonName"',
             "scope": "component",
             "componentId": ctx.person,
             "workspaceId": ctx.workspace["id"],
@@ -351,7 +350,7 @@ def test_unsaved_sql_needs_a_workspace_to_be_tried_on(
     refused = analyst.send(
         "POST",
         "/api/rules/trial",
-        {"sql": "SELECT line_number FROM stg_person_name", "componentId": ctx.person},
+        {"sql": 'SELECT line_number FROM "PersonName"', "componentId": ctx.person},
     )
     assert refused.status_code == 400
 
@@ -371,7 +370,7 @@ def test_a_rule_is_tried_against_a_workspaces_own_rows(
         {
             "name": "Everyone has a last name",
             "componentId": ctx.person,
-            "sql": "SELECT line_number, last_name FROM stg_person_name WHERE last_name IS NOT NULL",
+            "sql": 'SELECT line_number, "LastName" FROM "PersonName" WHERE "LastName" IS NOT NULL',
         },
     ).json()
 
@@ -388,8 +387,8 @@ def test_a_rule_is_tried_against_a_workspaces_own_rows(
     assert (found["workspaceName"], found["component"]) == (ctx.workspace["name"], "PersonName")
     assert found["records"] == len(PERSON_ROWS) - 1  # the header is not a record
     assert found["flagged"] == found["records"]  # both rows have a last name
-    assert "last_name" in found["columns"]
-    assert sorted(row[found["columns"].index("last_name")] for row in found["sample"]) == [
+    assert "LastName" in found["columns"]
+    assert sorted(row[found["columns"].index("LastName")] for row in found["sample"]) == [
         "Ndiaye",
         "Whitfield",
     ]
@@ -407,7 +406,7 @@ def test_a_rule_that_flags_nothing_says_so_rather_than_failing(
         {
             "name": "Nobody is missing a last name",
             "componentId": ctx.person,
-            "sql": "SELECT line_number FROM stg_person_name WHERE last_name IS NULL",
+            "sql": 'SELECT line_number FROM "PersonName" WHERE "LastName" IS NULL',
         },
     ).json()
 
@@ -430,7 +429,7 @@ def test_a_rule_cannot_be_tried_on_a_workspace_you_cannot_see(
         {
             "name": "Outsider trial",
             "componentId": ctx.person,
-            "sql": "SELECT line_number FROM stg_person_name WHERE last_name IS NULL",
+            "sql": 'SELECT line_number FROM "PersonName" WHERE "LastName" IS NULL',
         },
     ).json()
     outsider = login("john.doe")
@@ -546,29 +545,29 @@ def test_library_test_runs_the_sql_against_empty_tables(
 ) -> None:
     analyst = login("user")
     schema = analyst.get(f"/api/rules/schema?componentId={ctx.person}").json()
-    assert schema["stagingTable"] == "stg_person_name"
+    assert schema["stagingTable"] == "PersonName"
     assert "ref_legislation" in [t["name"] for t in schema["tables"]]
 
     body = {
         "name": "Typo",
         "componentId": ctx.person,
-        "sql": "SELECT line_number FROM stg_person_name WHERE lastname IS NULL",
+        "sql": 'SELECT line_number FROM "PersonName" WHERE nickname IS NULL',
     }
     verdict = analyst.send("POST", "/api/rules/verify", body).json()
-    assert verdict["ok"] and "lastname is not a column" in verdict["warnings"][0]
+    assert verdict["ok"] and 'nickname is not a column of "PersonName"' in (verdict["warnings"][0])
     rule = analyst.send("POST", "/api/rules", body).json()
     check = analyst.send("POST", f"/api/rules/{rule['id']}/test").json()
     assert not check["ok"] and check["status"] == "draft"
-    assert "It doesn't run" in check["errors"][0] and "lastname" in check["errors"][0]
+    assert "It doesn't run" in check["errors"][0] and "nickname" in check["errors"][0]
 
     fixed = (
-        "SELECT s.line_number FROM stg_person_name s LEFT JOIN ref_legislation r "
-        "ON r.legislation_code = s.legislation_code WHERE r.legislation_code IS NULL"
+        'SELECT s.line_number FROM "PersonName" s LEFT JOIN ref_legislation r '
+        'ON r.legislation_code = s."LegislationCode" WHERE r.legislation_code IS NULL'
     )
     analyst.send("PATCH", f"/api/rules/{rule['id']}", {"sql": fixed})
     check = analyst.send("POST", f"/api/rules/{rule['id']}/test").json()
     assert check["ok"] and check["status"] == "configured", check
-    assert check["tables"] == ["ref_legislation", "stg_person_name"]
+    assert check["tables"] == ["PersonName", "ref_legislation"]
 
     common = next(r for r in analyst.get("/api/rules").json() if r["scope"] == "common")
     assert analyst.send("POST", f"/api/rules/{common['id']}/test").json()["ok"]
@@ -601,7 +600,7 @@ def reply(payload: dict[str, str] | str, stop: str = "end_turn") -> Any:
 
 
 GOOD = {
-    "sql": "SELECT line_number, last_name\nFROM stg_person_name\nWHERE last_name IS NULL",
+    "sql": 'SELECT line_number, "LastName"\nFROM "PersonName"\nWHERE "LastName" IS NULL',
     "explanation": "Flags records with no last name.",
 }
 
@@ -674,7 +673,7 @@ def test_assistant_writes_verified_sql(
     assert call["output_config"]["effort"] == "medium"
     assert call["output_config"]["format"]["type"] == "json_schema"
     assert call["fallbacks"] == "default" and call["betas"] == ["server-side-fallback-2026-07-01"]
-    assert "CREATE TABLE stg_person_name" in call["system"]
+    assert 'CREATE TABLE "PersonName"' in call["system"]
     assert "Last name must be present" in call["messages"][0]["content"]
 
     # The prompt and the answer are both in the audit trail.
@@ -924,18 +923,18 @@ def test_trying_a_model_needs_a_key(login: Callable[[str], Api], models: list[Ai
 # ---------------------------------------------- the Rules library's NLP tab
 # Plain English in, a rule that has been run in, corrected by its own errors.
 RUNNABLE = {
-    "sql": "SELECT line_number, last_name\nFROM stg_person_name\nWHERE last_name IS NULL",
+    "sql": 'SELECT line_number, "LastName"\nFROM "PersonName"\nWHERE "LastName" IS NULL',
     "explanation": "Flags records with no last name.",
 }
 # Verifies (the table and columns are real) but PostgreSQL will not run it:
 # only executing against rows finds this, which is the point of the tab.
 WONT_RUN = {
-    "sql": "SELECT line_number, no_such_fn(last_name)\nFROM stg_person_name",
+    "sql": 'SELECT line_number, no_such_fn("LastName")\nFROM "PersonName"',
     "explanation": "Flags bad last names.",
 }
 # Runs, but the findings do not say which line they came from.
 NO_LINE = {
-    "sql": "SELECT last_name\nFROM stg_person_name\nWHERE last_name IS NULL",
+    "sql": 'SELECT "LastName"\nFROM "PersonName"\nWHERE "LastName" IS NULL',
     "explanation": "Flags records with no last name.",
 }
 
@@ -1067,17 +1066,17 @@ def test_test_rows_match_the_schema_and_include_a_blank() -> None:
         description="",
         columns=(
             rule_schema.Column("line_number", "integer"),
-            rule_schema.Column("last_name", "varchar(150)"),
+            rule_schema.Column("LastName", "varchar(150)"),
             rule_schema.Column("hire_date", "date"),
-            rule_schema.Column("salary", "numeric(18,2)"),
+            rule_schema.Column("Salary", "numeric(18,2)"),
         ),
     )
     staged = nlp_rules.sample(table)
     assert len(staged.rows) == nlp_rules.ROWS
     assert [r["line_number"] for r in staged.rows] == [1, 2, 3, 4, 5, 6]
     # Both kinds of missing, because a required-value rule must catch both.
-    assert staged.rows[nlp_rules.BLANK_ROW]["last_name"] == ""
-    assert staged.rows[nlp_rules.NULL_ROW]["last_name"] is None
+    assert staged.rows[nlp_rules.BLANK_ROW]["LastName"] == ""
+    assert staged.rows[nlp_rules.NULL_ROW]["LastName"] is None
     assert staged.rows[nlp_rules.NULL_ROW]["hire_date"] is None
     dates = [r["hire_date"] for i, r in enumerate(staged.rows) if i != nlp_rules.NULL_ROW]
     assert all(isinstance(d, date) for d in dates)

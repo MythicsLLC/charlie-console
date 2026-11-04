@@ -77,7 +77,7 @@ def flagged_run(login: Callable[[str], Api], ctx: Ctx, **settings: Any) -> int:
 def test_a_components_failed_records_come_back_with_the_reason(
     login: Callable[[str], Api], ctx: Ctx
 ) -> None:
-    flagged_run(login, ctx, reason="{legislation_code} is not a legislation we load")
+    flagged_run(login, ctx, reason="{LegislationCode} is not a legislation we load")
     analyst = login("user")
 
     got = analyst.client.get(f"{ctx.base}/components/{ctx.person}/failures")
@@ -130,14 +130,14 @@ def test_a_record_failing_two_rules_is_on_one_line(login: Callable[[str], Api], 
     """The sheet is the customer's data with the verdict appended, so a record
     appears once and carries everything wrong with it."""
     admin = login("admin")
-    flagged_run(login, ctx, reason="{legislation_code} is not a legislation we load")
+    flagged_run(login, ctx, reason="{LegislationCode} is not a legislation we load")
     second = library_rule(
         admin,
         ctx,
         name="Name type is GLOBAL",
-        sql=("SELECT line_number, name_type\nFROM stg_person_name\nWHERE name_type = 'GLOBAL'"),
+        sql=('SELECT line_number, "NameType"\nFROM "PersonName"\nWHERE "NameType" = \'GLOBAL\''),
         severity="warning",
-        reason="Name type {name_type} needs review",
+        reason="Name type {NameType} needs review",
     )
     admin.send("POST", f"{ctx.base}/components/{ctx.person}/rules", {"ruleIds": [second]})
     analyst = login("user")
@@ -162,12 +162,12 @@ def test_an_error_among_warnings_is_what_the_line_says(
     """A record that collected both says both: the error is what stops it
     loading, and the warning beside it was not dropped."""
     admin = login("admin")
-    flagged_run(login, ctx, reason="{legislation_code} is not loaded")
+    flagged_run(login, ctx, reason="{LegislationCode} is not loaded")
     stopper = library_rule(
         admin,
         ctx,
         name="Name type must not be GLOBAL",
-        sql="SELECT line_number\nFROM stg_person_name\nWHERE name_type = 'GLOBAL'",
+        sql='SELECT line_number\nFROM "PersonName"\nWHERE "NameType" = \'GLOBAL\'',
         reason="Name type must not be GLOBAL",
     )
     admin.send("POST", f"{ctx.base}/components/{ctx.person}/rules", {"ruleIds": [stopper]})
@@ -194,7 +194,7 @@ def test_the_whole_business_object_comes_back_in_its_tabs(
     """The same tabs as the Customer Data workbook it came from, including the
     components that flagged nothing - a missing tab reads as a component that
     was never run."""
-    flagged_run(login, ctx, reason="{legislation_code} is not loaded")
+    flagged_run(login, ctx, reason="{LegislationCode} is not loaded")
     analyst = login("user")
 
     got = analyst.client.get(f"{ctx.base}/business-objects/{ctx.worker['id']}/failures")
@@ -218,7 +218,7 @@ def test_a_component_left_out_of_the_load_has_no_tab(
 ) -> None:
     """A business object can leave a component out of this load. An empty tab
     would read as a component that was checked and found clean."""
-    flagged_run(login, ctx, reason="{legislation_code} is not loaded")
+    flagged_run(login, ctx, reason="{LegislationCode} is not loaded")
     analyst = login("user")
     # Every component of Worker this workspace loads except PersonName, which
     # is the one with flagged records.
@@ -271,7 +271,7 @@ FLEX_ROWS: list[list[Any]] = [
 ]
 
 FLAG_US_WITH_FLEX = (
-    "SELECT line_number, person_number, flex1\nFROM stg_person_name\nWHERE legislation_code = 'US'"
+    'SELECT line_number, "PersonNumber", flex1\nFROM "PersonName"\nWHERE "LegislationCode" = \'US\''
 )
 
 
@@ -327,13 +327,13 @@ def test_each_reason_is_on_a_line_of_its_own(login: Callable[[str], Api], ctx: C
     out under the columns beside it.
     """
     admin = login("admin")
-    flagged_run(login, ctx, reason="{legislation_code} is not a legislation we load")
-    for name, field in (("Name type is GLOBAL", "name_type"), ("Has a last name", "last_name")):
+    flagged_run(login, ctx, reason="{LegislationCode} is not a legislation we load")
+    for name, field in (("Name type is GLOBAL", "NameType"), ("Has a last name", "LastName")):
         second = library_rule(
             admin,
             ctx,
             name=name,
-            sql=f"SELECT line_number, {field}\nFROM stg_person_name\nWHERE name_type = 'GLOBAL'",
+            sql=f'SELECT line_number, {field}\nFROM "PersonName"\nWHERE "NameType" = \'GLOBAL\'',
             severity="warning",
             reason=f"{name}: {{{field}}}",
         )

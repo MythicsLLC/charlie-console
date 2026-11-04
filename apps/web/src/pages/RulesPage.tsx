@@ -5,8 +5,10 @@
  * Besides the SQL, a rule says what its findings mean. That is one choice
  * and not two: an error leaves the record out of the load, a warning loads it
  * and reports it as information. The reason shown for each flagged record is
- * free text in which {stg_person_name.person_number} - table and column, as
- * the SQL beside it reads one - stands for that column's value. */
+ * free text in which {PersonName.PersonNumber} - the table and the column,
+ * named after the component and its attribute - stands for that column's
+ * value. The quotes SQL needs are not wanted there: a reason is a sentence,
+ * and its names are matched without case. */
 
 import { Button, ConfirmModal, cx, Modal, PageHeader, TableWrap, Tag } from '@charlie/ui';
 import { Fragment, useRef, useState, type FormEvent } from 'react';
@@ -189,6 +191,9 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   // reason reads a column and the only spelling that says where the value
   // comes from. The bare column still renders, for the rules written with it.
   const table = schema.data?.stagingTable ?? '';
+  // The same table as a rule has to write it: a component's own is
+  // `"PersonName"`, and PostgreSQL would fold it unquoted.
+  const tableSql = schema.data?.stagingTableSql ?? '';
   const columns = verdict?.outputs.length
     ? verdict.outputs
     : reach.scope === 'component'
@@ -399,7 +404,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
               <span className="field-hint">
                 {reach.scope === 'component' ? (
                   <>
-                    The SQL reads <span className="mono">{table || 'that component\u2019s own table'}</span>.
+                    The SQL reads <span className="mono">{tableSql || 'that component\u2019s own table'}</span>.
                   </>
                 ) : (
                   <>
@@ -576,7 +581,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                   setSql(next);
                   setVerdict(null);
                 }}
-                placeholder={'SELECT line_number, person_number\nFROM stg_person_name\nWHERE person_number IS NULL'}
+                placeholder={'SELECT line_number, "PersonNumber"\nFROM "PersonName"\nWHERE "PersonNumber" IS NULL'}
               />
               {/* What the box holds, said plainly: a query is a thing with a
                   length, and the dialect it is read as is not a guess. */}
@@ -587,7 +592,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
             </div>
             <span className="field-hint">
               The <span className="mono">{WILDCARD}</span> chip stands for{' '}
-              <span className="mono">{table || 'staging'}</span> — the table of whichever component the rule runs
+              <span className="mono">{tableSql || 'staging'}</span> — the table of whichever component the rule runs
               against — so moving or widening the rule needs no edit here.
               {reach.scope !== 'component' &&
                 !!ai.data?.configured &&
@@ -649,7 +654,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               onBlur={() => keep()}
-              placeholder="{stg_person_name.person_number} has no last name, so the record cannot be loaded."
+              placeholder="{PersonName.PersonNumber} has no last name, so the record cannot be loaded."
             />
             <span className="field-hint">
               Optional, and shown against each flagged record. Put <span className="mono">{'{table.column}'}</span> in
@@ -837,7 +842,8 @@ function SchemaTableView({ table, wildcard }: { table: SchemaTable; wildcard: bo
   return (
     <section className="rule-schema-table">
       <h4>
-        <span className="mono">{table.name}</span>
+        {/* The spelling a rule has to use, quotes and all. */}
+        <span className="mono">{table.sqlName || table.name}</span>
         {table.reference && <Tag>reference</Tag>}
         {wildcard && <Tag mono>{WILDCARD}</Tag>}
       </h4>
@@ -870,12 +876,17 @@ function SchemaTableView({ table, wildcard }: { table: SchemaTable; wildcard: bo
                 {group.columns.map((column) => (
                   <tr key={column.name}>
                     <td className="mono">
-                      {column.name}
+                      {column.sqlName || column.name}
                       {column.key && <Tag>user key</Tag>}
                       {column.required && !column.key && <Tag>required</Tag>}
                     </td>
                     <td className="mono dim">{column.type}</td>
-                    {says && <td>{holds(column) || <span className="dim">–</span>}</td>}
+                    {/* A template column is named after its attribute, so there
+                        is nothing left for this cell to say and a dash would
+                        read as something missing. */}
+                    {says && (
+                      <td>{holds(column) || (column.kind === 'template' ? '' : <span className="dim">–</span>)}</td>
+                    )}
                   </tr>
                 ))}
                 {group.kind === 'flex' && spare.length > 0 && (
@@ -900,7 +911,10 @@ function holds(column: SchemaColumn): string {
   const said = column.note
     .split(', ')
     .filter((n) => n && n !== 'user key' && n !== 'required by HDL' && !n.startsWith('flexfield'));
-  return [column.attribute, ...said].filter(Boolean).join(' — ');
+  // The attribute, unless the column is already named after it - which it is
+  // for everything but a flexfield slot, so saying it twice says nothing.
+  const attribute = column.attribute === column.name ? '' : column.attribute;
+  return [attribute, ...said].filter(Boolean).join(' — ');
 }
 
 /* Testing the SQL in the box: its own dialog over the rule being written.

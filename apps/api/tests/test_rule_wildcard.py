@@ -22,12 +22,12 @@ from tests.test_runs import person_schema
 
 # The rule of test_rule_verdicts, written without naming a table.
 WILDCARD_SQL = (
-    "SELECT line_number, person_number, legislation_code\n"
-    "FROM {component}\nWHERE legislation_code = 'US'"
+    'SELECT line_number, "PersonNumber", "LegislationCode"\n'
+    "FROM {component}\nWHERE \"LegislationCode\" = 'US'"
 )
 # Something every component under Worker loads, so a wider rule written with
 # the wildcard has somewhere to go.
-SHARED_SQL = "SELECT line_number, person_number\nFROM {component}\nWHERE person_number IS NULL"
+SHARED_SQL = 'SELECT line_number, "PersonNumber"\nFROM {component}\nWHERE "PersonNumber" IS NULL'
 
 
 # ------------------------------------------------------------ the substitution
@@ -35,18 +35,18 @@ def test_the_wildcard_becomes_the_table_the_rows_are_in() -> None:
     schema = person_schema()
     assert (
         rule_schema.expand("SELECT line_number FROM {component}", schema)
-        == "SELECT line_number FROM stg_person_name"
+        == 'SELECT line_number FROM "PersonName"'
     )
     # However it was typed, and wherever it appears.
     many = rule_schema.expand(
         "SELECT a.line_number FROM {component} a JOIN { Component } b "
-        "ON b.person_number = a.person_number",
+        'ON b."PersonNumber" = a."PersonNumber"',
         schema,
     )
-    assert many.count("stg_person_name") == 2 and "{" not in many
+    assert many.count("PersonName") == 2 and "{" not in many
     # A no-op on SQL that names the table, and on SQL already expanded, so a
     # caller need not know which of the two it is holding.
-    plain = "SELECT line_number FROM stg_person_name"
+    plain = 'SELECT line_number FROM "PersonName"'
     assert rule_schema.expand(plain, schema) == plain
     assert rule_schema.expand(rule_schema.expand(WILDCARD_SQL, schema), schema) == (
         rule_schema.expand(WILDCARD_SQL, schema)
@@ -66,11 +66,11 @@ def test_the_wildcard_is_verified_against_the_table_it_stands_for() -> None:
     # What it reads is the real table, so everything downstream - the reach,
     # the reference data a run must load first - reads the same as if the
     # author had typed the name.
-    assert verdict.ok and verdict.tables == ["stg_person_name"]
+    assert verdict.ok and verdict.tables == ["PersonName"]
     # And a mistake is reported in the words of the table, not of the word
     # the author typed.
     typo = rule_schema.verify("SELECT line_number FROM {component} WHERE lastname = ''", schema)
-    assert "lastname is not a column of stg_person_name" in typo.warnings[0]
+    assert 'lastname is spelt "LastName"' in typo.warnings[0]
 
 
 def test_what_a_wildcard_rule_returns_can_still_be_read() -> None:
@@ -80,17 +80,16 @@ def test_what_a_wildcard_rule_returns_can_still_be_read() -> None:
     assert rule_schema.output_names(WILDCARD_SQL) is None
     assert rule_schema.output_names(WILDCARD_SQL, person_schema()) == {
         "line_number",
-        "person_number",
-        "legislation_code",
+        "PersonNumber",
+        "LegislationCode",
     }
 
 
 def test_a_reason_may_name_the_table_the_way_the_sql_did() -> None:
     table = person_schema().staging
-    assert reasons.unknown("{component.person_number} is wrong", table) == []
+    assert reasons.unknown("{component.PersonNumber} is wrong", table) == []
     assert (
-        reasons.render("{component.person_number}", ["person_number"], ["100025"], table)
-        == "100025"
+        reasons.render("{component.PersonNumber}", ["PersonNumber"], ["100025"], table) == "100025"
     )
     # Some other table is still refused: the rule will never have it in hand.
     assert reasons.unknown("{ref_lookup.meaning}", table) == ["ref_lookup.meaning"]
@@ -106,7 +105,7 @@ def test_the_formatter_lays_the_query_out_and_keeps_the_wildcard(
     laid = admin.send(
         "POST",
         "/api/rules/format",
-        {"sql": "select line_number, person_number from {component} where person_number is null"},
+        {"sql": 'select line_number, "PersonNumber" from {component} where "PersonNumber" is null'},
     )
     assert laid.status_code == 200, laid.text
     sql = laid.json()["sql"]
@@ -120,7 +119,7 @@ def test_the_formatter_lays_the_query_out_and_keeps_the_wildcard(
         "/api/rules/verify",
         {"sql": sql, "scope": "component", "componentId": ctx.person},
     ).json()
-    assert verdict["ok"] and verdict["tables"] == ["stg_person_name"]
+    assert verdict["ok"] and verdict["tables"] == ["PersonName"]
 
 
 def test_sql_the_parser_cannot_read_is_not_rearranged(login: Callable[[str], Api]) -> None:
@@ -135,7 +134,7 @@ def test_a_rule_written_with_the_wildcard_runs_against_the_component(
     login: Callable[[str], Api], ctx: Ctx
 ) -> None:
     admin, analyst = login("admin"), login("user")
-    rule_id = library_rule(admin, ctx, sql=WILDCARD_SQL, reason="{component.person_number} is US")
+    rule_id = library_rule(admin, ctx, sql=WILDCARD_SQL, reason="{component.PersonNumber} is US")
     transformed(analyst, ctx, ROWS)
 
     run = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate").json()
@@ -147,7 +146,7 @@ def test_a_rule_written_with_the_wildcard_runs_against_the_component(
     assert check["reasons"] == ["100025 is US"]
     # The run records what it executed, with the name filled in; the library
     # holds what was written, so the rule can still be refiled.
-    assert "stg_person_name" in check["sql"] and "{component}" not in check["sql"]
+    assert "PersonName" in check["sql"] and "{component}" not in check["sql"]
     stored = next(r for r in admin.get("/api/rules").json() if r["id"] == rule_id)
     assert "{component}" in stored["sql"]
 
@@ -203,7 +202,7 @@ def test_a_wider_rule_written_with_the_wildcard_reaches_what_it_names(
     # Every component under Worker that loads a person number, and no others.
     assert "PersonName" in verdict["fits"] and "Assignment" in verdict["fits"]
     assert verdict["reach"] >= len(verdict["fits"])
-    assert sorted(verdict["outputs"]) == ["line_number", "person_number"]
+    assert sorted(verdict["outputs"]) == ["PersonNumber", "line_number"]
 
 
 def test_a_wildcard_rule_is_tried_against_a_workspaces_own_rows(
@@ -224,7 +223,7 @@ def test_a_wildcard_rule_is_tried_against_a_workspaces_own_rows(
         },
     ).json()
     assert trial["ok"] and trial["flagged"] == 1
-    assert trial["tables"] == ["stg_person_name"]
+    assert trial["tables"] == ["PersonName"]
 
 
 def test_a_wildcard_rule_that_names_a_column_the_component_lacks_is_still_refused(

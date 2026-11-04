@@ -651,7 +651,7 @@ def test_rule_workflow_draft_configured_approved(login: Callable[[str], Api]) ->
         {
             "name": "First name present",
             "componentId": component["id"],
-            "sql": "SELECT line_number FROM stg_person_name WHERE first_name IS NULL",
+            "sql": 'SELECT line_number FROM "PersonName" WHERE "FirstName" IS NULL',
         },
     )
     assert created.status_code == 201, created.text
@@ -662,7 +662,7 @@ def test_rule_workflow_draft_configured_approved(login: Callable[[str], Api]) ->
     assert admin.send("POST", f"/api/rules/{rule['id']}/approve", {}).status_code == 409
     check = analyst.send("POST", f"/api/rules/{rule['id']}/test").json()
     assert check["ok"] and check["status"] == "configured"
-    assert check["tables"] == ["stg_person_name"]
+    assert check["tables"] == ["PersonName"]
 
     # Sent back with a note, then fixed, tested and approved.
     assert admin.send("POST", f"/api/rules/{rule['id']}/reject", {"note": ""}).status_code == 400
@@ -671,7 +671,7 @@ def test_rule_workflow_draft_configured_approved(login: Callable[[str], Api]) ->
     analyst.send(
         "PATCH",
         f"/api/rules/{rule['id']}",
-        {"sql": "SELECT line_number FROM stg_person_name WHERE first_name = ''"},
+        {"sql": 'SELECT line_number FROM "PersonName" WHERE "FirstName" = \'\''},
     )
     analyst.send("POST", f"/api/rules/{rule['id']}/test")
     approved = admin.send("POST", f"/api/rules/{rule['id']}/approve", {}).json()
@@ -682,14 +682,12 @@ def test_rule_workflow_draft_configured_approved(login: Callable[[str], Api]) ->
     unknown = admin.send("PATCH", f"/api/rules/{rule['id']}", {"sql": "SELECT 2 FROM t"})
     assert unknown.status_code == 400 and "Table t does not exist" in unknown.text
     # An error rejects the records it flags, so its SQL has to name them.
-    blind = admin.send(
-        "PATCH", f"/api/rules/{rule['id']}", {"sql": "SELECT 2 FROM stg_person_name"}
-    )
+    blind = admin.send("PATCH", f"/api/rules/{rule['id']}", {"sql": 'SELECT 2 FROM "PersonName"'})
     assert blind.status_code == 400 and "has to be able to name them" in blind.text
     reset = admin.send(
         "PATCH",
         f"/api/rules/{rule['id']}",
-        {"sql": "SELECT line_number FROM stg_person_name WHERE last_name = ''"},
+        {"sql": 'SELECT line_number FROM "PersonName" WHERE "LastName" = \'\''},
     ).json()
     assert reset["status"] == "draft"
     wording = admin.send("PATCH", f"/api/rules/{rule['id']}", {"description": "Clearer"}).json()
@@ -697,7 +695,7 @@ def test_rule_workflow_draft_configured_approved(login: Callable[[str], Api]) ->
 
 
 @pytest.mark.parametrize(
-    "sql", ["DELETE FROM stg_person_name", "SELECT 1; DROP TABLE users", "", "not sql at all"]
+    "sql", ['DELETE FROM "PersonName"', "SELECT 1; DROP TABLE users", "", "not sql at all"]
 )
 def test_unsafe_or_invalid_sql_is_rejected(login: Callable[[str], Api], sql: str) -> None:
     admin = login("admin")

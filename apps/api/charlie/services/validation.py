@@ -1,6 +1,7 @@
 """Validate a component's transformed rows, and run its rules.
 
-The rows are already in the component's `stg_<component>` table, in the
+The rows are already in the component's own table - `"PersonName"`, named
+after the component - in the
 workspace's own schema (`charlie.services.staging`), so a run reads them where
 they stand rather than staging a copy of them. It runs a list of checks:
 

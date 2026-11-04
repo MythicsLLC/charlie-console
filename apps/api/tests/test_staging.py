@@ -77,37 +77,53 @@ def _table(db: Session, workspace_id: int, component: CatalogComponent) -> Any:
 
 
 # ------------------------------------------------------------------ naming
-def test_two_attributes_that_snake_alike_get_two_columns() -> None:
-    """What the schema builder used to do here was keep the first and drop the
-    second, so one attribute vanished from every rule silently."""
+def test_an_attribute_keeps_the_name_hdl_spells_it_by() -> None:
+    """The column is the attribute: `PersonNumber`, not `person_number`, so
+    the word in the SQL is the word in the HDL template.
+
+    Two attributes that differ only in case take two columns. What the schema
+    builder used to do here was keep the first and drop the second, so one
+    attribute vanished from every rule silently."""
     taken: set[str] = set(registry.BOOKKEEPING)
-    first = rule_schema.column_for("PersonNumber", taken)
+    first = rule_schema.identifier("PersonNumber", taken)
     taken.add(first)
-    second = rule_schema.column_for("Person_Number", taken)
-    assert first == "person_number"
-    assert second == "person_number_2"
+    second = rule_schema.identifier("personnumber", taken)
+    assert first == "PersonNumber"
+    assert second == "personnumber_2"
+    # A name with nothing in it that an identifier may not hold.
+    assert rule_schema.identifier("National Identifier", set()) == "National_Identifier"
 
 
 def test_an_attribute_may_not_take_a_bookkeeping_column() -> None:
-    """A component really can have an attribute called Line Number."""
-    assert rule_schema.column_for("Line Number", set(registry.BOOKKEEPING)) == "line_number_2"
+    """A component really can have an attribute called line_number."""
+    assert rule_schema.identifier("line_number", set(registry.BOOKKEEPING)) == "line_number_2"
 
 
 def test_a_long_name_is_truncated_to_an_identifier_postgresql_accepts() -> None:
     name = "Extremely" + "Long" * 30 + "AttributeName"
-    column = rule_schema.column_for(name, set())
+    column = rule_schema.identifier(name, set())
     assert len(column.encode()) <= rule_schema.LIMIT
     # And a second one that truncates to the same base still differs.
-    other = rule_schema.column_for(name, {column})
+    other = rule_schema.identifier(name, {column})
     assert other != column
     assert len(other.encode()) <= rule_schema.LIMIT
 
 
 def test_a_reserved_word_and_a_leading_digit_are_made_readable_back() -> None:
-    """`SELECT order FROM stg_x` is a syntax error; a rule author should never
-    have to know why."""
-    assert rule_schema.column_for("Order", set()) == "order_"
-    assert rule_schema.column_for("1stName", set()).startswith("_1")
+    """`SELECT order FROM x` is a syntax error and `1stName` is not a name at
+    all; a rule author should never have to know why. The reserved word keeps
+    its own name and is written quoted."""
+    assert rule_schema.identifier("Order", set()) == "Order"
+    assert rule_schema.sql_name("Order") == '"Order"'
+    assert rule_schema.sql_name("order") == '"order"'
+    assert rule_schema.identifier("1stName", set()).startswith("_1")
+
+
+def test_a_plain_lower_case_name_is_written_without_quotes() -> None:
+    """The bookkeeping columns, and a reference table: nothing to quote."""
+    assert rule_schema.sql_name("line_number") == "line_number"
+    assert rule_schema.sql_name("ref_lookup") == "ref_lookup"
+    assert rule_schema.sql_name("PersonName") == '"PersonName"'
 
 
 # ---------------------------------------------------------------- registry
@@ -369,7 +385,7 @@ def test_the_table_is_created_on_the_first_transform(
     app_db.expire_all()
 
     link = app_db.get(WorkspaceComponent, (ctx.workspace["id"], component.id))
-    assert link is not None and link.table_name == "stg_person_name"
+    assert link is not None and link.table_name == "PersonName"
     table = _table(app_db, ctx.workspace["id"], component)
     assert inspect(app_db.connection()).has_table(table.name, schema=table.schema)
 
@@ -402,7 +418,7 @@ def test_a_new_attribute_widens_the_table_and_never_renames_a_column(
     }
     assert after > before, "the table was widened"
     assert before <= after, "nothing was renamed or dropped"
-    assert "preferred_name" in after
+    assert "PreferredName" in after
 
     # A flexfield does not widen anything: its slot was reserved when the
     # table was created, which is the point of reserving them.
@@ -691,7 +707,7 @@ def test_the_grid_says_which_column_a_flexfield_went_into(
 
     shown = analyst.get(f"{ctx.base}/components/{component.id}/attributes").json()
     catalog = next(a for a in shown if a["name"] == "LastName")
-    assert catalog["column"] == "last_name" and catalog["flexfield"] is False
+    assert catalog["column"] == "LastName" and catalog["flexfield"] is False
 
     flex = next(a for a in shown if a["name"] == "PER_INFO_DFF_Cost_Centre")
     assert flex["flexfield"] is True

@@ -201,7 +201,8 @@ class WorkspaceComponent(AppBase):
     # the catalog, which is why it is here and not on the component.
     included: Mapped[bool] = mapped_column(Boolean, default=True)
     # The table in this workspace's schema, named on first materialization and
-    # sticky from then on: `stg_person_name`. "" until the component has been
+    # sticky from then on: the component's own name, `PersonName`. "" until the
+    # component has been
     # transformed once, which is when the table is created.
     table_name: Mapped[str] = mapped_column(String(63), default="")
     # What the last write put there. `staged_rows` is compared with the

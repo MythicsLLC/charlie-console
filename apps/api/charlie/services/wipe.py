@@ -25,7 +25,7 @@ there is no component left here to load into that shape.
 What goes is the customer's own data, wherever this server keeps a copy of it:
 
     customer_data_rows              the tabs as they landed
-    ws_<id>.stg_<component>         the transformed rows a run read
+    ws_<id>."<Component>"           the transformed rows a run read
     transformed_<component>.xlsx    the analyst's download
     run_results.sample / reasons    the records a validation flagged
                         / flagged / excluded
@@ -37,7 +37,7 @@ customer's data and all of it is expensive to make again:
     attribute_overrides     required, key and included, per workspace
     component_attributes    the catalog's shape, lookups, transformations
     workspace_attributes    the workspace's columns, flexfields among them
-    ws_<id>.stg_<component> the table itself, and every column in it
+    ws_<id>."<Component>"   the table itself, and every column in it
     source_keys             the component's own key templates
     attributes_reviewed_*   somebody read the attributes and signed them off
     rules                   attached rules, and the runs as history
@@ -138,7 +138,7 @@ def component_left(db: Session, workspace_id: int, component_id: int) -> Left:
     it; this is the component going, so what describes how this workspace
     loaded it describes nothing:
 
-        ws_<id>.stg_<component> dropped, with the rows transformed into it
+        ws_<id>."<Component>"   dropped, with the rows transformed into it
         workspace_attributes    deleted - the columns that table had
         component_progress      deleted - where it stood in the journey
         run_results             the records a validation quoted, emptied

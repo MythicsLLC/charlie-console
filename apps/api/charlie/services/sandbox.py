@@ -56,8 +56,10 @@ RUN_SCHEMA = re.compile(r"^run_(\d+)_[0-9a-f]{8}$")
 # A workspace's schema, as it may appear in a message from PostgreSQL.
 WORKSPACE_QUALIFIER = re.compile(r'"?ws_\d+"?\.')
 # What may be written into the one statement here that is built by hand.
-IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]{0,62}$")
-SOURCE = re.compile(r'^"[a-z_][a-z0-9_]{0,62}"\."[a-z_][a-z0-9_]{0,62}"$')
+# Mixed case: a component's table is named after the component (`PersonName`)
+# and its columns after the attributes, and the statement quotes every one.
+IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,62}$")
+SOURCE = re.compile(r'^"[A-Za-z_][A-Za-z0-9_]{0,62}"\."[A-Za-z_][A-Za-z0-9_]{0,62}"$')
 TOTAL = "__charlie_total"
 MAX_CELL = 200  # characters kept per finding cell
 # The staging column every rule can return, and the one a run needs by name
@@ -82,7 +84,7 @@ class Staged:
     table: rule_schema.Table
     rows: list[dict[str, Any]] = field(default_factory=list)
     # The base table, quoted, as `charlie.services.staging` names it:
-    # '"ws_7"."stg_person_name"'.
+    # '"ws_7"."PersonName"'.
     source: str = ""
 
 
@@ -338,7 +340,7 @@ def _pg_message(err: psycopg.Error, schema: str) -> str:
     diag = err.diag
     message = diag.message_primary or str(err).splitlines()[0]
     # No schema name means anything to an analyst: a rule names
-    # `stg_person_name`, and that is what an error about it should name.
+    # `"PersonName"`, and that is what an error about it should name.
     message = message.replace(f'"{schema}".', "").replace(f"{schema}.", "")
     return WORKSPACE_QUALIFIER.sub("", message)
 

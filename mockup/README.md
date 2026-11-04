@@ -74,7 +74,7 @@ component. That choice is the first thing the rule builder asks.
 
 ```sql
 SELECT line_number, person_number
-FROM stg_person_name
+FROM "PersonName"
 WHERE person_number IS NULL OR btrim(person_number) = ''
 ```
 

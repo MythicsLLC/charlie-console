@@ -14,3 +14,4 @@ decision is changed by a new ADR that supersedes the old one, never by editing i
 | [0007](0007-pod-secrets-encrypted-in-postgres.md) | Pod passwords encrypted in the local PostgreSQL | Accepted |
 | [0008](0008-worker-and-postgres-queue.md) | A worker service with PostgreSQL as its queue | Accepted |
 | [0009](0009-all-data-on-the-server.md) | All data on the server's own PostgreSQL | Accepted |
+| [0010](0010-staging-tables-named-after-the-component.md) | A component's staging table is named after the component | Accepted |

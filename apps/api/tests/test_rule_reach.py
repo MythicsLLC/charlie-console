@@ -21,13 +21,15 @@ from tests.test_rule_verdicts import ROWS, check_of, transformed
 
 # Written over the portable name, so it fits any component that loads a
 # legislation code - which under Worker is more than one of them.
-PORTABLE_SQL = "SELECT line_number, legislation_code\nFROM staging\nWHERE legislation_code = 'US'"
+PORTABLE_SQL = (
+    'SELECT line_number, "LegislationCode"\nFROM staging\nWHERE "LegislationCode" = \'US\''
+)
 # Something only PersonName has, so a rule naming it reaches no further.
-NARROW_SQL = "SELECT line_number, last_name\nFROM staging\nWHERE last_name IS NULL"
+NARROW_SQL = 'SELECT line_number, "LastName"\nFROM staging\nWHERE "LastName" IS NULL'
 # A column components under both of Core HR's business objects load, which is
 # what a module rule is for: Worker's and Organization's alike.
 MODULE_SQL = (
-    "SELECT line_number, effective_start_date\nFROM staging\nWHERE effective_start_date IS NULL"
+    'SELECT line_number, "EffectiveStartDate"\nFROM staging\nWHERE "EffectiveStartDate" IS NULL'
 )
 
 
@@ -90,13 +92,13 @@ def test_the_schema_a_wider_rule_is_written_against_says_what_shares_a_column(
     assert schema["stagingTable"] == rule_schema.PORTABLE
     names = [t["name"] for t in schema["tables"]]
     assert rule_schema.PORTABLE in names
-    assert "stg_person_name" not in names
+    assert "PersonName" not in names
     # And each column says how much of the reach loads it, because a column
     # two of five components have is a different proposition from one they
     # all do.
     staged = next(t for t in schema["tables"] if t["name"] == rule_schema.PORTABLE)
     assert any("components" in c["note"] for c in staged["columns"])
-    assert "person_number" in schema["attributes"]
+    assert "PersonNumber" in schema["attributes"]
 
 
 def test_a_rule_that_fits_nothing_in_reach_is_refused(
@@ -172,7 +174,7 @@ def test_a_module_rule_is_written_against_the_portable_table(login: Callable[[st
     staged = next(t for t in schema["tables"] if t["name"] == rule_schema.PORTABLE)
     columns = {c["name"] for c in staged["columns"]}
     # Columns from both of its business objects: Worker's and Organization's.
-    assert {"last_name", "classification_code"} <= columns
+    assert {"LastName", "ClassificationCode"} <= columns
 
 
 def test_a_module_rule_is_offered_to_the_components_it_fits(
@@ -354,7 +356,7 @@ def test_the_editor_is_told_how_much_of_the_reach_a_rule_fits(
     one = admin.send(
         "POST",
         "/api/rules/verify",
-        {"componentId": ctx.person, "sql": "SELECT line_number FROM stg_person_name"},
+        {"componentId": ctx.person, "sql": 'SELECT line_number FROM "PersonName"'},
     ).json()
     assert one["ok"] and one["reach"] == 0 and one["fits"] == []
 
@@ -420,7 +422,7 @@ def test_a_component_rule_is_still_offered_only_to_its_own(
         {
             "name": "PersonName only",
             "componentId": ctx.person,
-            "sql": "SELECT line_number FROM stg_person_name WHERE legislation_code = 'US'",
+            "sql": 'SELECT line_number FROM "PersonName" WHERE "LegislationCode" = \'US\'',
         },
     )
     assert mine in available(admin, ctx, ctx.person)

@@ -8,6 +8,7 @@ from pydantic import Field, StringConstraints, field_validator
 from charlie.models import ItemStatus, LoadKind, LoadStatus, ReportCategory
 from charlie.schemas import ApiModel
 from charlie.services.reports import catalog_path
+from charlie.services.rule_schema import PORTABLE, WILDCARD_NAME
 
 # Made absolute before it is measured, so a pasted path missing its leading
 # slash is the path it plainly is.
@@ -27,10 +28,15 @@ def _path(value: Any) -> Any:
 
 
 def _own_table(value: str | None) -> str | None:
-    """`stg_<component>` is a component's staging table, built from the
-    attributes the workspace loads; a report cannot take that name."""
-    if value is not None and value.startswith("stg_"):
-        raise ValueError("stg_ names belong to components' staging tables")
+    """A report cannot take one of the names a rule already reads the rows
+    being validated by: `staging` is those rows under the portable name, and
+    `component` is the wildcard's own word (`charlie.services.rule_schema`).
+
+    A component's own table is named after the component - `PersonName` - and
+    cannot collide with a report's, which is lower case and `rpt_`-prefixed.
+    """
+    if value is not None and value.lower() in {PORTABLE, WILDCARD_NAME}:
+        raise ValueError(f"{value} is the name a rule reads the loaded rows by")
     return value
 
 

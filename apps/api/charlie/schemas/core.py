@@ -170,7 +170,7 @@ class WorkspaceOut(ApiModel):
     created_at: datetime
     # Where this workspace's customer rows are held, and how much of it there
     # is. Filled for administrators only: inside a workspace a table is
-    # `stg_person_name` and the schema is never shown, so the one place the
+    # `"PersonName"` and the schema is never shown, so the one place the
     # identifier belongs is the administrator's list of workspaces.
     storage: WorkspaceStorage | None = None
 

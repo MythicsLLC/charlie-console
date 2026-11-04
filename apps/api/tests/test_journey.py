@@ -427,7 +427,7 @@ def test_syncing_takes_the_library_and_keeps_what_the_workspace_decided(
     # holds whatever was staged in it.
     assert after["MiddleNames"]["removed"] is True
     assert after["MiddleNames"]["included"] is False
-    assert after["MiddleNames"]["column"] == "middle_names"
+    assert after["MiddleNames"]["column"] == "MiddleNames"
     # And the decision this workspace made survived the sync.
     assert after["LastName"]["required"] is True
     # A removed attribute cannot be turned back on: the template is the one
@@ -488,7 +488,7 @@ def test_a_rule_records_when_it_was_last_tested_and_against_what(
             "name": "Legislation is US",
             "description": "",
             "componentId": ctx.person,
-            "sql": "SELECT line_number FROM stg_person_name WHERE legislation_code = 'US'",
+            "sql": 'SELECT line_number FROM "PersonName" WHERE "LegislationCode" = \'US\'',
         },
     )
     assert created.status_code == 201, created.text
@@ -527,7 +527,7 @@ def test_a_rule_records_when_it_was_last_tested_and_against_what(
     changed = admin.send(
         "PATCH",
         f"/api/rules/{rule_id}",
-        {"sql": "SELECT line_number FROM stg_person_name WHERE legislation_code = 'GB'"},
+        {"sql": 'SELECT line_number FROM "PersonName" WHERE "LegislationCode" = \'GB\''},
     )
     assert changed.status_code == 200, changed.text
     assert changed.json()["status"] == "draft"

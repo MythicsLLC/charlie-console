@@ -195,7 +195,7 @@ def test_a_wipe_keeps_every_decision_the_workspace_has_made(
     # And the table still has the column the flexfield lives in, so the next
     # workbook lands into the shape this workspace already agreed on.
     columns = _columns(app_db, ctx.workspace["id"], component)
-    assert slot in columns and "last_name" in columns
+    assert slot in columns and "LastName" in columns
 
 
 def test_a_wipe_empties_the_records_a_validation_quoted(
@@ -328,7 +328,7 @@ def test_a_component_that_leaves_takes_everything_the_workspace_held_for_it(
     component = _component(app_db, "PersonName")
     table = staging.table_of(
         ctx.workspace["id"],
-        "stg_person_name",
+        "PersonName",
         registry.live(app_db, ctx.workspace["id"], component.id),
         postgres=app_db.get_bind().dialect.name == "postgresql",
     )

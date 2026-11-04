@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import re
 
+from .schema import sql_name
+
 
 class ConditionError(ValueError):
     """Raised when a condition cannot be turned into SQL."""
@@ -166,7 +168,7 @@ def _fragment(column, condition):
     if kind not in spec["types"]:
         raise ConditionError("'%s' cannot be used on %s." % (spec["label"], column["name"]))
 
-    name = column["name"]
+    name = sql_name(column["name"])
     values = _values(condition)
 
     if spec["arity"] == 0:
@@ -248,6 +250,8 @@ def build(schema, join, conditions):
         if column["name"] not in used:
             used.append(column["name"])
 
-    selected = ", ".join(["line_number"] + used)
+    selected = ", ".join(["line_number"] + [sql_name(name) for name in used])
     separator = "\n   %s " % joiner
-    return "SELECT %s\nFROM %s\nWHERE %s" % (selected, staging["name"], separator.join(fragments))
+    return "SELECT %s\nFROM %s\nWHERE %s" % (
+        selected, sql_name(staging["name"]), separator.join(fragments)
+    )

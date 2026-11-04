@@ -5,6 +5,13 @@ written for. A common rule is written against the *shape* of a staging table
 ("every required attribute is filled in"), so its SQL is generated from the
 component's own schema each time it runs, and always names real columns.
 
+Every name it writes goes in as a rule has to write it
+(`rule_schema.sql_name`): the table is the component's own name and the
+columns the attributes', as HDL spells them, so nearly all of them are
+quoted. The reason beside each part names its columns unquoted, because a
+reason's `{token}` is matched by name rather than read as SQL
+(`charlie.services.reasons`).
+
 A kind generates one *part* per thing it has to say. "Required Values" splits
 into a check per required attribute and "Lookup Validation" into a check per
 attribute the pod binds to a lookup, because the reason a record is handed
@@ -17,7 +24,7 @@ line is blank. The kinds that are about the table rather than a column
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 
-from charlie.services.rule_schema import Column, Table
+from charlie.services.rule_schema import Column, Table, sql_name
 
 # The kind that checks a value against the lookup the pod binds its attribute
 # to. Unlike the other kinds it needs data from outside the staging table, so
@@ -68,9 +75,10 @@ def _is_text(column: Column) -> bool:
 
 
 def _blank(column: Column) -> str:
+    col = sql_name(column.name)
     if _is_text(column):
-        return f"{column.name} IS NULL OR btrim({column.name}) = ''"
-    return f"{column.name} IS NULL"
+        return f"{col} IS NULL OR btrim({col}) = ''"
+    return f"{col} IS NULL"
 
 
 def _subject(column: Column) -> str:
@@ -86,7 +94,10 @@ def _required_populated(table: Table) -> list[Part]:
     what whoever fixes it has to deal with anyway."""
     return [
         Part(
-            sql=f"SELECT line_number, {c.name}\nFROM {table.name}\nWHERE {_blank(c)}",
+            sql=(
+                f"SELECT line_number, {sql_name(c.name)}\n"
+                f"FROM {sql_name(table.name)}\nWHERE {_blank(c)}"
+            ),
             reason=f"('{_subject(c)}' is required and cannot be empty) - {{{c.name}}}",
             subject=_subject(c),
         )
@@ -100,14 +111,14 @@ def _keys_unique(table: Table) -> list[Part]:
     columns = [c for c in _attributes(table) if c.key]
     if not columns:
         return []
-    keys = ", ".join(c.name for c in columns)
+    keys = ", ".join(sql_name(c.name) for c in columns)
     named = ", ".join(_subject(c) for c in columns)
     values = " / ".join(f"{{{c.name}}}" for c in columns)
     return [
         Part(
             sql=(
                 f"SELECT min(line_number) AS line_number, {keys}, count(*) AS occurrences\n"
-                f"FROM {table.name}\nGROUP BY {keys}\nHAVING count(*) > 1"
+                f"FROM {sql_name(table.name)}\nGROUP BY {keys}\nHAVING count(*) > 1"
             ),
             reason=f"(the user key {named} is used by more than one record) - {values}",
             subject=named,
@@ -119,8 +130,8 @@ def _no_surrounding_whitespace(table: Table) -> list[Part]:
     return [
         Part(
             sql=(
-                f"SELECT line_number, {c.name}\nFROM {table.name}\n"
-                f"WHERE {c.name} <> btrim({c.name})"
+                f"SELECT line_number, {sql_name(c.name)}\nFROM {sql_name(table.name)}\n"
+                f"WHERE {sql_name(c.name)} <> btrim({sql_name(c.name)})"
             ),
             reason=f"('{_subject(c)}' has a space before or after its value) - {{{c.name}}}",
             subject=_subject(c),
@@ -133,7 +144,10 @@ def _no_surrounding_whitespace(table: Table) -> list[Part]:
 def _dates_not_future(table: Table) -> list[Part]:
     return [
         Part(
-            sql=(f"SELECT line_number, {c.name}\nFROM {table.name}\nWHERE {c.name} > CURRENT_DATE"),
+            sql=(
+                f"SELECT line_number, {sql_name(c.name)}\nFROM {sql_name(table.name)}\n"
+                f"WHERE {sql_name(c.name)} > CURRENT_DATE"
+            ),
             reason=f"('{_subject(c)}' is a date in the future) - {{{c.name}}}",
             subject=_subject(c),
         )
@@ -172,13 +186,14 @@ def _lookup_sql(table: Table, column: Column) -> str:
     the names are the catalog's and the registry's, never a request's, the
     one literal is escaped, and the sandbox runs it read-only as its own
     role."""
+    col, tbl = sql_name(column.name), sql_name(table.name)
     return (
-        f"SELECT line_number, {column.name}\nFROM {table.name}\n"  # noqa: S608
-        f"WHERE {column.name} IS NOT NULL AND btrim({column.name}) <> ''\n"
+        f"SELECT line_number, {col}\nFROM {tbl}\n"  # noqa: S608
+        f"WHERE {col} IS NOT NULL AND btrim({col}) <> ''\n"
         f"  AND NOT EXISTS (\n"
         f"    SELECT 1 FROM {LOOKUPS.name} l\n"
         f"    WHERE l.attribute_name = '{_quoted(_subject(column))}'\n"
-        f"      AND l.value = {table.name}.{column.name}\n"
+        f"      AND l.value = {tbl}.{col}\n"
         f"  )"
     )
 

@@ -466,11 +466,11 @@ def test_the_transform_writes_typed_values_into_the_workspaces_table(
         for row in registry.live(app_db, ctx.workspace["id"], component.id)
         if row.name == "EffectiveStartDate"
     )
-    assert column.column_name == "effective_start_date"
+    assert column.column_name == "EffectiveStartDate"
     assert column.data_type == "DATE"
 
     link = app_db.get(WorkspaceComponent, (ctx.workspace["id"], component.id))
-    assert link is not None and link.table_name == "stg_person_name"
+    assert link is not None and link.table_name == "PersonName"
     table = staging.table_of(
         ctx.workspace["id"],
         link.table_name,

@@ -1,8 +1,20 @@
 """The SQL schema a validation rule is written against, and checks against it.
 
-Every HDL component becomes a staging table, `stg_<component>`, whose columns
-come from the attributes the workspace loads, so the schema a rule author (or
-Claude) sees is derived from the same source as the journey: it can't drift.
+Every HDL component becomes a staging table named after the component itself -
+`PersonName` - whose columns are named after the attributes the workspace
+loads - `PersonNumber` - so the schema a rule author (or Claude) sees is
+derived from the same source as the journey: it can't drift. An analyst reads
+the same word in the HDL template, in the journey's grid and in the SQL.
+
+HDL spells those names in mixed case, and PostgreSQL folds an unquoted name
+to lower case, so a name that is not plain lower case is written quoted:
+`SELECT "PersonNumber" FROM "PersonName"`. `sql_name` is the one place that
+decides whether a name needs its quotes, and everything that puts a name in
+front of an author or into generated SQL goes through it - the rendered DDL,
+the built-in common rules, the wildcard's expansion and the schema the console
+shows. `verify` holds the other end of that: a rule that names a column in the
+wrong case is told which spelling the table has, rather than passing the check
+and failing in the run.
 
 A rule written for more than one component cannot name one component's table,
 so it names `staging` instead, and a run puts the component's rows there too.
@@ -24,6 +36,7 @@ rule can read data no built-in table describes.
 import re
 from collections.abc import Collection
 from dataclasses import dataclass, field
+from typing import Any
 
 import sqlglot
 from sqlglot import exp
@@ -105,7 +118,7 @@ PORTABLE = "staging"
 
 # What an author may write where the table holding the rows being validated
 # would go: `FROM {component}`. It stands for whichever table that is - the
-# component's own `stg_person_name` for a rule written for one component, and
+# component's own `"PersonName"` for a rule written for one component, and
 # `staging` for one written for a business object, a module or the catalog -
 # and it is filled in as the rule is parsed and as it runs (`expand`).
 #
@@ -127,8 +140,8 @@ _WILDCARD = sql_check.WILDCARD_RE
 LIMIT = 63  # PostgreSQL truncates an identifier past this many bytes
 
 # Words that cannot be read back as a bare column reference. A column may
-# legally be called "order", but `SELECT order FROM stg_x` is a syntax error,
-# and a rule author should never have to know why.
+# legally be called "order", but `SELECT order FROM x` is a syntax error, and
+# a rule author should never have to know why: `sql_name` quotes them.
 _RESERVED_WORDS = """
     all and any array as asc authorization between both case cast check collate column
     constraint create cross current_date current_time current_timestamp current_user
@@ -147,22 +160,50 @@ class Collision(Exception):
     it takes a thousand attributes whose names agree for 60 characters."""
 
 
-def column_for(name: str, taken: Collection[str]) -> str:
-    """The column an attribute takes, given the names already spoken for.
+# A name PostgreSQL reads back unquoted as itself: lower case throughout, and
+# not one of the words above. Anything else is quoted, which is the usual case
+# here - HDL spells an attribute `PersonNumber`.
+_BARE = re.compile(r"^[a-z_][a-z0-9_]*$")
+# What may not stand in an identifier at all. HDL names are alphanumeric, but
+# a pod's own flexfield segment arrives named by whoever defined it.
+_UNSAFE = re.compile(r"[^A-Za-z0-9_]+")
 
-    `PersonNumber` and `Person_Number` both snake to `person_number`; the
-    second takes `person_number_2`. Neither is dropped, which is what this
-    module did with the one it saw second until a0023.
+
+def sql_name(name: str) -> str:
+    """The identifier as a rule has to write it: quoted unless PostgreSQL
+    would read it back unquoted as itself.
+
+    `PersonNumber` is not `personnumber` to PostgreSQL, and an unquoted
+    reference to it reaches for the second. So every name the console puts in
+    front of an author, or writes into SQL of its own, comes through here -
+    `"PersonNumber"`, `line_number`, `"order"`.
     """
-    base = snake(name) or "column"
+    return name if _BARE.match(name) and name not in RESERVED else f'"{name}"'
+
+
+def identifier(name: str, taken: Collection[str]) -> str:
+    """The identifier a component or attribute takes, given the names already
+    spoken for: its own name, as HDL spells it.
+
+    `PersonName` is the table and `PersonNumber` the column, so the one word
+    an analyst already knows is the word in the SQL. Only what cannot stand in
+    an identifier is changed - anything but a letter, a digit or an underscore
+    becomes an underscore, a leading digit takes one in front, and the name is
+    cut to PostgreSQL's 63 bytes.
+
+    `taken` is compared without case, so two attributes whose names differ
+    only in case take two columns rather than one table carrying `"Flag"` and
+    `"flag"` for a reader to tell apart. Neither is dropped, which is what
+    this module did with the one it saw second until a0023.
+    """
+    base = _UNSAFE.sub("_", (name or "").strip()).strip("_") or "column"
     if base[0].isdigit():
         base = f"_{base}"  # an identifier may not open with a digit
-    if base in RESERVED:
-        base = f"{base}_"
+    spoken_for = {held.lower() for held in taken}
     for attempt in range(1, 1000):
         suffix = "" if attempt == 1 else f"_{attempt}"
         candidate = base[: LIMIT - len(suffix)] + suffix
-        if candidate and candidate not in taken:
+        if candidate and candidate.lower() not in spoken_for:
             return candidate
     raise Collision(f"No free column for {name!r}")
 
@@ -271,7 +312,8 @@ def snake(label: str) -> str:
 
 
 def staging_name(component: str) -> str:
-    return "stg_" + snake(component)
+    """The component's table: the component's own name (`PersonName`)."""
+    return identifier(component, ())
 
 
 def staging_table(component: str, attributes: list[AttrShape]) -> Table:
@@ -280,8 +322,8 @@ def staging_table(component: str, attributes: list[AttrShape]) -> Table:
     `attr.column` is the column the workspace's registry gave the attribute,
     so this renders the table that exists. Where there is none - the catalog's
     own schema, outside any workspace - the same naming runs here, and two
-    attributes that snake alike get two columns instead of one of them
-    vanishing.
+    attributes whose names differ only in case get two columns instead of one
+    of them vanishing.
     """
     return Table(
         staging_name(component),
@@ -304,7 +346,7 @@ def staging_columns(attributes: list[AttrShape]) -> tuple[Column, ...]:
     columns = list(LOAD_COLUMNS)
     seen = {c.name for c in columns} | set(slots)
     for attr in attributes:
-        name = attr.column or column_for(attr.name, seen)
+        name = attr.column or identifier(attr.name, seen)
         if name in slots:
             # A flexfield. Named in its slot, so the schema says what is in it.
             slots[name] = Column(
@@ -375,8 +417,12 @@ def expand(sql: str, schema: RuleSchema) -> str:
     A no-op on SQL that does not use it, and on SQL it has already been
     applied to, so a caller that cannot tell whether it holds what was
     written or what runs may call it either way.
+
+    The name goes in as a rule has to write it (`sql_name`): a component's
+    table is `"PersonName"`, and dropping it in bare would leave PostgreSQL
+    looking for `personname`.
     """
-    return _WILDCARD.sub(lambda _: schema.staging.name, sql or "")
+    return _WILDCARD.sub(lambda _: sql_name(schema.staging.name), sql or "")
 
 
 def build(
@@ -441,16 +487,21 @@ def render_ddl(schema: RuleSchema) -> str:
 
     The author is shown the same tables as tables (`shown_tables`); a model is
     given SQL, which is the dialect it writes in.
+
+    Every name is written as a rule has to write it (`sql_name`), quotes and
+    all, so SQL copied out of this DDL reads the columns that are there.
     """
     lines: list[str] = []
     for table in shown_tables(schema):
+        names = {c.name: sql_name(c.name) for c in table.columns}
         lines.append(f"-- {table.description}")
-        lines.append(f"CREATE TABLE {table.name} (")
-        name_width = max(len(c.name) for c in table.columns)
+        lines.append(f"CREATE TABLE {sql_name(table.name)} (")
+        name_width = max(len(n) for n in names.values())
         type_width = max(len(c.type) for c in table.columns)
         last = len(table.columns) - 1
         for index, column in enumerate(table.columns):
-            decl = f"    {column.name:<{name_width}} {column.type}{'' if index == last else ','}"
+            shown = names[column.name]
+            decl = f"    {shown:<{name_width}} {column.type}{'' if index == last else ','}"
             if column.note:
                 decl = f"{decl:<{name_width + type_width + 6}} -- {column.note}"
             lines.append(decl)
@@ -472,10 +523,12 @@ class Verification:
     # is only offered where this comes back empty (`fits`).
     unknown_columns: list[str] = field(default_factory=list)
 
-    @property
-    def references(self) -> list[str]:
-        """Reference tables the SQL reads (their data comes from the pod)."""
-        return [t for t in self.tables if not t.startswith("stg_") and t != PORTABLE]
+    # Reference tables the SQL reads: their data comes from the pod, so a run
+    # checks they are loaded (`charlie.services.validation`). Filled in by
+    # `verify`, which has the schema and so knows which of the tables read are
+    # reference tables - a thing no longer legible in the name itself, now
+    # that a component's table is called after the component.
+    references: list[str] = field(default_factory=list)
 
 
 def _listing(names: set[str]) -> str:
@@ -515,6 +568,41 @@ def output_names(sql: str, schema: RuleSchema | None = None) -> set[str] | None:
     return found or None
 
 
+def _written_quoted(node: Any) -> bool:
+    """Whether the name was written in quotes."""
+    return bool(isinstance(node, exp.Identifier) and node.quoted)
+
+
+def _as_read(name: str, quoted: bool) -> str:
+    """The name PostgreSQL will look for. Quoted, it is taken as written;
+    bare, it is folded to lower case - which is what makes `FROM PersonName`
+    reach for `personname` and miss the table called `"PersonName"`."""
+    return name if quoted else name.lower()
+
+
+def _spelling(name: str, quoted: bool, among: Collection[str]) -> tuple[str, str]:
+    """What this reference reaches among `among`, and what it was reaching for.
+
+    The first is the name it finds, empty where there is nothing of that name.
+    The second is the name that differs from it only in case: the author meant
+    that one and wrote it in a case PostgreSQL will not match, which is worth
+    a sentence of its own rather than "no such column".
+    """
+    wanted = _as_read(name, quoted)
+    if wanted in among:
+        return wanted, ""
+    folded = {held.lower(): held for held in among}
+    return "", folded.get(name.lower(), "")
+
+
+def _case_note(written: str, meant: str, where: str) -> str:
+    """Why a name that is almost right does not resolve."""
+    return (
+        f"{written} is spelt {sql_name(meant)}{where}. PostgreSQL reads a quoted name "
+        "exactly as written and folds an unquoted one to lower case, so write the quotes."
+    )
+
+
 def verify(sql: str, schema: RuleSchema) -> Verification:
     """The static gate, then the SQL against this component's schema.
 
@@ -525,6 +613,12 @@ def verify(sql: str, schema: RuleSchema) -> Verification:
     The wildcard is filled in before anything looks at the SQL, so what is
     checked is what will run, and an error names the table the author will
     see in the run rather than the word they typed.
+
+    Case is part of the name. A table is `"PersonName"` and a column
+    `"PersonNumber"`, so `FROM PersonName` asks PostgreSQL for `personname`
+    and gets nothing; a check that matched it anyway would pass a rule that
+    could only fail in the run, so the spelling is checked and the author is
+    told which one the table has.
     """
     sql = expand(sql, schema)
     gate = sql_check.check(sql)
@@ -546,19 +640,27 @@ def verify(sql: str, schema: RuleSchema) -> Verification:
         name = table.name
         if name in ctes:
             continue
-        if table.args.get("db") or name not in known:
+        found, meant = _spelling(name, _written_quoted(table.this), known)
+        if table.args.get("db") or not found:
             shown = table.sql(dialect="postgres")
-            errors.append(f"Table {shown} does not exist here. Available: {_listing(set(known))}.")
+            if meant and not table.args.get("db"):
+                errors.append(f"Table {_case_note(shown, meant, '')}")
+            else:
+                errors.append(
+                    f"Table {shown} does not exist here. "
+                    f"Available: {_listing({sql_name(t) for t in known})}."
+                )
             continue
-        read.append(name)
-        aliases[table.alias_or_name] = name
+        read.append(found)
+        aliases[table.alias_or_name] = found
 
     if not errors:
         if not read:
             warnings.append("The SQL reads no table.")
         elif schema.staging.name not in read:
             warnings.append(
-                f"The SQL never reads {schema.staging.name}, so it can't flag any loaded record."
+                f"The SQL never reads {sql_name(schema.staging.name)}, "
+                "so it can't flag any loaded record."
             )
         output = {str(a.alias) for a in tree.find_all(exp.Alias)}
         only = set(read) if len(set(read)) == 1 and not ctes else set()
@@ -566,25 +668,47 @@ def verify(sql: str, schema: RuleSchema) -> Verification:
             name, prefix = column.name, column.table
             if not name or name in flagged:
                 continue
+            quoted = _written_quoted(column.this)
             if prefix:
-                target = aliases.get(prefix)
-                if target is None:
-                    continue  # a subquery's alias: its columns are its own
-                if name not in known[target].column_names():
+                key, meant = _spelling(prefix, _written_quoted(column.args.get("table")), aliases)
+                if not key:
+                    if not meant:
+                        continue  # a subquery's alias: its columns are its own
                     flagged.add(name)
-                    warnings.append(
-                        f"{prefix}.{name} is not a column of {target}. "
-                        f"Columns: {_listing(known[target].column_names())}."
-                    )
+                    warnings.append(_case_note(f"{prefix}.{name}", meant, " here"))
+                    continue
+                note = _column_note(name, quoted, known[aliases[key]], f"{prefix}.{name}")
+                if note:
+                    flagged.add(name)
+                    warnings.append(note)
             elif only:
-                target = next(iter(only))
-                if name not in known[target].column_names() and name not in output:
+                target = known[next(iter(only))]
+                note = _column_note(name, quoted, target, name)
+                if note and name not in output:
                     flagged.add(name)
-                    warnings.append(
-                        f"{name} is not a column of {target}. "
-                        f"Columns: {_listing(known[target].column_names())}."
-                    )
-    return Verification(not errors, errors, warnings, sorted(set(read)), sorted(flagged))
+                    warnings.append(note)
+    return Verification(
+        not errors,
+        errors,
+        warnings,
+        sorted(set(read)),
+        sorted(flagged),
+        sorted({t for t in read if t in {r.name for r in schema.references}}),
+    )
+
+
+def _column_note(name: str, quoted: bool, table: Table, label: str) -> str:
+    """Why this column reference does not resolve, or "" when it does."""
+    columns = table.column_names()
+    found, meant = _spelling(name, quoted, columns)
+    if found:
+        return ""
+    if meant:
+        return _case_note(label, meant, f" in {sql_name(table.name)}")
+    return (
+        f"{label} is not a column of {sql_name(table.name)}. "
+        f"Columns: {_listing({sql_name(c) for c in columns})}."
+    )
 
 
 def fits(sql: str, schema: RuleSchema) -> bool:

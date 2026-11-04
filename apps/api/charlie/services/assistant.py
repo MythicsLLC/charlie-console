@@ -47,6 +47,9 @@ that returns no rows means the data passed.
 
 How to write one:
 - Use only the tables and columns in the schema below; never invent a name.
+- Write every name exactly as the schema spells it, double quotes included: \
+PostgreSQL folds an unquoted name to lower case, so `FROM PersonName` finds \
+nothing where the table is `"PersonName"`.
 - Select line_number from the staging table first, so each finding points at a \
 line of the HDL file, then the columns that explain the finding.
 - PostgreSQL dialect: `~` and `!~` for regular expressions, btrim() for \
@@ -230,10 +233,10 @@ def generate(
 # A toy component, so trying a model costs almost nothing and still proves
 # the whole shape works: the settings are accepted, JSON comes back in the
 # agreed form, and the SQL it holds is the kind of thing a rule is made of.
-TRY_DDL = """CREATE TABLE stg_person_name (
-  line_number  integer,
-  person_number varchar(30),
-  last_name    varchar(150)
+TRY_DDL = """CREATE TABLE "PersonName" (
+  line_number     integer,
+  "PersonNumber"  varchar(30),
+  "LastName"      varchar(150)
 );"""
 TRY_REQUEST = "Flag any record that has no last name."
 
