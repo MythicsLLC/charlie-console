@@ -257,32 +257,6 @@ export function useRunActions(ws: number) {
   };
 }
 
-/** One permitted value a pod's instance defines. */
-export interface PodValue {
-  value: string;
-  meaning: string;
-  enabled: boolean;
-}
-
-export interface PodValues {
-  lookups: string[];
-  values: PodValue[];
-}
-
-/** The codes one of a pod's lookups holds, for the chips in the SQL editor.
- *  Without a lookup named, only the list of lookups comes back. */
-export const usePodValues = (podId: number | null, lookup: string, q: string) =>
-  useQuery({
-    queryKey: ['pod-values', podId ?? 0, lookup, q],
-    enabled: podId !== null,
-    queryFn: () => {
-      const search = new URLSearchParams({ podId: String(podId) });
-      if (lookup) search.set('lookup', lookup);
-      if (q) search.set('q', q);
-      return api<PodValues>(`/api/rules/pod-values?${search}`);
-    },
-  });
-
 export const verifySql = (reach: Reach, sql: string) =>
   api<SqlVerdict>('/api/rules/verify', { method: 'POST', body: { ...reach, sql } });
 

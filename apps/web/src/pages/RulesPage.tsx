@@ -45,7 +45,6 @@ import {
   type SqlVerdict,
 } from '../api/runs';
 import { ComponentPicker } from '../features/rules/ComponentPicker';
-import { PodValueChips } from '../features/rules/PodValueChips';
 import { filterRules, narrowing, NO_FILTERS, selectionFor, type RuleFilters } from '../features/rules/library';
 import { RuleDetails, type RuleTab } from '../features/rules/RuleDetails';
 import { RuleList } from '../features/rules/RuleList';
@@ -558,9 +557,6 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                   <Button size="sm" aria-haspopup="dialog" onClick={() => setShowTables(true)}>
                     Show tables
                   </Button>
-                  {/* The pod's own codes, so a rule compares against a value
-                      that exists rather than one typed from memory. */}
-                  <PodValueChips onInsert={(text) => sqlBox.current?.insert(text)} />
                   <Button
                     size="sm"
                     onClick={() => {
@@ -746,17 +742,12 @@ function SchemaTablesBox({
   onClose: () => void;
 }) {
   const where = reachLabel(reach, entries);
-  /* Everything a rule written here may read, in the order it is wanted: the
-   * rows being validated first, then the tables they can be joined to.
-   *
-   * These were one undivided list, which made a dozen tables to read past to
-   * reach the one the rule is about; then the reference tables were dropped
-   * from the dialog altogether, which left an author writing a join with
-   * nowhere to look up the column they were joining on. They are a section
-   * of their own now - under the component's table, not in front of it. */
-  const all = tables ?? [];
-  const own = all.filter((t) => t.name === stagingTable || !t.reference);
-  const refs = all.filter((t) => !own.includes(t));
+  /* The rows being validated, and nothing else. The pod's own tables - the
+   * reference data its reports fill - were a section underneath, which made
+   * a dozen tables to read past to reach the one the rule is about. A rule
+   * is written about the customer's records; what the pod holds is read
+   * where the pod is, not here. */
+  const own = (tables ?? []).filter((t) => t.name === stagingTable || !t.reference);
   return (
     <Modal
       open
@@ -771,22 +762,10 @@ function SchemaTablesBox({
     >
       <p className="pick-intro">
         The rows being validated, column by column — the table the chip in the SQL box reads, whichever component the
-        rule meets — and under them the tables a rule here can join to.
+        rule meets.
       </p>
       {tables ? (
-        <>
-          <SchemaTables tables={own} stagingTable={stagingTable} />
-          {refs.length > 0 && (
-            <section className="rule-schema-refs">
-              <h3>Tables a rule can join</h3>
-              <p className="field-hint">
-                Filled by the pod and by the library&apos;s reports, and the same for every component here:{' '}
-                {plural(refs.length, 'table')}, named in a rule&apos;s SQL as they are written below.
-              </p>
-              <SchemaTables tables={refs} stagingTable={stagingTable} />
-            </section>
-          )}
-        </>
+        <SchemaTables tables={own} stagingTable={stagingTable} />
       ) : (
         <p className="field-hint">{error || 'Loading…'}</p>
       )}
