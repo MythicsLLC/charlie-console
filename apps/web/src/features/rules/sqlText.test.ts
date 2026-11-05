@@ -10,16 +10,16 @@ import { describe, expect, it } from 'vitest';
 import { pieces, serialize, WILDCARD } from './sqlText';
 
 /** A box filled the way `render` fills one: text nodes and chip spans. */
-function box(sql: string): HTMLElement {
+function box(sql: string, binds: string[] = []): HTMLElement {
   const root = document.createElement('div');
-  for (const piece of pieces(sql)) {
+  for (const piece of pieces(sql, binds)) {
     if (!piece.chip) {
       root.append(document.createTextNode(piece.text));
       continue;
     }
     const chip = document.createElement('span');
-    chip.dataset.token = WILDCARD;
-    chip.textContent = WILDCARD;
+    chip.dataset.token = piece.token;
+    chip.textContent = piece.token ?? '';
     root.append(chip);
   }
   return root;
@@ -27,12 +27,13 @@ function box(sql: string): HTMLElement {
 
 describe('the wildcard in a query', () => {
   it('is a piece of its own, wherever it appears', () => {
+    const chip = { text: WILDCARD, chip: true, token: WILDCARD, kind: 'wildcard' };
     expect(pieces('SELECT 1 FROM {component} x')).toEqual([
       { text: 'SELECT 1 FROM ', chip: false },
-      { text: WILDCARD, chip: true },
+      chip,
       { text: ' x', chip: false },
     ]);
-    expect(pieces('{component}')).toEqual([{ text: WILDCARD, chip: true }]);
+    expect(pieces('{component}')).toEqual([chip]);
     expect(pieces('SELECT 1')).toEqual([{ text: 'SELECT 1', chip: false }]);
     expect(pieces('')).toEqual([]);
   });
@@ -40,13 +41,45 @@ describe('the wildcard in a query', () => {
   it('is recognised however it was typed, and normalised when it is', () => {
     expect(pieces('FROM { Component }')).toEqual([
       { text: 'FROM ', chip: false },
-      { text: WILDCARD, chip: true },
+      { text: WILDCARD, chip: true, token: WILDCARD, kind: 'wildcard' },
     ]);
   });
 
   it('is two chips when the query names it twice', () => {
     const found = pieces('FROM {component} a JOIN {component} b ON true');
     expect(found.filter((p) => p.chip)).toHaveLength(2);
+  });
+});
+
+describe('a bind variable in a query', () => {
+  it('is a chip once it is declared, and text until it is', () => {
+    const sql = 'WHERE "ActionCode" IN ({HireCodes})';
+    // Undeclared it stays text: a misspelt name has to read as the mistake
+    // it is, not look exactly as right as the name that works.
+    expect(pieces(sql)).toEqual([{ text: sql, chip: false }]);
+    expect(pieces(sql, ['HireCodes'])).toEqual([
+      { text: 'WHERE "ActionCode" IN (', chip: false },
+      { text: '{HireCodes}', chip: true, token: '{HireCodes}', kind: 'bind' },
+      { text: ')', chip: false },
+    ]);
+  });
+
+  it('is spelt as it was declared, however it was typed', () => {
+    // The wildcard has always done this, and for the same reason: the name
+    // on the chip is the name the rule holds.
+    expect(pieces('IN ({ hirecodes })', ['HireCodes'])[1]).toEqual({
+      text: '{HireCodes}',
+      chip: true,
+      token: '{HireCodes}',
+      kind: 'bind',
+    });
+  });
+
+  it('sits beside the wildcard without either taking the other', () => {
+    const found = pieces('FROM {component} WHERE a IN ({Codes}) AND b = {Other}', ['Codes']);
+    expect(found.filter((p) => p.chip).map((p) => p.token)).toEqual([WILDCARD, '{Codes}']);
+    // `{Other}` is declared by nothing, so it is still text.
+    expect(found.at(-1)).toEqual({ text: ') AND b = {Other}', chip: false });
   });
 });
 

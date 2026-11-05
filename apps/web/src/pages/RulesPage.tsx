@@ -54,8 +54,8 @@ import { useRulePane } from '../features/rules/pane';
 import { RuleOverview } from '../features/rules/RuleOverview';
 import { useNarrow } from '../features/rules/useNarrow';
 import { SqlEditor, type SqlEditorHandle } from '../features/rules/SqlEditor';
-import { BindValues, BindVariables } from '../features/rules/BindVariables';
-import { braced } from '../features/rules/bindText';
+import { BindValues, BindVariablesDialog } from '../features/rules/BindVariables';
+import { braced, undeclared } from '../features/rules/bindText';
 import { PodValueChips } from '../features/rules/PodValueChips';
 import { WILDCARD } from '../features/rules/sqlText';
 import { reachLabel, reachOf, same, type Reach } from '../features/rules/reach';
@@ -140,6 +140,17 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   const [binds, setBinds] = useState<RuleBind[]>(rule?.binds ?? []);
   // And what to use for them for one test, which is not a change to the rule.
   const [trialBinds, setTrialBinds] = useState<BindValueMap>({});
+  // The dialog they are declared in. `fresh` is how the SQL box's `{` menu
+  // opens it: somebody reached for a name that does not exist yet, so it
+  // opens with an empty row rather than with a button to make one.
+  const [bindsOpen, setBindsOpen] = useState<{ fresh: boolean } | null>(null);
+  // The ones with a name: a half-typed row is not a variable yet, and the
+  // SQL box must not make a chip of it.
+  const named = binds.filter((bind) => bind.name.trim());
+  // Braces the query writes that stand for nothing. Said under the box,
+  // where the query is, rather than only in the dialog: this is the one
+  // thing about the variables an author is looking at the SQL to see.
+  const missing = undeclared(sql, named);
   // One choice, not two. An error leaves the record out of the load and a
   // warning loads it, so what happens to the record is not a second question
   // - it was two dropdowns that could contradict each other.
@@ -597,6 +608,13 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                   <Button size="sm" aria-haspopup="dialog" onClick={() => setShowTables(true)}>
                     Show tables
                   </Button>
+                  {/* Where the values this rule compares against are
+                      declared. A dialog of its own, like Show tables: four
+                      rows unrolling in the middle of the form push the rest
+                      of the rule off the screen. */}
+                  <Button size="sm" aria-haspopup="dialog" onClick={() => setBindsOpen({ fresh: false })}>
+                    Bind variables{named.length > 0 && ` (${named.length})`}
+                  </Button>
                   {/* The chips a bind variable's value is picked from: any
                       lookup the pod holds, by name. An instance's own
                       `TERM` is not the remembered `TERMINATION`. */}
@@ -619,6 +637,10 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                 id="r_sql"
                 value={sql}
                 handle={sqlBox}
+                // So a declared name is a chip here, like the wildcard, and
+                // typing `{` offers them rather than putting a bare brace in.
+                binds={named}
+                onNewBind={() => setBindsOpen({ fresh: true })}
                 onChange={(next) => {
                   setSql(next);
                   setVerdict(null);
@@ -645,42 +667,21 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                 !!ai.data?.configured &&
                 ' Claude writes SQL for one component, so this one is yours.'}
             </span>
+            {missing.length > 0 && (
+              <span className="field-hint is-warn">
+                The SQL names {missing.map(braced).join(', ')}, which {missing.length === 1 ? 'is' : 'are'} not a bind
+                variable of this rule.{' '}
+                <button type="button" className="link-btn" onClick={() => setBindsOpen({ fresh: false })}>
+                  Declare {missing.length === 1 ? 'it' : 'them'}
+                </button>
+                , or correct the spelling in the query.
+              </span>
+            )}
             {sqlChanged && rule?.status !== 'draft' && (
               <span className="field-hint is-warn">
                 Changing the SQL sends the rule back to draft; it has to be tested and approved again.
               </span>
             )}
-          </div>
-          <FormSection
-            title="The values it compares against"
-            hint={
-              'A rule that looks for ‘HIRE’ has one customer’s word written into it. Give the word a name ' +
-              'instead, write the name in the SQL, and the same rule runs anywhere — each workspace says what its own ' +
-              'customer calls it, and the logic is never copied.'
-            }
-          />
-          <BindVariables
-            binds={binds}
-            sql={sql}
-            onChange={(next) => {
-              setBinds(next);
-              setVerdict(null);
-            }}
-            onCommit={(next) => {
-              setBinds(next);
-              setVerdict(null);
-              keep({ binds: next });
-            }}
-            onInsert={(text) => {
-              sqlBox.current?.insert(text);
-              setVerdict(null);
-            }}
-          />
-          <div className="form-field full">
-            <span className="field-hint">
-              A value goes into the query as a value, never as SQL, so changing one is never changing the rule: it stays
-              approved, and it does not go back to draft.
-            </span>
           </div>
           <FormSection title="What a finding means" />
           <div className="form-field full">
@@ -786,6 +787,35 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
           binds={binds}
           values={trialBinds}
           setValues={setTrialBinds}
+        />
+      )}
+      {bindsOpen && (
+        <BindVariablesDialog
+          binds={binds}
+          sql={sql}
+          startBlank={bindsOpen.fresh}
+          onChange={(next) => {
+            setBinds(next);
+            setVerdict(null);
+          }}
+          onCommit={(next) => {
+            setBinds(next);
+            setVerdict(null);
+            keep({ binds: next });
+          }}
+          onInsert={(text) => {
+            setBindsOpen(null); // the caret is in the box, not in here
+            sqlBox.current?.insert(text);
+            setVerdict(null);
+          }}
+          onClose={() => {
+            // A row nobody named is a row nobody started: it goes rather
+            // than being saved as a variable with no name.
+            const kept = binds.filter((bind) => bind.name.trim() || bind.description || bind.value);
+            setBinds(kept);
+            keep({ binds: kept });
+            setBindsOpen(null);
+          }}
         />
       )}
       {showTables && (

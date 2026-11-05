@@ -1,10 +1,15 @@
 /* A rule's bind variables: the values it compares against, and the two
  * places they are read.
  *
- * `BindVariables` is where they are declared, in the rule editor. A variable
- * has a name the SQL writes in braces, a description saying what it is for,
- * and the value it is created with - the three the consultant filling this in
- * actually needs, and nothing that only the parser cares about.
+ * `BindVariablesDialog` is where they are declared - a dialog of its own
+ * over the rule being written, the way Show tables is. They are not a field
+ * of the rule form: a variable is a small table of its own, the query beside
+ * it is what somebody is looking at while they name one, and four more rows
+ * unrolling in the middle of the form push everything else about the rule
+ * off the screen. A variable has a name the SQL writes in braces, a
+ * description saying what it is for, and the value it is created with - the
+ * three the consultant filling this in actually needs, and nothing that only
+ * the parser cares about.
  *
  * `BindValues` is where one of those values is changed without touching the
  * rule: for a single test of it, or for one workspace's own validations. It
@@ -13,12 +18,71 @@
  * which values are no longer the library's.
  */
 
-import { Button } from '@charlie/ui';
+import { Button, Modal } from '@charlie/ui';
+import { useEffect } from 'react';
 
 import type { BindKind, BindValues as Values, RuleBind } from '../../api/core';
 import { BIND_KINDS, braced, KIND_LABEL, PLACEHOLDER, undeclared, unused } from './bindText';
 
 const MAX_BINDS = 20; // as the server holds it
+
+const blank = (): RuleBind => ({ name: '', description: '', kind: 'text', value: '' });
+
+/** The dialog the SQL box's toolbar and its `{` menu both open.
+ *
+ *  `startBlank` is how the `{` menu arrives: somebody reached for a name
+ *  that does not exist yet, so the dialog opens with an empty row waiting
+ *  rather than with a button to make one.
+ */
+export function BindVariablesDialog({
+  binds,
+  sql,
+  startBlank = false,
+  onChange,
+  onCommit,
+  onInsert,
+  onClose,
+}: {
+  binds: RuleBind[];
+  sql: string;
+  startBlank?: boolean;
+  onChange: (binds: RuleBind[]) => void;
+  onCommit: (binds: RuleBind[]) => void;
+  onInsert: (text: string) => void;
+  onClose: () => void;
+}) {
+  // Opened from the `{` menu with nothing to edit: the row goes in once, as
+  // the dialog opens, and not again on every keystroke after it.
+  useEffect(() => {
+    if (startBlank && binds.length === 0) onChange([blank()]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startBlank]);
+
+  return (
+    <Modal
+      open
+      size="large"
+      onOpenChange={(open) => !open && onClose()}
+      title="Bind variables"
+      foot={
+        <Button variant="primary" onClick={onClose}>
+          Done
+        </Button>
+      }
+    >
+      <p className="pick-intro">
+        A rule that looks for &lsquo;HIRE&rsquo; has one customer&apos;s word written into it. Give the word a name
+        here, write the name in the SQL, and the same rule runs anywhere &mdash; each workspace says what its own
+        customer calls it, and the logic is never copied.
+      </p>
+      <BindVariables binds={binds} sql={sql} onChange={onChange} onCommit={onCommit} onInsert={onInsert} />
+      <p className="field-hint">
+        A value goes into the query as a value, never as SQL, so changing one is never changing the rule: it stays
+        approved, and it does not go back to draft.
+      </p>
+    </Modal>
+  );
+}
 
 export function BindVariables({
   binds,
@@ -52,7 +116,7 @@ export function BindVariables({
   ];
 
   return (
-    <div className="form-field full">
+    <div className="binds-pane">
       <div className="binds">
         {binds.length > 0 && (
           <div className="bind-head" aria-hidden="true">
@@ -118,7 +182,7 @@ export function BindVariables({
         <Button
           size="sm"
           blockedReason={binds.length >= MAX_BINDS ? `At most ${MAX_BINDS} bind variables` : undefined}
-          onClick={() => onChange([...binds, { name: '', description: '', kind: 'text', value: '' }])}
+          onClick={() => onChange([...binds, blank()])}
         >
           + Add bind variable
         </Button>

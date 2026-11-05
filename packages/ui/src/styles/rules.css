@@ -1125,3 +1125,108 @@
 .rule-binds .field-hint {
   margin: 0 0 8px;
 }
+
+/* The `{` menu in the SQL box, and a bind variable as a chip in it.
+ *
+ * Two things in a rule are written in braces and neither is SQL: the
+ * wildcard, which is a table, and a bind variable, which is a value. They
+ * are chips for the same reason and read differently for the same reason -
+ * a reader glancing at the query should see at once which of the two a
+ * brace is. */
+.sql-editor-box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* A value, not a table: the accent is spoken for, so this is the warm one. */
+.sql-chip.is-bind {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+/* Typing `{` opens it, under the brace that was typed. Absolute inside the
+   box so it scrolls with the query rather than hanging over the page. */
+.sql-menu {
+  position: absolute;
+  z-index: 5;
+  min-width: 280px;
+  max-width: 440px;
+  max-height: 240px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+
+.sql-menu-item {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: var(--radius-sm, 6px);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sql-menu-item.is-picked {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.sql-menu-item .mono {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sql-menu-item.is-new {
+  font-weight: 600;
+}
+
+/* What each one is for, beside the name: enough to pick by, cut off rather
+   than wrapped, because the list is read down and not across. */
+.sql-menu-said {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-tertiary);
+}
+
+.sql-menu-item.is-picked .sql-menu-said {
+  color: var(--accent-text);
+}
+
+/* A hint that offers the one action that settles it. */
+.field-hint .link-btn {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* The declarations in their own dialog, rather than as a field of the rule
+   form: the rows are a small table, and the form is not. */
+.binds-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 12px 0;
+}

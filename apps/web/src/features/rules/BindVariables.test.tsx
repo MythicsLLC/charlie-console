@@ -12,7 +12,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { RuleBind } from '../../api/core';
-import { BindValues, BindVariables } from './BindVariables';
+import { BindValues, BindVariables, BindVariablesDialog } from './BindVariables';
 import { undeclared, unused } from './bindText';
 
 const FLAGGED: RuleBind = {
@@ -91,6 +91,44 @@ describe('declaring the values a rule compares against', () => {
   it('says when a declared variable changes nothing', () => {
     declare([FLAGGED], 'WHERE "LastName" IS NULL');
     expect(screen.getByText(/changes nothing yet/)).toBeInTheDocument();
+  });
+});
+
+describe('the dialog they are declared in', () => {
+  it('is a dialog of its own, not a field of the rule form', async () => {
+    const onClose = vi.fn();
+    render(
+      <BindVariablesDialog
+        binds={[FLAGGED]}
+        sql={SQL}
+        onChange={vi.fn()}
+        onCommit={vi.fn()}
+        onInsert={vi.fn()}
+        onClose={onClose}
+      />,
+    );
+    expect(screen.getByRole('dialog', { name: 'Bind variables' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Bind variable 1 name')).toHaveValue('Flagged');
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('opens with a row waiting when the SQL box sent somebody here', () => {
+    // The `{` menu's "New bind variable…": the name they reached for does
+    // not exist yet, so the row to make it is already there.
+    const onChange = vi.fn();
+    render(
+      <BindVariablesDialog
+        binds={[]}
+        sql={SQL}
+        startBlank
+        onChange={onChange}
+        onCommit={vi.fn()}
+        onInsert={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(onChange).toHaveBeenCalledWith([{ name: '', description: '', kind: 'text', value: '' }]);
   });
 });
 

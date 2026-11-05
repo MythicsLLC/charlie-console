@@ -913,7 +913,7 @@ Use the class names below to find each one's exact CSS in
 | Logs | `.log-*` (method chip per GET/POST, status coloured by 2xx / 4xx+, "Errors only" toggle with count) |
 | Customer dashboard | `.dash-*` (container-query grid, pod cards as filters, range chips, single-series chart with tooltip + table view) |
 | Pods | `.pod-*` |
-| Rules / SQL assistant | `.cond-*`, `.assist*` (AI assist / SQL lint block), bind variables `.bind-*` |
+| Rules / SQL assistant | `.cond-*`, `.assist*` (AI assist / SQL lint block), bind variables `.bind-*`, the brace menu `.sql-menu-*` |
 | Wizards | `.wizard-steps` (5px bars, active = accent) |
 
 ## B5. Words used in the UI

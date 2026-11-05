@@ -207,7 +207,7 @@ test('the AI assistant page says what it needs, and only administrators see it',
   await analyst.close();
 });
 
-test('a rule compares against a named value, which one workspace can change', async ({ page }) => {
+test('a rule compares against a named value, picked from the brace that holds it', async ({ page }) => {
   // The value the rule looks for is a parameter of it, not part of it: the
   // library configures one, each workspace may say what its own customer
   // calls it, and changing either never touches the approved SQL. That is
@@ -220,25 +220,35 @@ test('a rule compares against a named value, which one workspace can change', as
   await editor.getByLabel('Rule name').fill(name);
   await editor.getByLabel('Component', { exact: true }).selectOption({ label: 'PersonName (mandatory)' });
 
-  await editor.getByRole('button', { name: '+ Add bind variable' }).click();
-  await editor.getByLabel('Bind variable 1 name').fill('BlankNames');
-  await editor.getByLabel('Bind variable 1 description').fill('The last names this customer treats as missing');
-  await editor.getByLabel('Bind variable 1 reads as').selectOption('list');
-  await editor.getByLabel('Bind variable 1 value').fill('UNKNOWN, N/A');
+  // Typing `{` does not type a brace: every brace in a rule stands for
+  // something, so it offers what. The table is there before any variable is.
+  await editor.getByLabel('SQL').click();
+  await page.keyboard.type('select line_number from ');
+  await page.keyboard.press('{');
+  await expect(page.getByRole('listbox', { name: 'What this brace stands for' })).toBeVisible();
+  await page.getByRole('option', { name: /\{component\}/ }).click();
 
-  // A brace the rule has no variable for is caught here, by name, rather
-  // than reaching PostgreSQL as an unparseable `{`.
-  await editor.getByLabel('SQL').fill('SELECT line_number FROM "PersonName" WHERE "LastName" IN ({BlankName})');
-  await expect(editor.getByText(/\{BlankName\}.*not declared here/)).toBeVisible();
+  // The name somebody reaches for may not exist yet, and leaving the box to
+  // go and make it is how a thought gets lost.
+  await page.keyboard.type(' where "LastName" in (');
+  await page.keyboard.press('{');
+  await page.getByRole('option', { name: /New bind variable/ }).click();
+  const binds = page.getByRole('dialog', { name: 'Bind variables' });
+  await binds.getByLabel('Bind variable 1 name').fill('BlankNames');
+  await binds.getByLabel('Bind variable 1 description').fill('The last names this customer treats as missing');
+  await binds.getByLabel('Bind variable 1 reads as').selectOption('list');
+  await binds.getByLabel('Bind variable 1 value').fill('UNKNOWN, N/A');
+  await binds.getByRole('button', { name: 'Done' }).click();
+  await expect(binds).toBeHidden();
 
-  // The chip beside the wildcard is how the right name gets in, spelt as it
-  // was declared.
-  await editor.getByLabel('SQL').fill('SELECT line_number FROM "PersonName" WHERE "LastName" IN (');
-  await editor.getByRole('group', { name: 'Bind variables to insert' }).getByRole('button').click();
+  // And now the brace offers it, and what goes in is a chip - the same
+  // object the wildcard is, for the same reason.
   await editor.getByLabel('SQL').click();
   await page.keyboard.press('End');
+  await page.keyboard.press('{');
+  await page.getByRole('option', { name: /\{BlankNames\}/ }).click();
   await page.keyboard.type(')');
-  await expect(editor.getByText(/not declared here/)).toHaveCount(0);
+  await expect(editor.locator('.sql-chip')).toHaveText(['{component}', '{BlankNames}']);
 
   await editor.getByRole('button', { name: 'Add rule' }).click();
   await expect(page.locator('.toast')).toContainText(`Added "${name}" as a draft`);
