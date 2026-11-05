@@ -57,3 +57,59 @@ export function undeclared(sql: string, binds: RuleBind[]): string[] {
   const held = new Set([...binds.map((b) => b.name.toLowerCase()), 'component']);
   return [...new Set(named(sql).filter((name) => !held.has(name.toLowerCase())))];
 }
+
+/* What a variable may be called. The same rule the server holds
+ * (`charlie.services.binds.NAME`), kept here so somebody is told while they
+ * are typing the name rather than when a test comes back "did not pass".
+ *
+ * A name is an identifier because it is written into the query between
+ * braces and read back out by a parser: `{Hire Code}` cannot be matched
+ * without widening what counts as a brace, and widening it would make
+ * `'{a b}'::text[]` - a perfectly good array literal - look like one. So the
+ * space is refused, and the name somebody meant is offered instead. */
+export const NAME = /^[A-Za-z][A-Za-z0-9_]{0,39}$/;
+const RESERVED = 'component';
+
+/** The name they meant, as one this can carry: runs of anything else become
+ *  an underscore, and a leading digit gets a letter in front of it. */
+export function usable(name: string): string {
+  const cleaned = name
+    .trim()
+    .replace(/[^A-Za-z0-9_]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 40);
+  if (!cleaned) return '';
+  return NAME.test(cleaned) ? cleaned : `B${cleaned}`.slice(0, 40);
+}
+
+/** What is wrong with the name on row `at`, in the author's words, or "".
+ *
+ *  A row nobody has named yet is not wrong, it is unfinished: saying so
+ *  would put an error under every freshly added row. */
+export function nameProblem(binds: RuleBind[], at: number): string {
+  const name = (binds[at]?.name ?? '').trim();
+  if (!name) return '';
+  if (name.toLowerCase() === RESERVED) {
+    return `{${name}} is the table the rule runs against, so it cannot be a value.`;
+  }
+  if (!NAME.test(name)) {
+    return name.length > 40
+      ? 'A name is at most 40 characters.'
+      : 'A name starts with a letter and holds letters, digits and underscores — no spaces.';
+  }
+  // Only against the rows above it: of two rows with one name the second is
+  // the one that is wrong, and "there is already a variable called this"
+  // has to be true where it is said.
+  const twice = binds.slice(0, at).some((b) => b.name.trim().toLowerCase() === name.toLowerCase());
+  return twice ? `There is already a variable called ${name}.` : '';
+}
+
+/** Whether the rule can be saved at all: the server refuses any of these,
+ *  so the editor says so rather than sending a request that cannot land. */
+export function bindsProblem(binds: RuleBind[]): string {
+  for (let at = 0; at < binds.length; at += 1) {
+    const wrong = nameProblem(binds, at);
+    if (wrong) return `Bind variable ${at + 1}: ${wrong}`;
+  }
+  return '';
+}

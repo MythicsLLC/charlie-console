@@ -55,7 +55,7 @@ import { RuleOverview } from '../features/rules/RuleOverview';
 import { useNarrow } from '../features/rules/useNarrow';
 import { SqlEditor, type SqlEditorHandle } from '../features/rules/SqlEditor';
 import { BindValues, BindVariablesDialog } from '../features/rules/BindVariables';
-import { braced, undeclared } from '../features/rules/bindText';
+import { bindsProblem, braced, nameProblem, undeclared } from '../features/rules/bindText';
 import { WILDCARD } from '../features/rules/sqlText';
 import { reachLabel, reachOf, same, type Reach } from '../features/rules/reach';
 import { duration, errorText, formatStamp, plural, relTime } from '../lib/format';
@@ -143,13 +143,20 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   // opens it: somebody reached for a name that does not exist yet, so it
   // opens with an empty row rather than with a button to make one.
   const [bindsOpen, setBindsOpen] = useState<{ fresh: boolean } | null>(null);
-  // The ones with a name: a half-typed row is not a variable yet, and the
-  // SQL box must not make a chip of it.
-  const named = binds.filter((bind) => bind.name.trim());
+  // The ones that are a variable: named, and named something the query can
+  // carry. A half-typed row is not one yet, and a row named `Hire Code` is
+  // one the server would refuse - neither belongs in the box as a chip, or
+  // in the toolbar as something to insert.
+  const named = binds.filter((bind, i) => bind.name.trim() && !nameProblem(binds, i));
   // Braces the query writes that stand for nothing. Said under the box,
   // where the query is, rather than only in the dialog: this is the one
   // thing about the variables an author is looking at the SQL to see.
   const missing = undeclared(sql, named);
+  // And a variable the server will refuse whatever is done with it: a name
+  // with a space in it, a duplicate, the wildcard's own name. Said here as
+  // well as in the dialog, because from here it is what stops the buttons -
+  // a test that cannot run is not a test that failed.
+  const badBind = bindsProblem(binds);
   // One choice, not two. An error leaves the record out of the load and a
   // warning loads it, so what happens to the record is not a second question
   // - it was two dropdowns that could contradict each other.
@@ -270,7 +277,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
           binds: rule.binds,
         }
       : settings,
-    can: (values) => (values.name ? '' : 'a rule needs a name'),
+    can: (values) => (values.name ? bindsProblem(values.binds) : 'a rule needs a name'),
     save: (values) => update.mutateAsync({ id: rule?.id ?? 0, ...values }),
   });
   // A new rule has nothing to save into yet; it is created by the button.
@@ -370,7 +377,12 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
             {/* The one thing left for a button: SQL and reach are what send a
                 rule back to draft, so they are committed on purpose. */}
             {(!rule || sqlChanged || moved) && (
-              <Button variant="primary" onClick={() => submit()} disabled={busy || !name.trim() || !sql.trim()}>
+              <Button
+                variant="primary"
+                onClick={() => submit()}
+                disabled={busy || !name.trim() || !sql.trim()}
+                blockedReason={badBind || undefined}
+              >
                 {rule ? 'Save the SQL' : 'Add rule'}
               </Button>
             )}
@@ -607,7 +619,12 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                       declared. A dialog of its own, like Show tables: four
                       rows unrolling in the middle of the form push the rest
                       of the rule off the screen. */}
-                  <Button size="sm" aria-haspopup="dialog" onClick={() => setBindsOpen({ fresh: false })}>
+                  <Button
+                    size="sm"
+                    aria-haspopup="dialog"
+                    variant={badBind ? 'danger' : 'default'}
+                    onClick={() => setBindsOpen({ fresh: false })}
+                  >
                     Bind variables{named.length > 0 && ` (${named.length})`}
                   </Button>
                   <Button
@@ -617,6 +634,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                       setTrialOpen(true);
                     }}
                     disabled={!sql.trim()}
+                    blockedReason={badBind || undefined}
                   >
                     Test SQL
                   </Button>

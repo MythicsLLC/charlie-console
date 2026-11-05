@@ -1165,3 +1165,14 @@
   gap: 4px;
   margin: 12px 0;
 }
+
+/* A variable the server would refuse, said on the row where its name is.
+   The row keeps its shape: the message goes under it, so nothing below
+   jumps sideways while somebody is still typing the name. */
+.bind-row.is-wrong input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+
+.bind-wrong {
+  margin: -2px 0 2px;
+}

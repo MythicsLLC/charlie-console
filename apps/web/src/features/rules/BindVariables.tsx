@@ -18,11 +18,11 @@
  * which values are no longer the library's.
  */
 
-import { Button, Modal } from '@charlie/ui';
-import { useEffect } from 'react';
+import { Button, cx, Modal } from '@charlie/ui';
+import { Fragment, useEffect } from 'react';
 
 import type { BindKind, BindValues as Values, RuleBind } from '../../api/core';
-import { BIND_KINDS, braced, KIND_LABEL, PLACEHOLDER, undeclared, unused } from './bindText';
+import { BIND_KINDS, braced, KIND_LABEL, nameProblem, PLACEHOLDER, undeclared, unused, usable } from './bindText';
 
 const MAX_BINDS = 20; // as the server holds it
 
@@ -108,12 +108,13 @@ export function BindVariables({
   const set = (i: number, change: Partial<RuleBind>) =>
     onChange(binds.map((b, j) => (j === i ? { ...b, ...change } : b)));
 
-  const named = binds.filter((b) => b.name.trim());
+  // The rows that are a variable: named, and named something the query can
+  // carry. A row whose name is wrong has one thing said about it - that -
+  // and is not also offered as a chip to insert, which would put a brace in
+  // the SQL that could never stand for anything.
+  const named = binds.filter((bind, i) => bind.name.trim() && !nameProblem(binds, i));
   const idle = unused(sql, named);
   const missing = undeclared(sql, named);
-  const twice = [
-    ...new Set(named.map((b) => b.name.trim().toLowerCase()).filter((name, i, all) => all.indexOf(name) !== i)),
-  ];
 
   return (
     <div className="binds-pane">
@@ -127,56 +128,87 @@ export function BindVariables({
             <span />
           </div>
         )}
-        {binds.map((bind, i) => (
-          <div className="bind-row" key={i}>
-            <input
-              aria-label={`Bind variable ${i + 1} name`}
-              className="mono"
-              value={bind.name}
-              onChange={(e) => set(i, { name: e.target.value })}
-              onBlur={() => onCommit(binds)}
-              placeholder="HireCodes"
-            />
-            <input
-              aria-label={`Bind variable ${i + 1} description`}
-              value={bind.description}
-              onChange={(e) => set(i, { description: e.target.value })}
-              onBlur={() => onCommit(binds)}
-              placeholder="The action codes this customer hires with"
-            />
-            <select
-              aria-label={`Bind variable ${i + 1} reads as`}
-              value={bind.kind}
-              onChange={(e) =>
-                // A kind is chosen, not typed: there is no leaving it.
-                onCommit(binds.map((b, j) => (j === i ? { ...b, kind: e.target.value as BindKind } : b)))
-              }
-            >
-              {BIND_KINDS.map((kind) => (
-                <option key={kind} value={kind}>
-                  {KIND_LABEL[kind]}
-                </option>
-              ))}
-            </select>
-            <input
-              aria-label={`Bind variable ${i + 1} value`}
-              className="mono"
-              value={bind.value}
-              onChange={(e) => set(i, { value: e.target.value })}
-              onBlur={() => onCommit(binds)}
-              placeholder={PLACEHOLDER[bind.kind]}
-            />
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label={`Remove bind variable ${i + 1}`}
-              // Removing one is the act itself.
-              onClick={() => onCommit(binds.filter((_, j) => j !== i))}
-            >
-              Remove
-            </Button>
-          </div>
-        ))}
+        {binds.map((bind, i) => {
+          // What is wrong with this row's name, said as it is typed. The
+          // server refuses the same names, and finding that out from a test
+          // run that "did not pass" is finding it out three screens later.
+          const wrong = nameProblem(binds, i);
+          const meant = wrong && usable(bind.name);
+          return (
+            <Fragment key={i}>
+              <div className={cx('bind-row', wrong && 'is-wrong')}>
+                <input
+                  aria-label={`Bind variable ${i + 1} name`}
+                  className="mono"
+                  value={bind.name}
+                  aria-invalid={wrong ? true : undefined}
+                  aria-describedby={wrong ? `bind_wrong_${i}` : undefined}
+                  onChange={(e) => set(i, { name: e.target.value })}
+                  onBlur={() => onCommit(binds)}
+                  placeholder="HireCodes"
+                />
+                <input
+                  aria-label={`Bind variable ${i + 1} description`}
+                  value={bind.description}
+                  onChange={(e) => set(i, { description: e.target.value })}
+                  onBlur={() => onCommit(binds)}
+                  placeholder="The action codes this customer hires with"
+                />
+                <select
+                  aria-label={`Bind variable ${i + 1} reads as`}
+                  value={bind.kind}
+                  onChange={(e) =>
+                    // A kind is chosen, not typed: there is no leaving it.
+                    onCommit(binds.map((b, j) => (j === i ? { ...b, kind: e.target.value as BindKind } : b)))
+                  }
+                >
+                  {BIND_KINDS.map((kind) => (
+                    <option key={kind} value={kind}>
+                      {KIND_LABEL[kind]}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  aria-label={`Bind variable ${i + 1} value`}
+                  className="mono"
+                  value={bind.value}
+                  onChange={(e) => set(i, { value: e.target.value })}
+                  onBlur={() => onCommit(binds)}
+                  placeholder={PLACEHOLDER[bind.kind]}
+                />
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`Remove bind variable ${i + 1}`}
+                  // Removing one is the act itself.
+                  onClick={() => onCommit(binds.filter((_, j) => j !== i))}
+                >
+                  Remove
+                </Button>
+              </div>
+              {wrong && (
+                <p className="bind-wrong field-hint is-warn" id={`bind_wrong_${i}`}>
+                  {wrong}
+                  {/* The name they meant, one click away: somebody typing
+                      "Hire Code" has not made a mistake about what they
+                      want, only about what a brace can carry. */}
+                  {meant && meant !== bind.name && (
+                    <>
+                      {' '}
+                      <button
+                        type="button"
+                        className="link-btn"
+                        onClick={() => onCommit(binds.map((b, j) => (j === i ? { ...b, name: meant } : b)))}
+                      >
+                        Use {meant}
+                      </button>
+                    </>
+                  )}
+                </p>
+              )}
+            </Fragment>
+          );
+        })}
       </div>
       <div className="bind-actions">
         <Button
@@ -207,12 +239,6 @@ export function BindVariables({
           </div>
         )}
       </div>
-      {twice.length > 0 && (
-        <span className="field-hint is-warn">
-          {twice.join(', ')} {twice.length === 1 ? 'is' : 'are'} declared twice. A name stands for one value, so give
-          each variable its own.
-        </span>
-      )}
       {missing.length > 0 && (
         <span className="field-hint is-warn">
           The SQL names {missing.map(braced).join(', ')}, which {missing.length === 1 ? 'is' : 'are'} not declared here.

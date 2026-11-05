@@ -13,7 +13,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { RuleBind } from '../../api/core';
 import { BindValues, BindVariables, BindVariablesDialog } from './BindVariables';
-import { undeclared, unused } from './bindText';
+import { bindsProblem, undeclared, unused, usable } from './bindText';
 
 const FLAGGED: RuleBind = {
   name: 'Flagged',
@@ -91,6 +91,51 @@ describe('declaring the values a rule compares against', () => {
   it('says when a declared variable changes nothing', () => {
     declare([FLAGGED], 'WHERE "LastName" IS NULL');
     expect(screen.getByText(/changes nothing yet/)).toBeInTheDocument();
+  });
+});
+
+describe('a name the query cannot carry', () => {
+  it('is said where it is typed, not when a test comes back', async () => {
+    // A name is written into the query between braces and read back out by
+    // a parser, so `{Hire Code}` cannot be matched. Finding that out from a
+    // run that "did not pass" is finding it out three screens later.
+    const { onCommit } = declare([{ ...FLAGGED, name: 'Hire Code' }]);
+    expect(screen.getByText(/no spaces/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Bind variable 1 name')).toBeInvalid();
+
+    // And the name they meant is one click away: typing "Hire Code" is not
+    // a mistake about what they want, only about what a brace can hold.
+    await userEvent.click(screen.getByRole('button', { name: 'Use Hire_Code' }));
+    expect(onCommit).toHaveBeenCalledWith([{ ...FLAGGED, name: 'Hire_Code' }]);
+  });
+
+  it('says which one is the second of a name, and which is the table', () => {
+    declare([FLAGGED, { ...FLAGGED, value: 'GB' }]);
+    expect(screen.getByText('There is already a variable called Flagged.')).toBeInTheDocument();
+    declare([{ ...FLAGGED, name: 'component' }]);
+    expect(screen.getByText(/is the table the rule runs against/)).toBeInTheDocument();
+  });
+
+  it('says nothing about a row nobody has named yet', () => {
+    // Unfinished is not wrong: an error under every freshly added row is an
+    // error nobody reads.
+    declare([{ name: '', description: '', kind: 'text', value: '' }]);
+    expect(screen.queryByText(/no spaces/)).not.toBeInTheDocument();
+  });
+
+  it('is what stops the rule being saved, in one sentence', () => {
+    // The server refuses these, so the editor says so rather than sending a
+    // request that cannot land.
+    expect(bindsProblem([FLAGGED])).toBe('');
+    expect(bindsProblem([{ ...FLAGGED, name: 'Hire Code' }])).toMatch(/^Bind variable 1: /);
+    expect(bindsProblem([FLAGGED, { ...FLAGGED, name: 'flagged' }])).toMatch(/^Bind variable 2: /);
+  });
+
+  it('suggests a name somebody would recognise as theirs', () => {
+    expect(usable('Hire Code')).toBe('Hire_Code');
+    expect(usable('  hire-code!  ')).toBe('hire_code');
+    expect(usable('2024Codes')).toBe('B2024Codes');
+    expect(usable('!!!')).toBe('');
   });
 });
 
