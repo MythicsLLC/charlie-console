@@ -278,38 +278,6 @@ export function useRunActions(ws: number) {
   };
 }
 
-export interface PodValue {
-  value: string;
-  meaning: string;
-  enabled: boolean;
-}
-
-export interface PodValues {
-  lookups: string[];
-  /** The lookup the values came from: what was asked for, or the first the
-   *  pod holds where that was nothing. */
-  lookup: string;
-  values: PodValue[];
-}
-
-/** The codes one of a pod's lookups holds, for the chips in the SQL editor.
- *  Asked for no lookup in particular, the first one the pod holds. */
-export const usePodValues = (podId: number | null, lookup: string, q: string) =>
-  useQuery({
-    queryKey: ['pod-values', podId ?? 0, lookup, q],
-    enabled: podId !== null,
-    // The lookups it holds come back with every answer, so without this the
-    // list of them empties while the codes of one are being read - and the
-    // chips blank on every keystroke of the search.
-    placeholderData: (previous) => previous,
-    queryFn: () => {
-      const search = new URLSearchParams({ podId: String(podId) });
-      if (lookup) search.set('lookup', lookup);
-      if (q) search.set('q', q);
-      return api<PodValues>(`/api/rules/pod-values?${search}`);
-    },
-  });
-
 /* Both of these are sent the bind variables the editor holds. A brace is not
  * SQL: the checker reads the query with each one filled in, and the formatter
  * stands something parseable in for it and puts the brace back, so the rule is

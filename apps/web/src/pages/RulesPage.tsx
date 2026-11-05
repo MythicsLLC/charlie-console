@@ -56,7 +56,6 @@ import { useNarrow } from '../features/rules/useNarrow';
 import { SqlEditor, type SqlEditorHandle } from '../features/rules/SqlEditor';
 import { BindValues, BindVariablesDialog } from '../features/rules/BindVariables';
 import { braced, undeclared } from '../features/rules/bindText';
-import { PodValueChips } from '../features/rules/PodValueChips';
 import { WILDCARD } from '../features/rules/sqlText';
 import { reachLabel, reachOf, same, type Reach } from '../features/rules/reach';
 import { duration, errorText, formatStamp, plural, relTime } from '../lib/format';
@@ -164,10 +163,6 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   const [trial, setTrial] = useState<SqlTrial | null>(null);
   const [trying, setTrying] = useState(false);
   const [trialOpen, setTrialOpen] = useState(false);
-  // The pod's lookups, browsed by name, under the SQL box: the codes an
-  // instance defines, so a bind variable's value is picked rather than
-  // remembered.
-  const [valuesOpen, setValuesOpen] = useState(false);
   const busy = create.isPending || update.isPending;
   const sqlChanged = !!rule && sql.trim() !== rule.sql;
   const moved = !!rule && !same(reach, reachOf(rule));
@@ -615,12 +610,6 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                   <Button size="sm" aria-haspopup="dialog" onClick={() => setBindsOpen({ fresh: false })}>
                     Bind variables{named.length > 0 && ` (${named.length})`}
                   </Button>
-                  {/* The chips a bind variable's value is picked from: any
-                      lookup the pod holds, by name. An instance's own
-                      `TERM` is not the remembered `TERMINATION`. */}
-                  <Button size="sm" aria-expanded={valuesOpen} onClick={() => setValuesOpen(!valuesOpen)}>
-                    Pod values
-                  </Button>
                   <Button
                     size="sm"
                     onClick={() => {
@@ -653,11 +642,6 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                 <span>{plural(sql ? sql.split('\n').length : 0, 'line')}</span>
                 <span>PostgreSQL</span>
               </div>
-              <PodValueChips
-                open={valuesOpen}
-                onClose={() => setValuesOpen(false)}
-                onInsert={(text) => sqlBox.current?.insert(text)}
-              />
             </div>
             <span className="field-hint">
               The <span className="mono">{WILDCARD}</span> chip stands for{' '}

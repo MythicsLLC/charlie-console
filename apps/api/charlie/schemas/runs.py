@@ -140,28 +140,6 @@ class SchemaTableOut(ApiModel):
     columns: list[SchemaColumnOut] = Field(default_factory=list)
 
 
-class PodValue(ApiModel):
-    """One permitted value a pod's instance defines."""
-
-    value: str
-    meaning: str = ""
-    enabled: bool = True
-
-
-class PodValuesOut(ApiModel):
-    """What a rule's author can put in their SQL without typing it from
-    memory: the lookups this pod has values for, and the codes in one of
-    them. Asked for none in particular, the answer is the first lookup's -
-    opening the panel is not a question anybody can answer, and an empty one
-    says nothing about the instance."""
-
-    lookups: list[str] = Field(default_factory=list)
-    # The lookup the values came from, which is what was asked for or, where
-    # that was nothing, the first the pod holds.
-    lookup: str = ""
-    values: list[PodValue] = Field(default_factory=list)
-
-
 class RuleSchemaOut(ApiModel):
     component_id: int | None = None
     scope: RuleScope = RuleScope.component
