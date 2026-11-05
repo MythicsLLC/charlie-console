@@ -4,7 +4,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api, withBase } from './client';
-import { keys as coreKeys } from './core';
+import { keys as coreKeys, type BindValues } from './core';
 import { uploadKeys } from './uploads';
 
 export interface Sheet {
@@ -186,6 +186,10 @@ export interface AttachedRule {
   ruleId: number;
   active: boolean;
   addedBy: string;
+  /** What this workspace's validations use for the rule's bind variables, by
+   *  name. Only the ones it overrides: anything unsaid runs with the value
+   *  configured in the library. */
+  bindValues: BindValues;
 }
 
 export const journeyKeys = {
@@ -402,11 +406,28 @@ export function useJourneyActions(ws: number) {
           coreKeys.rules,
         ),
     }),
+    /* One attached rule: whether it runs here, and what it runs with.
+     *
+     * The bind values are this workspace's answer for the rule's variables -
+     * the codes this customer actually uses - and setting them is not editing
+     * the rule. Every value goes into the query as a literal, so the SQL that
+     * was approved is untouched and the rule stays approved. Sending them
+     * replaces the whole set, so taking a name out puts that variable back to
+     * the library's own value. */
     toggleRule: useMutation({
-      mutationFn: ({ componentId, ruleId, active }: { componentId: number; ruleId: number; active: boolean }) =>
+      mutationFn: ({
+        componentId,
+        ruleId,
+        ...body
+      }: {
+        componentId: number;
+        ruleId: number;
+        active?: boolean;
+        bindValues?: BindValues;
+      }) =>
         api<AttachedRule[]>(`${base(ws)}/components/${componentId}/rules/${ruleId}`, {
           method: 'PATCH',
-          body: { active },
+          body,
         }),
       onSuccess: (_d, v) => refresh(journeyKeys.rules(ws, v.componentId)),
     }),

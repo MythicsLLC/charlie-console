@@ -68,8 +68,6 @@ class Pod(Timestamped, AppBase):
     # What the last Test found, in a sentence, and who ran it.
     check_detail: Mapped[str] = mapped_column(Text, default="")
     checked_by: Mapped[str] = mapped_column(String(120), default="")
-    # Action codes and the status mapping (charlie.schemas.core.MiscSetupIn).
-    misc_setup: Mapped[dict[str, Any] | None] = mapped_column(Json, nullable=True)
     created_by: Mapped[int | None] = mapped_column(Integer)
 
     workspaces: Mapped[list["Workspace"]] = relationship(back_populates="pod")
@@ -339,6 +337,13 @@ class Rule(Timestamped, AppBase):
         ForeignKey("catalog_modules.id", ondelete="RESTRICT"), index=True
     )
     sql: Mapped[str] = mapped_column(Text, default="")
+    # The bind variables its SQL names, each with a description saying what it
+    # is for and the value it is configured with
+    # (`charlie.services.binds`). A value is filled in as a literal every
+    # time the query is parsed, checked or run, so what a rule compares
+    # against is a parameter of it rather than part of its logic - and one
+    # workspace's attachment, or one test, may say something else.
+    binds: Mapped[list[Any]] = mapped_column(Json, default=list, server_default="[]")
     conditions: Mapped[list[Any]] = mapped_column(Json, default=list)
     # What a finding means, and what happens to the record that caused it.
     severity: Mapped[RuleSeverity] = mapped_column(
@@ -410,6 +415,12 @@ class WorkspaceRule(AppBase):
     )
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     added_by: Mapped[str] = mapped_column(String(120), default="")
+    # What this workspace's validations use for the rule's bind variables,
+    # by name: the customer in front of you calls a hire something, and
+    # saying so here is not editing the rule everybody else runs. Only the
+    # names the rule still has (`charlie.services.binds.kept`); anything
+    # unsaid takes the value configured in the library.
+    bind_values: Mapped[dict[str, Any]] = mapped_column(Json, default=dict, server_default="{}")
 
 
 class AuditEvent(AppBase):

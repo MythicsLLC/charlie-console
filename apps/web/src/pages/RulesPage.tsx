@@ -25,8 +25,10 @@ import {
   useTestRule,
   useWorkspaces,
   useUpdateRule,
+  type BindValues as BindValueMap,
   type ComponentPath,
   type Rule,
+  type RuleBind,
   type RuleCheck,
   type RuleSeverity,
 } from '../api/core';
@@ -52,7 +54,8 @@ import { useRulePane } from '../features/rules/pane';
 import { RuleOverview } from '../features/rules/RuleOverview';
 import { useNarrow } from '../features/rules/useNarrow';
 import { SqlEditor, type SqlEditorHandle } from '../features/rules/SqlEditor';
-import { PodCodeChips } from '../features/rules/PodCodeChips';
+import { BindValues, BindVariables } from '../features/rules/BindVariables';
+import { braced } from '../features/rules/bindText';
 import { PodValueChips } from '../features/rules/PodValueChips';
 import { WILDCARD } from '../features/rules/sqlText';
 import { reachLabel, reachOf, same, type Reach } from '../features/rules/reach';
@@ -131,6 +134,12 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   // attributes come from. A wider rule has none of its own.
   const componentId = reach.componentId ?? entries[0]?.component.id ?? 0;
   const [sql, setSql] = useState(rule?.sql ?? '');
+  // The values the SQL compares against, named rather than typed into it:
+  // one customer's word for a hire is not the next one's, and the rule's
+  // logic should not have to be copied to say so (`BindVariables`).
+  const [binds, setBinds] = useState<RuleBind[]>(rule?.binds ?? []);
+  // And what to use for them for one test, which is not a change to the rule.
+  const [trialBinds, setTrialBinds] = useState<BindValueMap>({});
   // One choice, not two. An error leaves the record out of the load and a
   // warning loads it, so what happens to the record is not a second question
   // - it was two dropdowns that could contradict each other.
@@ -144,11 +153,9 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   const [trial, setTrial] = useState<SqlTrial | null>(null);
   const [trying, setTrying] = useState(false);
   const [trialOpen, setTrialOpen] = useState(false);
-  // The pod's own codes, under the SQL box: which instance they come from is
-  // the workspace chosen to test against, so there is nothing to pick here.
-  const [codesOpen, setCodesOpen] = useState(false);
-  // And the pod's lookups, browsed by name: the codes the setup does not
-  // speak for - a status, a category, anything an instance defines.
+  // The pod's lookups, browsed by name, under the SQL box: the codes an
+  // instance defines, so a bind variable's value is picked rather than
+  // remembered.
   const [valuesOpen, setValuesOpen] = useState(false);
   const busy = create.isPending || update.isPending;
   const sqlChanged = !!rule && sql.trim() !== rule.sql;
@@ -225,7 +232,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
     if (!sql.trim()) return;
     setFormatting(true);
     quietly(
-      run(() => formatSql(sql), 'Formatted')
+      run(() => formatSql(sql, binds), 'Formatted')
         .then((laid) => {
           setSql(laid.sql);
           setVerdict(null);
@@ -245,7 +252,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
    * back to draft and clears the stamp saying when it last passed, which is
    * not something to do to somebody halfway through a thought - so those keep
    * the button, and the button says what it will cost. */
-  const settings = { name: name.trim(), description, severity, includeInDat, reason };
+  const settings = { name: name.trim(), description, severity, includeInDat, reason, binds };
   const auto = useAutosave({
     initial: rule
       ? {
@@ -254,6 +261,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
           severity: rule.severity,
           includeInDat: rule.includeInDat,
           reason: rule.reason,
+          binds: rule.binds,
         }
       : settings,
     can: (values) => (values.name ? '' : 'a rule needs a name'),
@@ -266,7 +274,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   };
 
   function check() {
-    verifySql(reach, sql)
+    verifySql(reach, sql, binds)
       .then(setVerdict)
       .catch((err: unknown) =>
         setVerdict({ ok: false, errors: [errorText(err)], warnings: [], tables: [], reach: 0, fits: [], outputs: [] }),
@@ -276,7 +284,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   function tryRows() {
     if (trialWorkspace === null) return;
     setTrying(true);
-    trialSql(reach, sql, trialWorkspace, trialComponent)
+    trialSql(reach, sql, trialWorkspace, trialComponent, binds, trialBinds)
       .then(setTrial)
       .catch((err: unknown) =>
         setTrial({
@@ -317,6 +325,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                 severity,
                 includeInDat,
                 reason,
+                binds,
                 ...(sqlChanged ? { sql } : {}),
                 // Only when it has actually moved: sending a reach that is
                 // the one it already has would send it back to draft for
@@ -328,6 +337,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                 description,
                 ...reach,
                 sql,
+                binds,
                 severity,
                 includeInDat,
                 reason,
@@ -562,21 +572,34 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                   >
                     {WILDCARD}
                   </button>
+                  {/* And each value this rule compares against, by name: a
+                      bind variable belongs in the query the same way the
+                      wildcard does, so it goes in the same way. */}
+                  {binds
+                    .filter((bind) => bind.name.trim())
+                    .map((bind) => (
+                      <button
+                        key={bind.name}
+                        type="button"
+                        className="tag tag-btn mono"
+                        title={bind.description || `Put ${braced(bind.name)} in — a value this rule compares against`}
+                        onClick={() => {
+                          sqlBox.current?.insert(braced(bind.name));
+                          setVerdict(null);
+                        }}
+                      >
+                        {braced(bind.name)}
+                      </button>
+                    ))}
                   <Button size="sm" onClick={format} disabled={!sql.trim() || formatting}>
                     {formatting ? 'Formatting…' : 'Format'}
                   </Button>
                   <Button size="sm" aria-haspopup="dialog" onClick={() => setShowTables(true)}>
                     Show tables
                   </Button>
-                  {/* The codes this rule will meet, from the pod behind the
-                      workspace it is tested against: an employee's hire is
-                      not a contingent worker's, and neither is remembered.
-                      The panel itself opens under the box. */}
-                  <Button size="sm" aria-expanded={codesOpen} onClick={() => setCodesOpen(!codesOpen)}>
-                    Pod codes
-                  </Button>
-                  {/* Any lookup the pod holds, by name: what the four events
-                      do not cover. */}
+                  {/* The chips a bind variable's value is picked from: any
+                      lookup the pod holds, by name. An instance's own
+                      `TERM` is not the remembered `TERMINATION`. */}
                   <Button size="sm" aria-expanded={valuesOpen} onClick={() => setValuesOpen(!valuesOpen)}>
                     Pod values
                   </Button>
@@ -608,12 +631,6 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                 <span>{plural(sql ? sql.split('\n').length : 0, 'line')}</span>
                 <span>PostgreSQL</span>
               </div>
-              <PodCodeChips
-                workspaceId={trialWorkspace}
-                open={codesOpen}
-                onClose={() => setCodesOpen(false)}
-                onInsert={(text) => sqlBox.current?.insert(text)}
-              />
               <PodValueChips
                 open={valuesOpen}
                 onClose={() => setValuesOpen(false)}
@@ -633,6 +650,37 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                 Changing the SQL sends the rule back to draft; it has to be tested and approved again.
               </span>
             )}
+          </div>
+          <FormSection
+            title="The values it compares against"
+            hint={
+              'A rule that looks for ‘HIRE’ has one customer’s word written into it. Give the word a name ' +
+              'instead, write the name in the SQL, and the same rule runs anywhere — each workspace says what its own ' +
+              'customer calls it, and the logic is never copied.'
+            }
+          />
+          <BindVariables
+            binds={binds}
+            sql={sql}
+            onChange={(next) => {
+              setBinds(next);
+              setVerdict(null);
+            }}
+            onCommit={(next) => {
+              setBinds(next);
+              setVerdict(null);
+              keep({ binds: next });
+            }}
+            onInsert={(text) => {
+              sqlBox.current?.insert(text);
+              setVerdict(null);
+            }}
+          />
+          <div className="form-field full">
+            <span className="field-hint">
+              A value goes into the query as a value, never as SQL, so changing one is never changing the rule: it stays
+              approved, and it does not go back to draft.
+            </span>
           </div>
           <FormSection title="What a finding means" />
           <div className="form-field full">
@@ -735,6 +783,9 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
           onRun={tryRows}
           trial={trial}
           onClose={() => setTrialOpen(false)}
+          binds={binds}
+          values={trialBinds}
+          setValues={setTrialBinds}
         />
       )}
       {showTables && (
@@ -1023,6 +1074,9 @@ function SqlTrialBox({
   onRun,
   trial,
   onClose,
+  binds,
+  values,
+  setValues,
 }: {
   name: string;
   reach: Reach;
@@ -1036,6 +1090,13 @@ function SqlTrialBox({
   onRun: () => void;
   trial: SqlTrial | null;
   onClose: () => void;
+  /** The variables the editor declared, with the values they are configured
+   *  with. */
+  binds: RuleBind[];
+  /** And what to use for them just here: the same logic tried against
+   *  another customer's words. Nothing is saved. */
+  values: BindValueMap;
+  setValues: (values: BindValueMap) => void;
 }) {
   return (
     <Modal
@@ -1053,6 +1114,13 @@ function SqlTrialBox({
         Choose the workspace whose rows to run this against. What it flags there is what it would flag in a validation
         run.
       </p>
+      <BindValues
+        binds={binds.filter((bind) => bind.name.trim())}
+        values={values}
+        onChange={setValues}
+        label="this test"
+        hint="Just for this run of the query — the rule keeps the values it was configured with."
+      />
       <RowsPicker
         reach={reach}
         entries={entries}
@@ -1349,6 +1417,9 @@ function RuleTrial({
   const [workspaceId, setWorkspaceId] = useState<number | null>(null);
   const [componentId, setComponentId] = useState<number | null>(rule.componentId);
   const [result, setResult] = useState<RuleCheck | null>(null);
+  // What to compare against for this one test: the rule's own values unless
+  // somebody says otherwise here, and nothing is saved either way.
+  const [values, setValues] = useState<BindValueMap>({});
 
   const tryIt = () =>
     quietly(
@@ -1357,6 +1428,7 @@ function RuleTrial({
           id: rule.id,
           ...(workspaceId === null ? {} : { workspaceId }),
           ...(componentId === null ? {} : { componentId }),
+          binds: values,
         }),
       ).then(setResult),
     );
@@ -1398,16 +1470,29 @@ function RuleTrial({
           is nothing here to try against a workspace.
         </p>
       ) : (
-        <RowsPicker
-          reach={reachOf(rule)}
-          entries={entries}
-          workspaceId={workspaceId}
-          setWorkspaceId={setWorkspaceId}
-          componentId={componentId}
-          setComponentId={setComponentId}
-          running={test.isPending}
-          onRun={tryIt}
-        />
+        <>
+          <BindValues
+            binds={rule.binds}
+            values={values}
+            onChange={setValues}
+            label="this test"
+            hint={
+              mode === 'approve'
+                ? 'What this rule is approved on is its logic. Try it with another customer’s words here — nothing is saved.'
+                : 'Just for this test. Each workspace sets its own when the rule is attached there.'
+            }
+          />
+          <RowsPicker
+            reach={reachOf(rule)}
+            entries={entries}
+            workspaceId={workspaceId}
+            setWorkspaceId={setWorkspaceId}
+            componentId={componentId}
+            setComponentId={setComponentId}
+            running={test.isPending}
+            onRun={tryIt}
+          />
+        </>
       )}
       {result && (
         <TrialVerdict

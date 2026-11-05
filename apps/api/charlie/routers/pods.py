@@ -25,17 +25,13 @@ from charlie.models.base import utcnow
 from charlie.oracle.client import Handshake, OracleClient, handshake
 from charlie.oracle.net import UnsafeTarget
 from charlie.schemas.core import (
-    AssignmentTypesOut,
     FileSummary,
-    LookupCode,
-    MiscSetupIn,
     PodIn,
     PodOut,
     PodPatch,
     PodSecretIn,
-    misc_summary,
 )
-from charlie.services import audit, files, pod_attributes, secrets
+from charlie.services import audit, files, secrets
 from charlie.services.queries import count_by
 
 router = APIRouter(prefix="/api/pods", tags=["pods"])
@@ -49,7 +45,6 @@ def _out(pod: Pod, workspace_count: int, can_load: bool = True) -> PodOut:
     out.can_load = can_load
     if pod.secret is not None:
         out.secret_set_at, out.secret_set_by = pod.secret.set_at, pod.secret.set_by
-    out.misc_summary = misc_summary(pod.misc_setup)
     file = pod.transformation_file
     if file is not None:
         out.transformation_file = FileSummary(
@@ -198,53 +193,6 @@ def clear_secret(pod_id: int, db: Db, user: AdminUser, request: Request) -> PodO
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No password is stored for this pod")
     _untested(pod)
     audit.record(db, user, "clear password", "pod", pod.id, request=request)
-    db.flush()
-    return _out(pod, _counts(db).get(pod.id, 0))
-
-
-# -------------------------------------------------- miscellaneous setup
-def _code(found: pod_attributes.Code) -> LookupCode:
-    return LookupCode(value=found.value, meaning=found.meaning, enabled=found.enabled)
-
-
-@router.get("/{pod_id}/assignment-types")
-def assignment_types(pod_id: int, db: Db, user: StaffUser, lookup: str = "") -> AssignmentTypesOut:
-    """The assignment types this instance has, and the action codes it holds.
-
-    What a worker's hire, rehire, termination and global transfer are called
-    depends on the kind of assignment, so the setup is written per type - and
-    the types are the instance's own, read from the report it already runs
-    rather than typed from memory (`services/pod_attributes`).
-
-    `lookup` names the lookup to read them from, for an instance whose report
-    binds `AssignmentType` to none: the dialog offers `lookups` and keeps the
-    answer on the setup. Without it the pod answers for itself.
-    """
-    pod = _get(db, pod_id)
-    asked = (lookup or (pod.misc_setup or {}).get("assignmentTypeLookup") or "").strip()
-    name, found = pod_attributes.assignment_types(db, pod.id, asked)
-    return AssignmentTypesOut(
-        lookup=name,
-        chosen=bool(asked) and asked == name,
-        types=[_code(c) for c in found],
-        lookups=pod_attributes.lookup_types(db, pod.id),
-        action_codes=[
-            _code(c)
-            for name_of in pod_attributes.lookups_for(db, pod.id, pod_attributes.ACTION_CODE)
-            for c in pod_attributes.codes(db, pod.id, name_of)
-        ],
-    )
-
-
-@router.put("/{pod_id}/misc-setup")
-def save_misc_setup(
-    pod_id: int, body: MiscSetupIn, db: Db, user: AdminUser, request: Request
-) -> PodOut:
-    """Action codes and the status mapping for loads into this pod."""
-    pod = _get(db, pod_id)
-    setup = body.model_dump(mode="json", by_alias=True)
-    pod.misc_setup = {**setup, "updatedBy": user.username, "updatedAt": utcnow().isoformat()}
-    audit.record(db, user, "misc setup", "pod", pod.id, after=setup, request=request)
     db.flush()
     return _out(pod, _counts(db).get(pod.id, 0))
 

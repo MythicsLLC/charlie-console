@@ -35,7 +35,6 @@ import {
   type ItemStatus,
   type Load,
 } from '../api/reports';
-import { MiscSetupDialog } from '../features/pods/MiscSetupDialog';
 import { PageState } from '../lib/Loading';
 import { SaveLine } from '../lib/SaveLine';
 import { useAutosave } from '../lib/useAutosave';
@@ -451,7 +450,6 @@ function PodCard({
 }) {
   const test = useTestPod();
   const run = useRun();
-  const [misc, setMisc] = useState(false);
   return (
     <article className="pod-card">
       <header className="pod-head">
@@ -519,34 +517,17 @@ function PodCard({
       <div className="ref-grid">
         <ReferenceTiles pod={pod} />
         {admin && (
-          <>
-            <div className="ref-tile">
-              <div className="ref-head">
-                <span className="ref-label">Miscellaneous setup</span>
-              </div>
-              <div className="ref-meta">{pod.miscSummary || 'Not set up yet'}</div>
-              <Button
-                size="sm"
-                variant={pod.miscSetup ? 'default' : 'primary'}
-                aria-label="Miscellaneous setup"
-                onClick={() => setMisc(true)}
-              >
-                {pod.miscSetup ? 'Edit setup' : 'Miscellaneous setup'}
-              </Button>
+          <div className="ref-tile">
+            <div className="ref-head">
+              <span className="ref-label">Transformation file</span>
             </div>
-            <div className="ref-tile">
-              <div className="ref-head">
-                <span className="ref-label">Transformation file</span>
-              </div>
-              <div className="ref-meta">No transformation file uploaded yet</div>
-              <Button size="sm" variant="primary" blockedReason={PHASE_2}>
-                Upload transformation file
-              </Button>
-            </div>
-          </>
+            <div className="ref-meta">No transformation file uploaded yet</div>
+            <Button size="sm" variant="primary" blockedReason={PHASE_2}>
+              Upload transformation file
+            </Button>
+          </div>
         )}
       </div>
-      {misc && <MiscSetupDialog pod={pod} onClose={() => setMisc(false)} />}
     </article>
   );
 }

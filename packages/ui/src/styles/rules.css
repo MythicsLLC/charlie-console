@@ -892,97 +892,6 @@
   }
 }
 
-/* The pod's own codes, under the SQL box: the assignment types the instance
-   reports, and under each the codes its setup calls hiring, rehiring,
-   terminating and transferring. Clicking one puts it in the query. */
-/* Inside the editor's own frame, under the box and its foot. */
-.pod-codes {
-  padding: 10px 12px;
-  border-top: 1px solid var(--border);
-  background: var(--surface-2);
-}
-
-.pod-codes-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.pod-codes-head select {
-  padding: 5px 8px;
-  border: 1px solid var(--border-strong);
-  border-radius: 7px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
-  max-width: 220px;
-}
-
-.pod-codes-title {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-
-/* One assignment type: its own code, then a line per event. The whole panel
-   is four or five of these, so each is compact. */
-.pod-codes-type {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-}
-
-.pod-codes-type h5 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 6px;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.pod-codes-row {
-  display: grid;
-  grid-template-columns: 110px minmax(0, 1fr);
-  align-items: baseline;
-  gap: 8px;
-  margin-top: 4px;
-}
-
-.pod-codes-event {
-  font-size: 11.5px;
-  color: var(--text-secondary);
-}
-
-.pod-codes-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-/* A code is matched exactly, so it is shown exactly: `.tag` reads its labels
-   down in lower case, and a chip that says `add_cwk` while putting ADD_CWK in
-   the query is the confusion these are here to end. */
-.pod-codes .tag {
-  text-transform: none;
-}
-
-.pod-codes .field-hint {
-  margin: 6px 0 0;
-}
-
-@media (max-width: 700px) {
-  .pod-codes-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
-  }
-}
-
 /* Which workspace names the flexfield slots, above the tables it names them
    in: a row of its own, so the tables start where they always did. */
 .schema-slots {
@@ -1000,7 +909,7 @@
 }
 /* Any of the pod's lookups, browsed by name: pick an instance and one of
    its lookups, and every code it holds is a chip that puts itself in the
-   query. Inside the editor's own frame, under the box, as `.pod-codes` is. */
+   query. Inside the editor's own frame, under the box. */
 .pod-values {
   padding: 10px 12px;
   border-top: 1px solid var(--border);
@@ -1061,4 +970,158 @@
 .pod-values-chips .tag.is-off {
   opacity: 0.55;
   text-decoration: line-through;
+}
+
+/* ------------------------------------------------------- bind variables */
+/* A variable's name goes into the query exactly as it is spelt, so a chip
+   shows it exactly as it is spelt: `.tag` reads its labels down in lower
+   case, and a chip that says {flagged} while putting {Flagged} in the query
+   is the confusion these are here to end. */
+.sql-editor-tools .tag,
+.bind-actions .tag {
+  text-transform: none;
+}
+
+/* The values a rule compares against, declared in the editor: a row per
+   variable, and the column names said once above it. The rows' own boxes
+   carry their names (aria-label), so the head is the only place the columns
+   are written. */
+.binds {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bind-head,
+.bind-row {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.4fr) minmax(0, 0.9fr) minmax(0, 1.2fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.bind-head {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.bind-row input,
+.bind-row select {
+  min-width: 0;
+}
+
+.bind-row select {
+  padding: 7px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm, 7px);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.bind-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+@media (max-width: 1000px) {
+  .bind-head {
+    display: none;
+  }
+
+  .bind-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+  }
+}
+
+/* The same variables where one value is being changed for a single
+   validation - one test, or one workspace. The configured value sits beside
+   the box rather than only in it: the question is "what does this customer
+   call it instead", and that needs both. */
+.bind-values {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.bind-values-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.bind-values-head b {
+  font-size: 12.5px;
+}
+
+.bind-value {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+
+.bind-value-what {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bind-value-what .field-hint {
+  margin: 0;
+}
+
+.bind-value-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bind-value-note .field-hint {
+  margin: 0;
+}
+
+@media (max-width: 900px) {
+  .bind-value {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+}
+
+/* The rule's own variables on the Details tab, read-only: what someone asks
+   for when they want to know what they would change for another customer. */
+.rule-binds {
+  margin-top: 16px;
+}
+
+.rule-binds h3 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.rule-binds .field-hint {
+  margin: 0 0 8px;
 }

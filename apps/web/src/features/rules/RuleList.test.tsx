@@ -27,6 +27,7 @@ const BASE: Rule = {
   businessObjectId: null,
   moduleId: null,
   sql: 'SELECT 1',
+  binds: [],
   severity: 'error',
   includeInDat: false,
   reason: '',

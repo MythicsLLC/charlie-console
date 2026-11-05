@@ -6,6 +6,7 @@ from typing import Annotated, Any, Literal
 from pydantic import Field, StringConstraints
 
 from charlie.schemas import ApiModel
+from charlie.schemas.core import BindValues
 
 
 class SheetOut(ApiModel):
@@ -263,6 +264,10 @@ class AttachedRule(ApiModel):
     rule_id: int
     active: bool
     added_by: str
+    # What this workspace's validations use for the rule's bind variables,
+    # by name. Only the names it overrides: anything unsaid runs with the
+    # value configured in the library (`charlie.services.binds`).
+    bind_values: dict[str, str] = Field(default_factory=dict)
 
 
 class AttachRules(ApiModel):
@@ -270,7 +275,16 @@ class AttachRules(ApiModel):
 
 
 class RuleToggle(ApiModel):
-    active: bool
+    """A change to one attached rule: whether it runs here, and what it runs
+    with.
+
+    Either may be left out. Sending `bind_values` replaces the whole set of
+    overrides for this attachment, so taking a name out of it puts that
+    variable back to the library's own value.
+    """
+
+    active: bool | None = None
+    bind_values: BindValues | None = None
 
 
 class TemplateOut(ApiModel):

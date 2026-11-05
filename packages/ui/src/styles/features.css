@@ -640,61 +640,9 @@ textarea.code-block {
   margin-top: 6px;
 }
 
-/* Miscellaneous setup: one status-mapping rule per row. */
-.misc-rule {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-}
-
-/* A pod's assignment types and what each one calls its four events: a row
-   per type, typed in and added to, with the column names said once above. */
-.misc-types {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.misc-type-head,
-.misc-type-row {
-  display: grid;
-  grid-template-columns: minmax(0, 0.8fr) repeat(4, minmax(0, 1fr)) auto;
-  align-items: center;
-  gap: 8px;
-}
-
-.misc-type-head {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-/* The row's own boxes carry their names (aria-label), so the head is the
-   only place the columns are written. */
-.misc-type-row input {
-  min-width: 0;
-}
-
-@media (max-width: 1000px) {
-  .misc-type-head {
-    display: none;
-  }
-
-  .misc-type-row {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding: 10px 12px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-  }
-}
-
 /* The heading's own line, under it rather than beside it: `.full` is a
-   `.form-field` rule, and these are neither. */
-.form-grid > .field-hint.full,
-.form-grid > .misc-types {
+   `.form-field` rule, and that is not one. */
+.form-grid > .field-hint.full {
   grid-column: 1 / -1;
 }
 

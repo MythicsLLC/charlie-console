@@ -26,56 +26,8 @@ export interface Pod {
   /** What the last Test found, in a sentence. */
   checkDetail: string;
   checkedBy: string;
-  miscSetup: MiscSetup | null;
-  /** "2 of 4 action codes set · 1 rule · else → INACTIVE"; "" when not set up. */
-  miscSummary: string;
   workspaceCount: number;
   canLoad: boolean;
-}
-
-/* The four events a load is about. Which code an instance uses for each of
- * them depends on the kind of assignment - an employee is hired by HIRE and a
- * contingent worker added by ADD_CWK - so the codes are held per assignment
- * type and the types are read off the pod (`useAssignmentTypes`). */
-export const ACTION_GROUPS = [
-  { key: 'hire', label: 'Hire' },
-  { key: 'rehire', label: 'Rehire' },
-  { key: 'termination', label: 'Termination' },
-  { key: 'globalTransfer', label: 'Global transfer' },
-] as const;
-
-export type ActionGroup = (typeof ACTION_GROUPS)[number]['key'];
-
-export interface MiscSetup {
-  version: 2;
-  /** Keyed by the assignment type the instance reports: `{ E: { hire: [...] } }`. */
-  actionCodes: Record<string, Record<ActionGroup, string[]>>;
-  /** Set only where the pod's report binds AssignmentType to no lookup and an
-   *  administrator said which of its lookups holds the types. */
-  assignmentTypeLookup?: string;
-  statusMapping: { rules: Array<{ ifActionCodes: string[]; then: string }>; else: string };
-  updatedBy?: string;
-  updatedAt?: string;
-}
-
-/** One value a pod's instance defines, as an author would write it. */
-export interface LookupCode {
-  value: string;
-  meaning: string;
-  enabled: boolean;
-}
-
-/** What a pod says about its assignment types, for the setup dialog. */
-export interface AssignmentTypes {
-  /** The lookup the codes came from, by the instance's own name for it. */
-  lookup: string;
-  /** Whether an administrator named it rather than the pod's report. */
-  chosen: boolean;
-  types: LookupCode[];
-  /** Every lookup the pod holds, for naming it by hand. */
-  lookups: string[];
-  /** The codes the instance holds for ActionCode, to fill the boxes from. */
-  actionCodes: LookupCode[];
 }
 
 export interface PodInput {
@@ -239,6 +191,10 @@ export interface Rule {
   businessObjectId: number | null;
   moduleId: number | null;
   sql: string;
+  /** The values its SQL names, each with what it is for and the value it was
+   *  created with. A workspace's attachment may say something else for its own
+   *  validations; the rule itself is untouched by that. */
+  binds: RuleBind[];
   severity: RuleSeverity;
   /** Whether a record this rule flags still goes into the .dat. */
   includeInDat: boolean;
@@ -284,6 +240,30 @@ export interface RuleUsage {
   active: boolean;
 }
 
+/* A bind variable: the value a rule compares against, named in its SQL in
+ * braces beside `{component}` rather than typed into the query.
+ *
+ * One customer's word for a hire is not the next one's, and copying the rule
+ * to change that word is two rules to approve and one to forget. So the word
+ * is a parameter: `kind` says how the value is read - text becomes a quoted
+ * literal, a number goes in bare, a list becomes the quoted items an
+ * `IN ({Codes})` is written around - and it is always a literal, never SQL. */
+export type BindKind = 'text' | 'number' | 'list';
+
+export interface RuleBind {
+  name: string;
+  /** What it is for, in the author's words. Shown wherever its value is. */
+  description: string;
+  kind: BindKind;
+  /** The value configured at creation: what the rule runs with unless this
+   *  workspace, or this one test, says otherwise. */
+  value: string;
+}
+
+/** Values for one validation, by bind name. A name the rule does not have is
+ *  refused rather than ignored. */
+export type BindValues = Record<string, string>;
+
 export interface RuleInput {
   name: string;
   description: string;
@@ -293,6 +273,9 @@ export interface RuleInput {
   businessObjectId?: number | null;
   moduleId?: number | null;
   sql: string;
+  /** The whole set, as the editor holds it: a bind left out of this list is
+   *  taken off the rule. Unsent on a patch, the rule keeps the ones it has. */
+  binds?: RuleBind[];
   /** 'claude' when the SQL assistant wrote it. */
   generatedBy?: 'manual' | 'claude';
   severity?: RuleSeverity;
@@ -325,6 +308,10 @@ export interface RuleCheck {
 export interface RuleTrial {
   workspaceId?: number;
   componentId?: number;
+  /** What to use for the rule's bind variables, just for this test. Nothing
+   *  is saved: trying a rule with another customer's codes is a question
+   *  about the rule, not a change to it. */
+  binds?: BindValues;
 }
 
 export interface Overview {
@@ -381,25 +368,6 @@ export const useDeletePod = () =>
   useChange((id: number) => api<void>(`/api/pods/${id}`, { method: 'DELETE' }), podsChanged);
 export const useTestPod = () =>
   useChange((id: number) => api<Pod>(`/api/pods/${id}/test`, { method: 'POST' }), [keys.pods]);
-/** The assignment types a pod reports, and the action codes it holds.
- *  `lookup` names the lookup to read them from, where the pod's report does
- *  not bind one to AssignmentType. */
-export const useAssignmentTypes = (podId: number | null, lookup = '') =>
-  useQuery({
-    queryKey: ['assignment-types', podId ?? 0, lookup] as const,
-    enabled: podId !== null,
-    queryFn: () => {
-      const search = lookup ? `?lookup=${encodeURIComponent(lookup)}` : '';
-      return api<AssignmentTypes>(`/api/pods/${podId}/assignment-types${search}`);
-    },
-  });
-
-export const useSaveMiscSetup = () =>
-  useChange(
-    ({ id, setup }: { id: number; setup: MiscSetup }) =>
-      api<Pod>(`/api/pods/${id}/misc-setup`, { method: 'PUT', body: setup }),
-    [keys.pods],
-  );
 export const useSetPodSecret = () =>
   useChange(
     ({ id, password }: { id: number; password: string }) =>

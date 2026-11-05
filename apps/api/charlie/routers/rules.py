@@ -40,9 +40,22 @@ Changing one of the three does not send the rule back to draft, as changing
 the SQL does. What was approved is the logic, and that is untouched; the three
 are policy over it, they are checked against that same approved SQL on the way
 in, and on an approved rule only an administrator can change them at all.
+
+A rule also declares its **bind variables**: the values it compares against,
+named in its SQL in braces beside `{component}` rather than written into it
+(`charlie.services.binds`). A rule looking for `'HIRE'` holds one customer's
+word for a hire, and the next customer's word is different; naming it means
+the logic is written once. Each variable carries a description of what it is
+for and the value it is configured with, and that value is filled in - as a
+literal, never as SQL - everywhere the query is read: saved, verified, laid
+out, tested and run. Which is why a value is policy like the three above and
+not logic: one workspace's attachment may say what its own customer calls the
+thing (`routers/journey.toggle_rule`), a single test may be run with somebody
+else's words, and the rule stays approved through both.
 """
 
 from collections import Counter
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Any
@@ -77,8 +90,8 @@ from charlie.routers.runs import (
     workspace_schema,
 )
 from charlie.schemas.core import (
-    MISC_GROUPS,
     ReviewIn,
+    RuleBind,
     RuleCheck,
     RuleEventOut,
     RuleIn,
@@ -90,8 +103,6 @@ from charlie.schemas.core import (
     TrialOut,
 )
 from charlie.schemas.runs import (
-    AssignmentTypeCodes,
-    PodCodesOut,
     PodValue,
     PodValuesOut,
     RuleSchemaOut,
@@ -112,6 +123,7 @@ from charlie.services import (
     staging,
     validation,
 )
+from charlie.services import binds as bind_vars
 from charlie.services.access import require_workspace, workspaces_query
 from charlie.services.queries import count_by
 from charlie.services.rule_schema import AttrShape, RuleSchema
@@ -308,11 +320,64 @@ def fitting(db: Session, sql: str, components: list[CatalogComponent]) -> list[C
     return [c for c in components if rule_schema.fits(sql, catalog_schema(db, c))]
 
 
+def _binds(declared: list[RuleBind] | None) -> list[bind_vars.Bind]:
+    """The bind variables a request declared, checked. A bad one is refused
+    by name, because the name is what the author has to go and fix."""
+    rows = [b.model_dump(mode="json", by_alias=True) for b in declared or []]
+    try:
+        return bind_vars.clean(rows)
+    except bind_vars.Wrong as err:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(err)) from err
+
+
+def _for_this_test(
+    declared: Sequence[bind_vars.Bind], values: Mapping[str, str]
+) -> list[bind_vars.Bind]:
+    """The rule's bind variables with the values one test asks for.
+
+    Nothing is saved: a value sent here is used for this run of the query and
+    forgotten, which is how a rule is tried against a second customer's codes
+    without being edited into a rule about them.
+    """
+    try:
+        return bind_vars.with_values(declared, values)
+    except bind_vars.Wrong as err:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(err)) from err
+
+
+def _filled(sql: str, declared: Sequence[bind_vars.Bind]) -> str:
+    """The SQL with every bind variable filled in, or a refusal naming the
+    braces that stand for nothing.
+
+    Checked before the parser sees it so a misspelt `{HireCode}` is answered
+    with the name and the list of names there are, rather than with the line
+    and column where PostgreSQL gave up on a brace.
+    """
+    held = {b.key for b in declared} | bind_vars.RESERVED
+    unknown = sorted(
+        {
+            match.group(1)
+            for match in bind_vars.PLACEHOLDER.finditer(sql or "")
+            if match.group(1).lower() not in held
+        },
+        key=str.lower,
+    )
+    if unknown:
+        names = ", ".join(b.name for b in declared)
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"The SQL names {_braced(unknown)}, which {_is_are(unknown)} not a bind variable of "
+            + (f"this rule. It has: {names}." if names else "this rule, which has none."),
+        )
+    return bind_vars.expand(sql, declared)
+
+
 def _require_sql(
     db: Session,
     reach: Reach,
     sql: str,
     *,
+    declared: Sequence[bind_vars.Bind] = (),
     reason: str = "",
     include_in_dat: bool = True,
 ) -> None:
@@ -327,8 +392,15 @@ def _require_sql(
     A rule that reaches further has one more thing to answer: whether it fits
     anything at all. One that fits no component would only ever be an error in
     somebody's run, so it is refused here.
+
+    The bind variables are filled in first, with the values they are
+    configured with: braces are not SQL, and what is checked has to be the
+    query that will run (`charlie.services.binds`). A value is always a
+    literal, so this reading holds for every other value the same rule may be
+    given later.
     """
     schema = scope_schema(db, reach)
+    sql = _filled(sql, declared)
     verdict = rule_schema.verify(sql, schema)
     if not verdict.ok:
         raise HTTPException(
@@ -396,6 +468,7 @@ def _snapshot(rule: Rule) -> dict[str, object]:
         "businessObjectId": rule.business_object_id,
         "moduleId": rule.module_id,
         "sql": rule.sql,
+        "binds": bind_vars.dumped(bind_vars.of(rule.binds)),
         "severity": rule.severity.value,
         "includeInDat": rule.include_in_dat,
         "reason": rule.reason,
@@ -421,7 +494,15 @@ def _loads_anyway(severity: RuleSeverity, asked: bool | None) -> bool:
 @router.post("", status_code=status.HTTP_201_CREATED)
 def create_rule(body: RuleIn, db: Db, user: StaffUser, request: Request) -> RuleOut:
     include_in_dat = _loads_anyway(body.severity, body.include_in_dat)
-    _require_sql(db, Reach.of(body), body.sql, reason=body.reason, include_in_dat=include_in_dat)
+    declared = _binds(body.binds)
+    _require_sql(
+        db,
+        Reach.of(body),
+        body.sql,
+        declared=declared,
+        reason=body.reason,
+        include_in_dat=include_in_dat,
+    )
     rule = Rule(
         name=body.name,
         description=body.description,
@@ -434,6 +515,7 @@ def create_rule(body: RuleIn, db: Db, user: StaffUser, request: Request) -> Rule
         ),
         module_id=body.module_id if body.scope is RuleScope.module else None,
         sql=body.sql.strip(),
+        binds=bind_vars.dumped(declared),
         generated_by=body.generated_by,
         status=RuleStatus.draft,
         severity=body.severity,
@@ -486,17 +568,27 @@ def update_rule(
         else (rule.include_in_dat if body.include_in_dat is None else body.include_in_dat)
     )
     reason = rule.reason if body.reason is None else body.reason
+    # The bind variables, as a set. Unsent, the ones it has; sent, exactly
+    # what was sent - which is how one is taken off a rule. They are policy
+    # over the SQL, like the reason beside them: changing what a check
+    # compares against is not changing the check, so it does not send the
+    # rule back to draft. It is checked against the SQL in force all the
+    # same, because a bind the query names and the rule no longer has would
+    # leave approved SQL that cannot run.
+    held = bind_vars.of(rule.binds)
+    declared = held if body.binds is None else _binds(body.binds)
     sql_changed = body.sql is not None and body.sql.strip() != rule.sql
     # The settings are checked against whichever SQL will be in force, which
     # is the new one when it is changing in the same request.
     if (
         moved
         or sql_changed
-        or (severity, include_in_dat, reason)
+        or (severity, include_in_dat, reason, bind_vars.dumped(declared))
         != (
             rule.severity,
             rule.include_in_dat,
             rule.reason,
+            bind_vars.dumped(held),
         )
     ):
         if rule.scope is RuleScope.common and sql_changed:
@@ -509,10 +601,18 @@ def update_rule(
                 db,
                 Reach.of(rule),
                 body.sql if sql_changed and body.sql is not None else rule.sql,
+                declared=declared,
                 reason=reason,
                 include_in_dat=include_in_dat,
             )
     rule.severity, rule.include_in_dat, rule.reason = severity, include_in_dat, reason
+    rule.binds = bind_vars.dumped(declared)
+    if body.binds is not None:
+        # An attachment keeps the values this workspace uses, and a bind
+        # renamed or taken off the rule leaves one behind that nothing fills
+        # in. They are tidied where the rule is, so no run has to wonder.
+        for held_by in db.scalars(select(WorkspaceRule).where(WorkspaceRule.rule_id == rule.id)):
+            held_by.bind_values = bind_vars.kept(declared, bind_vars.values_of(held_by.bind_values))
     if sql_changed and body.sql is not None:
         rule.sql = body.sql.strip()
     if sql_changed or moved:
@@ -575,64 +675,6 @@ def _table_out(table: rule_schema.Table, component_id: int | None = None) -> Sch
             )
             for c in table.columns
         ],
-    )
-
-
-@router.get("/pod-codes")
-def pod_codes(
-    db: Db,
-    user: StaffUser,
-    workspace_id: Annotated[int, Query(alias="workspaceId")],
-) -> PodCodesOut:
-    """The pod's miscellaneous setup, as chips: nothing else belongs here.
-
-    A rule comparing `"ActionCode" = \'HIRE\'` is naming a value one
-    instance defines, and what the next one calls it is not the same word -
-    nor is it the same word for a contingent worker as for an employee. The
-    answer to both is somebody's, written down once in the pod's setup
-    (`routers/pods.save_misc_setup`), so that is exactly what is offered: the
-    assignment types it names, and under each the hire, rehire, termination
-    and global-transfer codes put against them.
-
-    What the instance reports is not read here. A lookup holds every code it
-    has ever defined and says nothing about which of them this customer loads
-    - that is what the setup is for, and `pod-values` is where a lookup is
-    browsed.
-
-    Scoped to the workspace the author is testing against, exactly as the
-    trial is: the codes come from that workspace's pod, and a workspace this
-    account is not in does not exist to it.
-    """
-    workspace = require_workspace(db, user, workspace_id)
-    pod = workspace.pod
-    setup = (pod.misc_setup if pod else None) or {}
-    by_type: dict[str, Any] = setup.get("actionCodes") or {}
-    # In the order the setup holds them, which is the order its rows were
-    # filled in: the page an administrator reads and this one agree.
-    types = [
-        AssignmentTypeCodes(
-            value=value,
-            groups={
-                group: list(codes)
-                for group, codes in (groups or {}).items()
-                if group in MISC_GROUPS and codes
-            },
-        )
-        for value, groups in by_type.items()
-    ]
-    note = ""
-    if pod is None:
-        note = "This workspace has no pod, so there are no codes to offer."
-    elif not any(t.groups for t in types):
-        note = (
-            f"No action codes are set up for {pod.name} yet: "
-            "its Miscellaneous setup is where they go."
-        )
-    return PodCodesOut(
-        pod_id=pod.id if pod else None,
-        pod_name=pod.name if pod else "",
-        assignment_types=types,
-        note=note,
     )
 
 
@@ -842,18 +884,22 @@ def verify(body: SqlIn, db: Db, user: StaffUser) -> SqlVerdict:
     the catalog, since the component it runs against decides what it has.
     """
     schema = scope_schema(db, Reach.of(body))
-    verdict = rule_schema.verify(body.sql, schema)
+    # With the bind variables filled in, as they will be when it runs: a
+    # brace is not SQL, and checking the text with the braces still in it
+    # would report a parse error for every rule that has one.
+    sql = _filled(body.sql, _binds(body.binds))
+    verdict = rule_schema.verify(sql, schema)
     out = SqlVerdict(
         ok=verdict.ok,
         errors=verdict.errors,
         warnings=verdict.warnings,
         tables=verdict.tables,
-        outputs=sorted(rule_schema.output_names(body.sql, schema) or ()),
+        outputs=sorted(rule_schema.output_names(sql, schema) or ()),
     )
     if body.scope is not RuleScope.component and verdict.ok:
         reached = in_reach(db, Reach.of(body))
         out.reach = len(reached)
-        out.fits = [c.name for c in fitting(db, body.sql, reached)]
+        out.fits = [c.name for c in fitting(db, sql, reached)]
     return out
 
 
@@ -865,11 +911,12 @@ def format_sql(body: SqlIn, db: Db, user: StaffUser) -> SqlOut:
     sqlglot's parse tree - the same reading of the query that decides whether
     the rule may be saved - so what comes back is the query as the checker
     sees it, and SQL it cannot read is refused rather than rearranged by
-    guesswork. The wildcard is carried through untouched: the library stores
-    what was written.
+    guesswork. The wildcard and the bind variables are carried through
+    untouched: the library stores what was written, braces and all.
     """
+    stood_in, marks = bind_vars.stand_in(body.sql, _binds(body.binds))
     try:
-        return SqlOut(sql=sql_check.format_sql(body.sql))
+        return SqlOut(sql=bind_vars.put_back(sql_check.format_sql(stood_in), marks))
     except sql_check.Unreadable as err:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(err)) from err
 
@@ -940,6 +987,7 @@ def _against_workspace(
     *,
     sql: str,
     reach: Reach,
+    declared: Sequence[bind_vars.Bind] = (),
     where: RuleTestIn,
 ) -> tuple[rule_schema.Verification, dict[str, Any]]:
     """The SQL over a workspace's own staged rows, the way a run reads them.
@@ -952,6 +1000,10 @@ def _against_workspace(
     """
     workspace = require_workspace(db, user, where.workspace_id or 0)
     component = _trial_component(db, reach, workspace, where.component_id)
+    # The bind variables as this one test wants them, which is the whole
+    # point of being able to change a value without touching the rule: the
+    # same logic, tried against the words another customer uses.
+    sql = _filled(sql, _for_this_test(declared, where.binds))
     transformed = _rows_to_try(db, user, request, workspace, component)
     schema = workspace_schema(db, workspace.id, component)
     # Against this component's own table, exactly as a run would read it: a
@@ -1011,6 +1063,8 @@ def trial(
         limits,
         sql=body.sql,
         reach=Reach.of(body),
+        # Declared in the dialog, not on a rule: there is no rule yet.
+        declared=_binds(body.declared),
         where=body,
     )
     return TrialOut(
@@ -1044,13 +1098,15 @@ def test_rule(
             limits,
             sql=rule.sql,
             reach=Reach.of(rule),
+            declared=bind_vars.of(rule.binds),
             where=body,
         )
     else:
         schema = scope_schema(db, Reach.of(rule))
+        declared = _for_this_test(bind_vars.of(rule.binds), body.binds if body else {})
         verdict = validation.test_rule(
             db.get_bind(),  # type: ignore[arg-type]
-            rule.sql,
+            _filled(rule.sql, declared),
             schema,
             limits,
         )

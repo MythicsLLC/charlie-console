@@ -55,6 +55,7 @@ from charlie.schemas.journey import (
 )
 from charlie.services import (
     audit,
+    binds,
     customer_data,
     dat_files,
     failures,
@@ -1225,7 +1226,9 @@ def _reaches(
         return False
     if rule.scope is RuleScope.module and (rule.module_id != component.business_object.module_id):
         return False
-    return rule_schema.fits(rule.sql, schema)
+    # With its bind variables filled in: what the rule names is a question
+    # about its SQL, and braces do not parse (`charlie.services.binds`).
+    return rule_schema.fits(binds.expand(rule.sql, binds.of(rule.binds)), schema)
 
 
 def _fits(rule: Rule, attrs: list[AttributeOut]) -> bool:
@@ -1250,7 +1253,15 @@ def attached_rules(
             WorkspaceRule.workspace_id == workspace.id, WorkspaceRule.component_id == component_id
         )
     )
-    return [AttachedRule(rule_id=r.rule_id, active=r.active, added_by=r.added_by) for r in rows]
+    return [
+        AttachedRule(
+            rule_id=r.rule_id,
+            active=r.active,
+            added_by=r.added_by,
+            bind_values=binds.values_of(r.bind_values),
+        )
+        for r in rows
+    ]
 
 
 @router.get("/components/{component_id}/rules/available")
@@ -1325,15 +1336,38 @@ def toggle_rule(
     admin: AdminUser,
     request: Request,
 ) -> list[AttachedRule]:
+    """Whether this rule runs here, and what it runs with.
+
+    The bind values are this workspace's answer for the rule's variables -
+    the codes this customer actually uses - and setting them is not editing
+    the rule: the SQL that was approved is untouched and every value goes in
+    as a literal (`charlie.services.binds`). So the rule stays approved, and
+    the next validation here reads the customer's own words.
+    """
     workspace = require_workspace(db, admin, workspace_id)
-    _attachment(db, workspace.id, component_id, rule_id).active = body.active
+    row = _attachment(db, workspace.id, component_id, rule_id)
+    if body.active is not None:
+        row.active = body.active
+    if body.bind_values is not None:
+        rule = db.get(Rule, rule_id)
+        declared = binds.of(rule.binds if rule else [])
+        try:
+            binds.with_values(declared, body.bind_values)  # refuses by name
+        except binds.Wrong as err:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, str(err)) from err
+        row.bind_values = binds.kept(declared, body.bind_values)
     audit.record(
         db,
         admin,
         "toggle rule",
         "workspace",
         workspace.id,
-        after={"component": component_id, "rule": rule_id, "active": body.active},
+        after={
+            "component": component_id,
+            "rule": rule_id,
+            "active": row.active,
+            "bindValues": binds.values_of(row.bind_values),
+        },
         request=request,
     )
     db.flush()

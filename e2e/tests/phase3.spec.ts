@@ -206,3 +206,54 @@ test('the AI assistant page says what it needs, and only administrators see it',
   await expect(analyst).toHaveURL(/\/workspaces$/);
   await analyst.close();
 });
+
+test('a rule compares against a named value, which one workspace can change', async ({ page }) => {
+  // The value the rule looks for is a parameter of it, not part of it: the
+  // library configures one, each workspace may say what its own customer
+  // calls it, and changing either never touches the approved SQL. That is
+  // what replaced a pod's miscellaneous setup.
+  await signIn(page, 'analyst');
+  await page.goto('/rules');
+  const name = `E2E bind ${test.info().project.name} ${Date.now().toString(36)}`;
+  await page.getByRole('button', { name: '+ New rule' }).click();
+  const editor = page.getByRole('dialog', { name: 'New rule' });
+  await editor.getByLabel('Rule name').fill(name);
+  await editor.getByLabel('Component', { exact: true }).selectOption({ label: 'PersonName (mandatory)' });
+
+  await editor.getByRole('button', { name: '+ Add bind variable' }).click();
+  await editor.getByLabel('Bind variable 1 name').fill('BlankNames');
+  await editor.getByLabel('Bind variable 1 description').fill('The last names this customer treats as missing');
+  await editor.getByLabel('Bind variable 1 reads as').selectOption('list');
+  await editor.getByLabel('Bind variable 1 value').fill('UNKNOWN, N/A');
+
+  // A brace the rule has no variable for is caught here, by name, rather
+  // than reaching PostgreSQL as an unparseable `{`.
+  await editor.getByLabel('SQL').fill('SELECT line_number FROM "PersonName" WHERE "LastName" IN ({BlankName})');
+  await expect(editor.getByText(/\{BlankName\}.*not declared here/)).toBeVisible();
+
+  // The chip beside the wildcard is how the right name gets in, spelt as it
+  // was declared.
+  await editor.getByLabel('SQL').fill('SELECT line_number FROM "PersonName" WHERE "LastName" IN (');
+  await editor.getByRole('group', { name: 'Bind variables to insert' }).getByRole('button').click();
+  await editor.getByLabel('SQL').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(')');
+  await expect(editor.getByText(/not declared here/)).toHaveCount(0);
+
+  await editor.getByRole('button', { name: 'Add rule' }).click();
+  await expect(page.locator('.toast')).toContainText(`Added "${name}" as a draft`);
+
+  // What the rule says it compares against, where somebody asks what they
+  // would have to change for the next customer.
+  const row = page.locator('.rule-item', { hasText: name });
+  await row.click();
+  const details = page.getByRole('tabpanel');
+  await expect(details).toContainText(/values it compares against/i);
+  await expect(details).toContainText('UNKNOWN, N/A');
+
+  // Tidy up.
+  const panel = page.locator('.rule-detail');
+  await panel.getByRole('button', { name: 'Delete' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete rule' }).click();
+  await expect(page.locator('.rule-item', { hasText: name })).toHaveCount(0);
+});

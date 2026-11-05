@@ -18,6 +18,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { Me } from '../../api/auth';
 import { useRuleHistory, useRuleUsage, type ComponentPath, type Rule } from '../../api/core';
 import { formatStamp, plural, relTime } from '../../lib/format';
+import { braced, KIND_SAID } from './bindText';
 import { canEdit, STATE } from './library';
 import { reachLabel, reachOf } from './reach';
 
@@ -214,8 +215,40 @@ function Details({ rule, where }: { rule: Rule; where: string }) {
           </Fact>
         )}
       </dl>
+      <Binds rule={rule} />
       <Expression rule={rule} compact />
     </>
+  );
+}
+
+/* The values the rule compares against, and what each one is configured as.
+ *
+ * On Details rather than tucked under the SQL, because this is where someone
+ * asks "what would I have to change for another customer" - and the answer
+ * is these rows, not the query below them. Read-only here: a value is
+ * changed in the editor, or per workspace where the rule is attached. */
+function Binds({ rule }: { rule: Rule }) {
+  if (!rule.binds.length) return null;
+  return (
+    <section className="rule-binds" aria-label="Bind variables">
+      <h3>Values it compares against</h3>
+      <p className="field-hint">
+        Named in the SQL instead of written into it, so the same rule runs for a customer who calls these things
+        something else. Each workspace can set its own where the rule is attached.
+      </p>
+      <dl className="rule-facts">
+        {rule.binds.map((bind) => (
+          <Fact key={bind.name} label={braced(bind.name)}>
+            <span className="mono">{bind.value || <span className="dim">empty</span>}</span>
+            <span className="dim">
+              {' '}
+              &middot; {KIND_SAID[bind.kind]}
+              {bind.description ? ` — ${bind.description}` : ''}
+            </span>
+          </Fact>
+        ))}
+      </dl>
+    </section>
   );
 }
 

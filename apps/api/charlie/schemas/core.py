@@ -1,13 +1,13 @@
 """Request and response models for Phase 1: pods, catalog, workspaces, users, rules."""
 
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from pydantic import BeforeValidator, Field, SecretStr, StringConstraints, model_validator
 
 from charlie.models import PodEnv, PodStatus, Role, RuleScope, RuleSeverity, RuleStatus
 from charlie.schemas import ApiModel
-from charlie.services import reasons
+from charlie.services import binds, reasons
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
@@ -51,8 +51,6 @@ class PodOut(ApiModel):
     checked_at: datetime | None
     check_detail: str = ""
     checked_by: str = ""
-    misc_setup: dict[str, Any] | None = None
-    misc_summary: str = ""
     workspace_count: int = 0
     transformation_file: FileSummary | None = None
     # Whether the caller may load lookups and mandatory fields from it.
@@ -243,6 +241,45 @@ class UserPatch(ApiModel):
 
 
 # ---------------------------------------------------------------------- rules
+# -------------------------------------------------------------- bind variables
+# What a rule compares against, named in its SQL instead of written into it
+# (`charlie.services.binds`). One customer's word for a hire is not the
+# next one's, and the value is a parameter of the check rather than part of
+# it: the rule's logic is approved once and the words it looks for stay
+# configurable.
+BindKind = Literal["text", "number", "list"]
+
+
+class RuleBind(ApiModel):
+    """One bind variable: what it is called, what it is for, and its value.
+
+    The value is the one configured when the variable was created, which is
+    what a rule runs with unless something nearer says otherwise - a
+    workspace's attachment, or a single test.
+    """
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, max_length=40)]
+    description: Annotated[
+        str, StringConstraints(strip_whitespace=True, max_length=binds.MAX_DESCRIPTION)
+    ] = ""
+    kind: BindKind = "text"
+    # Text as typed, a number as a figure, a list as comma-separated items.
+    value: Annotated[str, StringConstraints(max_length=binds.MAX_VALUE)] = ""
+
+
+# The bind variables a request declares. `None` is "unsaid" and leaves what
+# the rule already holds; `[]` is "it has none".
+Binds = Annotated[list[RuleBind], Field(max_length=binds.MAX_BINDS)]
+
+# Values for one validation, by bind name: what this workspace's attachment
+# uses, or what one test is run with. A name the rule does not have is
+# refused rather than ignored (`charlie.services.binds.with_values`).
+BindValues = Annotated[
+    dict[str, Annotated[str, StringConstraints(max_length=binds.MAX_VALUE)]],
+    Field(max_length=binds.MAX_BINDS),
+]
+
+
 class RuleOut(ApiModel):
     id: int
     name: str
@@ -253,6 +290,7 @@ class RuleOut(ApiModel):
     business_object_id: int | None
     module_id: int | None = None
     sql: str
+    binds: list[RuleBind] = Field(default_factory=list)
     severity: RuleSeverity
     include_in_dat: bool
     reason: str
@@ -354,6 +392,9 @@ class RuleIn(ApiModel):
     business_object_id: int | None = None
     module_id: int | None = None
     sql: Annotated[str, StringConstraints(max_length=20_000)]
+    # The values its SQL names, each with its description and the value it is
+    # created with. Checked against the SQL, like the reason beside it.
+    binds: Binds = Field(default_factory=list)
     # "claude" when the SQL assistant wrote it (the library shows which).
     generated_by: Literal["manual", "claude"] = "manual"
     # What a finding means, what happens to the record, and what to tell the
@@ -378,6 +419,9 @@ class RulePatch(ApiModel):
         Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] | None
     ) = None
     sql: Annotated[str, StringConstraints(max_length=20_000)] | None = None
+    # The whole set, as the editor holds it: a bind taken out of this list is
+    # taken off the rule. Unsent, the rule keeps the binds it has.
+    binds: Binds | None = None
     severity: RuleSeverity | None = None
     include_in_dat: bool | None = None
     reason: Reason | None = None
@@ -409,6 +453,10 @@ class RuleTestIn(ApiModel):
     workspace_id: int | None = None
     # Which component's rows, for a rule whose reach is wider than one.
     component_id: int | None = None
+    # What to use for its bind variables, just for this test. Unsaid, each
+    # one's configured value: trying a rule with another customer's codes is
+    # a question about the rule, not a change to it.
+    binds: BindValues = Field(default_factory=dict)
 
 
 class SqlTrialIn(RuleTestIn):
@@ -419,6 +467,10 @@ class SqlTrialIn(RuleTestIn):
     scope: RuleScope = RuleScope.component
     business_object_id: int | None = None
     module_id: int | None = None
+    # The bind variables as the editor holds them, declarations and all:
+    # there is no rule yet to read them off, so the trial is sent both the
+    # names and the values it should fill in.
+    declared: Binds = Field(default_factory=list)
 
 
 class TrialOut(ApiModel):
@@ -464,147 +516,3 @@ class OverviewOut(ApiModel):
     rules_unused: int
     rules_awaiting_approval: int
     runs: int
-
-
-# --------------------------------------------------- pods' miscellaneous setup
-# What happens to a worker, in the four events a load is about. Which code an
-# instance uses for each of them depends on the kind of assignment: an
-# employee is hired by `HIRE` and a contingent worker added by `ADD_CWK`, and
-# the same split runs through rehiring, terminating and transferring. So the
-# codes are held per assignment type, and the types are the instance's own
-# (`charlie.services.pod_attributes.assignment_types`).
-MISC_GROUPS = ("hire", "rehire", "termination", "globalTransfer")
-MISC_MAX_RULES = 20
-# A pod has a handful of assignment types - four in a standard instance - and
-# this is the cap on what one setup may carry, so a malformed body cannot
-# write an unbounded map.
-MISC_MAX_TYPES = 40
-MISC_VERSION = 2
-
-
-def _codes(value: list[str] | None) -> list[str]:
-    codes: list[str] = []
-    for raw in value or []:
-        code = raw.strip().upper()
-        if code and code not in codes:
-            codes.append(code)
-    return codes
-
-
-class MiscRule(ApiModel):
-    if_action_codes: list[str] = Field(default_factory=list)
-    then: str = ""
-
-
-class MiscMapping(ApiModel):
-    rules: list[MiscRule] = Field(default_factory=list)
-    # "else" is a keyword: the wire name is set explicitly.
-    otherwise: str = Field(default="", alias="else")
-
-
-class MiscSetupIn(ApiModel):
-    """A pod's action codes, per assignment type, and the status mapping.
-
-    `action_codes` is keyed by the assignment type the instance reports - `E`,
-    `C` - and each holds the four events: `{"E": {"hire": ["HIRE"], ...}}`. A
-    type the setup does not name has no codes; nothing falls back to anything,
-    because a code that is right for an employee is wrong for a contingent
-    worker and a quiet default is how the wrong one gets loaded.
-
-    Version 1 held one set of codes for the whole pod (`{"hire": [...]}`) and
-    is not accepted: the console asks for the types afresh rather than
-    pretending the old codes belong to one of them.
-    """
-
-    version: int
-    # Read as it arrives rather than typed into shape, so a body a version
-    # behind is told the version is wrong - which it is - instead of being
-    # told its codes are not a dictionary.
-    action_codes: dict[str, Any] = Field(default_factory=dict)
-    # Where the assignment types came from, when the instance's report does
-    # not bind `AssignmentType` to a lookup and an administrator said which of
-    # its lookups holds them. Empty when the pod answered for itself.
-    assignment_type_lookup: str = ""
-    status_mapping: MiscMapping = Field(default_factory=MiscMapping)
-
-    @model_validator(mode="after")
-    def _clean(self) -> "MiscSetupIn":
-        if self.version != MISC_VERSION:
-            raise ValueError(f"version must be {MISC_VERSION}")
-        if len(self.status_mapping.rules) > MISC_MAX_RULES:
-            raise ValueError(f"Use at most {MISC_MAX_RULES} rules")
-        if len(self.action_codes) > MISC_MAX_TYPES:
-            raise ValueError(f"Use at most {MISC_MAX_TYPES} assignment types")
-        self.assignment_type_lookup = self.assignment_type_lookup.strip()
-        by_type: dict[str, dict[str, list[str]]] = {}
-        for raw, groups in self.action_codes.items():
-            kind = raw.strip().upper()
-            if not kind:
-                raise ValueError("An assignment type needs a code")
-            if not isinstance(groups, dict):
-                raise ValueError(f"{kind} must hold the action codes for each event")
-            by_type[kind] = {k: _codes(groups.get(k)) for k in MISC_GROUPS}
-        self.action_codes = by_type
-        rules = []
-        for i, rule in enumerate(self.status_mapping.rules, start=1):
-            codes, then = _codes(rule.if_action_codes), rule.then.strip()
-            if not codes and not then:
-                continue
-            if not codes:
-                raise ValueError(f"Rule {i} has a result value but no action codes")
-            if not then:
-                raise ValueError(f"Rule {i} has action codes but no result value")
-            rules.append(MiscRule(if_action_codes=codes, then=then))
-        self.status_mapping = MiscMapping(
-            rules=rules, **{"else": self.status_mapping.otherwise.strip()}
-        )
-        return self
-
-
-def misc_summary(setup: dict[str, Any] | None) -> str:
-    """The line the pods list shows under a pod.
-
-    A setup saved before the assignment types - version 1, one set of codes
-    for the whole pod - counts no types, which is what it has: the codes it
-    held said nothing about which kind of assignment they were for.
-    """
-    if not setup:
-        return ""
-    by_type = setup.get("actionCodes") or {}
-    filled = sum(
-        1
-        for groups in by_type.values()
-        if isinstance(groups, dict) and any(groups.get(k) for k in MISC_GROUPS)
-    )
-    rules = len(setup.get("statusMapping", {}).get("rules", []))
-    other = setup.get("statusMapping", {}).get("else") or "not set"
-    return (
-        f"{filled} assignment {'type' if filled == 1 else 'types'} set · {rules} "
-        f"{'rule' if rules == 1 else 'rules'} · else → {other}"
-    )
-
-
-class LookupCode(ApiModel):
-    """One value the instance defines, as an author would write it."""
-
-    value: str
-    meaning: str = ""
-    enabled: bool = True
-
-
-class AssignmentTypesOut(ApiModel):
-    """What a pod says about its assignment types, for the setup dialog.
-
-    `lookup` is the one the codes came from - the instance's own name for it -
-    and `chosen` says whether an administrator named it or the pod's report
-    did. `lookups` is every lookup the pod holds, which is what the dialog
-    offers when the report binds `AssignmentType` to none of them.
-    """
-
-    lookup: str = ""
-    chosen: bool = False
-    types: list[LookupCode] = Field(default_factory=list)
-    lookups: list[str] = Field(default_factory=list)
-    # The codes the instance holds for `ActionCode`, so the setup's boxes
-    # offer what the pod has rather than what somebody remembers.
-    action_codes: list[LookupCode] = Field(default_factory=list)

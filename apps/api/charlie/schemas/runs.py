@@ -8,6 +8,7 @@ from pydantic import Field, SecretStr, StringConstraints, field_validator
 
 from charlie.models import AiModelCategory, CheckStatus, RuleScope, RunKind, RunStatus
 from charlie.schemas import ApiModel
+from charlie.schemas.core import RuleBind
 from charlie.services import llm
 
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
@@ -77,6 +78,11 @@ class SqlIn(ApiModel):
     business_object_id: int | None = None
     module_id: int | None = None
     sql: Annotated[str, StringConstraints(max_length=20_000)]
+    # The bind variables the editor holds, so the SQL is read with its values
+    # filled in - and laid out with the braces left where they were
+    # (`charlie.services.binds`). An editor that sends none is checking SQL
+    # with no parameters in it.
+    binds: list[RuleBind] = Field(default_factory=list)
 
 
 class SqlOut(ApiModel):
@@ -140,33 +146,6 @@ class PodValue(ApiModel):
     value: str
     meaning: str = ""
     enabled: bool = True
-
-
-class AssignmentTypeCodes(ApiModel):
-    """One assignment type in a pod's setup, and what it calls its events.
-
-    `value` is the type as the setup names it (`E`); the groups are the codes
-    put against it there. Both are somebody's answer for this instance, which
-    is what makes them worth offering - a chip puts the code this customer
-    really uses into the SQL.
-    """
-
-    value: str
-    # By `charlie.schemas.core.MISC_GROUPS`: hire, rehire, termination,
-    # globalTransfer. A group the setup leaves empty is left out.
-    groups: dict[str, list[str]] = Field(default_factory=dict)
-
-
-class PodCodesOut(ApiModel):
-    """What the rule editor offers as chips: the workspace's pod and its
-    miscellaneous setup, as it was filled in. Empty until somebody fills it."""
-
-    pod_id: int | None = None
-    pod_name: str = ""
-    assignment_types: list[AssignmentTypeCodes] = Field(default_factory=list)
-    # Said once rather than per type: what the dialog would have an
-    # administrator fix, when there is nothing to offer.
-    note: str = ""
 
 
 class PodValuesOut(ApiModel):

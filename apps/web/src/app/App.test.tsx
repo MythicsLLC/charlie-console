@@ -102,8 +102,6 @@ const FIXTURES: Record<string, unknown> = {
       checkedAt: null,
       checkDetail: '',
       checkedBy: '',
-      miscSetup: null,
-      miscSummary: '',
       workspaceCount: 1,
       canLoad: true,
     },

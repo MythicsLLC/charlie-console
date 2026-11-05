@@ -4,7 +4,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from './client';
-import { keys as coreKeys, type ActionGroup } from './core';
+import { keys as coreKeys, type BindValues, type RuleBind } from './core';
 import { fileKeys, journeyKeys } from './journey';
 import type { Reach } from '../features/rules/reach';
 
@@ -278,37 +278,6 @@ export function useRunActions(ws: number) {
   };
 }
 
-/** One assignment type in a pod's setup, and what it calls its events. */
-export interface AssignmentTypeCodes {
-  value: string;
-  /** By ACTION_GROUPS; an event the setup says nothing about is left out. */
-  groups: Partial<Record<ActionGroup, string[]>>;
-}
-
-export interface PodCodes {
-  podId: number | null;
-  podName: string;
-  assignmentTypes: AssignmentTypeCodes[];
-  /** What an administrator would have to fix, when there is nothing to offer. */
-  note: string;
-}
-
-/** The codes a rule written here will actually meet: the miscellaneous setup
- *  of the pod behind the workspace the author is testing against, by
- *  assignment type. Nothing else - a lookup is browsed through `usePodValues`,
- *  and what it holds says nothing about which codes this customer loads. */
-export const usePodCodes = (workspaceId: number | null) =>
-  useQuery({
-    queryKey: ['pod-codes', workspaceId ?? 0] as const,
-    enabled: workspaceId !== null,
-    // What is on the screen stays there while the next instance's codes are
-    // read: a panel that empties itself between two answers is a panel that
-    // flickers every time somebody changes their mind.
-    placeholderData: (previous) => previous,
-    queryFn: () => api<PodCodes>(`/api/rules/pod-codes?workspaceId=${workspaceId}`),
-  });
-
-/** One permitted value a pod's instance defines. */
 export interface PodValue {
   value: string;
   meaning: string;
@@ -324,7 +293,7 @@ export interface PodValues {
 }
 
 /** The codes one of a pod's lookups holds, for the chips in the SQL editor.
- *  Without a lookup named, only the list of lookups comes back. */
+ *  Asked for no lookup in particular, the first one the pod holds. */
 export const usePodValues = (podId: number | null, lookup: string, q: string) =>
   useQuery({
     queryKey: ['pod-values', podId ?? 0, lookup, q],
@@ -341,13 +310,18 @@ export const usePodValues = (podId: number | null, lookup: string, q: string) =>
     },
   });
 
-export const verifySql = (reach: Reach, sql: string) =>
-  api<SqlVerdict>('/api/rules/verify', { method: 'POST', body: { ...reach, sql } });
+/* Both of these are sent the bind variables the editor holds. A brace is not
+ * SQL: the checker reads the query with each one filled in, and the formatter
+ * stands something parseable in for it and puts the brace back, so the rule is
+ * stored as it was written. */
+export const verifySql = (reach: Reach, sql: string, binds: RuleBind[] = []) =>
+  api<SqlVerdict>('/api/rules/verify', { method: 'POST', body: { ...reach, sql, binds } });
 
 /** The query laid out, by the parser that checks it: keywords up, a clause
- *  to a line, the wildcard carried through. SQL it cannot read comes back as
- *  an error and the box is left alone. */
-export const formatSql = (sql: string) => api<{ sql: string }>('/api/rules/format', { method: 'POST', body: { sql } });
+ *  to a line, the wildcard and the bind variables carried through. SQL it
+ *  cannot read comes back as an error and the box is left alone. */
+export const formatSql = (sql: string, binds: RuleBind[] = []) =>
+  api<{ sql: string }>('/api/rules/format', { method: 'POST', body: { sql, binds } });
 
 /** What SQL did to a workspace's rows: what it read and what it flagged. */
 export interface SqlTrial {
@@ -368,10 +342,28 @@ export interface SqlTrial {
 /** SQL that is not a rule yet, run against a workspace's own rows, so it can
  *  be written against the records it is meant to catch rather than saved
  *  first and corrected after. */
-export const trialSql = (reach: Reach, sql: string, workspaceId: number, componentId: number | null) =>
+export const trialSql = (
+  reach: Reach,
+  sql: string,
+  workspaceId: number,
+  componentId: number | null,
+  /** The variables as the editor declared them: there is no rule yet to read
+   *  them off, so the trial is sent the declarations. */
+  declared: RuleBind[] = [],
+  /** And what to use for them this once, where the trial is being run with
+   *  another customer's words. */
+  binds: BindValues = {},
+) =>
   api<SqlTrial>('/api/rules/trial', {
     method: 'POST',
-    body: { ...reach, sql, workspaceId, componentId: componentId ?? reach.componentId },
+    body: {
+      ...reach,
+      sql,
+      workspaceId,
+      componentId: componentId ?? reach.componentId,
+      declared,
+      binds,
+    },
   });
 
 export const writeSql = (componentId: number, request: string) =>

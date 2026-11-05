@@ -37,8 +37,6 @@ const POD: Pod = {
   checkedAt: null,
   checkDetail: '',
   checkedBy: '',
-  miscSetup: null,
-  miscSummary: '',
   workspaceCount: 1,
   canLoad: true,
 };

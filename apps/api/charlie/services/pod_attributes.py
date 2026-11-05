@@ -464,51 +464,6 @@ class Code:
     enabled: bool
 
 
-# The HDL attributes whose lookups a pod's miscellaneous setup is written
-# from. Which lookup each one uses is the instance's business - one calls its
-# assignment types `PER_ASG_TYPE` and the next calls them something else - so
-# the attribute is named here and the lookup behind it is read off the pod's
-# own report (`lookups_for`). Nothing here names a lookup.
-ASSIGNMENT_TYPE = "AssignmentType"
-ACTION_CODE = "ActionCode"
-
-
-def lookups_for(db: Session, pod_id: int | None, attribute_name: str) -> list[str]:
-    """Every lookup this pod binds to an attribute of this name.
-
-    Matched the way `reports.shape` matches a header - ignoring case, spaces
-    and underscores - because the report is the instance's own and may spell
-    `AssignmentType` as `Assignment Type` or `ASSIGNMENT_TYPE`.
-    """
-    if pod_id is None or not attribute_name:
-        return []
-    wanted = _key(attribute_name)
-    rows = db.execute(
-        select(PodAttributeLookup.attribute_name, PodAttributeLookup.code_name)
-        .where(PodAttributeLookup.pod_id == pod_id, PodAttributeLookup.code_name != "")
-        .distinct()
-    ).all()
-    return sorted({code for name, code in rows if _key(name) == wanted})
-
-
-def assignment_types(
-    db: Session, pod_id: int | None, lookup: str = "", limit: int = 60
-) -> tuple[str, list[Code]]:
-    """The assignment types this instance has, and the lookup they came from.
-
-    A worker is hired, rehired, terminated and transferred by different action
-    codes depending on what kind of assignment it is - an employee's `HIRE` is
-    a contingent worker's `ADD_CWK` - so the types are what a pod's setup is
-    written against, and they are read from the pod rather than typed.
-
-    `lookup` names it where the pod's report has not: an instance that does
-    not bind `AssignmentType` to a lookup leaves an administrator to say which
-    of its lookups holds them, and that choice is kept on the setup.
-    """
-    name = lookup.strip() or next(iter(lookups_for(db, pod_id, ASSIGNMENT_TYPE)), "")
-    return name, codes(db, pod_id, name, limit=limit) if name else []
-
-
 def lookup_types(db: Session, pod_id: int | None, limit: int = 200) -> list[str]:
     """Every lookup this pod has values for, by the name the instance calls
     it - `ACTION_TYPE`, `EMPLOYEE_CATEGORY`. What the rule editor offers to

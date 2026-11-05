@@ -21,6 +21,7 @@ const RULE: Rule = {
   businessObjectId: null,
   moduleId: null,
   sql: 'SELECT line_number FROM "PersonName" WHERE "PersonNumber" IS NULL',
+  binds: [],
   severity: 'error',
   includeInDat: false,
   reason: '{PersonNumber} is missing',

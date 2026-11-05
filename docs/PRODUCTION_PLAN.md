@@ -146,12 +146,11 @@ simulated.
 | `workspace_structure` | workspace_id, component_id |
 | `component_progress` | workspace_id, component_id, step, attributes_reviewed, source_key_values (jsonb), excel_transformed, oracle_fetched, validated_at, dat_reviewed — **replaces browser-only `hdl.js`** |
 | `customer_workbooks` | workspace_id, business_object_id, file_key, sheet map, uploaded_by, uploaded_at |
-| `rules` | id, name, component_id / generic, sql, mode (`build`/`describe`/`sql`), state, author_id, approved_by, rejection_note |
-| `workspace_rules` | workspace_id, rule_id, active |
+| `rules` | id, name, component_id / generic, sql, binds (jsonb — the bind variables its SQL names, each with a description and the value it is configured with), mode (`build`/`describe`/`sql`), state, author_id, approved_by, rejection_note |
+| `workspace_rules` | workspace_id, rule_id, active, bind_values (jsonb — what this workspace's validations use for those variables) |
 | `reports` | id, name, catalog_path, category (`validation`/`lookup`/`mandatory`), table_name (the table it fills, and the name rules read it by), params (jsonb), columns (jsonb — the shape its last run returned) |
 | `report_mappings` | workspace_id, component_id, report_id, edges (jsonb) |
 | `pod_reference_data` | pod_id, table_name, report_id, columns (jsonb), rows (jsonb), row_count, loaded_by, loaded_at |
-| `pod_misc_setup` | pod_id, action codes, status mapping (jsonb) |
 | `runs` / `run_results` | per-rule findings, record counts, status |
 | `dat_files` | workspace_id, business_object_id, components, file_key, checksum, created_by |
 | `uploads` | dat_file_id, pod_id, ucm_content_id, request_id, status, counts, started_by, started_at, finished_at |
@@ -913,8 +912,8 @@ Use the class names below to find each one's exact CSS in
 | Audit | `.cloud-toolbar`, `.audit-*` |
 | Logs | `.log-*` (method chip per GET/POST, status coloured by 2xx / 4xx+, "Errors only" toggle with count) |
 | Customer dashboard | `.dash-*` (container-query grid, pod cards as filters, range chips, single-series chart with tooltip + table view) |
-| Pods | `.pod-*`, misc setup `.ms-*` |
-| Rules / SQL assistant | `.cond-*`, `.assist*` (AI assist / SQL lint block) |
+| Pods | `.pod-*` |
+| Rules / SQL assistant | `.cond-*`, `.assist*` (AI assist / SQL lint block), bind variables `.bind-*` |
 | Wizards | `.wizard-steps` (5px bars, active = accent) |
 
 ## B5. Words used in the UI
