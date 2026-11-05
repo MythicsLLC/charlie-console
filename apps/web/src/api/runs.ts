@@ -301,6 +301,10 @@ export const usePodCodes = (workspaceId: number | null) =>
   useQuery({
     queryKey: ['pod-codes', workspaceId ?? 0] as const,
     enabled: workspaceId !== null,
+    // What is on the screen stays there while the next instance's codes are
+    // read: a panel that empties itself between two answers is a panel that
+    // flickers every time somebody changes their mind.
+    placeholderData: (previous) => previous,
     queryFn: () => api<PodCodes>(`/api/rules/pod-codes?workspaceId=${workspaceId}`),
   });
 
@@ -313,6 +317,9 @@ export interface PodValue {
 
 export interface PodValues {
   lookups: string[];
+  /** The lookup the values came from: what was asked for, or the first the
+   *  pod holds where that was nothing. */
+  lookup: string;
   values: PodValue[];
 }
 
@@ -322,6 +329,10 @@ export const usePodValues = (podId: number | null, lookup: string, q: string) =>
   useQuery({
     queryKey: ['pod-values', podId ?? 0, lookup, q],
     enabled: podId !== null,
+    // The lookups it holds come back with every answer, so without this the
+    // list of them empties while the codes of one are being read - and the
+    // chips blank on every keystroke of the search.
+    placeholderData: (previous) => previous,
     queryFn: () => {
       const search = new URLSearchParams({ podId: String(podId) });
       if (lookup) search.set('lookup', lookup);

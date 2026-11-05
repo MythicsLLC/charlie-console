@@ -343,10 +343,13 @@ def test_a_rules_author_is_offered_the_pods_own_codes(
     seed_pod(maker, ctx.workspace["podId"], lookups=ACTIONS)
     api = login("user")
 
-    # Which lookups this pod has anything for.
+    # Which lookups this pod has anything for, and - asked for none in
+    # particular - the codes in the first of them: which lookup to read is
+    # not a question somebody opening the panel can answer.
     found = api.get(f"/api/rules/pod-values?podId={ctx.workspace['podId']}").json()
     assert found["lookups"] == ["ACTION_TYPE", "ASSIGNMENT_STATUS"]
-    assert found["values"] == [], "nothing until a lookup is named"
+    assert found["lookup"] == "ACTION_TYPE"
+    assert [v["value"] for v in found["values"]] == ["GLB_TRANSFER", "HIRE", "REHIRE", "TERM"]
 
     # And the codes in one of them, each once, whatever reached it.
     actions = api.get(
@@ -381,7 +384,7 @@ def test_a_pod_nobody_has_loaded_says_so_rather_than_failing(
     login: Callable[[str], Api], ctx: Ctx
 ) -> None:
     found = login("user").get(f"/api/rules/pod-values?podId={ctx.workspace['podId']}").json()
-    assert found == {"lookups": [], "values": []}
+    assert found == {"lookups": [], "lookup": "", "values": []}
     assert login("user").client.get("/api/rules/pod-values?podId=99999").status_code == 404
 
 

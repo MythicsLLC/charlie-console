@@ -32,14 +32,20 @@ export function PodValueChips({
 }) {
   const pods = usePods();
   const [podId, setPodId] = useState<number | null>(null);
-  const [lookup, setLookup] = useState('');
+  const [picked, setPicked] = useState('');
   const [q, setQ] = useState('');
   // The first pod is as good a default as any: an author picking codes is
   // picking a customer's instance, and most consoles have one in front.
   const pod = podId ?? pods.data?.[0]?.id ?? null;
-  const found = usePodValues(open ? pod : null, lookup, q);
+  const found = usePodValues(open ? pod : null, picked, q);
   const lookups = found.data?.lookups ?? [];
   const values = found.data?.values ?? [];
+  /* Open it and the chips are there: asked for no lookup in particular, the
+   * pod answers with the first one it holds and says which that was. Naming
+   * one first is a question nobody opening this can answer - the instance's
+   * own names are what they came here to read - and the rest are a dropdown
+   * away. */
+  const lookup = picked || found.data?.lookup || '';
 
   if (!open) return null;
 
@@ -58,7 +64,7 @@ export function PodValueChips({
           aria-label="Lookup"
           value={lookup}
           onChange={(e) => {
-            setLookup(e.target.value);
+            setPicked(e.target.value);
             setQ('');
           }}
         >
@@ -69,10 +75,10 @@ export function PodValueChips({
             </option>
           ))}
         </select>
-        {lookup && (
+        {(lookup || lookups.length > 0) && (
           <input
             type="search"
-            aria-label="Search this lookup"
+            aria-label="Search codes"
             placeholder="Search codes…"
             value={q}
             onChange={(e) => setQ(e.target.value)}
@@ -88,10 +94,6 @@ export function PodValueChips({
       ) : !lookups.length ? (
         <p className="field-hint">
           This pod has no lookup values loaded. They arrive with its lookup report, on the Report Library page.
-        </p>
-      ) : !lookup ? (
-        <p className="field-hint">
-          {plural(lookups.length, 'lookup')} loaded from this pod. Choose one to see the codes it holds.
         </p>
       ) : values.length ? (
         <>

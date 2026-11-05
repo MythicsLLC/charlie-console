@@ -653,13 +653,19 @@ def pod_values(
     the pod says `TERM`. These are the values that pod returned, read from
     the lookups its report already loaded (`services/pod_attributes`).
 
-    Without a lookup named, the lookups it has values for.
+    Without a lookup named, the first one this pod holds - which lookup to
+    read is not a question somebody opening the panel can answer, and an
+    empty answer tells them nothing about the instance. Which one it was is
+    in `lookup`.
     """
     if db.get(Pod, pod_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No such pod")
-    found = pod_attributes.codes(db, pod_id, lookup, q)
+    lookups = pod_attributes.lookup_types(db, pod_id)
+    asked = lookup.strip() or (lookups[0] if lookups else "")
+    found = pod_attributes.codes(db, pod_id, asked, q)
     return PodValuesOut(
-        lookups=pod_attributes.lookup_types(db, pod_id),
+        lookups=lookups,
+        lookup=asked,
         values=[PodValue(value=c.value, meaning=c.meaning, enabled=c.enabled) for c in found],
     )
 

@@ -6,7 +6,7 @@
  */
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -23,13 +23,13 @@ function fakeApi(input: string | URL | Request): Promise<Response> {
     const asked = new URL(url, 'http://x');
     body = {
       lookups: ['ACTION_TYPE', 'ASSIGNMENT_STATUS'],
-      values: asked.searchParams.get('lookup')
-        ? [
-            { value: 'HIRE', meaning: 'Hire', enabled: true },
-            { value: "O'BRIEN", meaning: 'A code with an apostrophe', enabled: true },
-            { value: 'GLB_TRANSFER', meaning: 'Global transfer', enabled: false },
-          ]
-        : [],
+      // Asked for none in particular, the pod answers with its first.
+      lookup: asked.searchParams.get('lookup') || 'ACTION_TYPE',
+      values: [
+        { value: 'HIRE', meaning: 'Hire', enabled: true },
+        { value: "O'BRIEN", meaning: 'A code with an apostrophe', enabled: true },
+        { value: 'GLB_TRANSFER', meaning: 'Global transfer', enabled: false },
+      ],
     };
   }
   return Promise.resolve(
@@ -60,26 +60,19 @@ describe('the pod’s codes in the SQL editor', () => {
     expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).includes('pod-values'))).toBe(false);
   });
 
-  it('offers the pod’s lookups, then the codes in one of them', async () => {
+  it('opens on the first lookup the pod holds, with its codes', async () => {
+    // Naming a lookup first is a question nobody opening this can answer:
+    // the instance's own names are what they came here to read.
     show();
-    // The panel opens with the editor, so the pod's lookups are still on
-    // their way: it is the options that say they have arrived.
-    await screen.findByRole('option', { name: 'ACTION_TYPE' });
-    // Nothing is offered until a lookup is chosen: a pod holds thousands.
-    expect(screen.queryByRole('button', { name: 'HIRE' })).not.toBeInTheDocument();
-
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Lookup' }), 'ACTION_TYPE');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'HIRE' })).toBeInTheDocument());
+    expect(await screen.findByRole('button', { name: 'HIRE' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'GLB_TRANSFER' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Lookup' })).toHaveValue('ACTION_TYPE');
+    // And the others are a dropdown away.
+    expect(screen.getByRole('option', { name: 'ASSIGNMENT_STATUS' })).toBeInTheDocument();
   });
 
   it('puts the code in the query, quoted, and escapes one that would break it', async () => {
     const { onInsert } = show();
-    // The panel opens with the editor, so the pod's lookups are still on
-    // their way: it is the options that say they have arrived.
-    await screen.findByRole('option', { name: 'ACTION_TYPE' });
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Lookup' }), 'ACTION_TYPE');
-
     await userEvent.click(await screen.findByRole('button', { name: 'HIRE' }));
     expect(onInsert).toHaveBeenCalledWith("'HIRE'");
 

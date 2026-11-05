@@ -26,9 +26,14 @@ const CODES = {
 
 let answer: unknown = CODES;
 
+const WORKSPACES = [
+  { id: 7, name: 'ACME UAT Migration' },
+  { id: 9, name: 'ACME Prod Cutover' },
+];
+
 function fakeApi(input: string | URL | Request): Promise<Response> {
   const url = String(typeof input === 'string' ? input : input instanceof URL ? input : input.url);
-  const body = url.includes('/api/rules/pod-codes') ? answer : {};
+  const body = url.includes('/api/rules/pod-codes') ? answer : url.includes('/api/workspaces') ? WORKSPACES : {};
   return Promise.resolve(
     new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } }),
   );
@@ -65,7 +70,7 @@ describe('the pod’s codes in the SQL editor', () => {
   it('offers each assignment type’s own codes, and inserts one quoted', async () => {
     const { onInsert } = show(7);
 
-    expect(await screen.findByText(/Codes from ACME-UAT/)).toBeInTheDocument();
+    expect(await screen.findByText('ACME-UAT')).toBeInTheDocument();
     // The type itself is a value a rule compares against, so it is a chip too.
     expect(screen.getByRole('button', { name: 'E' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'C' })).toBeInTheDocument();
@@ -81,10 +86,24 @@ describe('the pod’s codes in the SQL editor', () => {
     expect(onInsert).toHaveBeenCalledWith("'HIRE'");
   });
 
-  it('says where the codes would come from before a workspace is chosen', async () => {
-    show(null);
-    expect(await screen.findByText(/Choose a workspace/)).toBeInTheDocument();
-    expect(asked()).toBe(false);
+  it('opens on a workspace of its own when Test SQL has not chosen one', async () => {
+    // A rule is often written before anybody has run it, and a panel that
+    // asks for a workspace first is a panel nobody opens twice.
+    const { onInsert } = show(null);
+    await userEvent.click(await screen.findByRole('button', { name: 'HIRE' }));
+    expect(onInsert).toHaveBeenCalledWith("'HIRE'");
+    expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).includes('workspaceId=7'))).toBe(true);
+  });
+
+  it('reads another workspace’s pod without shutting', async () => {
+    show(7);
+    await screen.findByRole('button', { name: 'HIRE' });
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Codes from which workspace' }), '9');
+    await waitFor(() =>
+      expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u).includes('workspaceId=9'))).toBe(true),
+    );
+    // What was on the screen stays there while the next answer is read.
+    expect(screen.getByRole('button', { name: 'HIRE' })).toBeInTheDocument();
   });
 
   it('shuts on Hide, and leaves the query alone', async () => {

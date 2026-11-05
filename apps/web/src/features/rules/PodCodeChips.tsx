@@ -17,8 +17,9 @@
  */
 
 import { Button, Loading } from '@charlie/ui';
+import { useState } from 'react';
 
-import { ACTION_GROUPS, type ActionGroup } from '../../api/core';
+import { ACTION_GROUPS, useWorkspaces, type ActionGroup } from '../../api/core';
 import { usePodCodes } from '../../api/runs';
 
 /* The panel itself. The button that opens it is in the SQL box's toolbar,
@@ -36,26 +37,41 @@ export function PodCodeChips({
   onClose: () => void;
   onInsert: (text: string) => void;
 }) {
-  const found = usePodCodes(open ? workspaceId : null);
+  const workspaces = useWorkspaces();
+  const [picked, setPicked] = useState<number | null>(null);
+  /* Open it and the chips are there. The workspace being tested against is
+   * the one the rule will meet, so that is what it opens on - but a rule is
+   * often written before anybody has run it, and a panel that answers "choose
+   * a workspace under Test SQL" is a panel nobody opens twice. So it falls
+   * back to the first workspace this account can see, and says which it is
+   * next to a picker for the others. */
+  const workspace = picked ?? workspaceId ?? workspaces.data?.[0]?.id ?? null;
+  const found = usePodCodes(open ? workspace : null);
   if (!open) return null;
 
   const codes = found.data;
   return (
     <section className="pod-codes" aria-label="Codes from the pod">
       <div className="pod-codes-head">
-        <span className="pod-codes-title">
-          Codes from {codes?.podName || 'the pod'}
-          {codes?.podName && <span className="dim"> · the instance this runs against</span>}
-        </span>
-        <Button size="sm" variant="ghost" onClick={onClose}>
+        <span className="pod-codes-title">Codes from</span>
+        <select
+          aria-label="Codes from which workspace"
+          value={workspace ?? ''}
+          onChange={(e) => setPicked(e.target.value ? Number(e.target.value) : null)}
+        >
+          {(workspaces.data ?? []).map((w) => (
+            <option key={w.id} value={w.id}>
+              {w.name}
+            </option>
+          ))}
+        </select>
+        {codes?.podName && <span className="dim">{codes.podName}</span>}
+        <Button size="sm" variant="ghost" className="push-right" onClick={onClose}>
           Hide
         </Button>
       </div>
-      {workspaceId === null ? (
-        <p className="field-hint">
-          Choose a workspace under <b>Test SQL</b> and these are its pod&apos;s own codes — the words the rule will
-          meet, rather than remembered ones.
-        </p>
+      {workspace === null ? (
+        <p className="field-hint">There is no workspace here to read a pod&apos;s codes from.</p>
       ) : found.isPending ? (
         <Loading />
       ) : found.error ? (
