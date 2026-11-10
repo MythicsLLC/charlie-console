@@ -69,6 +69,7 @@ import { reachLabel, reachOf, same, type Reach } from '../features/rules/reach';
 import { duration, errorText, formatStamp, plural, relTime } from '../lib/format';
 import { useElapsed } from '../lib/useElapsed';
 import { PageState } from '../lib/Loading';
+import { isFound, useFound } from '../lib/useFound';
 import { SaveLine } from '../lib/SaveLine';
 import { useAutosave } from '../lib/useAutosave';
 import { quietly, useRun } from '../lib/useRun';
@@ -1664,23 +1665,32 @@ export function RulesPage() {
   const [onDetails, setOnDetails] = useState(false);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const close = () => setDialog(null);
+  // Arrived from the console's search, which found a rule here: it is the
+  // one in front of us until somebody chooses another, and it is dropped
+  // from the URL the moment they do (`useFound`).
+  const [found, clearFound] = useFound();
 
   if (!rules.data || !catalog.data) return <PageState error={rules.error ?? catalog.error} />;
   const entries = flattenCatalog(catalog.data);
 
   const shown = filterRules(rules.data, entries, filters);
+  // What the search was pointing at, where it is still in the list. Read
+  // rather than remembered: the filters can take it away again, and a rule
+  // that was filtered away is not the selection.
+  const foundId = found ? (shown.find((r) => isFound(found, r.name))?.id ?? null) : null;
   // What the panel shows: the chosen rule while it is still in front of us,
   // and otherwise nothing - which is the library's own overview, not a blank
   // panel. So the page opens on what the library is rather than on whichever
   // rule sorted first, and deleting a rule or filtering it away lands back
   // there instead of on a stranger's draft.
-  const selected = selectionFor(shown, chosen);
+  const selected = selectionFor(shown, chosen ?? foundId);
   const rule = shown.find((r) => r.id === selected) ?? null;
   const waiting = rules.data.filter((r) => r.status === 'configured').length;
 
   const pick = (id: number) => {
     setChosen(id);
     setOnDetails(true);
+    clearFound();
   };
 
   /* What can be done to one rule, wherever it was asked for.
@@ -1730,6 +1740,7 @@ export function RulesPage() {
   // and can be put back - and the list unfolded, because the whole of what
   // was asked for is in it.
   const narrowTo = (next: RuleFilters) => {
+    clearFound();
     setFilters(next);
     setFiltersOpen(narrowing(next) > 0);
     setChosen(null);
@@ -1767,7 +1778,14 @@ export function RulesPage() {
       // Narrow, the list is the page, so back goes to it; wide, the list is
       // already beside this panel and the only place there is no other way
       // back to is the overview.
-      onBack={narrow ? () => setOnDetails(false) : () => setChosen(null)}
+      onBack={
+        narrow
+          ? () => setOnDetails(false)
+          : () => {
+              setChosen(null);
+              clearFound();
+            }
+      }
       backLabel={narrow ? '‹ All rules' : '‹ Overview'}
       actions={actionsFor(rule)}
     />

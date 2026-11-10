@@ -25,6 +25,7 @@ import { PageState } from '../lib/Loading';
 import { SaveLine } from '../lib/SaveLine';
 import { useAutosave } from '../lib/useAutosave';
 import { quietly, useRun } from '../lib/useRun';
+import { isFound, scrollToFound, useFound } from '../lib/useFound';
 
 const CATEGORIES: ReportCategory[] = ['lookup', 'mandatory', 'validation'];
 /** The tabs use the plural; a report's type in the table, the singular. */
@@ -412,6 +413,8 @@ export function ReportsPage() {
   const [deleting, setDeleting] = useState<Report | null>(null);
   const [category, setCategory] = useState<ReportCategory | null>(null);
   const [text, setText] = useState('');
+  // The report the console's search was looking for, if it opened this page.
+  const [found] = useFound();
 
   const all = reports.data ?? [];
   const needle = text.trim().toLowerCase();
@@ -492,8 +495,11 @@ export function ReportsPage() {
                 <tbody>
                   {shown.map((r) => {
                     const params = Object.keys(r.params).length;
+                    const marked = isFound(found, r.name);
                     return (
-                      <tr key={r.id}>
+                      // The one the console's search was looking for, where
+                      // the page was opened that way: marked, and scrolled to.
+                      <tr key={r.id} className={cx(marked && 'is-found')} ref={scrollToFound(marked)}>
                         <td>
                           <div className="rl-name">{r.name}</div>
                           <div className="rl-path mono">{r.catalogPath}</div>

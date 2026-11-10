@@ -121,7 +121,8 @@ const keys = {
   reference: (pod: number) => ['pod-reference', pod] as const,
 };
 
-export const useReports = () => useQuery({ queryKey: keys.reports, queryFn: () => api<Report[]>('/api/reports') });
+export const useReports = (enabled = true) =>
+  useQuery({ queryKey: keys.reports, queryFn: () => api<Report[]>('/api/reports'), enabled });
 
 export const useTargets = () =>
   useQuery({ queryKey: keys.targets, queryFn: () => api<Target[]>('/api/reports/targets'), staleTime: Infinity });

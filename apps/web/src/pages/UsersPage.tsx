@@ -2,7 +2,7 @@
  * Identity lives in Neon; access in the server's database. People sign in
  * with SSO as the email given here. */
 
-import { Badge, Button, Checkbox, ConfirmModal, Modal, PageHeader, Panel, Pill, TableWrap } from '@charlie/ui';
+import { Badge, Button, Checkbox, ConfirmModal, cx, Modal, PageHeader, Panel, Pill, TableWrap } from '@charlie/ui';
 import { useState, type FormEvent, type ReactNode } from 'react';
 
 import { useSignedIn, type Role } from '../api/auth';
@@ -21,6 +21,7 @@ import { ROLE_NAMES } from '../app/pages';
 import { plural } from '../lib/format';
 import { PageState } from '../lib/Loading';
 import { quietly, useRun } from '../lib/useRun';
+import { isFound, scrollToFound, useFound } from '../lib/useFound';
 
 function toggle(ids: number[], id: number): number[] {
   return ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
@@ -301,6 +302,8 @@ export function UsersPage() {
   const remove = useDeleteUser();
   const run = useRun();
   const [dialog, setDialog] = useState<{ kind: 'add' } | { kind: 'access' | 'delete'; user: UserRow } | null>(null);
+  // The person the console's search was looking for, if it opened this page.
+  const [found] = useFound();
   const close = () => setDialog(null);
 
   if (!users.data || !workspaces.data || !pods.data)
@@ -334,54 +337,59 @@ export function UsersPage() {
               </tr>
             </thead>
             <tbody>
-              {users.data.map((user) => (
-                <tr key={user.id}>
-                  <td>
-                    <b>{user.username}</b> {!user.active && <Pill tone="danger">Inactive</Pill>}
-                    {user.email && <div className="dim">{user.email}</div>}
-                  </td>
-                  <td>{ROLE_NAMES[user.role]}</td>
-                  <td>
-                    {user.role === 'customer' ? (
-                      <>
-                        <span className="dim">Upload dashboard:</span> {user.customerPodIds.map(podName).join(', ')}
-                      </>
-                    ) : user.role === 'admin' ? (
-                      <span className="dim">every workspace</span>
-                    ) : user.workspaceIds.length ? (
-                      user.workspaceIds.map(wsName).join(', ')
-                    ) : (
-                      <span className="dim">nothing yet</span>
-                    )}
-                  </td>
-                  <td>
-                    {user.role === 'customer' ? (
-                      <span className="dim">—</span>
-                    ) : user.role === 'admin' ? (
-                      <span className="dim">every pod</span>
-                    ) : user.loadPodIds.length ? (
-                      user.loadPodIds.map(podName).join(', ')
-                    ) : (
-                      <span className="dim">no pods</span>
-                    )}
-                  </td>
-                  <td className="right">
-                    <Button size="sm" onClick={() => setDialog({ kind: 'access', user })}>
-                      Access
-                    </Button>{' '}
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      blockedReason={
-                        user.id === me.id ? 'You cannot remove the account you are signed in as' : undefined
-                      }
-                      onClick={() => setDialog({ kind: 'delete', user })}
-                    >
-                      Delete
-                    </Button>
-                  </td>
-                </tr>
-              ))}
+              {users.data.map((user) => {
+                // The one the console's search was looking for, where the
+                // page was opened that way: marked, and scrolled to.
+                const marked = isFound(found, user.username) || isFound(found, user.displayName);
+                return (
+                  <tr key={user.id} className={cx(marked && 'is-found')} ref={scrollToFound(marked)}>
+                    <td>
+                      <b>{user.username}</b> {!user.active && <Pill tone="danger">Inactive</Pill>}
+                      {user.email && <div className="dim">{user.email}</div>}
+                    </td>
+                    <td>{ROLE_NAMES[user.role]}</td>
+                    <td>
+                      {user.role === 'customer' ? (
+                        <>
+                          <span className="dim">Upload dashboard:</span> {user.customerPodIds.map(podName).join(', ')}
+                        </>
+                      ) : user.role === 'admin' ? (
+                        <span className="dim">every workspace</span>
+                      ) : user.workspaceIds.length ? (
+                        user.workspaceIds.map(wsName).join(', ')
+                      ) : (
+                        <span className="dim">nothing yet</span>
+                      )}
+                    </td>
+                    <td>
+                      {user.role === 'customer' ? (
+                        <span className="dim">—</span>
+                      ) : user.role === 'admin' ? (
+                        <span className="dim">every pod</span>
+                      ) : user.loadPodIds.length ? (
+                        user.loadPodIds.map(podName).join(', ')
+                      ) : (
+                        <span className="dim">no pods</span>
+                      )}
+                    </td>
+                    <td className="right">
+                      <Button size="sm" onClick={() => setDialog({ kind: 'access', user })}>
+                        Access
+                      </Button>{' '}
+                      <Button
+                        size="sm"
+                        variant="danger"
+                        blockedReason={
+                          user.id === me.id ? 'You cannot remove the account you are signed in as' : undefined
+                        }
+                        onClick={() => setDialog({ kind: 'delete', user })}
+                      >
+                        Delete
+                      </Button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </TableWrap>

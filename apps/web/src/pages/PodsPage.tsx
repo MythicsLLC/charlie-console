@@ -8,7 +8,7 @@
  * minutes and runs in the worker, so the page watches the batch rather than
  * waiting on a request (ADR 0008). */
 
-import { Badge, Button, ConfirmModal, EmptyNote, Modal, PageHeader, StatePill } from '@charlie/ui';
+import { Badge, Button, ConfirmModal, cx, EmptyNote, Modal, PageHeader, StatePill } from '@charlie/ui';
 import { useState, type FormEvent } from 'react';
 
 import { useSignedIn } from '../api/auth';
@@ -39,6 +39,7 @@ import { PageState } from '../lib/Loading';
 import { SaveLine } from '../lib/SaveLine';
 import { useAutosave } from '../lib/useAutosave';
 import { quietly, useRun } from '../lib/useRun';
+import { isFound, scrollToFound, useFound } from '../lib/useFound';
 
 const ENVIRONMENTS: PodEnv[] = ['Production', 'UAT', 'Development', 'Test'];
 const PHASE_2 = 'Transformation files arrive with Customer Data uploads (Phase 2)';
@@ -442,16 +443,19 @@ function PodCard({
   admin,
   onEdit,
   onDelete,
+  found = false,
 }: {
   pod: Pod;
   admin: boolean;
   onEdit: () => void;
   onDelete: () => void;
+  /** The one the console's search was looking for: marked, and scrolled to. */
+  found?: boolean;
 }) {
   const test = useTestPod();
   const run = useRun();
   return (
-    <article className="pod-card">
+    <article className={cx('pod-card', found && 'is-found')} ref={scrollToFound(found)}>
       <header className="pod-head">
         <div className="pod-id">
           <h2 className="pod-name">{pod.name}</h2>
@@ -539,6 +543,8 @@ export function PodsPage() {
   const remove = useDeletePod();
   const run = useRun();
   const [editing, setEditing] = useState<Pod | 'new' | null>(null);
+  // The pod the console's search was looking for, if it was opened that way.
+  const [found] = useFound();
   const [deleting, setDeleting] = useState<Pod | null>(null);
 
   if (!pods.data) return <PageState error={pods.error} />;
@@ -570,6 +576,7 @@ export function PodsPage() {
               admin={admin}
               onEdit={() => setEditing(pod)}
               onDelete={() => setDeleting(pod)}
+              found={isFound(found, pod.name)}
             />
           ))}
         </div>

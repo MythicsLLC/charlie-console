@@ -346,13 +346,18 @@ function useChange<TVars, TResult>(fn: (vars: TVars) => Promise<TResult>, invali
 }
 
 // ------------------------------------------------------------------ reads
-export const usePods = () => useQuery({ queryKey: keys.pods, queryFn: () => api<Pod[]>('/api/pods') });
+/* The library lists. Each takes `enabled`, for the one caller that asks for
+ * them speculatively: the console's search fetches nothing until somebody
+ * opens it, and then only the lists whose page this account may open. */
+export const usePods = (enabled = true) =>
+  useQuery({ queryKey: keys.pods, queryFn: () => api<Pod[]>('/api/pods'), enabled });
 export const useCatalog = () => useQuery({ queryKey: keys.catalog, queryFn: () => api<Module[]>('/api/catalog') });
-export const useWorkspaces = () =>
-  useQuery({ queryKey: keys.workspaces, queryFn: () => api<Workspace[]>('/api/workspaces') });
+export const useWorkspaces = (enabled = true) =>
+  useQuery({ queryKey: keys.workspaces, queryFn: () => api<Workspace[]>('/api/workspaces'), enabled });
 export const useUsers = (enabled = true) =>
   useQuery({ queryKey: keys.users, queryFn: () => api<UserRow[]>('/api/users'), enabled });
-export const useRules = () => useQuery({ queryKey: keys.rules, queryFn: () => api<Rule[]>('/api/rules') });
+export const useRules = (enabled = true) =>
+  useQuery({ queryKey: keys.rules, queryFn: () => api<Rule[]>('/api/rules'), enabled });
 export const useOverview = () => useQuery({ queryKey: keys.overview, queryFn: () => api<Overview>('/api/overview') });
 
 // ------------------------------------------------------------------- pods

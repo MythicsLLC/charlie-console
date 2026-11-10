@@ -197,11 +197,16 @@
   justify-content: space-between;
   padding: 0 18px;
 }
+/* Three across, not two: where you are, the search, and what this page can
+   do. The ends share what is left over in equal parts, so the search box
+   stays in the same place however long the breadcrumb runs - a control that
+   is on every page should not move between them. */
 .topbar-left {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
+  flex: 1 1 0;
 }
 .breadcrumb {
   display: flex;
@@ -232,6 +237,8 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  flex: 1 1 0;
+  justify-content: flex-end;
 }
 
 .content {

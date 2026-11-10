@@ -9,6 +9,7 @@ import { useSetTheme, useSignOut, type Me } from '../api/auth';
 import { BrandLogo } from './BrandLogo';
 import { CrumbProvider, useCrumbOverride } from './crumbs';
 import { navSections, ROLE_NAMES, type PageDef } from './pages';
+import { Search } from './Search';
 import { applyTheme, effectiveTheme, toggled, useSystemDark } from './theme';
 
 const NAV_KEY = 'charlie-nav-collapsed';
@@ -151,6 +152,10 @@ export function Shell({ me }: { me: Me }) {
             <div className="topbar-left">
               <Breadcrumb me={me} />
             </div>
+            {/* Between where you are and what you can do to this page: the
+                one control that is about none of them, and the only one on
+                every page whatever the page is. */}
+            <Search me={me} />
             <div className="topbar-actions">
               <span className={cx('role-chip', me.role)}>{ROLE_NAMES[me.role]}</span>
               <IconButton label={dark ? 'Switch to light theme' : 'Switch to dark theme'} onClick={toggleTheme}>
