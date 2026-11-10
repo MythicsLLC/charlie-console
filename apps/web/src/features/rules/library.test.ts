@@ -9,7 +9,17 @@ import { describe, expect, it } from 'vitest';
 
 import type { Me } from '../../api/auth';
 import type { ComponentPath, Module, Rule } from '../../api/core';
-import { canEdit, choices, filterRules, keeps, narrowing, NO_FILTERS, selectionFor, stepped } from './library';
+import {
+  canEdit,
+  choices,
+  copyName,
+  filterRules,
+  keeps,
+  narrowing,
+  NO_FILTERS,
+  selectionFor,
+  stepped,
+} from './library';
 
 const RULE: Rule = {
   id: 1,
@@ -170,5 +180,40 @@ describe('who may change a rule', () => {
     expect(canEdit(me({}), rule({ status: 'approved' }))).toBe(false);
     expect(canEdit(me({ id: 8 }), rule({ status: 'draft' }))).toBe(false);
     expect(canEdit(me({ role: 'admin' }), rule({ status: 'approved' }))).toBe(true);
+  });
+});
+
+describe('naming a copy of a rule', () => {
+  it('suffixes the original, and numbers a copy the library already has', () => {
+    expect(copyName('Person number required', [])).toBe('Person number required (copy)');
+    expect(copyName('Person number required', ['Person number required (copy)'])).toBe(
+      'Person number required (copy 2)',
+    );
+    expect(
+      copyName('Person number required', [
+        'Person number required (copy)',
+        'Person number required (copy 2)',
+        'Person number required (copy 3)',
+      ]),
+    ).toBe('Person number required (copy 4)');
+  });
+
+  it('copies the original rather than the copy, so the suffix never compounds', () => {
+    // A copy of "X (copy)" is "X (copy 2)", not "X (copy) (copy)": the
+    // number is what says which copy it is, and the names are what the
+    // library is read by.
+    expect(copyName('Person number required (copy)', ['Person number required (copy)'])).toBe(
+      'Person number required (copy 2)',
+    );
+    expect(copyName('Person number required (copy 3)', ['Person number required (copy)'])).toBe(
+      'Person number required (copy 2)',
+    );
+  });
+
+  it('keeps the name inside what the API will take, suffix and all', () => {
+    const long = 'x'.repeat(200);
+    const named = copyName(long, []);
+    expect(named.length).toBe(200);
+    expect(named.endsWith(' (copy)')).toBe(true);
   });
 });

@@ -101,6 +101,32 @@ export function choices(rules: Rule[], entries: ComponentPath[]): { reaches: str
   return { reaches: [...reaches].sort(), owners: [...owners].sort() };
 }
 
+/* Naming a copy of a rule.
+ *
+ * Cloning is how a rule for one customer's codes becomes a rule for the
+ * next one's: the query is the work, and the thing that changes is a bind
+ * variable and a name. What it must not do is leave two rules with one name
+ * between them - the list is read by name, and a copy nobody can tell from
+ * its original is worse than no copy.
+ */
+
+/** The "(copy)" or "(copy 3)" a previous copy already carries. */
+const COPIED = /\s*\(copy(?: \d+)?\)$/;
+
+/** What to call a copy of `name`, given the names the library already has.
+ *  A copy of a copy is numbered rather than suffixed again: "X (copy) (copy)
+ *  (copy)" says nothing that "X (copy 3)" does not. */
+export function copyName(name: string, taken: string[]): string {
+  const stem = name.replace(COPIED, '').trim() || name.trim();
+  const used = new Set(taken);
+  // 200 characters is all the API will take for a name, and the suffix is
+  // the part that has to survive the cut: it is what says this is a copy.
+  const fit = (suffix: string) => `${stem.slice(0, 200 - suffix.length)}${suffix}`;
+  let next = fit(' (copy)');
+  for (let n = 2; used.has(next); n += 1) next = fit(` (copy ${n})`);
+  return next;
+}
+
 /** Which rule the panel shows: the chosen one, while it is still in front of
  *  the person, and otherwise none.
  *

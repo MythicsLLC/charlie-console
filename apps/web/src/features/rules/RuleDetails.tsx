@@ -33,6 +33,8 @@ export type RuleTab = (typeof TABS)[number]['id'];
 
 export interface RuleActions {
   onEdit: () => void;
+  /** Open the editor on a copy of this rule, as a new draft. */
+  onClone: () => void;
   onTest: () => void;
   onApprove: () => void;
   onSendBack: () => void;
@@ -65,6 +67,12 @@ export function RuleDetails({
   // A built-in rule is generated per component as it runs, so there is
   // nothing of it to edit or delete; the old library offered neither either.
   const own = canEdit(me, rule) && rule.scope === 'component';
+  // Copying it is offered to anybody who can write a rule, which is anybody
+  // on staff - a copy is a new draft of their own, and the rule it was taken
+  // from is untouched. Starting from somebody else's approved rule is the
+  // point: it is the one that has been proved. A built-in rule has no one
+  // query to copy, so there is nothing here to take.
+  const copyable = rule.scope !== 'common';
 
   return (
     <section className="rule-panel rule-detail" aria-label={`${rule.name} — rule`}>
@@ -153,6 +161,13 @@ export function RuleDetails({
               Approve
             </Button>
           </>
+        )}
+        {/* Beside Edit, because the two open the same editor - on this rule,
+            or on a copy of it that saves as a draft of its own. */}
+        {copyable && (
+          <Button size="sm" onClick={actions.onClone}>
+            Clone
+          </Button>
         )}
         {own && (
           <Button size="sm" onClick={actions.onEdit}>

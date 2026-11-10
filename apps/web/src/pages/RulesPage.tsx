@@ -47,7 +47,14 @@ import {
   type SqlVerdict,
 } from '../api/runs';
 import { ComponentPicker } from '../features/rules/ComponentPicker';
-import { filterRules, narrowing, NO_FILTERS, selectionFor, type RuleFilters } from '../features/rules/library';
+import {
+  copyName,
+  filterRules,
+  narrowing,
+  NO_FILTERS,
+  selectionFor,
+  type RuleFilters,
+} from '../features/rules/library';
 import { RuleDetails, type RuleTab } from '../features/rules/RuleDetails';
 import { RuleList } from '../features/rules/RuleList';
 import { useRulePane } from '../features/rules/pane';
@@ -113,15 +120,37 @@ function LastTested({ rule }: { rule: Rule }) {
   );
 }
 
-function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: ComponentPath[]; onClose: () => void }) {
+/* Writing a rule, editing one, or copying one.
+ *
+ * A copy is a new rule that starts as an old one: `copy.from` seeds every
+ * field, `rule` stays unset, and so everything here is an edit to the copy
+ * and the rule it was taken from is never touched. It is created by the
+ * button like any other new rule - there is nothing to autosave into yet -
+ * and it is created as a draft, whatever standing the original had: a query
+ * about to be pointed at other codes has not been proved against them.
+ */
+function RuleEditor({
+  rule,
+  copy,
+  entries,
+  onClose,
+}: {
+  rule?: Rule;
+  /** The rule being copied, and what to call the copy (`copyName`). */
+  copy?: { from: Rule; name: string };
+  entries: ComponentPath[];
+  onClose: () => void;
+}) {
   const create = useCreateRule();
   const update = useUpdateRule();
   const run = useRun();
-  const [name, setName] = useState(rule?.name ?? '');
-  const [description, setDescription] = useState(rule?.description ?? '');
+  // What the fields start as: the rule being edited, or the one being copied.
+  const seed = rule ?? copy?.from;
+  const [name, setName] = useState(rule?.name ?? copy?.name ?? '');
+  const [description, setDescription] = useState(seed?.description ?? '');
   const [reach, setReach] = useState<Reach>(() =>
-    rule
-      ? reachOf(rule)
+    seed
+      ? reachOf(seed)
       : {
           scope: 'component',
           componentId: entries[0]?.component.id ?? null,
@@ -132,11 +161,11 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   // The component the assistant writes against, and the one the reason's
   // attributes come from. A wider rule has none of its own.
   const componentId = reach.componentId ?? entries[0]?.component.id ?? 0;
-  const [sql, setSql] = useState(rule?.sql ?? '');
+  const [sql, setSql] = useState(seed?.sql ?? '');
   // The values the SQL compares against, named rather than typed into it:
   // one customer's word for a hire is not the next one's, and the rule's
   // logic should not have to be copied to say so (`BindVariables`).
-  const [binds, setBinds] = useState<RuleBind[]>(rule?.binds ?? []);
+  const [binds, setBinds] = useState<RuleBind[]>(seed?.binds ?? []);
   // And what to use for them for one test, which is not a change to the rule.
   const [trialBinds, setTrialBinds] = useState<BindValueMap>({});
   // The dialog they are declared in. `fresh` is how the SQL box's `{` menu
@@ -160,9 +189,9 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   // One choice, not two. An error leaves the record out of the load and a
   // warning loads it, so what happens to the record is not a second question
   // - it was two dropdowns that could contradict each other.
-  const [severity, setSeverity] = useState<RuleSeverity>(rule?.severity ?? 'error');
+  const [severity, setSeverity] = useState<RuleSeverity>(seed?.severity ?? 'error');
   const includeInDat = severity !== 'error';
-  const [reason, setReason] = useState(rule?.reason ?? '');
+  const [reason, setReason] = useState(seed?.reason ?? '');
   // Trying the SQL in the box against a workspace's rows, before it is a rule
   // at all: the records it catches are what tells the author it is right.
   const [trialWorkspace, setTrialWorkspace] = useState<number | null>(null);
@@ -178,7 +207,9 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
   // only for one component: it is prompted with that component's own tables,
   // so it writes SQL that names them. A wider rule reads `staging` instead
   // and is written by hand.
-  const canDescribe = !rule && !!ai.data?.configured && reach.scope === 'component';
+  // A copy is not described either - it already has the query it was
+  // copied for.
+  const canDescribe = !rule && !copy && !!ai.data?.configured && reach.scope === 'component';
   const [mode, setMode] = useState<'describe' | 'sql'>('describe');
   const describing = canDescribe && mode === 'describe';
   const [draft, setDraft] = useState<NlpDraft | null>(null);
@@ -354,7 +385,14 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                 severity,
                 includeInDat,
                 reason,
-                generatedBy: draft && sql.trim() === draft.sql.trim() ? 'claude' : 'manual',
+                // Who wrote the query, which a copy inherits: the SQL in
+                // the box is the one Claude wrote for the original unless
+                // somebody has since changed it here.
+                generatedBy:
+                  (draft && sql.trim() === draft.sql.trim()) ||
+                  (copy?.from.generatedBy === 'claude' && sql.trim() === copy.from.sql.trim())
+                    ? 'claude'
+                    : 'manual',
               }),
         rule ? `Saved "${name.trim()}"` : `Added "${name.trim()}" as a draft`,
       ).then(onClose),
@@ -367,7 +405,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
         open
         size="large"
         onOpenChange={(open) => !open && close()}
-        title={rule ? `Edit ${rule.name}` : 'New rule'}
+        title={rule ? `Edit ${rule.name}` : copy ? `Copy of ${copy.from.name}` : 'New rule'}
         // Where an edited rule says it is saved. A new one has nowhere to
         // save to yet, so it says nothing and keeps its button.
         footLeft={autosaves ? <SaveLine state={auto.state} idle="Saves as you leave each field" /> : undefined}
@@ -383,7 +421,7 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
                 disabled={busy || !name.trim() || !sql.trim()}
                 blockedReason={badBind || undefined}
               >
-                {rule ? 'Save the SQL' : 'Add rule'}
+                {rule ? 'Save the SQL' : copy ? 'Add the copy' : 'Add rule'}
               </Button>
             )}
           </>
@@ -405,6 +443,15 @@ function RuleEditor({ rule, entries, onClose }: { rule?: Rule; entries: Componen
               placeholder="Person number required"
               autoFocus
             />
+            {/* What a copy is, said once where the name it was given is:
+                everything of the original came with it, nothing of the
+                original changes, and it starts over at draft. */}
+            {copy && (
+              <span className="field-hint">
+                A copy of <b>{copy.from.name}</b> — its SQL, its values and what a finding means came with it. It is a
+                draft of its own, tested and approved on its own; the rule it came from is untouched.
+              </span>
+            )}
           </div>
           {!describing && (
             <div className="form-field full">
@@ -1588,6 +1635,8 @@ function SendBack({ rule, onClose }: { rule: Rule; onClose: () => void }) {
 
 type Dialog =
   | { kind: 'new' }
+  /** A copy of `rule`, under a name the library does not already have. */
+  | { kind: 'clone'; rule: Rule; name: string }
   | { kind: 'edit' | 'sendBack' | 'delete'; rule: Rule }
   | { kind: 'trial'; rule: Rule; mode: 'test' | 'approve' };
 
@@ -1674,6 +1723,18 @@ export function RulesPage() {
       backLabel={narrow ? '‹ All rules' : '‹ Overview'}
       actions={{
         onEdit: () => setDialog({ kind: 'edit', rule }),
+        // Named here, where every rule there is can be seen: a copy must not
+        // take its original's name, and the library is what knows which
+        // names are taken.
+        onClone: () =>
+          setDialog({
+            kind: 'clone',
+            rule,
+            name: copyName(
+              rule.name,
+              rules.data.map((r) => r.name),
+            ),
+          }),
         onTest: () => setDialog({ kind: 'trial', rule, mode: 'test' }),
         onApprove: () => setDialog({ kind: 'trial', rule, mode: 'approve' }),
         onSendBack: () => setDialog({ kind: 'sendBack', rule }),
@@ -1721,6 +1782,9 @@ export function RulesPage() {
 
       {dialog?.kind === 'new' && <RuleEditor entries={entries} onClose={close} />}
       {dialog?.kind === 'edit' && <RuleEditor rule={dialog.rule} entries={entries} onClose={close} />}
+      {dialog?.kind === 'clone' && (
+        <RuleEditor copy={{ from: dialog.rule, name: dialog.name }} entries={entries} onClose={close} />
+      )}
       {dialog?.kind === 'trial' && (
         <RuleTrial rule={dialog.rule} mode={dialog.mode} entries={entries} onClose={close} />
       )}
