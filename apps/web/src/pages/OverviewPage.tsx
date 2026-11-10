@@ -10,11 +10,14 @@ import { RunModal, RunsTable } from '../features/runs/RunViews';
 import { WorkspaceWizard } from '../features/workspaces/WorkspaceWizard';
 import { plural } from '../lib/format';
 import { PageState } from '../lib/Loading';
+import { usePageShortcuts } from '../lib/shortcuts';
 
 export function OverviewPage() {
   const overview = useOverview();
   const runs = useRuns();
   const [creating, setCreating] = useState(false);
+  // The page's own key: the one button in its header.
+  usePageShortcuts([{ key: 'n', label: 'New workspace', run: () => setCreating(true) }]);
   const [open, setOpen] = useState<number | null>(null);
 
   if (!overview.data) return <PageState error={overview.error} />;

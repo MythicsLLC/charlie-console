@@ -39,6 +39,7 @@ import { PageState } from '../lib/Loading';
 import { SaveLine } from '../lib/SaveLine';
 import { useAutosave } from '../lib/useAutosave';
 import { quietly, useRun } from '../lib/useRun';
+import { usePageShortcuts } from '../lib/shortcuts';
 import { isFound, scrollToFound, useFound } from '../lib/useFound';
 
 const ENVIRONMENTS: PodEnv[] = ['Production', 'UAT', 'Development', 'Test'];
@@ -545,6 +546,8 @@ export function PodsPage() {
   const [editing, setEditing] = useState<Pod | 'new' | null>(null);
   // The pod the console's search was looking for, if it was opened that way.
   const [found] = useFound();
+  // The page's own key: the one button in its header.
+  usePageShortcuts(admin ? [{ key: 'n', label: 'Add pod', run: () => setEditing('new') }] : []);
   const [deleting, setDeleting] = useState<Pod | null>(null);
 
   if (!pods.data) return <PageState error={pods.error} />;

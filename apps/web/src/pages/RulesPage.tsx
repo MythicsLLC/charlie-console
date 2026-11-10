@@ -48,6 +48,8 @@ import {
 } from '../api/runs';
 import { ComponentPicker } from '../features/rules/ComponentPicker';
 import {
+  canClone,
+  canManage,
   copyName,
   filterRules,
   narrowing,
@@ -69,6 +71,7 @@ import { reachLabel, reachOf, same, type Reach } from '../features/rules/reach';
 import { duration, errorText, formatStamp, plural, relTime } from '../lib/format';
 import { useElapsed } from '../lib/useElapsed';
 import { PageState } from '../lib/Loading';
+import { PageKeys } from '../lib/ShortcutsProvider';
 import { isFound, useFound } from '../lib/useFound';
 import { SaveLine } from '../lib/SaveLine';
 import { useAutosave } from '../lib/useAutosave';
@@ -1669,6 +1672,8 @@ export function RulesPage() {
   // one in front of us until somebody chooses another, and it is dropped
   // from the URL the moment they do (`useFound`).
   const [found, clearFound] = useFound();
+  // The list's search box, so the page's `/` can put the caret in it.
+  const searchBox = useRef<HTMLInputElement | null>(null);
 
   if (!rules.data || !catalog.data) return <PageState error={rules.error ?? catalog.error} />;
   const entries = flattenCatalog(catalog.data);
@@ -1748,6 +1753,43 @@ export function RulesPage() {
     pane.open();
   };
 
+  /** The key that goes to the search box, wherever the box currently is:
+   *  folded away behind the rail, or swapped out for a rule on a narrow
+   *  screen. Both are put back first, and the box is focused once it is
+   *  there to focus. */
+  function focusSearch() {
+    pane.open();
+    setOnDetails(false);
+    requestAnimationFrame(() => searchBox.current?.focus());
+  }
+
+  /* The library's own keys: the button in the page header, the box in the
+   * list's toolbar, and the three things worth doing to the rule in front of
+   * you. Delete has none on purpose - it is the one of the five that cannot
+   * be undone, and a key is a thing fingers find by accident. */
+  const keys = [
+    { key: 'n', label: 'New rule', run: () => setDialog({ kind: 'new' }) },
+    { key: '/', label: 'Search the rules', run: focusSearch },
+    {
+      key: 't',
+      label: rule ? `Run test on ${rule.name}` : 'Run test — select a rule first',
+      disabled: !rule,
+      run: () => rule && actionsFor(rule).onTest(),
+    },
+    {
+      key: 'c',
+      label: rule ? `Clone ${rule.name}` : 'Clone — select a rule first',
+      disabled: !rule || !canClone(rule),
+      run: () => rule && actionsFor(rule).onClone(),
+    },
+    {
+      key: 'e',
+      label: rule ? `Edit ${rule.name}` : 'Edit — select a rule first',
+      disabled: !rule || !canManage(me, rule),
+      run: () => rule && actionsFor(rule).onEdit(),
+    },
+  ];
+
   const list = (
     <RuleList
       pane={pane}
@@ -1766,6 +1808,7 @@ export function RulesPage() {
       onNew={() => setDialog({ kind: 'new' })}
       me={me}
       actions={rowActions}
+      searchBox={searchBox}
     />
   );
   const details = rule ? (
@@ -1802,6 +1845,9 @@ export function RulesPage() {
 
   return (
     <div className="page rule-page">
+      {/* Rendered rather than called: this page returns early while it
+          loads, and a hook may not be called on some renders only. */}
+      <PageKeys shortcuts={keys} />
       <PageHeader
         title="Rule library"
         intro={

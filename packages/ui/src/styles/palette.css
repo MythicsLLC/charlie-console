@@ -181,3 +181,82 @@ tr.is-found > td {
     }
   }
 }
+
+/* --------------------------------------------------- the ? shortcut sheet
+ * What this page's keys are. A card over the page rather than a dialog: it
+ * is explaining the keys, so it must not take the focus they are pressed
+ * against, and it goes on the next one.
+ */
+.keysheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 115;
+  background: rgba(10, 12, 18, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.keysheet {
+  width: min(420px, 100%);
+  max-height: 80vh;
+  overflow-y: auto;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: 20px 22px;
+}
+.keysheet h2 {
+  margin: 0 0 14px;
+  font-size: 15px;
+}
+.keysheet dl {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.keysheet-row {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 12px;
+  padding: 5px 0;
+}
+.keysheet-row dt,
+.keysheet-row dd {
+  margin: 0;
+}
+.keysheet-row dd {
+  font-size: 13px;
+}
+/* Listed, not hidden: a key that is there but cannot be used right now is
+   worth knowing about, and a list that changed shape as the page did would
+   be a list nobody could learn. */
+.keysheet-row.is-off {
+  opacity: 0.45;
+}
+.keysheet-sep {
+  margin: 12px 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+.keysheet kbd {
+  font-family: var(--font-body);
+  font-size: 11px;
+  padding: 2px 7px;
+  margin-right: 3px;
+  border-radius: 5px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+.keysheet-foot {
+  margin: 16px 0 0;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}

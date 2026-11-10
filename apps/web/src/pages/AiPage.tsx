@@ -33,6 +33,7 @@ import { PageState } from '../lib/Loading';
 import { SaveLine } from '../lib/SaveLine';
 import { useAutosave } from '../lib/useAutosave';
 import { quietly, useRun } from '../lib/useRun';
+import { usePageShortcuts } from '../lib/shortcuts';
 
 /** The tabs use the plural; a model's kind in the table, the singular. */
 const CATEGORY_TABS: Array<{ id: AiModelCategory; label: string; one: string }> = [
@@ -366,6 +367,8 @@ export function AiPage() {
   const [text, setText] = useState('');
   const [category, setCategory] = useState<AiModelCategory | null>(null);
   const [editing, setEditing] = useState<AiModel | 'new' | null>(null);
+  // The page's own key: the one button in its header.
+  usePageShortcuts([{ key: 'n', label: 'Add model', run: () => setEditing('new') }]);
   const [trying, setTrying] = useState<AiModel | null>(null);
   const [deleting, setDeleting] = useState<AiModel | null>(null);
 

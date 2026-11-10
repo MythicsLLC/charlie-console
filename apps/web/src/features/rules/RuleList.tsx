@@ -10,7 +10,7 @@
  * that happens to look like one. */
 
 import { Button, ContextMenu, cx, EmptyNote, IconButton, Tag, type MenuEntry } from '@charlie/ui';
-import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 
 import type { Me } from '../../api/auth';
 import type { ComponentPath, Rule, RuleScope, RuleSeverity, RuleStatus } from '../../api/core';
@@ -93,6 +93,7 @@ export function RuleList({
   onNew,
   me,
   actions,
+  searchBox,
 }: {
   pane: Pane;
   /** Whether there is anything beside this list. On a screen too narrow to
@@ -118,6 +119,8 @@ export function RuleList({
   me: Me;
   /** What a row's right-click menu does. */
   actions: RuleRowActions;
+  /** The page's handle on the search box, for the key that focuses it. */
+  searchBox?: RefObject<HTMLInputElement | null>;
 }) {
   const list = useRef<HTMLDivElement>(null);
   // Folded, dragged and remembered by the same thing the workspace's HDL
@@ -218,6 +221,7 @@ export function RuleList({
             // Short enough not to be clipped at the pane's narrowest; what it
             // searches is more than a box can say anyway.
             placeholder="Search rules…"
+            ref={searchBox}
             value={filters.search}
             onChange={(e) => set('search', e.target.value)}
           />

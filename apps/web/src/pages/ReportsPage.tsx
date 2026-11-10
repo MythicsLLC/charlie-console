@@ -4,7 +4,7 @@
  * table's columns. */
 
 import { Badge, Button, ConfirmModal, cx, EmptyNote, Modal, PageHeader, Panel, StatCard, TableWrap } from '@charlie/ui';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 
 import { useSignedIn } from '../api/auth';
 import { usePods } from '../api/core';
@@ -25,6 +25,7 @@ import { PageState } from '../lib/Loading';
 import { SaveLine } from '../lib/SaveLine';
 import { useAutosave } from '../lib/useAutosave';
 import { quietly, useRun } from '../lib/useRun';
+import { usePageShortcuts } from '../lib/shortcuts';
 import { isFound, scrollToFound, useFound } from '../lib/useFound';
 
 const CATEGORIES: ReportCategory[] = ['lookup', 'mandatory', 'validation'];
@@ -415,6 +416,14 @@ export function ReportsPage() {
   const [text, setText] = useState('');
   // The report the console's search was looking for, if it opened this page.
   const [found] = useFound();
+  // The box the page's `/` puts the caret in.
+  const filterBox = useRef<HTMLInputElement | null>(null);
+  /* The page's own keys: the button in its header, and the box that narrows
+   * the list. An analyst may read the library but not add to it. */
+  usePageShortcuts([
+    ...(admin ? [{ key: 'n', label: 'Add report', run: () => setEditing('new') }] : []),
+    { key: '/', label: 'Filter the reports', run: () => filterBox.current?.focus() },
+  ]);
 
   const all = reports.data ?? [];
   const needle = text.trim().toLowerCase();
@@ -454,6 +463,7 @@ export function ReportsPage() {
             <input
               aria-label="Filter the reports"
               placeholder="Filter by name, path or table…"
+              ref={filterBox}
               value={text}
               onChange={(e) => setText(e.target.value)}
             />

@@ -21,6 +21,7 @@ import { ROLE_NAMES } from '../app/pages';
 import { plural } from '../lib/format';
 import { PageState } from '../lib/Loading';
 import { quietly, useRun } from '../lib/useRun';
+import { usePageShortcuts } from '../lib/shortcuts';
 import { isFound, scrollToFound, useFound } from '../lib/useFound';
 
 function toggle(ids: number[], id: number): number[] {
@@ -304,6 +305,8 @@ export function UsersPage() {
   const [dialog, setDialog] = useState<{ kind: 'add' } | { kind: 'access' | 'delete'; user: UserRow } | null>(null);
   // The person the console's search was looking for, if it opened this page.
   const [found] = useFound();
+  // The page's own key: the one button in its header.
+  usePageShortcuts([{ key: 'n', label: 'Add user', run: () => setDialog({ kind: 'add' }) }]);
   const close = () => setDialog(null);
 
   if (!users.data || !workspaces.data || !pods.data)

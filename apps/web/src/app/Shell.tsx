@@ -7,6 +7,7 @@ import { NavLink, Outlet, useMatches, useNavigate } from 'react-router';
 
 import { useSetTheme, useSignOut, type Me } from '../api/auth';
 import { BrandLogo } from './BrandLogo';
+import { ShortcutsProvider } from '../lib/ShortcutsProvider';
 import { CrumbProvider, useCrumbOverride } from './crumbs';
 import { navSections, ROLE_NAMES, type PageDef } from './pages';
 import { Search } from './Search';
@@ -87,94 +88,98 @@ export function Shell({ me }: { me: Me }) {
 
   return (
     <CrumbProvider>
-      <div className={cx('shell', collapsed && 'nav-collapsed')}>
-        <aside className="sidebar" aria-hidden={collapsed || undefined}>
-          <div className="brand">
-            <BrandLogo />
-          </div>
-          <nav className="nav" aria-label="Main">
-            {sections.map((section, i) => {
-              const labelled = showLabels && section.group;
-              const labelId = `nav-group-${i}`;
-              return (
-                <div
-                  key={section.group ?? `top-${i}`}
-                  className="nav-group"
-                  role={labelled ? 'group' : undefined}
-                  aria-labelledby={labelled ? labelId : undefined}
-                >
-                  {labelled && (
-                    <div className="nav-group-label" id={labelId}>
-                      {section.group}
-                    </div>
-                  )}
-                  {section.pages.map((page) => (
-                    <NavLink
-                      key={page.id}
-                      to={page.path}
-                      className={({ isActive }) => cx('nav-item', isActive && 'active')}
-                      tabIndex={collapsed ? -1 : undefined}
-                    >
-                      <span className="nav-icon" aria-hidden="true">
-                        {page.icon}
-                      </span>
-                      {page.label(me.role)}
-                    </NavLink>
-                  ))}
+      {/* The page's own keys, listened for once here rather than once per
+          page (`lib/shortcuts`). */}
+      <ShortcutsProvider>
+        <div className={cx('shell', collapsed && 'nav-collapsed')}>
+          <aside className="sidebar" aria-hidden={collapsed || undefined}>
+            <div className="brand">
+              <BrandLogo />
+            </div>
+            <nav className="nav" aria-label="Main">
+              {sections.map((section, i) => {
+                const labelled = showLabels && section.group;
+                const labelId = `nav-group-${i}`;
+                return (
+                  <div
+                    key={section.group ?? `top-${i}`}
+                    className="nav-group"
+                    role={labelled ? 'group' : undefined}
+                    aria-labelledby={labelled ? labelId : undefined}
+                  >
+                    {labelled && (
+                      <div className="nav-group-label" id={labelId}>
+                        {section.group}
+                      </div>
+                    )}
+                    {section.pages.map((page) => (
+                      <NavLink
+                        key={page.id}
+                        to={page.path}
+                        className={({ isActive }) => cx('nav-item', isActive && 'active')}
+                        tabIndex={collapsed ? -1 : undefined}
+                      >
+                        <span className="nav-icon" aria-hidden="true">
+                          {page.icon}
+                        </span>
+                        {page.label(me.role)}
+                      </NavLink>
+                    ))}
+                  </div>
+                );
+              })}
+            </nav>
+            <div className="sidebar-foot">
+              <div className="account">
+                <div className="avatar" aria-hidden="true">
+                  {(me.displayName || me.username || '?').charAt(0).toUpperCase()}
                 </div>
-              );
-            })}
-          </nav>
-          <div className="sidebar-foot">
-            <div className="account">
-              <div className="avatar" aria-hidden="true">
-                {(me.displayName || me.username || '?').charAt(0).toUpperCase()}
+                <div className="account-meta">
+                  <span className="account-name">{me.displayName}</span>
+                  <span className="account-role">{ROLE_NAMES[me.role]}</span>
+                </div>
               </div>
-              <div className="account-meta">
-                <span className="account-name">{me.displayName}</span>
-                <span className="account-role">{ROLE_NAMES[me.role]}</span>
-              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm btn-block sign-out"
+                onClick={handleSignOut}
+                disabled={signOut.isPending}
+                tabIndex={collapsed ? -1 : undefined}
+              >
+                Sign out
+              </button>
             </div>
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm btn-block sign-out"
-              onClick={handleSignOut}
-              disabled={signOut.isPending}
-              tabIndex={collapsed ? -1 : undefined}
-            >
-              Sign out
-            </button>
-          </div>
-        </aside>
+          </aside>
 
-        <div className="main">
-          <header className="topbar">
-            <div className="topbar-left">
-              <Breadcrumb me={me} />
-            </div>
-            {/* Between where you are and what you can do to this page: the
+          <div className="main">
+            <header className="topbar">
+              <div className="topbar-left">
+                <Breadcrumb me={me} />
+              </div>
+              {/* Between where you are and what you can do to this page: the
                 one control that is about none of them, and the only one on
                 every page whatever the page is. */}
-            <Search me={me} />
-            <div className="topbar-actions">
-              <span className={cx('role-chip', me.role)}>{ROLE_NAMES[me.role]}</span>
-              <IconButton label={dark ? 'Switch to light theme' : 'Switch to dark theme'} onClick={toggleTheme}>
-                {dark ? '☀' : '🌙'}
-              </IconButton>
-              <IconButton
-                label={collapsed ? 'Show navigation' : 'Hide navigation'}
-                aria-expanded={!collapsed}
-                onClick={toggleNav}
-              >
-                ☰
-              </IconButton>
-            </div>
-          </header>
-          <main className="content" id="content">
-            <Outlet />
-          </main>
+              <Search me={me} />
+              <div className="topbar-actions">
+                <span className={cx('role-chip', me.role)}>{ROLE_NAMES[me.role]}</span>
+                <IconButton label={dark ? 'Switch to light theme' : 'Switch to dark theme'} onClick={toggleTheme}>
+                  {dark ? '☀' : '🌙'}
+                </IconButton>
+                <IconButton
+                  label={collapsed ? 'Show navigation' : 'Hide navigation'}
+                  aria-expanded={!collapsed}
+                  onClick={toggleNav}
+                >
+                  ☰
+                </IconButton>
+              </div>
+            </header>
+            <main className="content" id="content">
+              <Outlet />
+            </main>
+          </div>
         </div>
-      </div>
+      </ShortcutsProvider>
     </CrumbProvider>
   );
 }

@@ -11,6 +11,7 @@ import { StructureEditor, StructureView } from '../features/workspaces/Structure
 import { WorkspaceWizard } from '../features/workspaces/WorkspaceWizard';
 import { plural } from '../lib/format';
 import { PageState } from '../lib/Loading';
+import { usePageShortcuts } from '../lib/shortcuts';
 import { useRun } from '../lib/useRun';
 
 type Dialog =
@@ -27,6 +28,9 @@ export function WorkspacesPage() {
   const remove = useDeleteWorkspace();
   const run = useRun();
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  // The page's own key: the one button in its header, where this account
+  // has it - an analyst is given workspaces rather than making them.
+  usePageShortcuts(admin ? [{ key: 'n', label: 'New workspace', run: () => setDialog({ kind: 'new' }) }] : []);
   const close = () => setDialog(null);
 
   if (!workspaces.data) return <PageState error={workspaces.error} />;
