@@ -9,15 +9,63 @@
  * selection, and what a screen reader reads out is the row, not a button
  * that happens to look like one. */
 
-import { Button, cx, EmptyNote, IconButton, Tag } from '@charlie/ui';
+import { Button, ContextMenu, cx, EmptyNote, IconButton, Tag, type MenuEntry } from '@charlie/ui';
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
+import type { Me } from '../../api/auth';
 import type { ComponentPath, Rule, RuleScope, RuleSeverity, RuleStatus } from '../../api/core';
 import { cssVar } from '../../lib/css';
 import { RailDock } from '../../lib/RailDock';
 import { plural } from '../../lib/format';
 import { type Pane } from '../../lib/usePane';
-import { choices, narrowing, NO_FILTERS, STATE, stepped, writtenFor, type RuleFilters } from './library';
+import {
+  canClone,
+  canManage,
+  choices,
+  narrowing,
+  NO_FILTERS,
+  STATE,
+  stepped,
+  writtenFor,
+  type RuleFilters,
+} from './library';
+
+/* What a row offers on a right-click, and who it asks to do it.
+ *
+ * The same five things the rule's own panel offers in its footer, on the
+ * row, so acting on a rule does not mean selecting it, reading it and
+ * finding the button - which is what it meant when the list was the only
+ * thing on the page. Each one is handed the rule of the row it was chosen
+ * on, not the selected one: a right-click is about what is under the
+ * pointer. */
+export interface RuleRowActions {
+  /** Select the rule and open it at its SQL. */
+  onViewSql: (rule: Rule) => void;
+  onTest: (rule: Rule) => void;
+  onClone: (rule: Rule) => void;
+  onEdit: (rule: Rule) => void;
+  onDelete: (rule: Rule) => void;
+}
+
+/** The menu for one row. What a rule may have done to it is `library`'s to
+ *  say, so this and the panel's footer cannot drift apart: a built-in rule
+ *  has nothing to edit, delete or copy, and a stranger's approved rule can
+ *  still be read, tested and copied. */
+function rowMenu(rule: Rule, me: Me, on: RuleRowActions): MenuEntry[] {
+  const own = canManage(me, rule);
+  const menu: MenuEntry[] = [
+    { label: 'View SQL', icon: '▤', onSelect: () => on.onViewSql(rule) },
+    { label: 'Run test', icon: '▷', onSelect: () => on.onTest(rule) },
+  ];
+  if (canClone(rule)) menu.push({ label: 'Clone', icon: '⧉', onSelect: () => on.onClone(rule) });
+  if (own) {
+    menu.push({ label: 'Edit', icon: '✎', onSelect: () => on.onEdit(rule) });
+    // Last, and behind a rule: it is the one of the five that cannot be
+    // undone, and the one a slipped click must not land on.
+    menu.push('separator', { label: 'Delete', icon: '✕', danger: true, onSelect: () => on.onDelete(rule) });
+  }
+  return menu;
+}
 
 const SCOPES: { id: RuleScope; label: string }[] = [
   { id: 'component', label: 'One component' },
@@ -43,6 +91,8 @@ export function RuleList({
   filtersOpen,
   onFiltersOpen,
   onNew,
+  me,
+  actions,
 }: {
   pane: Pane;
   /** Whether there is anything beside this list. On a screen too narrow to
@@ -64,6 +114,10 @@ export function RuleList({
   filtersOpen: boolean;
   onFiltersOpen: (open: boolean) => void;
   onNew: () => void;
+  /** Who is reading: what a row may offer depends on it. */
+  me: Me;
+  /** What a row's right-click menu does. */
+  actions: RuleRowActions;
 }) {
   const list = useRef<HTMLDivElement>(null);
   // Folded, dragged and remembered by the same thing the workspace's HDL
@@ -83,8 +137,30 @@ export function RuleList({
   const narrowed = narrowing(filters);
   const set = <K extends keyof RuleFilters>(key: K, value: RuleFilters[K]) => onFilters({ ...filters, [key]: value });
 
+  /** The row menu without a mouse: the Menu key, or Shift+F10 on a keyboard
+   *  that has no Menu key. The rows are not focusable - the list is, and it
+   *  is the list that holds the selection - so there is nothing for the
+   *  browser to aim a menu at, and the selected row is sent the same event a
+   *  right-click on it would have sent, at the spot a pointer would be. */
+  function menuKey(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (selected === null) return;
+    const row = list.current?.querySelector<HTMLElement>(`[data-rule="${selected}"]`);
+    if (!row) return;
+    event.preventDefault();
+    const box = row.getBoundingClientRect();
+    row.dispatchEvent(
+      new MouseEvent('contextmenu', {
+        bubbles: true,
+        cancelable: true,
+        clientX: Math.round(box.left + 24),
+        clientY: Math.round(box.top + box.height / 2),
+      }),
+    );
+  }
+
   /** The arrows walk the list, Home and End jump it: a listbox's own keys. */
   function keyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) return menuKey(event);
     const by = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
     const to =
       by !== 0
@@ -295,6 +371,10 @@ export function RuleList({
               where={writtenFor(rule, entries)}
               chosen={rule.id === selected}
               onSelect={() => choose(rule.id)}
+              menu={rowMenu(rule, me, actions)}
+              // Back to the list, not to the row: the row is what is
+              // selected, the list is what the arrows are typed into.
+              onMenuClosed={() => list.current?.focus()}
             />
           ))}
         </div>
@@ -344,36 +424,47 @@ function RuleListItem({
   where,
   chosen,
   onSelect,
+  menu,
+  onMenuClosed,
 }: {
   rule: Rule;
   where: string;
   chosen: boolean;
   onSelect: () => void;
+  menu: MenuEntry[];
+  onMenuClosed: () => void;
 }) {
   const state = STATE[rule.status];
   return (
-    // A row of a listbox, not a button: it selects, it does not act.
-    <div
-      id={`rule-item-${rule.id}`}
-      data-rule={rule.id}
-      role="option"
-      aria-selected={chosen}
-      className={cx('rule-item', chosen && 'is-selected')}
-      onClick={onSelect}
-      onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onSelect())}
-      tabIndex={-1}
-    >
-      <span className={cx('rule-dot', state.tone)} aria-hidden="true" />
-      <div className="rule-item-main">
-        <div className="rule-item-name">{rule.name}</div>
-        <div className="rule-item-desc">{rule.description || 'No description'}</div>
-        <div className="rule-item-meta">
-          <span className={cx('rule-badge', state.tone)}>{state.label}</span>
-          {rule.severity === 'warning' && <span className="rule-badge is-warning">Warning</span>}
-          {rule.scope === 'common' && <Tag>built in</Tag>}
-          {where && <span className="rule-item-where">{where}</span>}
+    /* The row's own menu, on the row rather than on a button in it: the list
+       is read down its names, and a row of five controls per rule is what the
+       library looked like before it was a list. Opening it also selects the
+       rule, so what is being acted on is what is on the right. */
+    <ContextMenu label={`${rule.name} — what to do with it`} actions={menu} onClosed={onMenuClosed}>
+      {/* A row of a listbox, not a button: it selects, it does not act. */}
+      <div
+        id={`rule-item-${rule.id}`}
+        data-rule={rule.id}
+        role="option"
+        aria-selected={chosen}
+        className={cx('rule-item', chosen && 'is-selected')}
+        onClick={onSelect}
+        onContextMenu={onSelect}
+        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onSelect())}
+        tabIndex={-1}
+      >
+        <span className={cx('rule-dot', state.tone)} aria-hidden="true" />
+        <div className="rule-item-main">
+          <div className="rule-item-name">{rule.name}</div>
+          <div className="rule-item-desc">{rule.description || 'No description'}</div>
+          <div className="rule-item-meta">
+            <span className={cx('rule-badge', state.tone)}>{state.label}</span>
+            {rule.severity === 'warning' && <span className="rule-badge is-warning">Warning</span>}
+            {rule.scope === 'common' && <Tag>built in</Tag>}
+            {where && <span className="rule-item-where">{where}</span>}
+          </div>
         </div>
       </div>
-    </div>
+    </ContextMenu>
   );
 }

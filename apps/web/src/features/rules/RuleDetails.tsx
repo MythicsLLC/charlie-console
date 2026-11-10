@@ -19,7 +19,7 @@ import type { Me } from '../../api/auth';
 import { useRuleHistory, useRuleUsage, type ComponentPath, type Rule } from '../../api/core';
 import { formatStamp, plural, relTime } from '../../lib/format';
 import { braced, KIND_SAID } from './bindText';
-import { canEdit, STATE } from './library';
+import { canClone, canManage, STATE } from './library';
 import { reachLabel, reachOf } from './reach';
 
 const TABS = [
@@ -66,13 +66,15 @@ export function RuleDetails({
   const where = reachLabel(reachOf(rule), entries);
   // A built-in rule is generated per component as it runs, so there is
   // nothing of it to edit or delete; the old library offered neither either.
-  const own = canEdit(me, rule) && rule.scope === 'component';
+  // Said in `library` rather than here, because the row's right-click menu
+  // offers the same actions and the two must not disagree about them.
+  const own = canManage(me, rule);
   // Copying it is offered to anybody who can write a rule, which is anybody
   // on staff - a copy is a new draft of their own, and the rule it was taken
   // from is untouched. Starting from somebody else's approved rule is the
   // point: it is the one that has been proved. A built-in rule has no one
   // query to copy, so there is nothing here to take.
-  const copyable = rule.scope !== 'common';
+  const copyable = canClone(rule);
 
   return (
     <section className="rule-panel rule-detail" aria-label={`${rule.name} — rule`}>

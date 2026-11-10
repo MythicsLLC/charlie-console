@@ -156,3 +156,16 @@ export function canEdit(me: Me, rule: Rule): boolean {
   if (me.role === 'admin') return true;
   return rule.authorId === me.id && rule.status !== 'approved';
 }
+
+/** Whether this account may edit or delete this rule from the library. A
+ *  built-in rule is generated per component as it runs, so there is nothing
+ *  of it to change or remove - whatever the account is. */
+export function canManage(me: Me, rule: Rule): boolean {
+  return canEdit(me, rule) && rule.scope === 'component';
+}
+
+/** Whether there is one query here to copy. A built-in rule's is written
+ *  per component as it runs, so there is nothing to take. */
+export function canClone(rule: Rule): boolean {
+  return rule.scope !== 'common';
+}

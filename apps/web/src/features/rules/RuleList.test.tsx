@@ -8,14 +8,15 @@
  * click keeps it open for good.
  */
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { Me } from '../../api/auth';
 import type { ComponentPath, Module, Rule } from '../../api/core';
 import { NO_FILTERS, type RuleFilters } from './library';
 import { useRulePane } from './pane';
-import { RuleList } from './RuleList';
+import { RuleList, type RuleRowActions } from './RuleList';
 
 const BASE: Rule = {
   id: 1,
@@ -73,6 +74,17 @@ const RULES: Rule[] = [BASE, { ...BASE, id: 2, name: 'Nationality is a known cou
 
 const RAIL = /Show the rules/;
 
+/** Its author, who may edit and delete it while it is a draft. */
+const PRIYA: Me = { id: 7, username: 'priya', displayName: 'Priya', role: 'analyst', theme: null, csrfToken: '' };
+
+const noActions = (): RuleRowActions => ({
+  onViewSql: vi.fn(),
+  onTest: vi.fn(),
+  onClone: vi.fn(),
+  onEdit: vi.fn(),
+  onDelete: vi.fn(),
+});
+
 /** The list with its pane, which the page owns. */
 function Harness({
   onSelect,
@@ -81,6 +93,9 @@ function Harness({
   shown = RULES,
   filters = NO_FILTERS,
   onFilters = () => {},
+  me = PRIYA,
+  actions = noActions(),
+  selected = null,
 }: {
   onSelect: (id: number) => void;
   split?: boolean;
@@ -88,6 +103,9 @@ function Harness({
   shown?: Rule[];
   filters?: RuleFilters;
   onFilters?: (next: RuleFilters) => void;
+  me?: Me;
+  actions?: RuleRowActions;
+  selected?: number | null;
 }) {
   const pane = useRulePane();
   return (
@@ -97,13 +115,15 @@ function Harness({
       rules={rules}
       shown={shown}
       entries={ENTRIES}
-      selected={null}
+      selected={selected}
       onSelect={onSelect}
       filters={filters}
       onFilters={onFilters}
       filtersOpen={false}
       onFiltersOpen={() => {}}
       onNew={() => {}}
+      me={me}
+      actions={actions}
     />
   );
 }
@@ -256,5 +276,79 @@ describe('when nothing matches', () => {
     render(<Harness onSelect={vi.fn()} rules={[]} shown={[]} />);
     expect(screen.getByText('No rules yet.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '+ New rule' })).toBeInTheDocument();
+  });
+});
+
+/* The row's right-click menu: the same five things the rule's own panel
+ * offers in its footer, on the row, so acting on a rule does not mean
+ * selecting it, reading it and finding the button. What it offers depends on
+ * the rule under the pointer - not on the selected one, and not on what the
+ * account may do to some other rule. */
+describe('what a row offers on a right-click', () => {
+  const menu = () => screen.getByRole('menu');
+  /** What the menu offers, as it is read out: the gutter glyph is
+   *  decorative and hidden from the accessibility tree, so it is not part of
+   *  what any of these items says. */
+  const items = () =>
+    within(menu())
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent?.replace(item.querySelector('[aria-hidden]')?.textContent ?? '', '').trim());
+
+  async function rightClick(name: RegExp | string, over: Partial<Parameters<typeof Harness>[0]> = {}) {
+    const actions = noActions();
+    render(<Harness onSelect={vi.fn()} actions={actions} {...over} />);
+    await userEvent.pointer({ keys: '[MouseRight]', target: screen.getByRole('option', { name }) });
+    return actions;
+  }
+
+  /** Priya's own, still a draft: hers to change until somebody approves it. */
+  const DRAFT: Rule = { ...BASE, id: 4, name: 'Hire date is not in the future', status: 'draft' };
+
+  it('offers all five on a rule its author may still change', async () => {
+    await rightClick(/Hire date/, { rules: [DRAFT], shown: [DRAFT] });
+    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Edit', 'Delete']);
+  });
+
+  it('offers all five to an administrator, on a rule that is already approved', async () => {
+    // `BASE` is approved, so not even its author may change it any more.
+    const admin: Me = { ...PRIYA, id: 1, username: 'admin', displayName: 'admin', role: 'admin' };
+    await rightClick(/Person number required/, { me: admin });
+    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Edit', 'Delete']);
+  });
+
+  it('acts on the rule it was opened on, and hands it over whole', async () => {
+    const actions = await rightClick(/Nationality is a known country/);
+    await userEvent.click(within(menu()).getByRole('menuitem', { name: 'Clone' }));
+    expect(actions.onClone).toHaveBeenCalledWith(expect.objectContaining({ id: 2 }));
+    // And not on the one that happens to be selected.
+    expect(actions.onClone).not.toHaveBeenCalledWith(expect.objectContaining({ id: 1 }));
+  });
+
+  it('drops Edit and Delete for somebody who may not change the rule', async () => {
+    // Not its author, and not an administrator: reading it, testing it and
+    // taking a copy are still theirs to do.
+    const stranger: Me = { ...PRIYA, id: 8, username: 'sam', displayName: 'Sam' };
+    await rightClick(/Hire date/, { me: stranger, rules: [DRAFT], shown: [DRAFT] });
+    expect(items()).toEqual(['View SQL', 'Run test', 'Clone']);
+  });
+
+  it('drops Clone as well on a built-in rule, which has no one query to take', async () => {
+    const built: Rule = { ...BASE, id: 3, name: 'Last name present', scope: 'common', componentId: null, sql: '' };
+    await rightClick(/Last name present/, { rules: [built], shown: [built] });
+    expect(items()).toEqual(['View SQL', 'Run test']);
+  });
+
+  it('opens on the keyboard too, for the selected rule', async () => {
+    // The rows are not focusable - the list is - so there is nothing for the
+    // browser to aim its own menu at, and the Menu key has to say where.
+    const actions = noActions();
+    render(<Harness onSelect={vi.fn()} actions={actions} selected={2} />);
+    const rules = screen.getByRole('listbox', { name: 'Rules' });
+    rules.focus();
+    await userEvent.keyboard('{ContextMenu}');
+    await userEvent.click(within(menu()).getByRole('menuitem', { name: 'Run test' }));
+    expect(actions.onTest).toHaveBeenCalledWith(expect.objectContaining({ id: 2 }));
+    // And the list has the keys back, so the arrows still walk it.
+    await waitFor(() => expect(rules).toHaveFocus());
   });
 });

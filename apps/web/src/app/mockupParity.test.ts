@@ -27,6 +27,12 @@ const DEVIATIONS: Record<string, string> = {
   '@media(max-width:1100px)|.dash-grid': 'dead in the mockup',
   '@media(max-width:1100px)|.dash-grid-even': 'dead in the mockup',
   '@media(max-width:560px)|.dash-kpis': 'dead in the mockup',
+  // The context menu is Radix's (`ui/menu.tsx`), so the mockup's own
+  // open/closed and highlight mechanisms have no counterpart in the port.
+  '|.ctx-menu.show': 'the menu is mounted while it is open, not shown with a class',
+  '|.ctx-menu-item:hover': 'replaced by [data-highlighted], which the pointer and the arrow keys both move',
+  '|.ctx-menu-item.danger:hover': 'replaced by [data-highlighted], as above',
+  '|.ctx-menu-item[disabled]': 'a menu item is a div with aria-disabled, not a disabled button: [data-disabled]',
 };
 
 /** One property of one rule that deliberately differs, keyed "<rule> <property>".
@@ -35,6 +41,8 @@ const DEVIATIONS: Record<string, string> = {
 const PROPERTY_DEVIATIONS: Record<string, string> = {
   '|.tree-panel width':
     'the pane is dragged wider, so the width is var(--tree-w) and the mockup’s 250px is its fallback',
+  '|.ctx-menu position': 'Radix positions the wrapper around the menu; the menu itself must not position itself',
+  '|.ctx-menu display': 'the menu is mounted while it is open rather than hidden with display: none',
 };
 
 type Rules = Map<string, Map<string, string>>;

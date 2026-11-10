@@ -55,8 +55,8 @@ import {
   selectionFor,
   type RuleFilters,
 } from '../features/rules/library';
-import { RuleDetails, type RuleTab } from '../features/rules/RuleDetails';
-import { RuleList } from '../features/rules/RuleList';
+import { RuleDetails, type RuleActions, type RuleTab } from '../features/rules/RuleDetails';
+import { RuleList, type RuleRowActions } from '../features/rules/RuleList';
 import { useRulePane } from '../features/rules/pane';
 import { RuleOverview } from '../features/rules/RuleOverview';
 import { NLP_ENABLED } from '../features/rules/nlp';
@@ -1683,6 +1683,48 @@ export function RulesPage() {
     setOnDetails(true);
   };
 
+  /* What can be done to one rule, wherever it was asked for.
+   *
+   * The panel's footer asks about the rule it is showing; a row's right-click
+   * menu asks about the row under the pointer, which is not always the
+   * selected one. So the rule is the argument rather than something read off
+   * the page, and the two reach the same dialogs.
+   */
+  const actionsFor = (r: Rule): RuleActions => ({
+    onEdit: () => setDialog({ kind: 'edit', rule: r }),
+    // Named here, where every rule there is can be seen: a copy must not
+    // take its original's name, and the library is what knows which names
+    // are taken.
+    onClone: () =>
+      setDialog({
+        kind: 'clone',
+        rule: r,
+        name: copyName(
+          r.name,
+          (rules.data ?? []).map((x) => x.name),
+        ),
+      }),
+    onTest: () => setDialog({ kind: 'trial', rule: r, mode: 'test' }),
+    onApprove: () => setDialog({ kind: 'trial', rule: r, mode: 'approve' }),
+    onSendBack: () => setDialog({ kind: 'sendBack', rule: r }),
+    onDelete: () => setDialog({ kind: 'delete', rule: r }),
+  });
+
+  /* And what a row's menu does, which is the same five things the panel's
+   * footer does. View SQL is the one that is not a dialog: it selects the
+   * rule and opens it on the tab that holds the query, which is what
+   * clicking the row and then the tab would have done. */
+  const rowActions: RuleRowActions = {
+    onViewSql: (r) => {
+      pick(r.id);
+      setTab('sql');
+    },
+    onTest: (r) => actionsFor(r).onTest(),
+    onClone: (r) => actionsFor(r).onClone(),
+    onEdit: (r) => actionsFor(r).onEdit(),
+    onDelete: (r) => actionsFor(r).onDelete(),
+  };
+
   // A number on the overview narrows the list to the rules it counted, with
   // the filter panel opened on what was applied so it is plain what changed
   // and can be put back - and the list unfolded, because the whole of what
@@ -1711,6 +1753,8 @@ export function RulesPage() {
       filtersOpen={filtersOpen}
       onFiltersOpen={setFiltersOpen}
       onNew={() => setDialog({ kind: 'new' })}
+      me={me}
+      actions={rowActions}
     />
   );
   const details = rule ? (
@@ -1725,25 +1769,7 @@ export function RulesPage() {
       // back to is the overview.
       onBack={narrow ? () => setOnDetails(false) : () => setChosen(null)}
       backLabel={narrow ? '‹ All rules' : '‹ Overview'}
-      actions={{
-        onEdit: () => setDialog({ kind: 'edit', rule }),
-        // Named here, where every rule there is can be seen: a copy must not
-        // take its original's name, and the library is what knows which
-        // names are taken.
-        onClone: () =>
-          setDialog({
-            kind: 'clone',
-            rule,
-            name: copyName(
-              rule.name,
-              rules.data.map((r) => r.name),
-            ),
-          }),
-        onTest: () => setDialog({ kind: 'trial', rule, mode: 'test' }),
-        onApprove: () => setDialog({ kind: 'trial', rule, mode: 'approve' }),
-        onSendBack: () => setDialog({ kind: 'sendBack', rule }),
-        onDelete: () => setDialog({ kind: 'delete', rule }),
-      }}
+      actions={actionsFor(rule)}
     />
   ) : (
     <RuleOverview
