@@ -59,6 +59,7 @@ import { RuleDetails, type RuleTab } from '../features/rules/RuleDetails';
 import { RuleList } from '../features/rules/RuleList';
 import { useRulePane } from '../features/rules/pane';
 import { RuleOverview } from '../features/rules/RuleOverview';
+import { NLP_ENABLED } from '../features/rules/nlp';
 import { useNarrow } from '../features/rules/useNarrow';
 import { SqlEditor, type SqlEditorHandle } from '../features/rules/SqlEditor';
 import { BindValues, BindVariablesDialog } from '../features/rules/BindVariables';
@@ -207,9 +208,12 @@ function RuleEditor({
   // only for one component: it is prompted with that component's own tables,
   // so it writes SQL that names them. A wider rule reads `staging` instead
   // and is written by hand.
-  // A copy is not described either - it already has the query it was
-  // copied for.
-  const canDescribe = !rule && !copy && !!ai.data?.configured && reach.scope === 'component';
+  //
+  // Off altogether for now (`NLP_ENABLED`): with the switch off the editor
+  // asks for SQL and says nothing about Claude. A copy is not described
+  // either - it already has the query it was copied for.
+  const assistant = NLP_ENABLED && !!ai.data?.configured;
+  const canDescribe = assistant && !rule && !copy && reach.scope === 'component';
   const [mode, setMode] = useState<'describe' | 'sql'>('describe');
   const describing = canDescribe && mode === 'describe';
   const [draft, setDraft] = useState<NlpDraft | null>(null);
@@ -713,7 +717,7 @@ function RuleEditor({
               <span className="mono">{tableSql || 'staging'}</span> — the table of whichever component the rule runs
               against — so moving or widening the rule needs no edit here.
               {reach.scope !== 'component' &&
-                !!ai.data?.configured &&
+                assistant &&
                 ' Claude writes SQL for one component, so this one is yours.'}
             </span>
             {missing.length > 0 && (
