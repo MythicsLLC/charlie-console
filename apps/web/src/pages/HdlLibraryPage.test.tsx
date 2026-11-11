@@ -1,16 +1,20 @@
-/* The HDL Library: the catalog as one tree, and the panel beside it.
+/* The HDL Library: a sidebar that chooses what is drawn, the chosen business
+ * object's components as a map, and an inspector beside it.
  *
- * What matters is that the whole shape is on the screen - a sub-component
- * inside its parent, at its own level, without anything being opened first -
- * that a component says whether its golden template is in, which is what
- * makes it usable, and that choosing a row explains what is inside it. The
- * moves that rearrange the catalog are buttons that name what they will do,
- * so what they send is checked here too. */
+ * The canvas is React Flow, which measures a DOM that jsdom does not lay out;
+ * the shims for that are in vitest.setup.ts. What is worth testing here is
+ * everything around the drawing - that the sidebar chooses, that every
+ * component including the nested ones reaches the canvas, that the inspector
+ * describes what was clicked, and that each move sends what the catalog
+ * routes expect. Where the nodes end up is `features/catalog/layout.test.ts`,
+ * which needs no browser at all.
+ */
 
 import { ToastProvider } from '@charlie/ui';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { HdlLibraryPage } from './HdlLibraryPage';
@@ -22,8 +26,8 @@ const TEMPLATE = {
   uploadedBy: 'admin',
 };
 
-/* Core HR › Worker holds three components, two of them nested: Oracle's own
-   Worker is a hierarchy, and the catalog is meant to be its shape. */
+/* Core HR › Worker, with Oracle's own nesting: a Work Relationship holds
+   Work Terms, which hold an Assignment. */
 const CATALOG = [
   {
     id: 1,
@@ -35,16 +39,46 @@ const CATALOG = [
         components: [
           {
             id: 100,
-            name: 'Worker',
+            name: 'PersonName',
             mandatory: true,
             parentId: null,
             workspaceCount: 2,
             ruleCount: 1,
-            attributeCount: 24,
+            attributeCount: 10,
             template: TEMPLATE,
           },
           {
             id: 101,
+            name: 'Work Relationship',
+            mandatory: false,
+            parentId: null,
+            workspaceCount: 0,
+            ruleCount: 0,
+            attributeCount: 5,
+            template: TEMPLATE,
+          },
+          {
+            id: 102,
+            name: 'Work Terms',
+            mandatory: false,
+            parentId: 101,
+            workspaceCount: 0,
+            ruleCount: 0,
+            attributeCount: 4,
+            template: TEMPLATE,
+          },
+          {
+            id: 103,
+            name: 'Assignment',
+            mandatory: true,
+            parentId: 102,
+            workspaceCount: 2,
+            ruleCount: 0,
+            attributeCount: 5,
+            template: TEMPLATE,
+          },
+          {
+            id: 104,
             name: 'Legislative Info',
             mandatory: false,
             parentId: null,
@@ -53,59 +87,12 @@ const CATALOG = [
             attributeCount: 0,
             template: null,
           },
-          // Inside Worker.
-          {
-            id: 102,
-            name: 'Work Relationship',
-            mandatory: false,
-            parentId: 100,
-            workspaceCount: 0,
-            ruleCount: 0,
-            attributeCount: 8,
-            template: TEMPLATE,
-          },
-          // And inside that one: two levels, so the tree is a tree.
-          {
-            id: 103,
-            name: 'Work Terms',
-            mandatory: false,
-            parentId: 102,
-            workspaceCount: 0,
-            ruleCount: 0,
-            attributeCount: 6,
-            template: TEMPLATE,
-          },
         ],
       },
-      { id: 11, name: 'Person', components: [] },
+      { id: 11, name: 'Organization', components: [] },
     ],
   },
   { id: 2, name: 'Recruiting', businessObjects: [{ id: 20, name: 'JobRequisition', components: [] }] },
-];
-
-const RULES = [
-  {
-    id: 7,
-    name: 'Person number required',
-    description: 'Person number must always be present',
-    scope: 'component',
-    kind: '',
-    componentId: 100,
-    businessObjectId: null,
-    moduleId: null,
-    sql: '',
-    severity: 'error',
-    includeInDat: true,
-    reason: '',
-    generatedBy: 'manual',
-    status: 'approved',
-    authorId: 1,
-    authorName: 'admin',
-    reviewedBy: '',
-    reviewNote: '',
-    usage: 1,
-    updatedAt: new Date().toISOString(),
-  },
 ];
 
 /** Every write the page made, so a test can say what a move sent. */
@@ -115,7 +102,7 @@ function fakeApi(input: string | URL | Request, init?: RequestInit): Promise<Res
   const url = String(typeof input === 'string' ? input : input instanceof URL ? input : input.url);
   const method = init?.method ?? 'GET';
   if (method !== 'GET') sent.push({ method, url, body: JSON.parse(String(init?.body ?? 'null')) });
-  const body = url.includes('/api/catalog') ? CATALOG : url.includes('/api/rules') ? RULES : [];
+  const body = url.includes('/api/catalog') ? CATALOG : url.includes('/api/me') ? { theme: null } : [];
   return Promise.resolve(
     new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } }),
   );
@@ -123,31 +110,41 @@ function fakeApi(input: string | URL | Request, init?: RequestInit): Promise<Res
 
 function show() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={client}>
-      <ToastProvider>
-        <HdlLibraryPage />
-      </ToastProvider>
-    </QueryClientProvider>,
+  return render(
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <ToastProvider>
+          <HdlLibraryPage />
+        </ToastProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
   );
 }
 
-const tree = () => screen.getByRole('tree');
-/** One row of the tree by its name. The row carries a kind chip and its
- *  counts as well, so it is found by the text and climbed to. */
-const row = (name: string, lvl?: string): HTMLElement => {
-  const found = within(tree())
-    .getAllByText(name)
-    .map((e) => e.closest('[role="treeitem"]'))
-    .filter((r): r is HTMLElement => !!r && (!lvl || r.getAttribute('aria-level') === lvl));
-  const first = found[0];
-  if (!first) throw new Error(`${name}${lvl ? ` at level ${lvl}` : ''} is not in the tree`);
-  return first;
-};
-const level = (name: string): string | null => row(name).getAttribute('aria-level');
-/** The panel beside the tree. Scoped, because a name it shows is usually in
- *  the tree as well. */
-const detail = () => screen.getByRole('region', { name: 'Details' });
+const sidebar = () => screen.getByRole('navigation', { name: 'Modules and business objects' });
+const details = () => screen.getByRole('complementary', { name: 'Details' });
+/** The drawing itself, once React Flow has loaded - it arrives lazily, with
+ *  the rest of the page already on the screen. Scoped to the canvas rather
+ *  than the pane around it, which carries the object's name in its heading
+ *  too. */
+const map = () => screen.findByLabelText('Worker as a map of its components');
+
+/** The sidebar asks for two choices: a module, then one of its objects. The
+ *  page opens on the module, so a test that wants the map makes the second
+ *  choice itself. */
+async function openWorker(): Promise<HTMLElement> {
+  // The catalog is fetched, so the sidebar is waited for rather than read.
+  const nav = await screen.findByRole('navigation', { name: 'Modules and business objects' });
+  fireEvent.click(within(nav).getByText('Worker'));
+  return map();
+}
+
+/* A node is clicked, not pressed. React Flow drags nodes with d3-drag, which
+   reads `event.view.document` the moment a mouse goes down on one, and the
+   events user-event sends carry no view in jsdom - so a press on a node threw
+   after the assertion had already passed. `onNodeClick` is what these tests
+   are about and a plain click is enough to reach it. */
+const clickNode = (drawn: HTMLElement, name: string) => fireEvent.click(within(drawn).getByText(name));
 
 beforeEach(() => {
   sent = [];
@@ -159,190 +156,137 @@ afterEach(() => {
 });
 
 describe('the HDL library', () => {
-  it('shows the whole catalog at once, with each component inside its parent', async () => {
-    /* The point of the page. The three-column version put components in the
-     * last of three lists, which meant two clicks before a sub-component was
-     * on the screen at all - and then it was an indent in a narrow column. */
+  it('opens on the module, listing what is in it, and draws nothing yet', async () => {
     show();
-    await screen.findByText('Core HR');
-
-    // Nothing was clicked: the module, its objects and every component are
-    // already there.
-    expect(level('Core HR')).toBe('1');
-    expect(level('Person')).toBe('2');
-    expect(level('Legislative Info')).toBe('3');
-    // And the nesting is the tree's own, two levels deep.
-    expect(level('Work Relationship')).toBe('4');
-    expect(level('Work Terms')).toBe('5');
-
-    // Each row says what kind of thing it is, so three kinds at three
-    // indents do not read as one kind at three indents.
-    expect(within(row('Core HR')).getByText('Module')).toBeInTheDocument();
-    expect(within(row('Person')).getByText('Object')).toBeInTheDocument();
-    expect(within(row('Work Terms')).getByText('Component')).toBeInTheDocument();
+    // The sidebar asks for a module and then an object; until the second
+    // choice there is nothing to draw, so the module says what is in it.
+    const inside = await screen.findByRole('region', { name: 'What is in Core HR' });
+    expect(within(inside).getByText('Worker')).toBeInTheDocument();
+    expect(within(inside).getByText('5 components · 2 nested')).toBeInTheDocument();
+    expect(within(inside).getByText('Organization')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Worker as a map of its components')).not.toBeInTheDocument();
+    // And the module itself is what the inspector describes, so it can be
+    // renamed or deleted without an object being chosen first.
+    expect(within(details()).getByText('Module')).toBeInTheDocument();
+    expect(within(details()).getByText('Business objects')).toBeInTheDocument();
   });
 
-  it('says whether a component can be used yet, and counts it up the tree', async () => {
+  it('draws the chosen business object, nested components and all', async () => {
     show();
-    await screen.findByText('Core HR');
+    const drawn = await openWorker();
 
-    // The template is what a component's attributes come from, so it is what
-    // decides whether there is anything to load.
-    expect(within(row('Work Relationship')).getByText('8 attributes')).toBeInTheDocument();
-    expect(within(row('Legislative Info')).getByText('no attributes yet')).toBeInTheDocument();
-    // A module totals its whole subtree, so an unfinished corner of the
-    // catalog shows from the top without anything being opened.
-    expect(within(row('Core HR')).getByText('3/4 ready')).toBeInTheDocument();
-    // The Worker business object, not the Worker component inside it.
-    expect(within(row('Worker', '2')).getByText('3/4 ready')).toBeInTheDocument();
-    expect(within(row('Worker', '3')).getByText('24 attributes')).toBeInTheDocument();
+    // Every component, including the two that are nested - no opening, no
+    // scrolling past a list to reach them.
+    for (const name of ['PersonName', 'Work Relationship', 'Work Terms', 'Assignment']) {
+      expect(await within(drawn).findByText(name)).toBeInTheDocument();
+    }
+    // The business object is the root of the drawing.
+    expect(within(drawn).getByText('Business object')).toBeInTheDocument();
+    expect(within(drawn).getByText('Worker')).toBeInTheDocument();
+    // Nothing else in the catalog is drawn: one object at a time.
+    expect(within(drawn).queryByText('Organization')).not.toBeInTheDocument();
   });
 
-  it('asks for the template on a component that has none', async () => {
+  it('says how much of the catalog is ready, and what is nested here', async () => {
+    show();
+    await openWorker();
+    // Once in the page's own line and once in the inspector, and they agree.
+    expect(screen.getAllByText('4 of 5')).toHaveLength(2);
+    expect(screen.getByText('5 components · 2 nested')).toBeInTheDocument();
+    // A component without a template says so rather than claiming attributes.
+    expect(await screen.findByText('Template needed')).toBeInTheDocument();
+  });
+
+  it('chooses what is drawn from the sidebar, and never lists components there', async () => {
     const user = userEvent.setup();
     show();
-    await screen.findByText('Core HR');
-    await user.click(within(tree()).getByText('Legislative Info'));
+    await openWorker();
 
-    expect(screen.getByRole('button', { name: 'Upload template' })).toBeInTheDocument();
-    expect(screen.getByText(/nothing for a workspace to load/)).toBeInTheDocument();
+    // Two levels only: the map is where components are read.
+    expect(within(sidebar()).queryByText('Work Terms')).not.toBeInTheDocument();
+    expect(within(sidebar()).getByText('Worker')).toBeInTheDocument();
+
+    await user.click(within(sidebar()).getByText('Recruiting'));
+    await user.click(await within(sidebar()).findByText('JobRequisition'));
+    // An object with nothing in it says so instead of drawing an empty canvas.
+    expect(await screen.findByText(/JobRequisition has no components yet/)).toBeInTheDocument();
   });
 
-  it('shows what was collected, and nothing that belongs to the Rule Library', async () => {
-    const user = userEvent.setup();
+  it('describes the business object until something on the map is chosen', async () => {
     show();
-    await screen.findByText('Core HR');
-    await user.click(within(tree()).getByText('Work Relationship'));
+    const drawn = await openWorker();
 
-    await waitFor(() => expect(within(detail()).getByText('Worker.dat')).toBeInTheDocument());
-    expect(within(detail()).getByText(/24 attributes/)).toBeInTheDocument();
-    expect(within(detail()).getByRole('button', { name: 'Replace template' })).toBeInTheDocument();
-    // Where it sits is a fact about it, and the one the old page never said.
-    const facts = within(detail()).getByLabelText('Work Relationship details');
-    expect(within(facts).getByText('Sits inside')).toBeInTheDocument();
-    expect(within(facts).getByText('Worker')).toBeInTheDocument();
-    // A rule is written and read in the Rule Library. This page is the
-    // structures rules are written against, and said both before.
-    expect(screen.queryByText('Person number required')).not.toBeInTheDocument();
+    expect(within(details()).getByText('Business object')).toBeInTheDocument();
+    expect(within(details()).getByText('4 of 5')).toBeInTheDocument();
+
+    clickNode(drawn, 'Assignment');
+    await waitFor(() => expect(within(details()).getByText('Sits inside')).toBeInTheDocument());
+    // Where it sits is a fact about it, and the one a flat list never said.
+    expect(within(details()).getByText('Work Terms')).toBeInTheDocument();
+    expect(within(details()).getByText('2 workspaces')).toBeInTheDocument();
   });
 
-  it('folds what is inside a row away, and back', async () => {
-    const user = userEvent.setup();
+  it('names each move for what it will do to the chosen component', async () => {
     show();
-    await screen.findByText('Core HR');
+    const drawn = await openWorker();
+    clickNode(drawn, 'Work Terms');
 
-    await user.click(within(tree()).getByRole('button', { name: 'Collapse Work Relationship' }));
-    expect(within(tree()).queryByText('Work Terms')).not.toBeInTheDocument();
-    // Its parent is still there: only what was inside it went.
-    expect(within(tree()).getByText('Work Relationship')).toBeInTheDocument();
-
-    await user.click(within(tree()).getByRole('button', { name: 'Expand Work Relationship' }));
-    expect(within(tree()).getByText('Work Terms')).toBeInTheDocument();
-
-    // A whole module folds the same way, taking everything under it.
-    await user.click(within(tree()).getByRole('button', { name: 'Collapse Core HR' }));
-    expect(within(tree()).queryByText('Legislative Info')).not.toBeInTheDocument();
-    expect(within(tree()).getByText('Recruiting')).toBeInTheDocument();
-  });
-
-  it('explains a row by what is inside it, nested the same way', async () => {
-    const user = userEvent.setup();
-    show();
-    await screen.findByText('Core HR');
-
-    await user.click(within(tree()).getByText('Core HR'));
-    const objects = screen.getByRole('region', { name: 'Business objects of Core HR' });
-    // Everything beneath it, not only the level below: the components are in
-    // there too, under the object they belong to.
-    expect(within(objects).getByText('Person')).toBeInTheDocument();
-    expect(within(objects).getByText('Work Terms')).toBeInTheDocument();
-
-    // A component's panel is its sub-components.
-    await user.click(within(tree()).getByText('Work Relationship'));
-    const subs = screen.getByRole('region', { name: 'Sub-components of Work Relationship' });
-    expect(within(subs).getByText('Work Terms')).toBeInTheDocument();
-
-    // And one with nothing in it says so and offers to fix that.
-    await user.click(within(tree()).getByText('Person'));
-    expect(screen.getByText('Nothing inside it yet.')).toBeInTheDocument();
-  });
-
-  it('finds a sub-component by name and keeps what it sits inside', async () => {
-    const user = userEvent.setup();
-    show();
-    await screen.findByText('Core HR');
-
-    await user.type(screen.getByRole('searchbox', { name: 'Search the catalog' }), 'work terms');
-    // The match, and the trail down to it, so it can be reached.
-    expect(within(tree()).getByText('Work Terms')).toBeInTheDocument();
-    expect(within(tree()).getByText('Work Relationship')).toBeInTheDocument();
-    expect(within(tree()).getByText('Core HR')).toBeInTheDocument();
-    // Nothing else.
-    expect(within(tree()).queryByText('Legislative Info')).not.toBeInTheDocument();
-    expect(within(tree()).queryByText('Recruiting')).not.toBeInTheDocument();
-  });
-
-  it('names what each move will do, and refuses the ones with nowhere to go', async () => {
-    /* The old page did all of this by dragging: a handle to find, and a drop
-     * that meant "reorder" between two rows and "nest inside" on top of one,
-     * with no way to know which until you let go. */
-    const user = userEvent.setup();
-    show();
-    await screen.findByText('Core HR');
-    await user.click(within(tree()).getByText('Work Terms'));
-
-    const where = screen.getByRole('region', { name: 'Where Work Terms sits' });
-    expect(within(where).getByText(/Inside Work Relationship, in this order/)).toBeInTheDocument();
-    // The only one of its kind inside its parent, so it moves nowhere among
-    // its siblings - and the buttons say why rather than being merely grey.
+    const where = await screen.findByRole('region', { name: 'Where Work Terms sits' });
+    expect(within(where).getByText(/Inside Work Relationship/)).toBeInTheDocument();
+    // An only child cannot move among its siblings, and says why.
     expect(within(where).getByRole('button', { name: /Move up/ })).toHaveAttribute(
       'title',
       'Work Terms is already first',
     );
-    expect(within(where).getByRole('button', { name: /Move down/ })).toBeDisabled();
-    // Out of its parent is the one that is open to it, and it is named.
     expect(within(where).getByRole('button', { name: /Move out of Work Relationship/ })).toBeEnabled();
   });
 
   it('moves a component out of its parent to the level above', async () => {
     const user = userEvent.setup();
     show();
-    await screen.findByText('Core HR');
-    await user.click(within(tree()).getByText('Work Terms'));
-    await user.click(screen.getByRole('button', { name: /Move out of Work Relationship/ }));
+    const drawn = await openWorker();
+    clickNode(drawn, 'Assignment');
+    await user.click(await screen.findByRole('button', { name: /Move out of Work Terms/ }));
 
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.method).toBe('PATCH');
     expect(sent[0]?.url).toContain('/api/catalog/components/103');
-    // Up one level, to where its parent sits - not all the way to the top.
-    // Work Relationship is itself inside Worker, so that is where it lands.
-    expect(sent[0]?.body).toEqual({ parentId: 100 });
+    // Work Terms is itself inside Work Relationship, so that is where it goes.
+    expect(sent[0]?.body).toEqual({ parentId: 101 });
   });
 
-  it('nests a component inside the row above it', async () => {
+  it('nests a component inside the one above it', async () => {
     const user = userEvent.setup();
     show();
-    await screen.findByText('Core HR');
-    await user.click(within(tree()).getByText('Legislative Info'));
-    await user.click(screen.getByRole('button', { name: /Nest inside Worker/ }));
+    const drawn = await openWorker();
+    clickNode(drawn, 'Legislative Info');
+    await user.click(await screen.findByRole('button', { name: /Nest inside Work Relationship/ }));
 
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]?.body).toEqual({ parentId: 100 });
+    expect(sent[0]?.body).toEqual({ parentId: 101 });
   });
 
-  it('reorders a component among its own siblings, and sends the whole object', async () => {
+  it('reorders among siblings and sends the whole business object', async () => {
     const user = userEvent.setup();
     show();
-    await screen.findByText('Core HR');
-    await user.click(within(tree()).getByText('Legislative Info'));
-    await user.click(screen.getByRole('button', { name: /Move up/ }));
+    const drawn = await openWorker();
+    clickNode(drawn, 'Work Relationship');
+    await user.click(await screen.findByRole('button', { name: /Move up/ }));
 
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.method).toBe('PUT');
     expect(sent[0]?.url).toContain('/api/catalog/business-objects/10/components/order');
-    // The route takes every component of the object exactly once and reads
-    // each one's place from where it sits among its siblings - so the moved
-    // pair comes back in tree order, with the nested ones still under theirs.
-    expect(sent[0]?.body).toEqual({ ids: [101, 100, 102, 103] });
+    // Every component once, in tree order, with the branch still under its
+    // parent - which is how the route reads each one's position.
+    expect(sent[0]?.body).toEqual({ ids: [101, 102, 103, 100, 104] });
+  });
+
+  it('asks for the template on a component that has none', async () => {
+    show();
+    const drawn = await openWorker();
+    clickNode(drawn, 'Legislative Info');
+
+    expect(await screen.findByRole('button', { name: 'Upload template' })).toBeInTheDocument();
+    expect(screen.getByText(/nothing for a workspace to load/)).toBeInTheDocument();
   });
 });
