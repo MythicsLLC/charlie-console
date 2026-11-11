@@ -26,7 +26,7 @@ test.describe('administrator', () => {
     await page.goto('/users');
     await expect(page.getByRole('cell', { name: /acme\.customer/ })).toBeVisible();
     await page.goto('/hdl-library');
-    await expect(page.locator('.catalog-module-section-title', { hasText: 'Core HR' })).toBeVisible();
+    await expect(page.getByRole('treeitem').filter({ hasText: 'Core HR' }).first()).toBeVisible();
     await page.goto('/rules');
     await expect(page.getByText('Person Number Required')).toBeVisible();
   });
@@ -63,20 +63,44 @@ test.describe('administrator', () => {
     const name = unique('E2E module');
     await signIn(page, 'admin');
     await page.goto('/hdl-library');
-    await page.getByRole('button', { name: '+ Add module' }).click();
+    await page.getByRole('button', { name: 'New module' }).click();
     await page.getByLabel('Module name').fill(name);
     await page.getByRole('dialog').getByRole('button', { name: 'Add module' }).click();
-    const section = page.locator('.catalog-module-section', { hasText: name });
-    await expect(section).toContainText('No business objects yet.');
-    await section.getByRole('button', { name: `Delete ${name}` }).click();
+
+    // It lands in the tree; choosing it explains it in the panel beside.
+    const row = page.getByRole('treeitem').filter({ hasText: name });
+    await expect(row).toContainText('nothing in it yet');
+    await row.click();
+    const detail = page.getByRole('region', { name: 'Details' });
+    await expect(detail).toContainText('Nothing inside it yet.');
+
+    await detail.getByRole('button', { name: 'Delete' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
-    await expect(page.locator('.catalog-module-section', { hasText: name })).toHaveCount(0);
+    await expect(page.getByRole('treeitem').filter({ hasText: name })).toHaveCount(0);
+  });
+
+  test('shows a sub-component inside its parent, without anything being opened', async ({ page }) => {
+    // Oracle's Worker is a hierarchy: a Work Relationship holds Work Terms,
+    // which hold an Assignment. The catalog is meant to be that shape.
+    await signIn(page, 'admin');
+    await page.goto('/hdl-library');
+    const terms = page.getByRole('treeitem').filter({ hasText: 'Work Terms' });
+    await expect(terms).toBeVisible();
+    await expect(terms).toHaveAttribute('aria-level', '4');
+    await expect(page.getByRole('treeitem').filter({ hasText: 'Assignment' })).toHaveAttribute('aria-level', '5');
+
+    // And the panel says what it sits inside.
+    await terms.click();
+    const detail = page.getByRole('region', { name: 'Details' });
+    await expect(detail).toContainText('Work Relationship');
+    await expect(detail.getByRole('button', { name: /Move out of Work Relationship/ })).toBeEnabled();
   });
 
   test('refuses to delete a component that is still in use', async ({ page }) => {
     await signIn(page, 'admin');
     await page.goto('/hdl-library');
-    await page.getByRole('button', { name: 'Delete PersonName' }).first().click();
+    await page.getByRole('treeitem').filter({ hasText: 'PersonName' }).first().click();
+    await page.getByRole('region', { name: 'Details' }).getByRole('button', { name: 'Delete' }).click();
     await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
     await expect(page.locator('.toast.error')).toContainText('PersonName is still used by');
   });

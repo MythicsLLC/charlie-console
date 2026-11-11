@@ -275,13 +275,26 @@ def test_a_component_moves_to_another_business_object_with_what_nests_under_it(
     core = module_named(admin.get("/api/catalog").json(), "Core HR")
     worker, organization = bo_named(core, "Worker"), bo_named(core, "Organization")
     contact = next(c for c in worker["components"] if c["name"] == "Contact Info")
-    terms = next(c for c in worker["components"] if c["name"] == "Work Terms")
     relationship = next(c for c in worker["components"] if c["name"] == "Work Relationship")
-    # Contact Info nested under Work Relationship, with Work Terms under it.
+    # Its own pair to move, rather than two of the catalog's: the move is
+    # refused for anything a workspace holds, anywhere in the subtree, and
+    # which of the seeded components that leaves free is not this test's
+    # subject.
+    made = admin.send(
+        "POST",
+        f"/api/catalog/business-objects/{worker['id']}/components",
+        {"name": "Visa", "parentId": contact["id"]},
+    )
+    assert made.status_code == 201, made.text
+    visa = next(
+        c
+        for c in bo_named(module_named(made.json(), "Core HR"), "Worker")["components"]
+        if c["name"] == "Visa"
+    )
+    # Contact Info nested under Work Relationship, with Visa under it.
     admin.send(
         "PATCH", f"/api/catalog/components/{contact['id']}", {"parentId": relationship["id"]}
     )
-    admin.send("PATCH", f"/api/catalog/components/{terms['id']}", {"parentId": contact["id"]})
 
     moved = admin.send(
         "PATCH",
@@ -293,7 +306,8 @@ def test_a_component_moves_to_another_business_object_with_what_nests_under_it(
     assert "Contact Info" not in [c["name"] for c in bo_named(core, "Worker")["components"]]
     arrived = {c["name"]: c for c in bo_named(core, "Organization")["components"]}
     assert arrived["Contact Info"]["parentId"] is None
-    assert arrived["Work Terms"]["parentId"] == contact["id"]
+    assert arrived["Visa"]["parentId"] == contact["id"]
+    assert visa["parentId"] == contact["id"]
 
 
 def test_a_component_a_workspace_uses_does_not_move(login: Callable[[str], Api]) -> None:
