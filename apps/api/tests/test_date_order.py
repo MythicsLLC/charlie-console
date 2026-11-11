@@ -8,7 +8,7 @@ text was kept aside as unreadable - so a rule guarding on `IS NOT NULL` found
 nothing to flag and the run passed. That silence is what these are about.
 """
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
@@ -270,6 +270,38 @@ def test_a_date_is_written_the_way_hdl_takes_it() -> None:
     assert hdl_date(date(999, 1, 2)) == "0999/01/02"
 
 
+def test_a_timestamp_attribute_is_written_as_a_day_with_no_time_on_it() -> None:
+    """The same spelling a date gets, and nothing after it.
+
+    A TIMESTAMP attribute's cell is a date like any other, and the midnight
+    Excel hands back with one is not an instant anybody typed - so writing
+    the time out put one into a field a date was asked for. Whatever the
+    value arrives as, only the day is written.
+    """
+    assert format_value(datetime(2024, 1, 15, 9, 30), "TIMESTAMP") == ("2024/01/15", True)
+    assert format_value(datetime(2024, 1, 15), "TIMESTAMP") == ("2024/01/15", True)
+    assert format_value(date(2024, 1, 15), "TIMESTAMP") == ("2024/01/15", True)
+    assert format_value("2024-01-15 09:30", "TIMESTAMP") == ("2024/01/15", True)
+    # Including a zone, which says nothing more about which day it is.
+    assert format_value(datetime(2024, 1, 15, 9, 30, tzinfo=UTC), "TIMESTAMP") == (
+        "2024/01/15",
+        True,
+    )
+    # What this console wrote itself, back through a customer's sheet.
+    assert format_value("2024/01/15 09:30:00", "TIMESTAMP") == ("2024/01/15", True)
+    assert format_value("2024/01/15", "TIMESTAMP") == ("2024/01/15", True)
+    # Still unreadable rather than guessed at, and kept as the text it is.
+    assert format_value("half nine", "TIMESTAMP") == ("half nine", False)
+    # A TIME attribute is the one that asked for a time, and still has it.
+    assert format_value(datetime(2024, 1, 15, 9, 30), "TIME") == ("09:30:00", True)
+    # And an untyped column is untouched by this: a cell carrying a time is
+    # still written with it, which is what the cell itself said.
+    assert format_value(datetime(2024, 1, 15, 9, 30), "VARCHAR") == (
+        "2024-01-15 09:30:00",
+        True,
+    )
+
+
 def test_what_was_written_is_read_back_to_stage_it() -> None:
     """The writer and the reader are a pair: what `format_value` puts in the
     file is what `as_type` has to turn into the table's `date` column, or the
@@ -282,3 +314,16 @@ def test_what_was_written_is_read_back_to_stage_it() -> None:
     # Anything else is kept aside as the text it is, not staged as a NULL.
     assert customer_data.as_type("15/01/2024", "DATE") == (None, False)
     assert customer_data.as_type("not a date", "DATE") == (None, False)
+
+    # And the same pair for a timestamp attribute, which now holds a day: it
+    # reads back as that day at midnight, which is what was written.
+    written, _ = format_value(datetime(2024, 1, 15, 9, 30), "TIMESTAMP")
+    assert written == "2024/01/15"
+    assert customer_data.as_type(written, "TIMESTAMP") == (datetime(2024, 1, 15), True)
+    # Rows staged before carry a time, and are read as they stand rather than
+    # cut down to a day the column never held.
+    assert customer_data.as_type("2024-01-15 09:30:00", "TIMESTAMP") == (
+        datetime(2024, 1, 15, 9, 30),
+        True,
+    )
+    assert customer_data.as_type("half nine", "TIMESTAMP") == (None, False)
