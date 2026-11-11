@@ -87,6 +87,19 @@ export function descendants(shape: MapShape, id: string): Set<string> {
   return below;
 }
 
+/** The chain from the root down to this node, the node itself included.
+ *  What the map lights up when something is chosen, so "where does this sit"
+ *  is answered by the drawing rather than by reading the trail. */
+export function ancestors(shape: MapShape, id: string | null): Set<string> {
+  const path = new Set<string>();
+  const by = new Map(shape.nodes.map((n) => [n.id, n]));
+  for (let at = id; at; at = by.get(at)?.parent ?? null) {
+    if (path.has(at)) break; // a loop would hang this; the catalog forbids one
+    path.add(at);
+  }
+  return path;
+}
+
 /** The business object and its components, placed. */
 export function layout(bo: BusinessObject): MapShape {
   const childrenOf = (parentId: number | null): Component[] => bo.components.filter((c) => c.parentId === parentId);

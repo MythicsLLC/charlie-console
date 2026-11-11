@@ -5,15 +5,26 @@
  * This is the view that answers "what nests inside what" without anybody
  * counting indents. The arithmetic is `./layout`, which runs without a DOM;
  * everything here is the canvas around it - React Flow for pan, zoom, the
- * minimap and the drag, and a node of our own so a component looks like a
+ * minimap and the gestures, and a node of our own so a component looks like a
  * component rather than a box with a label.
  *
- * Dragging one component onto another moves it inside that one. The layout is
- * the authority on position, so a node that is dropped anywhere else springs
- * back to where the tree puts it; a drop is a move, never a new position.
- * What a drop cannot do is make a loop - a component inside its own
- * sub-component - so those nodes refuse the drag while it is in the air
- * rather than being refused by the server afterwards.
+ * An edge *is* the nesting, so drawing one is how nesting is changed. Three
+ * gestures say the same thing:
+ *
+ *   drag a node onto another      it goes inside that one
+ *   draw an edge between two      the same, from the handles
+ *   drag an edge's end elsewhere  the nesting moves with it
+ *   select an edge and delete it  the component leaves its parent
+ *
+ * All four end at one `onReparent`. The layout is the authority on position,
+ * so a node dropped anywhere else springs back: a drop is a move, never a new
+ * position. What none of them can do is make a loop - a component inside its
+ * own sub-component - so those targets refuse the gesture while it is in the
+ * air rather than being refused by the server afterwards.
+ *
+ * Choosing a node lights the chain it hangs from and fades the rest, so where
+ * something sits is answered by the drawing and not only by the trail above
+ * the inspector.
  *
  * React Flow's attribution is left on. Removing it is `proOptions`, and their
  * terms ask for a Pro subscription before you do.
@@ -31,10 +42,13 @@ import {
   ReactFlowProvider,
   useNodesState,
   useReactFlow,
+  type Connection,
   type Edge,
+  type IsValidConnection,
   type Node,
   type NodeProps,
   type OnNodeDrag,
+  type OnReconnect,
 } from '@xyflow/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
@@ -42,7 +56,7 @@ import '@xyflow/react/dist/style.css';
 
 import { hasTemplate, type BusinessObject, type Component } from '../../api/core';
 import { plural } from '../../lib/format';
-import { componentOf, descendants, layout, NODE_H, NODE_W, type MapShape, type NodeKind } from './layout';
+import { ancestors, componentOf, descendants, layout, NODE_H, NODE_W, type MapShape, type NodeKind } from './layout';
 
 /* A type alias, not an interface: React Flow wants node data assignable to
    Record<string, unknown>, and only an alias carries the index signature. */
@@ -52,9 +66,12 @@ type CatalogData = {
   ready: boolean;
   mandatory: boolean;
   attributes: number;
-  workspaces: number;
   /** Set on the node a dragged component would drop into, while it is in the air. */
   target: boolean;
+  /** On the chain from the root to whatever is chosen. */
+  lit: boolean;
+  /** Something is chosen and this is not on its chain. */
+  faded: boolean;
 };
 
 type CatalogNode = Node<CatalogData, 'catalog'>;
@@ -69,12 +86,15 @@ function CatalogNodeView({ data, selected }: NodeProps<CatalogNode>) {
         object ? 'is-object' : 'is-component',
         selected && 'is-chosen',
         data.target && 'is-target',
+        data.lit && !selected && 'is-lit',
+        data.faded && 'is-faded',
         !object && !data.ready && 'is-wait',
       )}
     >
-      {/* Edges hang off these. Nothing is wired by hand here - the catalog
-          decides what connects to what - so neither end is connectable. */}
-      <Handle type="target" position={Position.Left} isConnectable={false} />
+      {/* The edges hang off these, and drawing one is how a component is
+          moved inside another - so they are controls, not just anchors. The
+          root takes no parent, so it has no left-hand one. */}
+      {!object && <Handle type="target" position={Position.Left} title={`Nest ${data.name} under…`} />}
       <div className="cat-node-body">
         <span className="cat-node-name">{data.name}</span>
         <span className="cat-node-meta">
@@ -88,13 +108,16 @@ function CatalogNodeView({ data, selected }: NodeProps<CatalogNode>) {
           title={data.ready ? 'Ready to use' : 'Template needed'}
         />
       )}
-      <Handle type="source" position={Position.Right} isConnectable={false} />
+      <Handle type="source" position={Position.Right} title={`Put something inside ${data.name}`} />
     </div>
   );
 }
 
 const nodeTypes = { catalog: CatalogNodeView };
 
+/* A floor under the fit. Zooming out far enough to show everything is what
+   made the names unreadable; past this the drawing overflows and is panned
+   instead, which is what the minimap is for. */
 const FIT = { padding: 0.14, minZoom: 0.72, maxZoom: 1 };
 
 function say(data: CatalogData, inside: string | null): string {
@@ -106,7 +129,7 @@ function say(data: CatalogData, inside: string | null): string {
 
 /** The map's nodes, as React Flow wants them. Position comes from the layout
  *  and nothing else writes it. */
-function toNodes(shape: MapShape, chosen: string | null, target: string | null): CatalogNode[] {
+function toNodes(shape: MapShape, chosen: string | null, target: string | null, lit: Set<string>): CatalogNode[] {
   const nameOf = new Map(shape.nodes.map((n) => [n.id, n.name]));
   return shape.nodes.map((n) => {
     const c = n.component;
@@ -116,8 +139,9 @@ function toNodes(shape: MapShape, chosen: string | null, target: string | null):
       ready: c ? hasTemplate(c) : true,
       mandatory: c?.mandatory ?? false,
       attributes: c?.attributeCount ?? 0,
-      workspaces: c?.workspaceCount ?? 0,
       target: n.id === target,
+      lit: lit.has(n.id),
+      faded: lit.size > 0 && !lit.has(n.id),
     };
     return {
       id: n.id,
@@ -127,6 +151,7 @@ function toNodes(shape: MapShape, chosen: string | null, target: string | null):
       selected: n.id === chosen,
       // The business object is where everything hangs from; it does not move.
       draggable: n.kind === 'component',
+      deletable: false,
       width: NODE_W,
       height: NODE_H,
       ariaLabel: say(data, n.parent ? (nameOf.get(n.parent) ?? null) : null),
@@ -134,14 +159,19 @@ function toNodes(shape: MapShape, chosen: string | null, target: string | null):
   });
 }
 
-const toEdges = (shape: MapShape): Edge[] =>
-  shape.edges.map((e) => ({
-    id: e.id,
-    source: e.source,
-    target: e.target,
-    type: 'smoothstep',
-    animated: false,
-  }));
+const toEdges = (shape: MapShape, lit: Set<string>): Edge[] =>
+  shape.edges.map((e) => {
+    const on = lit.has(e.source) && lit.has(e.target);
+    return {
+      id: e.id,
+      source: e.source,
+      target: e.target,
+      type: 'smoothstep',
+      reconnectable: true,
+      className: cx(on && 'is-lit', lit.size > 0 && !on && 'is-faded'),
+      ariaLabel: `${e.target.replace('component:', '')} inside ${e.source.replace(/^(bo|component):/, '')}`,
+    };
+  });
 
 export interface CatalogMapProps {
   bo: BusinessObject;
@@ -149,7 +179,9 @@ export interface CatalogMapProps {
   chosen: string | null;
   onChoose: (id: string | null) => void;
   /** Move a component inside another, or to the top level for a null parent. */
-  onReparent: (component: Component, parentId: number | null, into: string) => void;
+  onReparent: (moving: Component, parentId: number | null, into: string) => void;
+  /** Something the gesture would not allow, said out loud. */
+  onRefuse: (why: string) => void;
   dark: boolean;
 }
 
@@ -163,11 +195,12 @@ export function CatalogMap(props: CatalogMapProps) {
   );
 }
 
-function Canvas({ bo, chosen, onChoose, onReparent, dark }: CatalogMapProps) {
+function Canvas({ bo, chosen, onChoose, onReparent, onRefuse, dark }: CatalogMapProps) {
   const shape = useMemo(() => layout(bo), [bo]);
-  const edges = useMemo(() => toEdges(shape), [shape]);
+  const lit = useMemo(() => (chosen ? ancestors(shape, chosen) : new Set<string>()), [shape, chosen]);
+  const edges = useMemo(() => toEdges(shape, lit), [shape, lit]);
   const [drag, setDrag] = useState<{ id: string; target: string | null } | null>(null);
-  const seed = useMemo(() => toNodes(shape, chosen, drag?.target ?? null), [shape, chosen, drag?.target]);
+  const seed = useMemo(() => toNodes(shape, chosen, drag?.target ?? null, lit), [shape, chosen, drag?.target, lit]);
   const [nodes, setNodes, onNodesChange] = useNodesState<CatalogNode>(seed);
   const { getIntersectingNodes } = useReactFlow<CatalogNode>();
 
@@ -176,8 +209,8 @@ function Canvas({ bo, chosen, onChoose, onReparent, dark }: CatalogMapProps) {
   // it puts them, which is also what undoes a drag that moved nothing.
   useEffect(() => setNodes(seed), [seed, setNodes]);
 
-  /** What this node may not be dropped on: itself, and anything already
-   *  inside it. Either would ask the catalog to hold a loop. */
+  /** What this node may not go inside: itself, and anything already inside
+   *  it. Either would ask the catalog to hold a loop. */
   const forbidden = useCallback(
     (id: string) => {
       const out = descendants(shape, id);
@@ -185,6 +218,32 @@ function Canvas({ bo, chosen, onChoose, onReparent, dark }: CatalogMapProps) {
       return out;
     },
     [shape],
+  );
+
+  /** The one move all four gestures end at. */
+  const move = useCallback(
+    (childId: string | null, parentId: string | null) => {
+      const moving = componentOf(shape, childId);
+      if (!moving || !parentId) return;
+      if (forbidden(childId as string).has(parentId)) {
+        onRefuse(`${moving.name} cannot go inside something that is already inside it`);
+        return;
+      }
+      const parent = componentOf(shape, parentId);
+      if ((parent?.id ?? null) === moving.parentId) return; // already there
+      onReparent(moving, parent?.id ?? null, parent?.name ?? bo.name);
+    },
+    [bo.name, forbidden, onRefuse, onReparent, shape],
+  );
+
+  const isValid: IsValidConnection = useCallback(
+    (c: Connection | Edge) => {
+      if (!c.source || !c.target || c.source === c.target) return false;
+      // Only a component can be put inside something; the object is the root.
+      if (!c.target.startsWith('component:')) return false;
+      return !forbidden(c.target).has(c.source);
+    },
+    [forbidden],
   );
 
   const onNodeDrag: OnNodeDrag<CatalogNode> = useCallback(
@@ -202,16 +261,10 @@ function Canvas({ bo, chosen, onChoose, onReparent, dark }: CatalogMapProps) {
     (_event, node) => {
       const into = drag?.target ?? null;
       setDrag(null);
-      setNodes(toNodes(shape, chosen, null)); // tidy again, whatever happened
-      if (!into) return;
-      const moving = componentOf(shape, node.id);
-      if (!moving) return;
-      const parent = componentOf(shape, into);
-      const parentId = parent?.id ?? null;
-      if (parentId === moving.parentId) return; // dropped where it already is
-      onReparent(moving, parentId, parent?.name ?? bo.name);
+      setNodes(toNodes(shape, chosen, null, lit)); // tidy again, whatever happened
+      move(node.id, into);
     },
-    [bo.name, chosen, drag, onReparent, setNodes, shape],
+    [chosen, drag, lit, move, setNodes, shape],
   );
 
   return (
@@ -225,16 +278,33 @@ function Canvas({ bo, chosen, onChoose, onReparent, dark }: CatalogMapProps) {
         onNodeDragStop={onNodeDragStop}
         onNodeClick={(_e, node) => onChoose(node.id)}
         onPaneClick={() => onChoose(null)}
+        /* Drawing an edge from one node to another puts the second inside
+           the first - the edge and the nesting are the same fact. */
+        onConnect={(c: Connection) => move(c.target, c.source)}
+        onReconnect={((_old, next) => move(next.target, next.source)) as OnReconnect}
+        /* Cutting the edge takes the component out of its parent, back to the
+           top level of the object. A top-level one is already there. */
+        onEdgesDelete={(gone) => {
+          for (const edge of gone) {
+            const moving = componentOf(shape, edge.target);
+            if (!moving) continue;
+            if (moving.parentId === null) {
+              onRefuse(`${moving.name} is already at the top level of ${bo.name}`);
+              continue;
+            }
+            onReparent(moving, null, bo.name);
+          }
+        }}
+        isValidConnection={isValid}
         colorMode={dark ? 'dark' : 'light'}
         fitView
-        /* A floor under the fit. Zooming out far enough to show everything is
-           what made the names unreadable; past this the drawing overflows and
-           is panned instead, which is what the minimap is for. */
         fitViewOptions={FIT}
         minZoom={0.3}
         maxZoom={1.6}
-        nodesConnectable={false}
-        edgesFocusable={false}
+        nodesConnectable
+        nodesDraggable
+        edgesFocusable
+        edgesReconnectable
         panOnScroll
         selectionOnDrag={false}
         proOptions={{ hideAttribution: false }}

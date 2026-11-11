@@ -4229,6 +4229,16 @@ button.dash-pod:hover {
   min-height: clamp(440px, calc(100vh - 272px), 820px);
 }
 
+/* Collapsed, the sidebar is a rail and the map takes the width back. */
+.cat.is-rail {
+  grid-template-columns: 2.75rem minmax(0, 1fr) 19rem;
+}
+
+.cat-side.is-rail {
+  align-items: center;
+  padding-top: 10px;
+}
+
 @media (max-width: 1180px) {
   .cat {
     grid-template-columns: 14rem minmax(0, 1fr);
@@ -4554,16 +4564,58 @@ button.dash-pod:hover {
   background: var(--warning);
 }
 
-/* The handles are where the edges meet a node; nothing is wired by hand, so
-   they are anchors rather than controls. */
+/* The handles are controls, not anchors: an edge drawn from one to another
+   is what puts a component inside another. Quiet until the node is under the
+   pointer, so the map still reads as a drawing rather than a wiring board. */
 .cat-canvas .react-flow__handle {
-  width: 1px;
-  height: 1px;
-  min-width: 0;
-  min-height: 0;
-  border: 0;
-  background: transparent;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--surface);
+  background: var(--border-strong);
   opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.cat-node:hover .react-flow__handle,
+.cat-node.is-chosen .react-flow__handle,
+.cat-canvas .react-flow__node:focus-within .react-flow__handle,
+.cat-canvas.is-connecting .react-flow__handle {
+  opacity: 1;
+}
+
+.cat-canvas .react-flow__handle:hover {
+  background: var(--accent);
+}
+
+/* The chain from the object down to whatever is chosen. Everything off it
+   steps back, so "where does this sit" is answered by the drawing. */
+.cat-node.is-lit {
+  border-color: var(--accent);
+}
+
+.cat-node.is-faded {
+  opacity: 0.42;
+}
+
+.cat-canvas .react-flow__edge.is-lit .react-flow__edge-path {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+
+.cat-canvas .react-flow__edge.is-faded {
+  opacity: 0.35;
+}
+
+/* An edge is the nesting, so it is worth being able to aim at and cut. */
+.cat-canvas .react-flow__edge.selected .react-flow__edge-path {
+  stroke: var(--danger);
+  stroke-width: 2.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cat-canvas .react-flow__handle {
+    transition: none;
+  }
 }
 
 /* A module's own view: the business objects in it, each one a way into its
@@ -4605,6 +4657,52 @@ button.dash-pod:hover {
 .cat-object-ready {
   color: var(--text-tertiary);
   font-size: 11.5px;
+}
+
+/* What a search turned up. Components are not listed while browsing - they
+   are the map - but one four levels inside an unopened object is otherwise
+   unreachable from this page, so a search offers them as results. */
+.cat-found {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.cat-found-head {
+  margin: 0 0 4px;
+  padding: 0 8px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.cat-found-row {
+  display: grid;
+  gap: 1px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cat-found-row:hover {
+  background: var(--surface-2);
+}
+
+.cat-found-name {
+  font-size: 12.5px;
+}
+
+.cat-found-trail {
+  color: var(--text-tertiary);
+  font-size: 11px;
 }
 
 /* ---------------------------------------------------------- the inspector */

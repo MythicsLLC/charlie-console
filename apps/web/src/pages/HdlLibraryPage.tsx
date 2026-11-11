@@ -23,7 +23,7 @@
  * they are written against.
  */
 
-import { Button, ConfirmModal, cx, EmptyNote, Modal, PageHeader, Switch } from '@charlie/ui';
+import { Button, ConfirmModal, cx, EmptyNote, Modal, PageHeader, Switch, useToast } from '@charlie/ui';
 import { lazy, Suspense, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
 
@@ -39,7 +39,7 @@ import {
   type Module,
 } from '../api/core';
 import { effectiveTheme, useSystemDark } from '../app/theme';
-import { CatalogSidebar } from '../features/catalog/CatalogSidebar';
+import { CatalogSidebar, type Found } from '../features/catalog/CatalogSidebar';
 import { Inspector } from '../features/catalog/Inspector';
 import { nodeId } from '../features/catalog/layout';
 import { plural } from '../lib/format';
@@ -274,6 +274,16 @@ function RemoveModal({ removal, onClose }: { removal: Removal; onClose: () => vo
   );
 }
 
+const SIDE_KEY = 'charlie-catalog-collapsed';
+
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem(SIDE_KEY) === '1';
+  } catch {
+    return false; // storage unavailable: the sidebar is open for this page
+  }
+}
+
 // ----------------------------------------------------------------- the page
 export function HdlLibraryPage() {
   const catalog = useCatalog();
@@ -286,6 +296,8 @@ export function HdlLibraryPage() {
   const [edit, setEdit] = useState<Edit | null>(null);
   const [template, setTemplate] = useState<Component | null>(null);
   const [removal, setRemoval] = useState<Removal | null>(null);
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const toast = useToast();
 
   if (!catalog.data) return <PageState error={catalog.error} />;
   const modules = catalog.data;
@@ -311,6 +323,26 @@ export function HdlLibraryPage() {
     if (boId === null) next.delete('bo');
     else next.set('bo', String(boId));
     next.delete('node');
+    setParams(next, { replace: true });
+  }
+
+  function toggleSide() {
+    const next = !collapsed;
+    setCollapsed(next);
+    try {
+      localStorage.setItem(SIDE_KEY, next ? '1' : '0');
+    } catch {
+      /* storage unavailable: the choice lasts for this page only */
+    }
+  }
+
+  /** Straight to a component a search turned up: its object is opened and the
+   *  component is the chosen node, so the map arrives with it already lit. */
+  function goTo(found: Found) {
+    const next = new URLSearchParams(params);
+    next.set('module', String(found.module.id));
+    next.set('bo', String(found.bo.id));
+    next.set('node', nodeId('component', found.component.id));
     setParams(next, { replace: true });
   }
 
@@ -354,12 +386,15 @@ export function HdlLibraryPage() {
         }
       />
 
-      <div className="cat">
+      <div className={cx('cat', collapsed && 'is-rail')}>
         <CatalogSidebar
           modules={modules}
           moduleId={module?.id ?? null}
           boId={bo?.id ?? null}
+          collapsed={collapsed}
+          onToggle={toggleSide}
           onPick={pick}
+          onFound={goTo}
           onAddModule={() => setEdit({ kind: 'module' })}
           onAddBo={(m) => setEdit({ kind: 'bo', module: m })}
         />
@@ -388,7 +423,14 @@ export function HdlLibraryPage() {
                     </div>
                   }
                 >
-                  <CatalogMap bo={bo} chosen={picked} onChoose={choose} onReparent={reparent} dark={dark} />
+                  <CatalogMap
+                    bo={bo}
+                    chosen={picked}
+                    onChoose={choose}
+                    onReparent={reparent}
+                    onRefuse={(why) => toast(why, 'error')}
+                    dark={dark}
+                  />
                 </Suspense>
               ) : (
                 <div className="cat-canvas is-empty">

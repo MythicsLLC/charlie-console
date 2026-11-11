@@ -281,6 +281,40 @@ describe('the HDL library', () => {
     expect(sent[0]?.body).toEqual({ ids: [101, 102, 103, 100, 104] });
   });
 
+  it('collapses the catalog to a rail, and brings it back', async () => {
+    const user = userEvent.setup();
+    show();
+    await openWorker();
+
+    await user.click(screen.getByRole('button', { name: 'Hide the catalog' }));
+    // The rail keeps the one control that undoes it, and nothing else.
+    expect(within(sidebar()).queryByText('Core HR')).not.toBeInTheDocument();
+    const back = within(sidebar()).getByRole('button', { name: 'Show the catalog' });
+
+    await user.click(back);
+    expect(within(sidebar()).getByText('Core HR')).toBeInTheDocument();
+  });
+
+  it('finds a nested component by name and goes straight to it', async () => {
+    /* Components are not listed in the sidebar while browsing - they are the
+     * map - so a search is the only way to reach one inside an object nobody
+     * has opened. */
+    const user = userEvent.setup();
+    show();
+    await screen.findByRole('navigation', { name: 'Modules and business objects' });
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search the catalog' }), 'work terms');
+    const hit = await within(sidebar()).findByRole('button', { name: /Work Terms/ });
+    expect(hit).toHaveTextContent('Core HR › Worker');
+
+    await user.click(hit);
+    // Its object is opened and the component itself is what the panel
+    // describes, so the map arrives with it already chosen.
+    await screen.findByLabelText('Worker as a map of its components');
+    await waitFor(() => expect(within(details()).getByText('Sits inside')).toBeInTheDocument());
+    expect(within(details()).getByText('Work Relationship')).toBeInTheDocument();
+  });
+
   it('asks for the template on a component that has none', async () => {
     show();
     const drawn = await openWorker();
