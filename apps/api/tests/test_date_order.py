@@ -14,7 +14,14 @@ from typing import Any
 import pytest
 
 from charlie.services import customer_data
-from charlie.services.transform import Attr, SheetData, date_order, format_value, transform
+from charlie.services.transform import (
+    Attr,
+    SheetData,
+    date_order,
+    format_value,
+    hdl_date,
+    transform,
+)
 
 # The shape the problem arrived in: an Oracle end-of-time sentinel and a US
 # date, in a file where nothing else says which way round the numbers go.
@@ -54,17 +61,17 @@ def test_a_column_says_which_number_is_the_month(values: list[Any], expected: st
 def test_one_value_settles_the_whole_column() -> None:
     """The point of reading the column rather than the value: 1/6/1969 is
     unreadable on its own and unambiguous next to 12/31/4712."""
-    assert format_value("1/6/1969", "DATE", "month") == ("1969-01-06", True)
-    assert format_value("1/6/1969", "DATE", "day") == ("1969-06-01", True)
+    assert format_value("1/6/1969", "DATE", "month") == ("1969/01/06", True)
+    assert format_value("1/6/1969", "DATE", "day") == ("1969/06/01", True)
     # Nothing said: the day comes first, as it did for every date before this.
-    assert format_value("1/6/1969", "DATE") == ("1969-06-01", True)
+    assert format_value("1/6/1969", "DATE") == ("1969/06/01", True)
 
 
 def test_a_date_that_says_what_it_means_is_read_that_way_regardless() -> None:
     for text in ("1987-11-23", "1987/11/23", "23-Nov-1987", "19871123"):
-        assert format_value(text, "DATE", "month") == ("1987-11-23", True), text
+        assert format_value(text, "DATE", "month") == ("1987/11/23", True), text
     # A real date from the spreadsheet is already a date.
-    assert format_value(datetime(1987, 11, 23, 9, 30), "DATE") == ("1987-11-23", True)
+    assert format_value(datetime(1987, 11, 23, 9, 30), "DATE") == ("1987/11/23", True)
 
 
 # ------------------------------------------------- what reaches the table
@@ -72,8 +79,8 @@ def test_a_us_workbook_converts_instead_of_landing_as_unreadable() -> None:
     """The reported case. Every one of these was NULL in the staging table,
     which is why a rule comparing the two dates flagged nothing at all."""
     result = run(US_ROWS)
-    assert [row[1] for row in result.rows] == ["4712-12-31", "1969-01-06"]
-    assert [row[2] for row in result.rows] == ["1987-11-23", "4712-12-31"]
+    assert [row[1] for row in result.rows] == ["4712/12/31", "1969/01/06"]
+    assert [row[2] for row in result.rows] == ["1987/11/23", "4712/12/31"]
     # And what reaches the database from that text is a real date, which is
     # the whole point: the column can be compared.
     assert customer_data.as_type(result.rows[0][1], "DATE") == (date(4712, 12, 31), True)
@@ -95,7 +102,7 @@ def test_a_day_first_workbook_is_still_read_day_first() -> None:
     before this has to load the same way after it."""
     rows: list[list[Any]] = [["300008", "23/11/1987", "31/12/4712"]]
     result = run(rows)
-    assert [result.rows[0][1], result.rows[0][2]] == ["1987-11-23", "4712-12-31"]
+    assert [result.rows[0][1], result.rows[0][2]] == ["1987/11/23", "4712/12/31"]
     assert not any("month first" in note for note in result.notes)
 
 
@@ -107,7 +114,7 @@ def test_a_column_that_settles_nothing_takes_the_rest_of_the_sheet() -> None:
         ["300009", "5/6/2024", "1/2/1990"],
     ]
     result = run(rows)
-    assert [row[1] for row in result.rows] == ["2024-03-04", "2024-05-06"]
+    assert [row[1] for row in result.rows] == ["2024/03/04", "2024/05/06"]
 
 
 def test_a_column_written_both_ways_is_reported_not_guessed() -> None:
@@ -116,7 +123,7 @@ def test_a_column_written_both_ways_is_reported_not_guessed() -> None:
     # Day first still reads; the other does not and keeps the text the
     # customer wrote, which is what the staging table files as unreadable so
     # the analyst sees the value rather than an empty cell.
-    assert result.rows[0][1] == "1987-11-23"
+    assert result.rows[0][1] == "1987/11/23"
     assert result.rows[1][1] == "11/23/1987"
     assert any("both ways round" in note for note in result.notes)
     assert any("could not be read as a date" in note for note in result.notes)
@@ -141,8 +148,8 @@ def told(rows: list[list[Any]], date_format: str) -> Any:
 def test_a_stated_format_is_read_as_given_where_nothing_settles_it() -> None:
     """The whole point: every one of these reads both ways, so the file says
     nothing and only the analyst can."""
-    assert [r[1] for r in told(AMBIGUOUS, "MM/DD/YYYY").rows] == ["2024-03-04", "2024-01-02"]
-    assert [r[1] for r in told(AMBIGUOUS, "DD/MM/YYYY").rows] == ["2024-04-03", "2024-02-01"]
+    assert [r[1] for r in told(AMBIGUOUS, "MM/DD/YYYY").rows] == ["2024/03/04", "2024/01/02"]
+    assert [r[1] for r in told(AMBIGUOUS, "DD/MM/YYYY").rows] == ["2024/04/03", "2024/02/01"]
 
 
 def test_a_stated_format_beats_what_the_column_would_have_said() -> None:
@@ -154,14 +161,15 @@ def test_a_stated_format_beats_what_the_column_would_have_said() -> None:
     # 12/31/4712 is no 31st month: unreadable, and kept as its own text.
     assert result.rows[0][1] == "12/31/4712"
     # And the one that does read that way is read that way.
-    assert told([["300009", "23/11/1987", ""]], "DD/MM/YYYY").rows[0][1] == "1987-11-23"
+    assert told([["300009", "23/11/1987", ""]], "DD/MM/YYYY").rows[0][1] == "1987/11/23"
 
 
-def test_every_date_reaches_the_table_as_yyyy_mm_dd() -> None:
-    """Whatever shape it was written in, one shape is stored."""
+def test_every_date_reaches_the_table_in_one_shape() -> None:
+    """Whatever shape it was written in, one shape is written out: the
+    YYYY/MM/DD that HDL takes."""
     rows: list[list[Any]] = [["300008", "31-Dec-2024", "1 Jan 2025"]]
     result = transform("Worker", ATTRIBUTES, SheetData(HEADERS, rows), [], None, "DD-MON-YYYY")
-    assert [result.rows[0][1], result.rows[0][2]] == ["2024-12-31", "2025-01-01"]
+    assert [result.rows[0][1], result.rows[0][2]] == ["2024/12/31", "2025/01/01"]
 
 
 def test_the_analyst_is_told_which_format_was_used() -> None:
@@ -171,8 +179,8 @@ def test_the_analyst_is_told_which_format_was_used() -> None:
 
 
 def test_saying_nothing_leaves_every_file_reading_as_it_did() -> None:
-    assert [r[1] for r in told(AMBIGUOUS, "").rows] == ["2024-04-03", "2024-02-01"]
-    assert [r[1] for r in run(US_ROWS).rows] == ["4712-12-31", "1969-01-06"]
+    assert [r[1] for r in told(AMBIGUOUS, "").rows] == ["2024/04/03", "2024/02/01"]
+    assert [r[1] for r in run(US_ROWS).rows] == ["4712/12/31", "1969/01/06"]
 
 
 # ------------------------------------- a date cell, for a column that is not DATE
@@ -199,7 +207,7 @@ def plain(rows: list[list[Any]], keys: list[dict[str, str]] | None = None) -> An
 def test_a_date_cell_is_written_as_a_date_whatever_the_attribute_is_typed() -> None:
     rows: list[list[Any]] = [["300008", datetime(2024, 1, 15), datetime(2024, 1, 15, 9, 30)]]
     row = plain(rows).rows[0]
-    assert row[1] == "2024-01-15"
+    assert row[1] == "2024/01/15"
     # A time of day that really is in the sheet stays on it: the cell said it.
     assert row[2] == "2024-01-15 09:30:00"
 
@@ -216,7 +224,7 @@ def test_a_source_key_built_from_a_date_carries_the_date_alone() -> None:
         keys,
     )
     built = dict(zip(result.headers, result.rows[0], strict=True))
-    assert built["SourceSystemId"] == "300008_2024-01-15"
+    assert built["SourceSystemId"] == "300008_2024/01/15"
 
 
 def test_a_real_workbook_loses_no_time_that_was_in_it() -> None:
@@ -242,4 +250,35 @@ def test_a_real_workbook_loses_no_time_that_was_in_it() -> None:
     # What openpyxl gives back, which is the reason any of this is needed.
     assert content.rows[0][1] == datetime(2024, 1, 15, 0, 0)
     row = transform("Worker", PLAIN, SheetData(content.headers, content.rows), []).rows[0]
-    assert [row[1], row[2]] == ["2024-01-15", "2024-01-15 09:30:00"]
+    assert [row[1], row[2]] == ["2024/01/15", "2024-01-15 09:30:00"]
+
+
+# ------------------------------------------------- the shape HDL takes
+def test_a_date_is_written_the_way_hdl_takes_it() -> None:
+    """YYYY/MM/DD, whatever the customer's file was written in.
+
+    The one spelling a date has anywhere here: in the .dat, in a source key
+    built from one, and in the key a transformation file is matched by.
+    """
+    assert format_value(date(2024, 1, 15), "DATE") == ("2024/01/15", True)
+    assert format_value("15/01/2024", "DATE") == ("2024/01/15", True)
+    assert format_value("31-Dec-2024", "DATE") == ("2024/12/31", True)
+    assert hdl_date(date(2024, 1, 15)) == "2024/01/15"
+    # Oracle's end-of-time sentinel, and a year Python's %Y pads differently
+    # from one platform to the next: both are written out the same way here.
+    assert hdl_date(date(4712, 12, 31)) == "4712/12/31"
+    assert hdl_date(date(999, 1, 2)) == "0999/01/02"
+
+
+def test_what_was_written_is_read_back_to_stage_it() -> None:
+    """The writer and the reader are a pair: what `format_value` puts in the
+    file is what `as_type` has to turn into the table's `date` column, or the
+    column goes NULL and the row is reported as unreadable."""
+    written, _ = format_value("15/01/2024", "DATE")
+    assert customer_data.as_type(written, "DATE") == (date(2024, 1, 15), True)
+    # And what it wrote before this, which is still in the staged rows and
+    # stored workbooks of every transform run until then.
+    assert customer_data.as_type("2024-01-15", "DATE") == (date(2024, 1, 15), True)
+    # Anything else is kept aside as the text it is, not staged as a NULL.
+    assert customer_data.as_type("15/01/2024", "DATE") == (None, False)
+    assert customer_data.as_type("not a date", "DATE") == (None, False)

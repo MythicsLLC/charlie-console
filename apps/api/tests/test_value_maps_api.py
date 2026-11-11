@@ -92,7 +92,7 @@ def test_the_four_sub_steps_in_order(
     sheet = book[book.sheetnames[0]]
     rows = [list(r) for r in sheet.iter_rows(values_only=True)]
     at = rows[0].index("EffectiveStartDate")
-    assert [r[at] for r in rows[1:]] == ["2024-01-15", "2024-01-16"]
+    assert [r[at] for r in rows[1:]] == ["2024/01/15", "2024/01/16"]
     last = rows[0].index("LastName")
     assert [r[last] for r in rows[1:]] == ["Ayers", "Bello"], "unmapped values load unchanged"
 

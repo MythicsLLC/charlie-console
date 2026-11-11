@@ -176,8 +176,8 @@ def test_transform_and_dat(login: Callable[[str], Api], ctx: Ctx, app_db: Sessio
         "KnownAs",
         "PreviousLastName",
     ]
-    assert result["preview"][0][:5] == ["GB", "GLOBAL", "P100023", "2024-01-15", "Whitfield"]
-    assert result["preview"][1][3] == "2024-02-01"
+    assert result["preview"][0][:5] == ["GB", "GLOBAL", "P100023", "2024/01/15", "Whitfield"]
+    assert result["preview"][1][3] == "2024/02/01"
 
     download = analyst.get(f"{path}/transformed")
     sheet = load_workbook(io.BytesIO(download.content)).active
@@ -185,7 +185,7 @@ def test_transform_and_dat(login: Callable[[str], Api], ctx: Ctx, app_db: Sessio
 
     preview = analyst.get(f"{path}/dat").json()
     assert preview["lines"][0].startswith("METADATA|PersonName|LegislationCode|NameType")
-    assert preview["lines"][1].startswith("MERGE|PersonName|GB|GLOBAL|P100023|2024-01-15|Whitfield")
+    assert preview["lines"][1].startswith("MERGE|PersonName|GB|GLOBAL|P100023|2024/01/15|Whitfield")
     assert preview["totalRecords"] == 2
     dat = analyst.get(f"{path}/dat/download")
     assert dat.headers["content-disposition"].endswith("PersonName.dat")

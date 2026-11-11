@@ -118,7 +118,7 @@ def test_a_mapped_column_is_carried_in_its_slot(
     assert "Cost Centre" in headers
     assert rows[0][headers.index("Cost Centre")] == "FINANCE-01"
     # Read as a date, because that is what it was said to hold.
-    assert rows[0][headers.index("Joined on")] == "2024-01-15"
+    assert rows[0][headers.index("Joined on")] == "2024/01/15"
 
     row = next(
         r for r in registry.live(app_db, ctx.workspace["id"], ctx.person) if r.name == "Joined on"
@@ -316,4 +316,4 @@ def test_changing_the_type_sends_the_component_back_through_transform(
     assert analyst.send("POST", f"{path}/transform").status_code == 200
     app_db.expire_all()
     headers, staged = staging.read(app_db, ctx.workspace["id"], component)
-    assert staged[0][headers.index("Joined on")] == "2024-01-15"
+    assert staged[0][headers.index("Joined on")] == "2024/01/15"
