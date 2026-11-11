@@ -188,13 +188,13 @@ test('the lookup and transform cells open what is behind them', async ({ page, b
     // The transform cell is generated from the type the loader will format
     // by, so it is filled for every typed attribute rather than only where a
     // report happens to have been loaded.
-    const chip = page.getByRole('button', { name: 'Formatted as a date, YYYY-MM-DD' });
+    const chip = page.getByRole('button', { name: 'Formatted as a date, YYYY/MM/DD' });
     await expect(chip).toHaveAttribute('title', 'What loading a DATE value does');
     await chip.click();
 
     const transform = page.getByRole('dialog', { name: 'Transformation for EffectiveStartDate' });
     await expect(transform).toBeVisible();
-    await expect(transform).toContainText('Formatted as a date, YYYY-MM-DD');
+    await expect(transform).toContainText('Formatted as a date, YYYY/MM/DD');
     // It names the component the transform runs for, and when.
     await expect(transform).toContainText('Applied while transforming');
     await expect(transform).toContainText('PersonName');

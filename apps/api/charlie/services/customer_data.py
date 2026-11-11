@@ -15,7 +15,7 @@ before a0023 wrote.
 """
 
 import logging
-from datetime import date, datetime, time, timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -289,9 +289,12 @@ def as_type(text: str, data_type: str) -> tuple[Any, bool]:
         if kind == "NUMBER":
             return Decimal(value), True
         if kind == "DATE":
-            return date.fromisoformat(value), True
+            # Read by the pair of `format_value`, which wrote it: the two
+            # spellings a date can be in here and no others, so a column of
+            # text that is not one lands as unreadable rather than as NULL.
+            return transform.read_hdl_date(value), True
         if kind == "TIMESTAMP":
-            return datetime.fromisoformat(value), True
+            return transform.read_hdl_stamp(value), True
         if kind == "TIME":
             return time.fromisoformat(value), True
         if kind == "BLOB":

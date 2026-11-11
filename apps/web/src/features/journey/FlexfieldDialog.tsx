@@ -29,7 +29,7 @@ import { useAutosave } from '../../lib/useAutosave';
  *  against `flex3` has to find the same shape wherever it runs - so the type
  *  says how to read the customer's text, not how wide the column is. Each
  *  one is converted on the way in and stored in one shape, so a rule can
- *  compare it: a date becomes YYYY-MM-DD, a number loses its thousands
+ *  compare it: a date becomes YYYY/MM/DD, a number loses its thousands
  *  separators, a flag becomes Y or N. A value that will not read as its type
  *  is kept as the customer wrote it and reported, rather than silently
  *  emptied.
@@ -38,8 +38,8 @@ import { useAutosave } from '../../lib/useAutosave';
 const TYPES: { id: FlexType; label: string }[] = [
   { id: '', label: 'VARCHAR2 — as written (default)' },
   { id: 'NUMBER', label: 'NUMBER — numeric' },
-  { id: 'DATE', label: 'DATE — stored as YYYY-MM-DD' },
-  { id: 'TIMESTAMP', label: 'TIMESTAMP — date and time' },
+  { id: 'DATE', label: 'DATE — stored as YYYY/MM/DD' },
+  { id: 'TIMESTAMP', label: 'TIMESTAMP — stored as YYYY/MM/DD' },
   { id: 'TIME', label: 'TIME — time of day' },
   { id: 'FLAG', label: 'FLAG — Y or N' },
 ];
@@ -176,7 +176,7 @@ export function FlexfieldDialog({
           <p className="field-hint hint-gap">
             {plural(columns.length, 'extra column')} · {plural(Object.values(slots).filter(Boolean).length, 'slot')} of{' '}
             {Object.keys(slots).length} in use. A slot carries one column; the slot itself holds text for every
-            workspace, so the type here is how this one reads the values — a date is written YYYY-MM-DD in the .dat, and
+            workspace, so the type here is how this one reads the values — a date is written YYYY/MM/DD in the .dat, and
             anything that will not read as one is reported by the transform rather than loaded as it stands.
           </p>
           <p className="field-hint">

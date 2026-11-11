@@ -252,14 +252,14 @@ def test_the_staging_table_types_a_timestamp_attribute() -> None:
 @pytest.mark.parametrize(
     ("value", "data_type", "expected", "ok"),
     [
-        (datetime(2024, 1, 31, 9, 30, tzinfo=UTC), "TIMESTAMP", "2024-01-31 09:30:00+00:00", True),
-        ("2024-01-31 09:30", "TIMESTAMP", "2024-01-31 09:30:00", True),
+        (datetime(2024, 1, 31, 9, 30, tzinfo=UTC), "TIMESTAMP", "2024/01/31", True),
+        ("2024-01-31 09:30", "TIMESTAMP", "2024/01/31", True),
         ("not a time", "TIMESTAMP", "not a time", False),
         # An Excel date cell lands as text, so a DATE attribute must still
         # read it back after the round trip through a varchar bank.
-        ("2024-01-15 00:00:00", "DATE", "2024-01-15", True),
-        ("2024-01-15 09:30:00", "DATE", "2024-01-15", True),
-        ("2024-01-15T00:00:00", "DATE", "2024-01-15", True),
+        ("2024-01-15 00:00:00", "DATE", "2024/01/15", True),
+        ("2024-01-15 09:30:00", "DATE", "2024/01/15", True),
+        ("2024-01-15T00:00:00", "DATE", "2024/01/15", True),
         (time(9, 30), "TIME", "09:30:00", True),
         ("09:30", "TIME", "09:30:00", True),
         ("half nine", "TIME", "half nine", False),
@@ -274,24 +274,20 @@ def test_the_staging_table_types_a_timestamp_attribute() -> None:
         # has one cell type for a date and a date with a time, so a cell
         # showing 15/01/2024 arrives as that day at midnight exactly: it is
         # written as the date it is, not as a time nobody typed.
-        (datetime(2024, 1, 15), "VARCHAR", "2024-01-15", True),
-        (datetime(2024, 1, 15), "", "2024-01-15", True),
-        (datetime(2024, 1, 15), "CLOB", "2024-01-15", True),
-        (date(2024, 1, 15), "VARCHAR", "2024-01-15", True),
-        # A time of day that really is in the sheet stays on it.
-        (datetime(2024, 1, 15, 9, 30), "VARCHAR", "2024-01-15 09:30:00", True),
-        (datetime(2024, 1, 15, 0, 0, 0, 500), "VARCHAR", "2024-01-15 00:00:00.000500", True),
-        # And so does a zone, which no spreadsheet produces and which cannot
-        # be dropped without losing what the value says.
-        (
-            datetime(2024, 1, 15, tzinfo=UTC),
-            "VARCHAR",
-            "2024-01-15 00:00:00+00:00",
-            True,
-        ),
-        # An attribute that asked for a time keeps midnight: it said it holds
-        # one, and that is a different claim from a date cell's.
-        (datetime(2024, 1, 15), "TIMESTAMP", "2024-01-15 00:00:00", True),
+        (datetime(2024, 1, 15), "VARCHAR", "2024/01/15", True),
+        (datetime(2024, 1, 15), "", "2024/01/15", True),
+        (datetime(2024, 1, 15), "CLOB", "2024/01/15", True),
+        (date(2024, 1, 15), "VARCHAR", "2024/01/15", True),
+        # A cell that carries a time of day is written as the day it falls
+        # on as well. A .dat holds a date, and a time of day is what a TIME
+        # attribute is for - so the seconds, the fraction and a zone no
+        # spreadsheet produces go no further than the sheet.
+        (datetime(2024, 1, 15, 9, 30), "VARCHAR", "2024/01/15", True),
+        (datetime(2024, 1, 15, 0, 0, 0, 500), "VARCHAR", "2024/01/15", True),
+        (datetime(2024, 1, 15, tzinfo=UTC), "VARCHAR", "2024/01/15", True),
+        # An attribute that asked for a timestamp is written the same way.
+        (datetime(2024, 1, 15), "TIMESTAMP", "2024/01/15", True),
+        (datetime(2024, 1, 15, 9, 30), "TIMESTAMP", "2024/01/15", True),
     ],
 )
 def test_format_value_reads_every_fusion_type(
@@ -574,7 +570,7 @@ def test_the_staged_rows_read_back_as_the_hdl_text_they_came_from(
 
     headers, rows = staging.read(app_db, ctx.workspace["id"], component)
     assert "EffectiveStartDate" in headers
-    assert rows[0][headers.index("EffectiveStartDate")] == "2024-01-31"
+    assert rows[0][headers.index("EffectiveStartDate")] == "2024/01/31"
 
 
 def test_a_run_reads_the_landed_rows_not_the_file(
@@ -751,7 +747,7 @@ def test_every_type_format_value_handles_has_words_for_it() -> None:
 def test_a_described_type_really_does_reshape_a_value(data_type: str) -> None:
     """A description is only honest if the type changes something."""
     sample = {
-        "DATE": "2024/01/15",
+        "DATE": "2024-01-15",
         "TIMESTAMP": "2024-01-15 09:30",
         "TIME": "09:30",
         "NUMBER": "1,234.50",

@@ -151,7 +151,7 @@ export function CustomerDataModal({
           Read off the column where the column settles it, and guessed day
           first where it does not - which is how a US workbook loaded with
           every date silently wrong. Said here instead, and converted to
-          YYYY-MM-DD on the way into the database like every other date. */}
+          YYYY/MM/DD on the way into the database like every other date. */}
       <div className="excel-strip field-gap">
         <span className="excel-icon" aria-hidden="true">
           📅
@@ -175,7 +175,7 @@ export function CustomerDataModal({
           </select>
           <span className="field-hint">
             {dateFormat
-              ? 'Read as given and stored as YYYY-MM-DD. A date in another shape is reported rather than read another way round.'
+              ? 'Read as given and written as YYYY/MM/DD. A date in another shape is reported rather than read another way round.'
               : 'Each column is read from its own values, falling back to day first.'}
           </span>
         </div>
