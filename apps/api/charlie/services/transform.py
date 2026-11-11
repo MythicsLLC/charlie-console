@@ -8,10 +8,11 @@ The transform:
    SourceSystemId = "{PersonNumber}_{EffectiveStartDate}" per row, where
    {Attribute} is that row's value, {Iterator} the row number and
    {<Component>} the component's name;
-4. formats DATE attributes as YYYY/MM/DD, which is what HDL takes, whole
-   numbers without a trailing ".0", and a date cell as a date whatever the
-   attribute is typed - Excel gives a date and a date-with-a-time the same
-   cell type, so the time of day has to be there to be written;
+4. formats DATE and TIMESTAMP attributes as YYYY/MM/DD, which is what HDL
+   takes, whole numbers without a trailing ".0", and a date cell as a date
+   whatever the attribute is typed - Excel gives a date and a
+   date-with-a-time the same cell type, so no time of day is written for
+   either and a time of day is a TIME attribute's;
 5. reports what it couldn't do — missing required columns, blank required
    values, values that aren't dates — as notes, rather than failing.
 """
@@ -124,14 +125,15 @@ class Result:
     notes: list[str] = field(default_factory=list)
 
 
-# How this console writes a date and a date with a time, and the spellings
-# it reads one back from. Oracle HCM Data Loader takes YYYY/MM/DD, and that
-# is what every .dat built from here carries. YYYY-MM-DD is what it wrote
-# before, and is still in the staged rows and stored workbooks of every
-# transform run until then, so it is read back as well - which costs nothing
-# and saves re-transforming a workspace to open it.
+# How this console writes a day, and the spellings it reads one back from.
+# Oracle HCM Data Loader takes YYYY/MM/DD, and that is what every .dat built
+# from here carries. A day is the whole of it: a time of day is not part of
+# what a sheet means by a date, so a TIMESTAMP attribute is written this way
+# too and no value carries one (`format_value`). YYYY-MM-DD is what this
+# console wrote before, and is still in the staged rows and stored workbooks
+# of every transform run until then, so it is read back as well - which costs
+# nothing and saves re-transforming a workspace to open it.
 HDL_DATE = "YYYY/MM/DD"
-HDL_STAMP = f"{HDL_DATE} HH:MM:SS"
 _READ_BACK = ("%Y/%m/%d", "%Y-%m-%d")
 
 
@@ -161,45 +163,35 @@ def read_hdl_date(text: str) -> date:
     raise ValueError(f"{text!r} is not a date in {HDL_DATE}")
 
 
-def hdl_stamp(moment: datetime) -> str:
-    """A date and time as a .dat line spells it.
-
-    The date in the shape HDL takes and the rest of it exactly as it stood:
-    the seconds, any fraction of one, and the zone the column carries. A
-    `timestamptz` read back out of the table is aware, and dropping what it
-    says about the instant would be a different time, not a tidier one.
-    """
-    # `isoformat` pads the year to four digits, so the date is always the
-    # first ten characters and the rest is whatever this moment has.
-    return f"{hdl_date(moment.date())} {moment.isoformat(sep=' ')[11:]}"
-
-
 def read_hdl_stamp(text: str) -> datetime:
-    """A date and time this console wrote, back again.
+    """What a timestamp column holds, back again.
 
-    Only the date leads, so putting its separators back is enough to hand
-    the whole thing to `fromisoformat` - which already knows the fraction
-    and the offset, and would be a poor thing to write out again here.
+    What is written there now is a day, which reads back as that day at
+    midnight. Rows staged before carry a time after it, in either spelling
+    of the date, and they read back as they stand rather than being cut down
+    to something the column never held. Either way the date leads, so putting
+    its separators back is enough to hand the whole thing to `fromisoformat` -
+    which already knows the fraction and the offset.
     """
     return datetime.fromisoformat(text[:10].replace("/", "-") + text[10:])
 
 
-def date_cell(value: Any) -> date | None:
-    """The date a cell holds, where a date is all it holds.
+def hdl_day(value: Any) -> str | None:
+    """The day a date or a date-with-a-time falls on, as a .dat line spells
+    it, or None for a value that is neither.
 
     Excel has one cell type for a date and for a date with a time, and
     openpyxl hands back a `datetime` for both: a cell showing 15/01/2024
-    arrives as that day at midnight exactly. Taking it as a date is what
-    keeps the console from inventing a time of day nobody typed.
-
-    A time that is really in the sheet is not one of these, and neither is a
-    value carrying a zone - no spreadsheet writes one, and it cannot be
-    dropped without losing what it says. A `date` is already what it is and
-    comes back unchanged.
+    arrives as that day at midnight exactly. Only the day is written, for
+    either of them - which keeps a time of day nobody typed from being
+    carried into Fusion, and keeps one that was typed from being carried in
+    as part of a date. A time of its own is what a TIME attribute is for.
     """
     if isinstance(value, datetime):
-        return value.date() if value.tzinfo is None and value.time() == time() else None
-    return value if isinstance(value, date) else None
+        return hdl_date(value.date())
+    if isinstance(value, date):
+        return hdl_date(value)
+    return None
 
 
 def _trimmed(value: Any) -> str:
@@ -213,10 +205,8 @@ def _trimmed(value: Any) -> str:
     # The one spelling a date has anywhere here, so the file is written
     # against the date the console shows and not against a midnight nobody
     # typed - keyed on "2024-01-15 00:00:00" it matched nothing.
-    if (day := date_cell(value)) is not None:
-        return hdl_date(day)
-    if isinstance(value, datetime):
-        return hdl_stamp(value)
+    if (day := hdl_day(value)) is not None:
+        return day
     return str(value).strip()
 
 
@@ -262,10 +252,8 @@ def format_value(value: Any, data_type: str, order: str = "") -> tuple[str, bool
     if value is None:
         return "", True
     if data_type == "DATE":
-        if isinstance(value, datetime):
-            return hdl_date(value.date()), True
-        if isinstance(value, date):
-            return hdl_date(value), True
+        if (day := hdl_day(value)) is not None:
+            return day, True
         text = str(value).strip()
         if not text:
             return "", True
@@ -276,14 +264,19 @@ def format_value(value: Any, data_type: str, order: str = "") -> tuple[str, bool
                 continue
         return text, False
     if data_type == "TIMESTAMP":
-        if isinstance(value, datetime):
-            return hdl_stamp(value), True
+        # Written as a day, exactly as a DATE attribute is. A time of day was
+        # never what this carried: the cell behind it is a date, and the
+        # midnight openpyxl hands back with one is not an instant anybody
+        # typed. A time a sheet really does hold belongs to a TIME attribute,
+        # which keeps it.
+        if (day := hdl_day(value)) is not None:
+            return day, True
         text = str(value).strip()
         if not text:
             return "", True
         for fmt in STAMP_FORMATS:
             try:
-                return hdl_stamp(datetime.strptime(text, fmt)), True
+                return hdl_date(datetime.strptime(text, fmt).date()), True
             except ValueError:
                 continue
         return text, False
@@ -320,15 +313,13 @@ def format_value(value: Any, data_type: str, order: str = "") -> tuple[str, bool
         return str(value).strip(), False
     if isinstance(value, float) and value.is_integer():
         return str(int(value)), True
-    # A date, for an attribute that never said it held dates (`date_cell`).
+    # A date, for an attribute that never said it held dates (`hdl_day`).
     # Written as "2024-01-15 00:00:00" it invented a time of day nobody
     # typed and loaded it into Fusion that way: a DATE attribute read the
     # time back off again, but a varchar one kept it, and so did a source
     # key built from it.
-    if (day := date_cell(value)) is not None:
-        return hdl_date(day), True
-    if isinstance(value, datetime):
-        return hdl_stamp(value), True
+    if (day := hdl_day(value)) is not None:
+        return day, True
     return str(value).strip(), True
 
 
@@ -340,7 +331,7 @@ def format_value(value: Any, data_type: str, order: str = "") -> tuple[str, bool
 # CLOB, BLOB and a blank type), and its cell stays empty.
 DESCRIPTIONS: dict[str, str] = {
     "DATE": f"Formatted as a date, {HDL_DATE}",
-    "TIMESTAMP": f"Formatted as a timestamp, {HDL_STAMP}",
+    "TIMESTAMP": f"Formatted as a date, {HDL_DATE} — no time of day",
     "TIME": "Formatted as a time, HH:MM:SS",
     "NUMBER": "Written as a plain number: thousands separators removed, no trailing .0",
     "FLAG": "Written as Y or N",

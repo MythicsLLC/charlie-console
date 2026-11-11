@@ -60,11 +60,13 @@ def test_a_mapping_is_found_by_the_date_the_cell_shows() -> None:
     assert out.rows[0][1] == "2024/06/30"
 
 
-def test_a_cell_with_a_time_in_it_is_still_keyed_on_the_time() -> None:
-    """The time is in the sheet, so it is part of what the file matches."""
+def test_a_cell_with_a_time_in_it_is_keyed_on_the_day_as_well() -> None:
+    """One key for every date cell, whether or not Excel put a time beside
+    it: the file is written against the date the console shows, and that is
+    the date whichever of the two the cell turns out to be."""
     rows: list[list[Any]] = [["1001", "2024-01-15", datetime(2024, 1, 15, 9, 30)]]
     out = transform.transform(
-        "Worker", ATTRS, sheet(rows), [], {("ActionCode", "2024/01/15 09:30:00"): "HIRE"}
+        "Worker", ATTRS, sheet(rows), [], {("ActionCode", "2024/01/15"): "HIRE"}
     )
     assert out.rows[0][2] == "HIRE"
 
