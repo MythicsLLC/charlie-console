@@ -42,6 +42,24 @@ FINISHED = (
 )
 
 
+class UploadAction(enum.StrEnum):
+    """What the push asked Oracle to do with the file: HDL's own `fileAction`.
+
+    `IMPORT_AND_LOAD` imports the file into the pod's staging tables and loads
+    it into the application, in one submission. `IMPORT_ONLY` stops at the
+    staging tables: Oracle says what it makes of every line of the file and
+    nothing reaches anybody's records. A data set left there can be loaded
+    afterwards without sending the file again - a second submission against
+    the same RequestId (`charlie.services.push.load_now`).
+
+    Oracle's spellings, not this console's, because they are what goes in the
+    body of `createFileDataSet` and what the Logs page shows.
+    """
+
+    import_and_load = "IMPORT_AND_LOAD"
+    import_only = "IMPORT_ONLY"
+
+
 class UploadPhase(enum.StrEnum):
     ucm = "ucm"  # sending the zip to UCM (uploadFile)
     submit = "submit"  # createFileDataSet
@@ -72,6 +90,16 @@ class Upload(AppBase):
     phase: Mapped[UploadPhase] = mapped_column(
         Enum(UploadPhase, name="upload_phase", values_callable=lambda e: [m.value for m in e]),
         default=UploadPhase.ucm,
+    )
+    # What this push asked Oracle to do with the file. It stays as it was
+    # asked: an import-only push that is loaded afterwards is still a file
+    # that was submitted IMPORT_ONLY, which is what the pod's data set says
+    # too. Whether the load was then asked for is `phase_times["submit_load"]`
+    # - the stamp that decides the wipe (`charlie.services.push`).
+    file_action: Mapped[UploadAction] = mapped_column(
+        Enum(UploadAction, name="upload_action", values_callable=lambda e: [m.value for m in e]),
+        default=UploadAction.import_and_load,
+        server_default=UploadAction.import_and_load.value,
     )
     content_id: Mapped[str] = mapped_column(String(120), default="")
     request_id: Mapped[str] = mapped_column(String(120), default="")

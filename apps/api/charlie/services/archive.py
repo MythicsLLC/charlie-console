@@ -29,7 +29,7 @@ is what offboarding a customer has to mean.
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from charlie.models import CustomerWorkbook, DatFile, LoadArchive, LoadMessage, Upload
@@ -107,10 +107,18 @@ def open_for(db: Session, upload: Upload, dat: DatFile, by: str) -> LoadArchive:
 def keep_messages(db: Session, upload_id: int, messages: list[hdl.Message]) -> None:
     """Oracle's messages as rows, in the order it sent them.
 
-    Written once, when the load finishes. `hdl.data_set_messages` has already
-    capped how many were fetched, so there is no second cap here - what was
-    asked for is what is kept, and the workbook holds exactly the same set.
+    `hdl.data_set_messages` has already capped how many were fetched, so there
+    is no second cap here - what was asked for is what is kept, and the
+    workbook holds exactly the same set.
+
+    What was here before goes first. An import-only push reads its data set's
+    messages when the import finishes and again when the load does
+    (`charlie.services.push.load_now`), and Oracle answers the second time
+    with the import's messages and the load's together. Appending would keep
+    the import's twice and make the report disagree with itself; the later
+    answer is the fuller account of the same data set, so it replaces.
     """
+    db.execute(delete(LoadMessage).where(LoadMessage.upload_id == upload_id))
     db.add_all(
         LoadMessage(
             upload_id=upload_id,

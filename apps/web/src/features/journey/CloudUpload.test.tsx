@@ -67,6 +67,8 @@ const RUNNING: Upload = {
   fileName: DAT.fileName,
   status: 'In progress',
   phase: 'import',
+  fileAction: 'IMPORT_AND_LOAD',
+  canLoad: false,
   steps: [{ key: 'ucm', label: 'Upload to UCM', state: 'done', finishedAt: null, detail: '' }],
   counts: { records: 72, imported: 40, loaded: 0, errors: 0 },
   contentId: 'UCMFA00123',
@@ -83,6 +85,23 @@ const RUNNING: Upload = {
 /** An earlier, finished push, for the history list and for what happens to
  *  the one being shown when another business object is opened. */
 const OLDER: Upload = { ...RUNNING, id: 88, status: 'Succeeded', phase: 'done', canCancel: false };
+
+/** An import-only push that is through: the file is in the pod's staging
+ *  tables, Oracle has said what it makes of every line of it, and nothing has
+ *  reached the customer's records. `canLoad` is the server's answer, and the
+ *  only thing the panel reads to decide whether to offer the load. */
+const IMPORTED: Upload = {
+  ...RUNNING,
+  id: 91,
+  status: 'Succeeded',
+  phase: 'Import',
+  fileAction: 'IMPORT_ONLY',
+  canLoad: true,
+  requestId: '300100200300',
+  counts: { records: 72, imported: 72, loaded: 0, errors: 0 },
+  finishedAt: new Date().toISOString(),
+  durationSeconds: 31,
+};
 
 /** What the server is answering in this test: the gate's verdict, and the
  *  pushes this business object already has. */
@@ -160,7 +179,11 @@ function show(dat: DatFile | null = DAT) {
   );
 }
 
-const startButton = () => screen.getByRole('button', { name: /Start upload|Uploading/ });
+/* The two ways to send the same file. "Import only" keeps its label while a
+   push is in flight; the loading one is the button that says what is going
+   on, because it is the one most pushes are. */
+const startButton = () => screen.getByRole('button', { name: /Import and load|Uploading/ });
+const importOnlyButton = () => screen.getByRole('button', { name: 'Import only' });
 
 beforeEach(() => {
   reason = null;
@@ -201,7 +224,19 @@ describe('starting a push', () => {
     if (!only) throw new Error('the card sent nothing');
     expect(only.method).toBe('POST');
     expect(only.url).toContain('/api/uploads');
-    expect(only.body).toEqual({ workspaceId: 1, businessObjectId: BO.id });
+    expect(only.body).toEqual({ workspaceId: 1, businessObjectId: BO.id, fileAction: 'IMPORT_AND_LOAD' });
+  });
+
+  it('imports the file without loading it when that is the button pressed', async () => {
+    const user = userEvent.setup();
+    show();
+    await waitFor(() => expect(importOnlyButton()).toBeEnabled());
+    await user.click(importOnlyButton());
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+    // The same file and the same route: what differs is what Oracle is asked
+    // to do with it, which is HDL's own fileAction.
+    expect(sent[0]?.body).toEqual({ workspaceId: 1, businessObjectId: BO.id, fileAction: 'IMPORT_ONLY' });
   });
 
   it('refuses with the gate the server named, and pushes nothing', async () => {
@@ -209,11 +244,39 @@ describe('starting a push', () => {
     reason = 'Pushing to a Production pod is turned off (HDL_PUSH_TO_PRODUCTION): Acme PROD';
     show();
 
-    // The sentence is the server's, shown as it was given.
+    // The sentence is the server's, shown as it was given - on both buttons:
+    // a gate is about reaching the pod at all, and an import reaches it.
     await waitFor(() => expect(startButton()).toHaveAttribute('title', reason));
     expect(startButton()).toBeDisabled();
+    expect(importOnlyButton()).toHaveAttribute('title', reason);
+    expect(importOnlyButton()).toBeDisabled();
     await user.click(startButton());
+    await user.click(importOnlyButton());
     expect(sent).toHaveLength(0);
+  });
+
+  it('offers to load a data set the pod imported and did not load', async () => {
+    const user = userEvent.setup();
+    history = [IMPORTED];
+    show();
+
+    const load = await screen.findByRole('button', { name: 'Load this data set' });
+    expect(screen.getByRole('heading', { name: 'Imported, waiting to be loaded' })).toBeInTheDocument();
+    await user.click(load);
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.method).toBe('POST');
+    expect(sent[0]?.url).toContain(`/api/uploads/${IMPORTED.id}/load`);
+    // Nothing is sent again: the pod has the file, and the load is asked for
+    // against the data set it already made.
+    expect(sent[0]?.body).toBeNull();
+  });
+
+  it('offers no load for a push that loaded its own file', async () => {
+    history = [{ ...IMPORTED, fileAction: 'IMPORT_AND_LOAD', canLoad: false }];
+    show();
+    expect(await screen.findByText('Worker.dat')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load this data set' })).not.toBeInTheDocument();
   });
 
   it('will not start a second push while one is running', async () => {

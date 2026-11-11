@@ -31,6 +31,8 @@ function push(status: UploadStatus, over: Partial<Upload> = {}): Upload {
     fileName: 'Worker.dat',
     status,
     phase: 'Load',
+    fileAction: 'IMPORT_AND_LOAD',
+    canLoad: false,
     steps: [],
     counts: { records: 10, imported: 10, loaded: 10, errors: 0 },
     contentId: '',

@@ -275,7 +275,8 @@ div.modal-box.modal-large
   div.modal-foot
     a.btn.foot-left [href="#/cloudUpload"] "Open Audit"
     button.btn "Close"
-    button.btn.btn-primary [title="Validate a component of Worker first" data-act="start" disabled] "Start upload"
+    button.btn [title="Validate a component of Worker first" data-act="import-only" disabled] "Import only"
+    button.btn.btn-primary [title="Validate a component of Worker first" data-act="start" disabled] "Import and load"
 ```
 
 ## Dialog: Edit structure (from the tree)

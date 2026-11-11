@@ -202,6 +202,42 @@ def test_create_data_set_submits_import_and_load(result: Any) -> None:
     assert calls.rows[0][3] == "RequestId 300100200300 · IMPORT_AND_LOAD"
 
 
+def test_create_data_set_can_import_without_loading() -> None:
+    """The other half of HDL's fileAction. What is asked for goes in the log
+    line as well as the body: which of the two a data set was made with is the
+    first thing anybody reading it afterwards needs to know."""
+    client, seen = pod(lambda r: httpx.Response(200, json={"result": "300100200300"}))
+    calls = Calls()
+    assert hdl.create_data_set(client, calls, "UCMFA1", "IMPORT_ONLY") == "300100200300"
+    assert json.loads(seen[0].content) == {"contentId": "UCMFA1", "fileAction": "IMPORT_ONLY"}
+    assert calls.rows[0][3] == "RequestId 300100200300 · IMPORT_ONLY"
+
+
+def test_loading_an_imported_data_set_sends_no_file() -> None:
+    """The second half of an import-only push: the data set's own id, and the
+    one thing to do with it. Nothing is uploaded again."""
+    client, seen = pod(
+        lambda r: httpx.Response(200, json={"result": {"Status": "SUCCESS", "RequestId": "107683"}})
+    )
+    calls = Calls()
+    hdl.submit_load(client, calls, "300100200300")
+    assert seen[0].url.path == f"{HDL_DATASETS}/300100200300/action/submit"
+    # LOAD, never ROLLBACK: a rollback undoes records already in the
+    # application, and that is not what this button is.
+    assert json.loads(seen[0].content) == {"fileAction": "LOAD"}
+    assert calls.rows[0][:2] == ("POST", f"{HDL_DATASETS}/300100200300/action/submit")
+    assert calls.rows[0][3] == "RequestId 300100200300 · LOAD"
+
+
+def test_a_pod_that_refuses_the_load_says_so() -> None:
+    """The refusal carries Oracle's own sentence, as every other call's does."""
+    client, _ = pod(lambda r: httpx.Response(403, json={"detail": "no privilege"}))
+    calls = Calls()
+    with pytest.raises(hdl.HdlError, match="403"):
+        hdl.submit_load(client, calls, "300100200300")
+    assert "no privilege" in calls.rows[0][3]
+
+
 def status_of(payload: dict[str, Any]) -> hdl.DataSetStatus:
     client, _ = pod(lambda r: httpx.Response(200, json=payload))
     return hdl.data_set_status(client, Calls(), "300100200300")

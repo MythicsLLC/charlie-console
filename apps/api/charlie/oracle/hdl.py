@@ -2,8 +2,14 @@
 
     POST dataLoadDataSets/action/uploadFile        the zipped .dat -> ContentId
     POST dataLoadDataSets/action/createFileDataSet ContentId       -> RequestId
+    POST dataLoadDataSets/{RequestId}/action/submit   load what was imported
     GET  dataLoadDataSets/{RequestId}              import and load progress
     GET  dataLoadDataSets/{RequestId}/child/messages  what Oracle made of it
+
+The `submit` call is only made for a file that was sent IMPORT_ONLY: the pod
+has it in its staging tables and has been asked for nothing else, so the load
+is a second submission against the data set rather than a second upload of
+the file. Oracle takes LOAD or ROLLBACK there; this sends only LOAD.
 
 Each call is reported to a Recorder - method, path, status, summary, latency,
 and what the pod answered - for the Logs page. The answer is carried whole, at
@@ -310,20 +316,60 @@ def upload_file(client: OracleClient, record: Recorder, zip_name: str, zipped: b
     return content_id
 
 
-def create_data_set(client: OracleClient, record: Recorder, content_id: str) -> str:
+def create_data_set(
+    client: OracleClient,
+    record: Recorder,
+    content_id: str,
+    file_action: str = "IMPORT_AND_LOAD",
+) -> str:
+    """The data set for a file already in UCM, and what Oracle should do with it.
+
+    `file_action` is HDL's own parameter: IMPORT_AND_LOAD imports the file and
+    loads it, IMPORT_ONLY stops at the pod's staging tables. It goes in the
+    log line as well as the body, because which of the two was asked for is
+    the first thing anybody reading a data set afterwards needs to know.
+    """
     path = f"{HDL_DATASETS}/action/createFileDataSet"
-    body = {"contentId": content_id, "fileAction": "IMPORT_AND_LOAD"}
+    body = {"contentId": content_id, "fileAction": file_action}
     reply = _call(record, "POST", path, lambda: client.post_action(path, body, ACTION))
     request_id = _result(reply, "RequestId")
     record(
         "POST",
         path,
         reply.status,
-        f"RequestId {request_id} · IMPORT_AND_LOAD",
+        f"RequestId {request_id} · {file_action}",
         reply.elapsed_ms,
         answer_of(reply),
     )
     return request_id
+
+
+def submit_load(client: OracleClient, record: Recorder, request_id: str) -> None:
+    """Load a data set the pod has already imported.
+
+    The second half of an IMPORT_ONLY push. The file is in the staging tables
+    and Oracle has said what it makes of every line of it, so this needs no
+    file and no second upload - only the data set's own id.
+
+    Oracle documents `fileAction` here as LOAD or ROLLBACK. Only LOAD is ever
+    sent: a rollback undoes records that are already in the application, and
+    that does not belong behind a button on the same card as a load.
+
+    The answer carries a RequestId of its own - the process this started -
+    which is not kept. The data set goes on being polled by the id it was
+    created with, which is the id its messages and its progress hang off.
+    """
+    path = f"{HDL_DATASETS}/{request_id}/action/submit"
+    body = {"fileAction": "LOAD"}
+    reply = _call(record, "POST", path, lambda: client.post_action(path, body, ACTION))
+    record(
+        "POST",
+        path,
+        reply.status,
+        f"RequestId {request_id} · LOAD",
+        reply.elapsed_ms,
+        answer_of(reply),
+    )
 
 
 def _int(payload: dict[str, Any], *keys: str) -> int:

@@ -14,7 +14,7 @@ from charlie.services import push, secrets
 from charlie.services.secrets import DEV_KEYRING, Keyring
 from tests.conftest import Api
 from tests.test_dat_api import Space, space, validated  # noqa: F401 (fixtures)
-from tests.test_push_engine import LOADED, PASSWORD, REFUSAL, FakePod
+from tests.test_push_engine import IMPORTED, LOADED, PASSWORD, REFUSAL, FakePod
 
 ON = Settings(
     env="test", auth_mode="dev", cookie_secure=False, user_cache_seconds=0, hdl_push_enabled=True
@@ -92,6 +92,79 @@ def test_an_analyst_pushes_and_watches_it_land(ready: dict[str, Any], app_db: Se
     assert [u["id"] for u in listed] == [upload["id"]]
     audit = app_db.scalars(select(AuditEvent).where(AuditEvent.action == "push")).all()
     assert audit and audit[-1].after is not None and audit[-1].after["file"] == "Worker.dat"
+
+
+def test_an_analyst_imports_without_loading_and_then_loads_it(
+    ready: dict[str, Any], app_db: Session
+) -> None:
+    """The two buttons and the one after them, over the API.
+
+    Import only sends the file and stops; the push comes back saying it may
+    still be loaded; loading it is a POST with no body, because the pod
+    already has everything it needs.
+    """
+    analyst: Api = ready["analyst"]
+    made = analyst.send("POST", "/api/uploads", {**ready["body"], "fileAction": "IMPORT_ONLY"})
+    assert made.status_code == 201, made.text
+    assert made.json()["fileAction"] == "IMPORT_ONLY"
+
+    fake = FakePod()
+    fake.statuses = [IMPORTED]
+    run_to_the_end(app_db, made.json()["id"], fake)
+    imported = analyst.get(f"/api/uploads/{made.json()['id']}").json()
+    assert imported["status"] == "Succeeded" and imported["canLoad"] is True
+    assert imported["counts"]["loaded"] == 0 and imported["phase"] == "Import"
+    steps = {s["key"]: s for s in imported["steps"]}
+    assert steps["load"]["state"] == "skipped"
+    # Nothing was loaded, so nothing was wiped: the archive says so.
+    assert imported["archive"] is not None and imported["archive"]["wipedAt"] is None
+
+    loading = analyst.send("POST", f"/api/uploads/{imported['id']}/load")
+    assert loading.status_code == 200, loading.text
+    assert loading.json()["status"] == "In progress"
+
+    fake.statuses = [LOADED]
+    run_to_the_end(app_db, imported["id"], fake)
+    loaded = analyst.get(f"/api/uploads/{imported['id']}").json()
+    assert loaded["status"] == "Succeeded" and loaded["canLoad"] is False
+    assert loaded["counts"]["loaded"] == 2
+    # One file, one data set: the same RequestId all the way through.
+    assert loaded["requestId"] == imported["requestId"]
+    assert (fake.uploads, fake.submits, fake.loads) == (1, 1, 1)
+    audit = app_db.scalars(select(AuditEvent).where(AuditEvent.action == "load data set")).all()
+    assert audit and audit[-1].after is not None
+    assert audit[-1].after["requestId"] == imported["requestId"]
+
+
+def test_a_push_that_loaded_its_file_cannot_be_asked_to_load_again(
+    ready: dict[str, Any], app_db: Session
+) -> None:
+    analyst: Api = ready["analyst"]
+    made = analyst.send("POST", "/api/uploads", ready["body"])
+    fake = FakePod()
+    fake.statuses = [LOADED]
+    run_to_the_end(app_db, made.json()["id"], fake)
+
+    refused = analyst.send("POST", f"/api/uploads/{made.json()['id']}/load")
+    assert refused.status_code == 409
+    assert "already been asked to load" in refused.json()["detail"]
+
+
+def test_a_customer_cannot_load_a_data_set(
+    ready: dict[str, Any], app_db: Session, login: Callable[[str], Api]
+) -> None:
+    """Read-only in the console (plan §6), and this is the write that reaches
+    their own records."""
+    made = ready["analyst"].send(
+        "POST", "/api/uploads", {**ready["body"], "fileAction": "IMPORT_ONLY"}
+    )
+    fake = FakePod()
+    fake.statuses = [IMPORTED]
+    run_to_the_end(app_db, made.json()["id"], fake)
+
+    refused = login("acme.customer").send("POST", f"/api/uploads/{made.json()['id']}/load")
+    assert refused.status_code in (403, 404)
+    assert fake.loads == 0
 
 
 def test_a_gate_is_explained(ready: dict[str, Any], app_db: Session) -> None:

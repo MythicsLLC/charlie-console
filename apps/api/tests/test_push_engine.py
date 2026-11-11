@@ -29,6 +29,7 @@ from charlie.models import (
     PodEnv,
     PodStatus,
     Upload,
+    UploadAction,
     UploadPhase,
     UploadStatus,
     Workspace,
@@ -74,11 +75,14 @@ class FakePod:
         self.submits = 0
         self.polls = 0
         self.message_calls = 0
+        # Loads asked for against a data set that was imported and not loaded.
+        self.loads = 0
         self.fail: dict[str, list[Any]] = {
             "upload": [],
             "submit": [],
             "status": [],
             "messages": [],
+            "load": [],
         }
         self.statuses: list[dict[str, Any]] = []
         self.messages: list[dict[str, Any]] = []
@@ -93,6 +97,8 @@ class FakePod:
             if path.endswith("/uploadFile")
             else "submit"
             if path.endswith("/createFileDataSet")
+            else "load"
+            if path.endswith("/action/submit")
             else "messages"
             if path.endswith("/child/messages")
             else "status"
@@ -119,6 +125,11 @@ class FakePod:
         if kind == "submit":
             self.submits += 1
             return httpx.Response(200, json={"result": {"RequestId": 300100 + self.submits}})
+        if kind == "load":
+            self.loads += 1
+            return httpx.Response(
+                200, json={"result": {"Status": "SUCCESS", "RequestId": "107683"}}
+            )
         if kind == "messages":
             self.message_calls += 1
             offset = int(request.url.params.get("offset", "0"))
@@ -160,9 +171,14 @@ def ready(login: Callable[[str], Api], space: Space, app_db: Session) -> tuple[W
     return workspace, space.worker
 
 
-def started(app_db: Session, ready: tuple[Workspace, int], settings: Settings = ON) -> Upload:
+def started(
+    app_db: Session,
+    ready: tuple[Workspace, int],
+    settings: Settings = ON,
+    file_action: UploadAction = UploadAction.import_and_load,
+) -> Upload:
     workspace, bo = ready
-    upload = push.start(app_db, settings, "user", workspace, bo, now=T0)
+    upload = push.start(app_db, settings, "user", workspace, bo, now=T0, file_action=file_action)
     app_db.commit()
     return upload
 
@@ -789,6 +805,267 @@ def test_a_finished_load_takes_the_customers_records_out_of_the_database(
         select(AuditEvent).where(AuditEvent.action == "wipe customer data")
     ).all()
     assert len(trail) == 1 and trail[0].actor_name == "system"
+
+
+# ------------------------------------------- importing without loading
+# What Oracle leaves an import-only data set on: the import is through and
+# the data set is not finished, because it is waiting to be loaded. Not a
+# FINISHED_CODE, which is the whole reason an import-only push ends on the
+# import's own 100% rather than on the status code.
+IMPORTED = {
+    "DataSetStatusCode": "ORA_IN_PROGRESS",
+    "ImportPercentageComplete": 100,
+    "LoadPercentageComplete": 0,
+    "ImportSuccessCount": ROWS,
+}
+
+
+def test_an_import_only_push_stops_when_the_import_does(
+    app_db: Session,
+    ready: tuple[Workspace, int],
+    space: Space,  # noqa: F811 (the fixture)
+) -> None:
+    """The file reaches the pod's staging tables and stops there.
+
+    Oracle never calls such a data set finished - it is waiting to be loaded -
+    so waiting for a finished status code would watch it for six hours and
+    then report a load that failed. The import's own 100% ends the push.
+    """
+    workspace, _ = ready
+    person = app_db.get(CatalogComponent, space.person)
+    assert person is not None
+    fake = FakePod()
+    fake.statuses = [
+        {"DataSetStatusCode": "ORA_IN_PROGRESS", "ImportPercentageComplete": 50},
+        IMPORTED,
+    ]
+    upload = started(app_db, ready, file_action=UploadAction.import_only)
+    to_the_end(app_db, upload, fake)
+    app_db.expire_all()
+
+    assert upload.status is UploadStatus.succeeded
+    assert (upload.imported, upload.loaded, upload.errors) == (ROWS, 0, 0)
+    # The data set was asked for as an import, and the log says which it was.
+    assert upload.file_action is UploadAction.import_only
+    submitted = next(c for c in calls(app_db, upload) if c.path.endswith("/createFileDataSet"))
+    assert submitted.summary == "RequestId 300101 · IMPORT_ONLY"
+    # Oracle was asked for nothing else: no load, and no second upload.
+    assert (fake.uploads, fake.submits, fake.loads) == (1, 1, 0)
+
+    # The error report still runs. Reading what Oracle made of each line is
+    # the whole reason for importing without loading.
+    kept = archive.of(app_db, upload.id)
+    assert kept is not None and fake.message_calls == 1
+
+    # And nothing was wiped: these records are not in anybody's records yet,
+    # so the workspace keeps them to fix and build again.
+    assert staging.count(app_db, workspace.id, person) == ROWS
+    assert kept.wiped_at is None and kept.wiped_rows == 0
+
+    # The console offers the load, and says the file is not loaded.
+    assert push.can_load(upload) is True
+    snap = push.snapshot(upload, kept)
+    assert snap["phase"] == "Import"
+    assert snap["fileAction"] == "IMPORT_ONLY" and snap["canLoad"] is True
+    steps = {step["key"]: step for step in snap["steps"]}
+    assert steps["import"]["state"] == "done"
+    assert steps["load"]["state"] == "skipped"
+    assert steps["load"]["detail"] == "Import only: the data set is in the pod, not loaded"
+    assert steps["report"]["state"] == "done"
+
+
+def test_loading_what_was_imported_sends_the_file_nowhere_again(
+    app_db: Session,
+    ready: tuple[Workspace, int],
+    space: Space,  # noqa: F811 (the fixture)
+) -> None:
+    """The second half of an import-only push, on the same upload.
+
+    The pod has the file, so the load is one call against the data set the
+    import already made - no second upload, no second data set - and from
+    there it finishes like any other push, wipe and all.
+    """
+    workspace, _ = ready
+    person = app_db.get(CatalogComponent, space.person)
+    assert person is not None
+    fake = FakePod()
+    fake.statuses = [IMPORTED]
+    upload = started(app_db, ready, file_action=UploadAction.import_only)
+    to_the_end(app_db, upload, fake)
+    assert upload.status is UploadStatus.succeeded and upload.loaded == 0
+
+    push.load_now(app_db, ON, upload, now=T0 + timedelta(minutes=5))
+    app_db.commit()
+    assert upload.status is UploadStatus.in_progress
+    assert upload.phase is UploadPhase.load and upload.finished_at is None
+
+    fake.statuses = [LOADED]
+    to_the_end(app_db, upload, fake, start=T0 + timedelta(minutes=5))
+    app_db.expire_all()
+
+    assert upload.status is UploadStatus.succeeded
+    assert (upload.imported, upload.loaded, upload.errors) == (ROWS, ROWS, 0)
+    # One upload, one data set, one load: the file was never sent twice.
+    assert (fake.uploads, fake.submits, fake.loads) == (1, 1, 1)
+    assert upload.request_id == "300101"
+    asked = next(c for c in calls(app_db, upload) if c.path.endswith("/action/submit"))
+    assert asked.summary == "RequestId 300101 · LOAD"
+
+    # Now the records are in the pod, so now they come out of the database.
+    assert staging.count(app_db, workspace.id, person) == 0
+    kept = archive.of(app_db, upload.id)
+    assert kept is not None and kept.wiped_at is not None and kept.wiped_rows == ROWS
+
+    assert push.can_load(upload) is False
+    snap = push.snapshot(upload, kept)
+    assert snap["phase"] == "Load" and snap["canLoad"] is False
+    assert [s["state"] for s in snap["steps"]] == ["done"] * 6
+    # What was asked of Oracle is not rewritten: this data set was made by an
+    # import-only submission, which is what the pod says about it too.
+    assert snap["fileAction"] == "IMPORT_ONLY"
+
+
+def test_a_data_set_loaded_a_day_after_the_import_is_still_watched(
+    app_db: Session, ready: tuple[Workspace, int]
+) -> None:
+    """The point of importing without loading is to read the report first,
+    and reading it takes as long as it takes.
+
+    The six hours a push is watched for are six hours of the wait in hand. Timed
+    from the import instead, a data set loaded the next morning would be given
+    up on before its first poll and reported as a load that may still finish.
+    """
+    fake = FakePod()
+    fake.statuses = [IMPORTED]
+    upload = started(app_db, ready, file_action=UploadAction.import_only)
+    to_the_end(app_db, upload, fake)
+
+    next_day = T0 + timedelta(days=1)
+    push.load_now(app_db, ON, upload, now=next_day)
+    app_db.commit()
+    fake.statuses = [LOADED]
+    to_the_end(app_db, upload, fake, start=next_day)
+
+    assert upload.status is UploadStatus.succeeded
+    assert (upload.loaded, fake.loads) == (ROWS, 1)
+
+
+def test_a_load_is_only_ever_asked_for_once(app_db: Session, ready: tuple[Workspace, int]) -> None:
+    """Asking twice could load the file twice."""
+    fake = FakePod()
+    fake.statuses = [IMPORTED]
+    upload = started(app_db, ready, file_action=UploadAction.import_only)
+    to_the_end(app_db, upload, fake)
+
+    push.load_now(app_db, ON, upload, now=T0 + timedelta(minutes=5))
+    app_db.commit()
+    fake.statuses = [LOADED]
+    to_the_end(app_db, upload, fake, start=T0 + timedelta(minutes=5))
+
+    with pytest.raises(push.Blocked, match="already been asked to load"):
+        push.load_now(app_db, ON, upload)
+    assert fake.loads == 1
+
+
+def test_a_push_that_loaded_its_own_file_is_not_offered_a_load(
+    app_db: Session, ready: tuple[Workspace, int]
+) -> None:
+    fake = FakePod()
+    fake.statuses = [LOADED]
+    upload = started(app_db, ready)
+    to_the_end(app_db, upload, fake)
+
+    assert push.can_load(upload) is False
+    with pytest.raises(push.Blocked, match="already been asked to load"):
+        push.load_now(app_db, ON, upload)
+
+
+def test_a_file_oracle_imported_no_line_of_has_nothing_to_load(
+    app_db: Session,
+    ready: tuple[Workspace, int],
+    space: Space,  # noqa: F811 (the fixture)
+) -> None:
+    """An import that found nothing it could take is a failure, and offers no
+    load: there is nothing in the staging tables to load."""
+    workspace, _ = ready
+    person = app_db.get(CatalogComponent, space.person)
+    assert person is not None
+    fake = FakePod()
+    fake.statuses = [
+        {
+            "DataSetStatusCode": "ORA_IN_PROGRESS",
+            "ImportPercentageComplete": 100,
+            "ImportSuccessCount": 0,
+            "FileLineImportErrorCount": ROWS,
+        }
+    ]
+    upload = started(app_db, ready, file_action=UploadAction.import_only)
+    to_the_end(app_db, upload, fake)
+    app_db.expire_all()
+
+    assert upload.status is UploadStatus.failed
+    assert "could not import any line" in upload.error
+    assert push.can_load(upload) is False
+    with pytest.raises(push.Blocked, match="nothing to load"):
+        push.load_now(app_db, ON, upload)
+    # And the rows stay: nothing reached the pod's staging tables either.
+    assert staging.count(app_db, workspace.id, person) == ROWS
+
+
+def test_an_import_whose_lines_partly_failed_can_still_be_loaded(
+    app_db: Session, ready: tuple[Workspace, int]
+) -> None:
+    """Some lines in, some refused. The good ones are in the staging tables
+    and can be loaded; what Oracle said about the rest is in the report."""
+    fake = FakePod()
+    fake.statuses = [
+        {
+            "DataSetStatusCode": "ORA_IN_PROGRESS",
+            "ImportPercentageComplete": 100,
+            "ImportSuccessCount": 1,
+            "FileLineImportErrorCount": 1,
+        }
+    ]
+    upload = started(app_db, ready, file_action=UploadAction.import_only)
+    to_the_end(app_db, upload, fake)
+
+    assert upload.status is UploadStatus.completed_with_errors
+    assert (upload.imported, upload.errors) == (1, 1)
+    assert push.can_load(upload) is True
+
+
+def test_a_load_will_not_go_once_pushing_has_been_turned_off(
+    app_db: Session, ready: tuple[Workspace, int]
+) -> None:
+    """The gates are about reaching the pod at all, and a load reaches it."""
+    fake = FakePod()
+    fake.statuses = [IMPORTED]
+    upload = started(app_db, ready, file_action=UploadAction.import_only)
+    to_the_end(app_db, upload, fake)
+
+    with pytest.raises(push.Blocked, match="turned off on this server"):
+        push.load_now(app_db, OFF, upload)
+    assert fake.loads == 0
+
+
+def test_a_load_the_pod_refuses_stops_the_push_and_is_not_retried(
+    app_db: Session, ready: tuple[Workspace, int]
+) -> None:
+    """Oracle may have taken a submission and failed to say so in time, so a
+    load that is not confirmed is never sent again - it says to go and look."""
+    fake = FakePod()
+    fake.statuses = [IMPORTED]
+    upload = started(app_db, ready, file_action=UploadAction.import_only)
+    to_the_end(app_db, upload, fake)
+
+    fake.fail["load"] = [500]
+    push.load_now(app_db, ON, upload, now=T0 + timedelta(minutes=5))
+    app_db.commit()
+    run(app_db, upload, fake, T0 + timedelta(minutes=5))
+
+    assert upload.status is UploadStatus.failed
+    assert "did not confirm the load" in upload.error and REFUSAL in upload.error
+    assert fake.loads == 0
 
 
 def test_a_push_that_never_reached_oracle_wipes_nothing(

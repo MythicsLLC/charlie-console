@@ -1,13 +1,22 @@
 """Uploads (pushes to a pod) and the calls made to pods (Phase 4.3)."""
 
 from datetime import datetime
+from typing import Literal
 
 from charlie.schemas import ApiModel
+
+# What a push asks Oracle to do with the file, in HDL's own spelling
+# (`charlie.models.UploadAction`). Import only stops at the pod's staging
+# tables; loading it afterwards is POST /api/uploads/{id}/load.
+FileAction = Literal["IMPORT_AND_LOAD", "IMPORT_ONLY"]
 
 
 class UploadIn(ApiModel):
     workspace_id: int
     business_object_id: int
+    # Absent means load it, which is what every push did before the console
+    # offered the choice: an older client keeps working.
+    file_action: FileAction = "IMPORT_AND_LOAD"
 
 
 class PushGate(ApiModel):
@@ -61,6 +70,10 @@ class UploadOut(ApiModel):
     file_name: str
     status: str
     phase: str
+    # What Oracle was asked to do with the file, and whether the console may
+    # offer to load a data set that was only imported.
+    file_action: FileAction
+    can_load: bool
     steps: list[UploadStep]
     counts: UploadCounts
     content_id: str

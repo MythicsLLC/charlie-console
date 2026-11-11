@@ -5,7 +5,15 @@
 
 import { useState } from 'react';
 
-import { isLive, usePushGate, useUpload, useUploadActions, useUploads, type Upload } from '../../api/uploads';
+import {
+  isLive,
+  usePushGate,
+  useUpload,
+  useUploadActions,
+  useUploads,
+  type FileAction,
+  type Upload,
+} from '../../api/uploads';
 import { quietly, useRun } from '../../lib/useRun';
 
 export interface PushState {
@@ -22,8 +30,15 @@ export interface PushState {
   starting: boolean;
   cancelling: boolean;
   canCancel: boolean;
-  start: () => void;
+  /** Import the file and load it, or import it and stop. */
+  start: (fileAction: FileAction) => void;
   cancel: () => void;
+  /** The push being shown is an imported data set the pod will still load. */
+  canLoad: boolean;
+  loadingNow: boolean;
+  /** Load that data set. The file is already in the pod, so nothing is sent
+   *  again and the load goes on the same push. */
+  loadNow: () => void;
 }
 
 export function usePushState(workspaceId: number, boId: number): PushState {
@@ -57,16 +72,34 @@ export function usePushState(workspaceId: number, boId: number): PushState {
     starting: actions.start.isPending,
     cancelling: actions.cancel.isPending,
     canCancel: !!shown.data?.canCancel,
-    start: () =>
+    start: (fileAction: FileAction) =>
       quietly(
         run(
-          () => actions.start.mutateAsync(),
-          (u) => `Pushing ${u.fileName} to ${u.podName}`,
+          () => actions.start.mutateAsync(fileAction),
+          (u) =>
+            fileAction === 'IMPORT_ONLY'
+              ? `Importing ${u.fileName} into ${u.podName} without loading it`
+              : `Pushing ${u.fileName} to ${u.podName}`,
         ).then((u) => setPicked(u.id)),
       ),
     cancel: () => {
       const id = shown.data?.id;
       if (id !== undefined) quietly(run(() => actions.cancel.mutateAsync(id), 'Push cancelled'));
+    },
+    // The server's own answer, not a reading of the counts here: whether a
+    // data set may still be loaded depends on what was asked of Oracle and
+    // what it has already been told, and both of those are its to say.
+    canLoad: !!shown.data?.canLoad,
+    loadingNow: actions.load.isPending,
+    loadNow: () => {
+      const id = shown.data?.id;
+      if (id !== undefined)
+        quietly(
+          run(
+            () => actions.load.mutateAsync(id),
+            (u) => `Loading ${u.fileName} in ${u.podName}`,
+          ),
+        );
     },
   };
 }
