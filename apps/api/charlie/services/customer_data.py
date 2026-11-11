@@ -294,7 +294,10 @@ def as_type(text: str, data_type: str) -> tuple[Any, bool]:
             # text that is not one lands as unreadable rather than as NULL.
             return transform.read_hdl_date(value), True
         if kind == "TIMESTAMP":
-            return datetime.fromisoformat(value), True
+            # Read by the pair of `format_value` here too, which now writes a
+            # day: left on `fromisoformat` it refused every slash and staged
+            # the whole column as NULL.
+            return transform.read_hdl_stamp(value), True
         if kind == "TIME":
             return time.fromisoformat(value), True
         if kind == "BLOB":
