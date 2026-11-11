@@ -6,6 +6,12 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { api, withBase } from './client';
 
 export type UploadStatus = 'Queued' | 'In progress' | 'Succeeded' | 'Completed with errors' | 'Failed' | 'Cancelled';
+
+/** What Oracle was asked to do with the file, in HDL's own spelling.
+ *  `IMPORT_ONLY` stops at the pod's staging tables: Oracle says what it makes
+ *  of every line and nothing reaches anybody's records, so it can be read and
+ *  then either loaded (`useUploadActions().load`) or left. */
+export type FileAction = 'IMPORT_AND_LOAD' | 'IMPORT_ONLY';
 export type StepState = 'done' | 'running' | 'waiting' | 'failed' | 'skipped';
 
 export interface UploadStep {
@@ -48,6 +54,11 @@ export interface Upload {
   fileName: string;
   status: UploadStatus;
   phase: string;
+  fileAction: FileAction;
+  /** An import-only data set the pod will still load: what puts the Load
+   *  button under the push. False once the load has been asked for, and for a
+   *  file Oracle imported no line of. */
+  canLoad: boolean;
   steps: UploadStep[];
   counts: { records: number; imported: number; loaded: number; errors: number };
   contentId: string;
@@ -182,8 +193,20 @@ export function useUploadActions(ws: number, bo: number) {
     );
   return {
     start: useMutation({
-      mutationFn: () =>
-        api<Upload>('/api/uploads', { method: 'POST', body: { workspaceId: ws, businessObjectId: bo } }),
+      mutationFn: (fileAction: FileAction) =>
+        api<Upload>('/api/uploads', {
+          method: 'POST',
+          body: { workspaceId: ws, businessObjectId: bo, fileAction },
+        }),
+      onSuccess: (upload) => {
+        client.setQueryData(uploadKeys.one(upload.id), upload);
+        return refresh();
+      },
+    }),
+    /* Load a data set the pod imported and did not load. Nothing is sent
+       again: the pod has the file, and the load goes on the same push. */
+    load: useMutation({
+      mutationFn: (id: number) => api<Upload>(`/api/uploads/${id}/load`, { method: 'POST' }),
       onSuccess: (upload) => {
         client.setQueryData(uploadKeys.one(upload.id), upload);
         return refresh();

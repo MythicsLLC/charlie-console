@@ -64,6 +64,7 @@ from charlie.models.uploads import (
     LoadArchive,
     LoadMessage,
     Upload,
+    UploadAction,
     UploadPhase,
     UploadStatus,
 )
@@ -123,6 +124,7 @@ __all__ = [
     "RunStatus",
     "Theme",
     "Upload",
+    "UploadAction",
     "UploadPhase",
     "UploadStatus",
     "User",

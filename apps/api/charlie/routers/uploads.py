@@ -28,6 +28,7 @@ from charlie.models import (
     Pod,
     Role,
     Upload,
+    UploadAction,
     UploadPhase,
     Workspace,
 )
@@ -110,6 +111,8 @@ def upload_out(db: Session, upload: Upload, user: Account) -> UploadOut:
         file_name=upload.file_name,
         status=snap["status"],
         phase=snap["phase"],
+        file_action=snap["fileAction"],
+        can_load=snap["canLoad"],
         steps=snap["steps"],
         counts=snap["counts"],
         content_id=upload.content_id,
@@ -134,7 +137,14 @@ def start_upload(
 ) -> UploadOut:
     workspace = require_workspace(db, user, body.workspace_id)
     try:
-        upload = push.start(db, settings, user.username, workspace, body.business_object_id)
+        upload = push.start(
+            db,
+            settings,
+            user.username,
+            workspace,
+            body.business_object_id,
+            file_action=UploadAction(body.file_action),
+        )
     except push.Blocked as err:
         raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from err
     audit.record(
@@ -143,7 +153,46 @@ def start_upload(
         "push",
         "upload",
         upload.id,
-        after={"file": upload.file_name, "pod": workspace.pod.name, "records": upload.records},
+        after={
+            "file": upload.file_name,
+            "pod": workspace.pod.name,
+            "records": upload.records,
+            "fileAction": upload.file_action.value,
+        },
+        request=request,
+    )
+    return upload_out(db, upload, user)
+
+
+@router.post("/uploads/{upload_id}/load")
+def load_upload(
+    upload_id: int, db: Db, user: StaffUser, request: Request, settings: SettingsDep
+) -> UploadOut:
+    """Load a data set the pod imported and did not load.
+
+    The second half of an import-only push. The pod already has the file, so
+    nothing is sent again: the load goes on the same upload, against the same
+    data set, and is watched by the worker like any other step. Staff only,
+    and only in a workspace this account may open - the same reach as starting
+    a push, because this is the half of one that reaches the records.
+    """
+    upload = _get(db, user, upload_id)
+    require_workspace(db, user, upload.workspace_id)
+    try:
+        push.load_now(db, settings, upload)
+    except push.Blocked as err:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from err
+    audit.record(
+        db,
+        user,
+        "load data set",
+        "upload",
+        upload.id,
+        after={
+            "file": upload.file_name,
+            "requestId": upload.request_id,
+            "imported": upload.imported,
+        },
         request=request,
     )
     return upload_out(db, upload, user)

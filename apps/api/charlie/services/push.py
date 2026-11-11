@@ -22,6 +22,15 @@ file twice. The upload fails and says to check the pod.
 Before anything is sent, the gates are checked again: pushing may have been
 turned off, or the pod's password cleared, while the upload waited.
 
+A push asks Oracle for one of two things (`Upload.file_action`). IMPORT_AND_LOAD
+is the sequence above. IMPORT_ONLY stops after `import`: the file is in the
+pod's staging tables, Oracle has said what it makes of every line, and nothing
+has reached anybody's records - so the report step still runs, and the wipe
+does not. `load_now` puts such an upload back at `load` for one more call
+(`submit`, with "LOAD"), and from there it finishes like any other push. The
+file is never sent twice: the load is a second submission against the data set
+the import already made.
+
 The last step is the one that has no effect on the pod. Oracle's messages for
 the data set are kept as rows and as the load's error report, and then the
 customer's records
@@ -53,6 +62,7 @@ from charlie.models import (
     PodEnv,
     PodStatus,
     Upload,
+    UploadAction,
     UploadPhase,
     UploadStatus,
     Workspace,
@@ -177,7 +187,15 @@ def start(
     workspace: Workspace,
     bo_id: int,
     now: datetime | None = None,
+    file_action: UploadAction = UploadAction.import_and_load,
 ) -> Upload:
+    """Queue a push of this business object's .dat to its pod.
+
+    `file_action` is what Oracle is asked to do with the file: load it, or
+    only import it and say what it makes of it. The gates are the same either
+    way - an import writes into the customer's pod as surely as a load does,
+    even though it stops short of their records.
+    """
     now = now or utcnow()
     problem, dat = check(db, settings, workspace, bo_id)
     if problem or dat is None:
@@ -190,6 +208,7 @@ def start(
         file_name=dat.file_name,
         status=UploadStatus.queued,
         phase=UploadPhase.ucm,
+        file_action=file_action,
         content_id="",
         request_id="",
         records=dat.records,
@@ -211,6 +230,85 @@ def start(
     # about the workspace rather than something to reconstruct.
     archive.open_for(db, upload, dat, started_by)
     return upload
+
+
+def _loaded(upload: Upload) -> bool:
+    """Whether this push's records reached the application, or only the pod's
+    staging tables.
+
+    What decides the wipe, the verdict, and what the Load step says. An
+    import-and-load push loads by definition. An import-only one loads only
+    once its load has been submitted, and the stamp is what records that.
+    """
+    return upload.file_action is UploadAction.import_and_load or "submit_load" in (
+        upload.phase_times or {}
+    )
+
+
+def _load_to_submit(upload: Upload) -> bool:
+    """A data set that has been asked to load, and not yet been told to.
+
+    Only an import-only push can be at `load` with the load still to ask for:
+    an import-and-load submission asked for it when it created the data set,
+    so once that import is through the load is Oracle's to get on with. An
+    import-only push stops at the import, and `load_now` puts it back at
+    `load` for the one call that asks for the load itself.
+    """
+    return (
+        upload.phase is UploadPhase.load
+        and upload.file_action is UploadAction.import_only
+        and "submit_load" not in (upload.phase_times or {})
+    )
+
+
+def can_load(upload: Upload) -> bool:
+    """Whether the console may offer to load this data set now.
+
+    An import-only push that finished, made a data set, and got at least one
+    line of the file into it. Nothing imported is nothing to load; a push
+    cancelled before it submitted never made a data set at all.
+    """
+    return (
+        upload.file_action is UploadAction.import_only
+        and not _loaded(upload)
+        and upload.status in FINISHED
+        and upload.status is not UploadStatus.cancelled
+        and bool(upload.request_id)
+        and upload.imported > 0
+    )
+
+
+def load_now(db: Session, settings: Settings, upload: Upload, now: datetime | None = None) -> None:
+    """Load a data set the pod imported and did not load.
+
+    The second half of an import-only push, on the push's own row: the pod
+    already has the file, so nothing is sent again and the data set keeps the
+    RequestId, the archive and the messages it already has. The report step
+    runs again when the load is through and writes the later account of the
+    same data set over the import's.
+
+    `file_action` is left as it was. It says what the submission asked for,
+    which is what the pod's own data set says too; what this adds is the
+    `submit_load` stamp, and that is what the wipe and the verdict read.
+    """
+    now = now or utcnow()
+    if not can_load(upload):
+        if _loaded(upload):
+            raise Blocked("This data set has already been asked to load")
+        if upload.status not in FINISHED:
+            raise Blocked("Wait for the import to finish first")
+        if not upload.request_id or upload.status is UploadStatus.cancelled:
+            raise Blocked("This push never made a data set in the pod, so there is none to load")
+        raise Blocked(
+            "Oracle imported no line of this file, so there is nothing to load. "
+            "The error report says what it made of each line."
+        )
+    problem = _pod_problem(settings, db.get(Pod, upload.pod_id))
+    if problem:
+        raise Blocked(problem)
+    upload.status, upload.error = UploadStatus.in_progress, ""
+    upload.phase, upload.attempts = UploadPhase.load, 0
+    upload.finished_at, upload.next_poll_at = None, now
 
 
 def cancel(upload: Upload, by: str, now: datetime | None = None) -> None:
@@ -292,7 +390,10 @@ def advance(
         return
     pod = db.get(Pod, upload.pod_id)
     label = LABELS[upload.phase]
-    if upload.phase is UploadPhase.ucm:
+    if upload.phase is UploadPhase.ucm or _load_to_submit(upload):
+        # The two steps that ask the pod to do something, rather than ask it
+        # how it is getting on: pushing may have been turned off, or the pod's
+        # password cleared, since the file was imported.
         problem = _pod_problem(settings, pod)
         if problem:
             _fail(upload, f"{label}: {problem}", now)
@@ -318,6 +419,8 @@ def advance(
             _submit(upload, client, record, now)
         elif upload.phase is UploadPhase.report:
             _report(db, upload, client, record, now)
+        elif _load_to_submit(upload):
+            _submit_load(upload, client, record, now)
         else:
             _poll(upload, client, record, now)
 
@@ -358,7 +461,9 @@ def _upload(
 
 def _submit(upload: Upload, client: OracleClient, record: hdl.Recorder, now: datetime) -> None:
     try:
-        request_id = hdl.create_data_set(client, record, upload.content_id)
+        request_id = hdl.create_data_set(
+            client, record, upload.content_id, upload.file_action.value
+        )
     except hdl.HdlError as err:
         if err.retryable:
             _fail(
@@ -375,8 +480,42 @@ def _submit(upload: Upload, client: OracleClient, record: hdl.Recorder, now: dat
     upload.next_poll_at = now + FAST_POLL
 
 
+def _submit_load(upload: Upload, client: OracleClient, record: hdl.Recorder, now: datetime) -> None:
+    """Ask the pod to load the data set it already imported.
+
+    Never retried, for the reason the first submission never is: Oracle may
+    have taken it and failed to say so in time, and asking twice could load
+    the file twice. The stamp goes on the moment Oracle accepts it, so a
+    worker that dies on the next line does not ask again.
+    """
+    try:
+        hdl.submit_load(client, record, upload.request_id)
+    except hdl.HdlError as err:
+        if err.retryable:
+            _fail(
+                upload,
+                f"Load: the pod did not confirm the load ({err}). Check the data set in the "
+                "pod before asking for it again: it may have been submitted.",
+                now,
+            )
+        else:
+            _fail(upload, f"Load: {err}", now)
+        return
+    _stamp(upload, "submit_load", now)
+    upload.attempts = 0
+    upload.next_poll_at = now + FAST_POLL
+
+
 def _submitted_at(upload: Upload, fallback: datetime) -> datetime:
-    stamp = (upload.phase_times or {}).get("submit")
+    """When the wait now being watched began.
+
+    The load's own submission when there has been one. An import-only data
+    set can be read, thought about and loaded days after it was imported, and
+    timing the load's six hours from the import would give up on it before
+    its first poll and report a load that never had a chance to fail.
+    """
+    times = upload.phase_times or {}
+    stamp = times.get("submit_load") or times.get("submit")
     if not stamp:
         return fallback
     return dat_files.aware(datetime.fromisoformat(stamp)) or fallback
@@ -425,8 +564,21 @@ def _poll(upload: Upload, client: OracleClient, record: hdl.Recorder, now: datet
     if upload.phase is UploadPhase.import_ and (
         status.import_percent >= 100 or status.load_percent > 0 or status.finished
     ):
-        upload.phase = UploadPhase.load
         _stamp(upload, "import", now)
+        if upload.file_action is UploadAction.import_only:
+            # An import-only push is over when the import is: the data set is
+            # in the pod's staging tables and Oracle was asked for nothing
+            # more. Its own status code is not a finished one - it is waiting
+            # to be loaded, not done - so the import's 100% is what ends the
+            # push, and waiting for a finished code would watch it for six
+            # hours and then call it a failure.
+            #
+            # The report step still runs. What Oracle made of each line is
+            # the whole reason for importing without loading.
+            upload.phase, upload.attempts = UploadPhase.report, 0
+            upload.next_poll_at = now
+            return
+        upload.phase = UploadPhase.load
     if not status.finished:
         upload.next_poll_at = next_poll
         return
@@ -487,6 +639,18 @@ def _verdict(upload: Upload) -> tuple[UploadStatus, str]:
     then would not load is a data problem. Saying "Load" for both sent
     people looking in the wrong place.
     """
+    if not _loaded(upload):
+        # An import-only push: nothing was loaded and nothing was meant to be,
+        # so the verdict is the import's alone. "Succeeded" here means the
+        # file is in the pod's staging tables and Oracle found nothing wrong
+        # with it - not that anybody's records have changed.
+        if not upload.imported:
+            return UploadStatus.failed, (
+                f"Import: Oracle could not import any line of the file ({upload.errors} in "
+                "error), so there is nothing to load. The error report says what it made "
+                "of each line."
+            )
+        return (UploadStatus.completed_with_errors if upload.errors else UploadStatus.succeeded), ""
     if not upload.errors:
         return UploadStatus.succeeded, ""
     if upload.loaded:
@@ -500,12 +664,20 @@ def _verdict(upload: Upload) -> tuple[UploadStatus, str]:
 
 
 def _finish(db: Session, upload: Upload, now: datetime) -> None:
-    """Record the verdict, and take the customer's records out of the database."""
+    """Record the verdict, and take the customer's records out of the database.
+
+    The wipe is for records the pod now holds. An import-only push has put
+    nothing in anybody's records - the file is in the staging tables, waiting
+    to be loaded or thrown away - so the workspace keeps everything it has.
+    That is what makes the import worth doing: the errors can be read, the
+    workbook fixed and the .dat built again, which needs the rows.
+    """
     upload.phase = UploadPhase.done
     _stamp(upload, "report", now)
     upload.status, upload.error = _verdict(upload)
     upload.finished_at, upload.next_poll_at = now, None
-    _wipe(db, upload, now)
+    if _loaded(upload):
+        _wipe(db, upload, now)
 
 
 def _components(db: Session, upload: Upload) -> list[int]:
@@ -612,9 +784,16 @@ def snapshot(upload: Upload, kept: LoadArchive | None = None) -> dict[str, Any]:
     at = ORDER[upload.phase.value]
     finished = upload.status in FINISHED
     started = dat_files.aware(upload.started_at)
+    # Whether the load is this push's business at all. An import-only push
+    # that has not been asked to load has no Load step: it was never going to
+    # have one, and marking it done because the push moved past it would say
+    # the records are in the application.
+    loading = _loaded(upload) or _load_to_submit(upload)
     steps = []
     for index, (key, label) in enumerate(STEPS):
-        if key == "build" or (index < at):
+        if key == "load" and not loading:
+            state = "skipped" if at > index else "waiting"
+        elif key == "build" or (index < at):
             state = "done"
         elif index == at and upload.status is UploadStatus.failed:
             state = "failed"
@@ -634,6 +813,8 @@ def snapshot(upload: Upload, kept: LoadArchive | None = None) -> dict[str, Any]:
         }[key]
         if state == "failed":
             detail = upload.error
+        elif key == "load" and not loading:
+            detail = "Import only: the data set is in the pod, not loaded"
         elif state == "skipped":
             # A step the push never got to. Its own line is a reading of
             # counts that stayed at zero because nothing happened, and under a
@@ -651,9 +832,14 @@ def snapshot(upload: Upload, kept: LoadArchive | None = None) -> dict[str, Any]:
             }
         )
     end = dat_files.aware(upload.finished_at)
+    # `LABELS` reads `done` as "Load", so a finished push names the step it
+    # stopped at. An import-only push never had one.
+    phase = "Import" if upload.phase is UploadPhase.done and not loading else LABELS[upload.phase]
     return {
         "status": upload.status.value,
-        "phase": LABELS[upload.phase],
+        "phase": phase,
+        "fileAction": upload.file_action.value,
+        "canLoad": can_load(upload),
         "steps": steps,
         "counts": {
             "records": upload.records,

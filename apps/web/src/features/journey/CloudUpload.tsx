@@ -279,12 +279,29 @@ export function StatusPanel({ upload, logLink = true }: { upload: Upload; logLin
 }
 
 /** The Push to cloud card's buttons. The upload starts here, on the card:
- *  nothing opens first, so what the server allows is what the card offers. */
+ *  nothing opens first, so what the server allows is what the card offers.
+ *
+ *  Two ways to send the same file, because HCM Data Loader takes two. Import
+ *  only puts it in the pod's staging tables and stops: Oracle says what it
+ *  makes of every line and nobody's records change, which is what the first
+ *  run of a new file wants. Import and load does both, which is what a file
+ *  somebody has already proved wants. The second is the primary button - it
+ *  is the one most pushes are - and the data set from the first can be loaded
+ *  afterwards without sending the file again (`PushPanel`). */
 export function PushActions({ push }: { push: PushState }) {
+  const busy = push.live || push.starting;
   return (
     <>
-      <Button variant="primary" blockedReason={push.blocked} disabled={push.starting} onClick={push.start}>
-        {push.live || push.starting ? 'Uploading…' : 'Start upload'}
+      <Button blockedReason={push.blocked} disabled={busy} onClick={() => push.start('IMPORT_ONLY')}>
+        Import only
+      </Button>
+      <Button
+        variant="primary"
+        blockedReason={push.blocked}
+        disabled={busy}
+        onClick={() => push.start('IMPORT_AND_LOAD')}
+      >
+        {busy ? 'Uploading…' : 'Import and load'}
       </Button>
       {push.canCancel && (
         <Button variant="danger" disabled={push.cancelling} onClick={push.cancel}>
@@ -350,6 +367,34 @@ export function PushPanel({
             </div>
           )}
         </section>
+
+        {push.canLoad && push.shown && (
+          <section className="push-waiting">
+            <h4 className="push-h">Imported, waiting to be loaded</h4>
+            <div className="push-ready">
+              <span className="push-ready-icon" aria-hidden="true">
+                ⇪
+              </span>
+              <div className="push-ready-text">
+                <b>
+                  {plural(push.shown.counts.imported, 'record')} in {podName}
+                  &apos;s staging tables
+                </b>
+                <span>
+                  Nothing has reached the customer&apos;s records yet. Read what Oracle said below, then either load
+                  this data set or leave it and build the file again — the workspace still has its rows.
+                </span>
+              </div>
+              <Button variant="primary" disabled={push.loadingNow} onClick={push.loadNow}>
+                {push.loadingNow ? 'Loading…' : 'Load this data set'}
+              </Button>
+            </div>
+            <p className="push-note">
+              The file is already in {podName}: loading it sends nothing again and keeps the same data set (Request ID{' '}
+              {push.shown.requestId}).
+            </p>
+          </section>
+        )}
 
         {push.shown ? (
           <StatusPanel upload={push.shown} />

@@ -14,5 +14,10 @@ export function resultLine(upload: Upload): string {
   if (upload.status === 'Failed' || upload.status === 'Cancelled') return `Stopped at ${upload.phase}`;
   if (isLive(upload)) return `${upload.phase}…`;
   const c = upload.counts;
-  return `${c.loaded} loaded${c.errors ? ` · ${c.errors} in error` : ''}`;
+  const errors = c.errors ? ` · ${c.errors} in error` : '';
+  // An import-only push loaded nothing and was never asked to. "0 loaded"
+  // reads as a load that ran and did nothing, which is a different thing
+  // from a file sitting in the pod waiting to be loaded.
+  if (upload.fileAction === 'IMPORT_ONLY' && !c.loaded) return `${c.imported} imported, not loaded${errors}`;
+  return `${c.loaded} loaded${errors}`;
 }

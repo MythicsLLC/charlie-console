@@ -154,7 +154,7 @@ test('an analyst generates Worker.dat and downloads exactly what was stored', as
 });
 
 // ------------------------------------------- Phase 4.3: push to the pod
-test('Upload to Cloud is on the business object screen, and says why Start upload is blocked', async ({ page }) => {
+test('Upload to Cloud is on the business object screen, and says why a push is blocked', async ({ page }) => {
   await signIn(page, 'analyst');
   await page.goto('/workspaces/1');
 
@@ -167,10 +167,16 @@ test('Upload to Cloud is on the business object screen, and says why Start uploa
   // Pushing is on in this stack (HDL_PUSH_ENABLED=true), so the reason the
   // button carries is a real gate and not the switch: the seeded pod has no
   // service account, and nothing has generated a .dat for this workspace.
-  const start = page.locator('.bo-card', { hasText: 'Push to cloud' }).getByRole('button', { name: 'Start upload' });
-  await expect(start).toBeDisabled();
-  await expect(start).toHaveAttribute('title', /service account and password|Generate the \.dat first/);
-  await expect(start).not.toHaveAttribute('title', /turned off on this server/);
+  //
+  // Both buttons carry it. A gate is about reaching the pod at all, and an
+  // import reaches it as surely as a load does.
+  const card = page.locator('.bo-card', { hasText: 'Push to cloud' });
+  for (const name of ['Import only', 'Import and load']) {
+    const start = card.getByRole('button', { name });
+    await expect(start).toBeDisabled();
+    await expect(start).toHaveAttribute('title', /service account and password|Generate the \.dat first/);
+    await expect(start).not.toHaveAttribute('title', /turned off on this server/);
+  }
 });
 
 // -------------------------------------------------------------- Logs page
