@@ -376,19 +376,27 @@ def _rehome(db: Db, component: CatalogComponent, bo: CatalogBusinessObject) -> N
     if clash:
         raise _conflict(f"{bo.name} already has {', '.join(clash)}")
     used = list(
-        db.scalars(
-            select(Workspace.name)
-            .join(WorkspaceComponent)
+        db.execute(
+            select(Workspace.name, CatalogComponent.name)
+            .join(WorkspaceComponent, WorkspaceComponent.workspace_id == Workspace.id)
+            .join(CatalogComponent, CatalogComponent.id == WorkspaceComponent.component_id)
             .where(WorkspaceComponent.component_id.in_([c.id for c in moving]))
             .order_by(Workspace.name)
             .distinct()
         )
     )
     if used:
+        # Which component, not which move: the whole subtree travels, so the
+        # one a workspace holds is often nested under the one being moved,
+        # and naming the parent sent people looking at a component no
+        # workspace had ever heard of.
+        blocked = sorted({name for _, name in used})
+        where = sorted({name for name, _ in used})
         raise _conflict(
-            f"{component.name} is used by {plural(len(used), 'workspace')}: {', '.join(used)}. "
-            "Its staged rows came from the Customer Data workbook of the business object it is "
-            "under, so it cannot move while they are there. Remove it from those workspaces first."
+            f"{', '.join(blocked)} is used by {plural(len(where), 'workspace')}: "
+            f"{', '.join(where)}. Its staged rows came from the Customer Data workbook of the "
+            "business object it is under, so it cannot move while they are there. Remove it from "
+            "those workspaces first."
         )
     position = _next_position(
         db, CatalogComponent.position, CatalogComponent.business_object_id == bo.id

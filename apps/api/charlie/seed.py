@@ -107,6 +107,15 @@ def seed_core(
         db.add(module)
     db.flush()
 
+    # The nesting, once every component exists to be pointed at. Oracle's own
+    # Worker is a hierarchy - a Work Relationship holds Work Terms, which hold
+    # an Assignment - and a catalog that lists the three as siblings describes
+    # a shape no pod has. `componentParents` is {child: parent}, by name,
+    # within one business object.
+    for child, parent in data.get("componentParents", {}).items():
+        components[child].parent_id = components[parent].id
+    db.flush()
+
     attributes: dict[tuple[str, str], ComponentAttribute] = {}
     table = data.get("attributes", {})
     for name, component in components.items():

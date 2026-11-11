@@ -4215,16 +4215,24 @@ button.dash-pod:hover {
   font-size: 13px;
 }
 
-/* The HDL Library: three lists narrowing left to right, and whatever is
-   chosen explained underneath. */
-.lib-columns {
+/* The HDL Library: the catalog as one tree, and whatever is chosen explained
+   beside it. The tree was three narrow columns, which meant the shape of the
+   catalog - and above all a component nested inside another - was never on
+   the screen at once. */
+.lib {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
   gap: 14px;
-  margin-bottom: 16px;
+  align-items: start;
 }
 
-.lib-column {
+@media (max-width: 1100px) {
+  .lib {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.lib-tree {
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -4234,38 +4242,17 @@ button.dash-pod:hover {
   border-radius: var(--radius-lg);
 }
 
-.lib-column-head {
+.lib-tree-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 10px;
-}
-
-.lib-column-head h2 {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.lib-step {
-  color: var(--text-tertiary);
-  font-weight: 500;
-}
-
-.lib-count {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--surface-2);
-  color: var(--text-secondary);
-  font-size: 11.5px;
-  font-weight: 600;
+  margin-bottom: 8px;
 }
 
 .lib-search {
+  flex: 1;
+  min-width: 0;
   padding: 7px 10px;
-  margin-bottom: 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface-2);
@@ -4274,38 +4261,110 @@ button.dash-pod:hover {
   font-family: inherit;
 }
 
-.lib-list {
+.lib-nodes {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  /* Tall enough that the three read as columns, short enough that the panel
-     under them is on the same screen. */
-  max-height: 320px;
+  gap: 1px;
+  /* Tall enough to hold a module's whole subtree, short enough that the
+     panel beside it is on the same screen. */
+  max-height: 620px;
   overflow-y: auto;
 }
 
-.lib-row {
+/* One row, whatever kind of thing it is. The indent is set on the row from
+   its depth, so a sub-component four levels down lines up with the rest
+   rather than needing a rule of its own. */
+.lib-node {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 8px;
+  padding: 6px 8px;
   border: 1px solid transparent;
   border-radius: 8px;
   font-size: 13px;
+  line-height: 1.3;
   cursor: pointer;
 }
 
-.lib-row:hover {
+.lib-node:hover {
   background: var(--surface-2);
 }
 
-.lib-row.active {
+.lib-node:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.lib-node.active {
   background: var(--accent-soft);
   border-color: var(--accent);
+}
+
+.lib-node.active .lib-node-name {
   font-weight: 600;
 }
 
-.lib-row-name {
+/* A module is the heading of its part of the tree, so it carries the weight
+   a heading does; everything under it is read, not scanned. */
+.lib-node.is-module .lib-node-name {
+  font-weight: 600;
+}
+
+.lib-node.is-component .lib-node-name {
+  color: var(--text-secondary);
+}
+
+.lib-node.active .lib-node-name,
+.lib-node:hover .lib-node-name {
+  color: var(--text);
+}
+
+/* Opens and closes what is inside. The empty one is a spacer, so the names
+   of rows with nothing in them stay in line with the rest. */
+.lib-twist {
+  flex-shrink: 0;
+  width: 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-tertiary);
+  font-family: inherit;
+  font-size: 10px;
+  line-height: 1;
+  text-align: center;
+  cursor: pointer;
+}
+
+.lib-twist:hover {
+  color: var(--text);
+}
+
+.lib-twist.is-empty {
+  cursor: inherit;
+}
+
+/* What kind of thing the row is, in a word. A tree of three kinds of thing
+   at three indents reads as one kind at three indents without it. */
+.lib-kind {
+  flex-shrink: 0;
+  min-width: 62px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--text-tertiary);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.lib-kind.is-module {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.lib-node-name {
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -4313,143 +4372,111 @@ button.dash-pod:hover {
   white-space: nowrap;
 }
 
-.lib-row-count {
+.lib-node-meta {
+  flex-shrink: 0;
   color: var(--text-tertiary);
   font-size: 11.5px;
 }
 
-/* A component nested under another, in a flat list: indented, behind a rail
-   that runs down from its parent, on a quieter ground, and marked. Four
-   signals rather than one, because an indent of a few pixels is a guess. */
-.lib-row.is-nested {
-  background: var(--surface-2);
-}
-
-.lib-row.is-nested::before {
-  content: '';
-  align-self: stretch;
-  width: 2px;
-  margin-right: 2px;
-  border-radius: 2px;
-  background: var(--border-strong);
-}
-
-.lib-row[data-depth='1']::before {
-  margin-left: 10px;
-}
-
-.lib-row[data-depth='2']::before {
-  margin-left: 24px;
-}
-
-.lib-row.is-nested.active::before {
-  background: var(--accent);
-}
-
-.lib-nest-mark {
-  color: var(--text-tertiary);
-  font-size: 11px;
-  line-height: 1;
-}
-
-/* Folds a component's sub-components away. The empty one is a spacer: it
-   keeps the names of components without any in line with the rest. */
-.lib-fold {
-  display: inline-block;
+/* Ready or not, in one mark, on every row: a module's is its whole subtree,
+   so an unfinished corner of the catalog shows from the top. */
+.lib-dot {
   flex-shrink: 0;
-  width: 12px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--text-tertiary);
-  font-family: inherit;
-  font-size: 12px;
-  line-height: 1;
-  text-align: center;
-  cursor: pointer;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
 }
 
-.lib-fold:hover {
-  color: var(--text);
+.lib-dot.is-ok {
+  background: var(--success);
 }
 
-.lib-fold.is-empty {
-  cursor: inherit;
+.lib-dot.is-wait {
+  background: var(--warning);
 }
 
-.lib-row.is-nested .lib-row-name {
-  font-size: 12.5px;
+/* Adding where the thing will live, rather than at the top of a list whose
+   end you then have to find. Quiet until the row is under the pointer. */
+.lib-node-add {
+  flex-shrink: 0;
+  opacity: 0;
 }
 
-/* Dragging in the library. A list being dragged over is outlined so the
-   column that will take the row is never in doubt, and the row the pointer
-   is on says what dropping there does. */
-.lib-list.is-dropping {
-  outline: 2px dashed var(--accent);
-  outline-offset: 3px;
-  border-radius: var(--radius-md);
-}
-
-.lib-row.is-dragging {
-  background: var(--surface);
-  border-color: var(--accent);
-  box-shadow: var(--shadow-md);
-}
-
-/* The row a component would nest under: a box around it, because what
-   happens is that the dragged one goes inside it. */
-.lib-row.is-nesting {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  border-style: dashed;
-}
-
-.lib-nest-hint {
-  color: var(--accent-text);
-  font-size: 11px;
-  font-weight: 600;
-  white-space: nowrap;
+.lib-node:hover .lib-node-add,
+.lib-node:focus-within .lib-node-add,
+.lib-node.active .lib-node-add {
+  opacity: 1;
 }
 
 .lib-filtered {
   margin-top: 8px;
   color: var(--text-tertiary);
+  font-size: 11.5px;
+}
+
+/* What is inside the chosen row, in the panel beside the tree: the same
+   nesting again, because "what is in this" is the question the panel is
+   answering and a flat list answers a different one. */
+.lib-inside {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.lib-inside-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lib-inside-row:hover {
+  background: var(--surface-2);
+  border-color: var(--border);
+}
+
+.lib-inside-mark {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.lib-inside-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lib-inside-meta {
+  flex-shrink: 0;
+  color: var(--text-tertiary);
   font-size: 11px;
 }
 
-/* A row as a drop target for the level below it. Quiet until a row of the
-   kind it takes is in the air, then outlined; filled while it is over. */
-.lib-row-drop {
+/* The four moves. Each one names what it will do to this row, and carries
+   its reason when there is nowhere for it to go - which is the whole reason
+   they replaced dragging. */
+.lib-moves {
   display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 1px 3px;
-  border: 1.5px dashed transparent;
-  border-radius: 7px;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
 }
 
-.lib-columns[data-dragging='bo'] .lib-column[data-takes='bo'] .lib-row-drop,
-.lib-columns[data-dragging='component'] .lib-column[data-takes='component'] .lib-row-drop {
-  border-color: var(--border-strong);
-}
-
-.lib-row-drop.is-over {
-  border-style: solid;
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.lib-drop-sink {
-  display: none;
-}
-
-.lib-says {
-  /* Its room is kept whether or not it is saying anything, so the lists do
-     not move when a drag starts. */
-  min-height: 17px;
-  margin: 10px 0 16px;
+.lib-move-to {
+  max-width: 340px;
 }
 
 .lib-detail {

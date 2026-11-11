@@ -890,7 +890,10 @@
     }
   ],
   "hdlLibrary": [],
-  "componentParents": {},
+  "componentParents": {
+    "Work Terms": "Work Relationship",
+    "Assignment": "Work Terms"
+  },
   "catalogStatus": {},
   "aiModels": [
     {

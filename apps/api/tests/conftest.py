@@ -53,6 +53,15 @@ def engines(urls: dict[migrate.Tree, str]) -> Iterator[dict[migrate.Tree, Engine
 
 def _wipe(engine: Engine, base: type[AppBase] | type[IdentityBase]) -> None:
     with engine.begin() as conn:
+        # A row pointing at another row of its own table - a component nested
+        # inside a component - is not ordered by `sorted_tables`, which sorts
+        # tables and not rows. Emptying the table in one statement then trips
+        # its own foreign key. Letting go of the parents first costs one
+        # statement and keeps the wipe a wipe.
+        for table in base.metadata.sorted_tables:
+            for column in table.columns:
+                if any(fk.column.table is table for fk in column.foreign_keys):
+                    conn.execute(table.update().values({column: None}))
         for table in reversed(base.metadata.sorted_tables):
             conn.execute(table.delete())
 

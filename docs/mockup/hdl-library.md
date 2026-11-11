@@ -1,5 +1,12 @@
 # HDL Library
 
+> **The console's page has since been rebuilt and no longer clones this one.**
+> The mockup lists a module's components flat, which cannot show a component
+> nested inside another - and Oracle's own Worker is a hierarchy (a Work
+> Relationship holds Work Terms, which hold an Assignment). The console now
+> draws the catalog as one tree; see `apps/web/src/pages/HdlLibraryPage.tsx`.
+> This page stays as the record of what the mockup does.
+
 - **Mockup route:** `#/hdlLibrary`, signed in as `admin`
 - **Source:** `mockup/web/js/pages/hdlLibrary.js`, `mockup/web/js/hdlLibraryData.js`
 - **Breadcrumb:** ⌂ HDL Library
