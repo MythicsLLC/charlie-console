@@ -252,8 +252,8 @@ def test_the_staging_table_types_a_timestamp_attribute() -> None:
 @pytest.mark.parametrize(
     ("value", "data_type", "expected", "ok"),
     [
-        (datetime(2024, 1, 31, 9, 30, tzinfo=UTC), "TIMESTAMP", "2024/01/31", True),
-        ("2024-01-31 09:30", "TIMESTAMP", "2024/01/31", True),
+        (datetime(2024, 1, 31, 9, 30, tzinfo=UTC), "TIMESTAMP", "2024-01-31 09:30:00+00:00", True),
+        ("2024-01-31 09:30", "TIMESTAMP", "2024-01-31 09:30:00", True),
         ("not a time", "TIMESTAMP", "not a time", False),
         # An Excel date cell lands as text, so a DATE attribute must still
         # read it back after the round trip through a varchar bank.
@@ -278,16 +278,20 @@ def test_the_staging_table_types_a_timestamp_attribute() -> None:
         (datetime(2024, 1, 15), "", "2024/01/15", True),
         (datetime(2024, 1, 15), "CLOB", "2024/01/15", True),
         (date(2024, 1, 15), "VARCHAR", "2024/01/15", True),
-        # A cell that carries a time of day is written as the day it falls
-        # on as well. A .dat holds a date, and a time of day is what a TIME
-        # attribute is for - so the seconds, the fraction and a zone no
-        # spreadsheet produces go no further than the sheet.
-        (datetime(2024, 1, 15, 9, 30), "VARCHAR", "2024/01/15", True),
-        (datetime(2024, 1, 15, 0, 0, 0, 500), "VARCHAR", "2024/01/15", True),
-        (datetime(2024, 1, 15, tzinfo=UTC), "VARCHAR", "2024/01/15", True),
-        # An attribute that asked for a timestamp is written the same way.
-        (datetime(2024, 1, 15), "TIMESTAMP", "2024/01/15", True),
-        (datetime(2024, 1, 15, 9, 30), "TIMESTAMP", "2024/01/15", True),
+        # A time of day that really is in the sheet stays on it.
+        (datetime(2024, 1, 15, 9, 30), "VARCHAR", "2024-01-15 09:30:00", True),
+        (datetime(2024, 1, 15, 0, 0, 0, 500), "VARCHAR", "2024-01-15 00:00:00.000500", True),
+        # And so does a zone, which no spreadsheet produces and which cannot
+        # be dropped without losing what the value says.
+        (
+            datetime(2024, 1, 15, tzinfo=UTC),
+            "VARCHAR",
+            "2024-01-15 00:00:00+00:00",
+            True,
+        ),
+        # An attribute that asked for a time keeps midnight: it said it holds
+        # one, and that is a different claim from a date cell's.
+        (datetime(2024, 1, 15), "TIMESTAMP", "2024-01-15 00:00:00", True),
     ],
 )
 def test_format_value_reads_every_fusion_type(

@@ -39,7 +39,7 @@ const TYPES: { id: FlexType; label: string }[] = [
   { id: '', label: 'VARCHAR2 — as written (default)' },
   { id: 'NUMBER', label: 'NUMBER — numeric' },
   { id: 'DATE', label: 'DATE — stored as YYYY/MM/DD' },
-  { id: 'TIMESTAMP', label: 'TIMESTAMP — stored as YYYY/MM/DD' },
+  { id: 'TIMESTAMP', label: 'TIMESTAMP — date and time' },
   { id: 'TIME', label: 'TIME — time of day' },
   { id: 'FLAG', label: 'FLAG — Y or N' },
 ];
