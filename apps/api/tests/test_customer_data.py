@@ -270,6 +270,28 @@ def test_the_staging_table_types_a_timestamp_attribute() -> None:
         ("TRUE", "FLAG", "Y", True),
         ("0", "FLAG", "N", True),
         ("maybe", "FLAG", "maybe", False),
+        # A date cell, for an attribute that never said it held dates. Excel
+        # has one cell type for a date and a date with a time, so a cell
+        # showing 15/01/2024 arrives as that day at midnight exactly: it is
+        # written as the date it is, not as a time nobody typed.
+        (datetime(2024, 1, 15), "VARCHAR", "2024-01-15", True),
+        (datetime(2024, 1, 15), "", "2024-01-15", True),
+        (datetime(2024, 1, 15), "CLOB", "2024-01-15", True),
+        (date(2024, 1, 15), "VARCHAR", "2024-01-15", True),
+        # A time of day that really is in the sheet stays on it.
+        (datetime(2024, 1, 15, 9, 30), "VARCHAR", "2024-01-15 09:30:00", True),
+        (datetime(2024, 1, 15, 0, 0, 0, 500), "VARCHAR", "2024-01-15 00:00:00.000500", True),
+        # And so does a zone, which no spreadsheet produces and which cannot
+        # be dropped without losing what the value says.
+        (
+            datetime(2024, 1, 15, tzinfo=UTC),
+            "VARCHAR",
+            "2024-01-15 00:00:00+00:00",
+            True,
+        ),
+        # An attribute that asked for a time keeps midnight: it said it holds
+        # one, and that is a different claim from a date cell's.
+        (datetime(2024, 1, 15), "TIMESTAMP", "2024-01-15 00:00:00", True),
     ],
 )
 def test_format_value_reads_every_fusion_type(

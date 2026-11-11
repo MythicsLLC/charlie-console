@@ -8,8 +8,10 @@ The transform:
    SourceSystemId = "{PersonNumber}_{EffectiveStartDate}" per row, where
    {Attribute} is that row's value, {Iterator} the row number and
    {<Component>} the component's name;
-4. formats DATE attributes as YYYY-MM-DD (the catalog's transformation) and
-   whole numbers without a trailing ".0";
+4. formats DATE attributes as YYYY-MM-DD (the catalog's transformation),
+   whole numbers without a trailing ".0", and a date cell as a date whatever
+   the attribute is typed - Excel gives a date and a date-with-a-time the
+   same cell type, so the time of day has to be there to be written;
 5. reports what it couldn't do — missing required columns, blank required
    values, values that aren't dates — as notes, rather than failing.
 """
@@ -27,9 +29,10 @@ from openpyxl import Workbook
 from charlie.services.workbook import SheetData, bad, exact
 
 TOKEN = re.compile(r"\{([^{}]+)\}")
-# The last three read a date that arrived carrying a time: an Excel date
-# cell lands in a varchar bank as "2024-01-15 00:00:00", and a DATE
-# attribute has to read it back after that round trip.
+# The last three read a date that arrived carrying a time. The loader no
+# longer writes one of its own (`format_value` keeps a date cell a date), but
+# a customer's sheet can hold that text, and so can a varchar bank staged
+# before it stopped - a DATE attribute has to read both back.
 # Year first, or a month spelled out: these say what they mean, so they are
 # tried before anything has to be worked out.
 DATE_FORMATS = (
@@ -110,6 +113,24 @@ class Result:
     notes: list[str] = field(default_factory=list)
 
 
+def date_cell(value: Any) -> date | None:
+    """The date a cell holds, where a date is all it holds.
+
+    Excel has one cell type for a date and for a date with a time, and
+    openpyxl hands back a `datetime` for both: a cell showing 15/01/2024
+    arrives as that day at midnight exactly. Taking it as a date is what
+    keeps the console from inventing a time of day nobody typed.
+
+    A time that is really in the sheet is not one of these, and neither is a
+    value carrying a zone - no spreadsheet writes one, and it cannot be
+    dropped without losing what it says. A `date` is already what it is and
+    comes back unchanged.
+    """
+    if isinstance(value, datetime):
+        return value.date() if value.tzinfo is None and value.time() == time() else None
+    return value if isinstance(value, date) else None
+
+
 def _trimmed(value: Any) -> str:
     """A cell as the transformation file spells it: text, surrounding spaces
     gone. Not case-folded - HDL codes are case-sensitive, and `hire` is not
@@ -118,6 +139,11 @@ def _trimmed(value: Any) -> str:
         return ""
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
+    # The same spelling the value is written with, so a mapping file written
+    # against 2024-01-15 - the date the customer sees in the cell - matches
+    # the cell. Keyed on "2024-01-15 00:00:00" it matched nothing.
+    if (day := date_cell(value)) is not None:
+        return day.isoformat()
     return str(value).strip()
 
 
@@ -221,6 +247,13 @@ def format_value(value: Any, data_type: str, order: str = "") -> tuple[str, bool
         return str(value).strip(), False
     if isinstance(value, float) and value.is_integer():
         return str(int(value)), True
+    # A date, for an attribute that never said it held dates (`date_cell`).
+    # Written as "2024-01-15 00:00:00" it invented a time of day nobody
+    # typed and loaded it into Fusion that way: a DATE attribute read the
+    # time back off again, but a varchar one kept it, and so did a source
+    # key built from it.
+    if (day := date_cell(value)) is not None:
+        return day.isoformat(), True
     if isinstance(value, datetime):
         return value.isoformat(sep=" "), True
     return str(value).strip(), True

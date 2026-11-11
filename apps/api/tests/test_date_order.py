@@ -173,3 +173,73 @@ def test_the_analyst_is_told_which_format_was_used() -> None:
 def test_saying_nothing_leaves_every_file_reading_as_it_did() -> None:
     assert [r[1] for r in told(AMBIGUOUS, "").rows] == ["2024-04-03", "2024-02-01"]
     assert [r[1] for r in run(US_ROWS).rows] == ["4712-12-31", "1969-01-06"]
+
+
+# ------------------------------------- a date cell, for a column that is not DATE
+# Excel has one cell type for a date and a date with a time, and openpyxl
+# hands back a `datetime` for both: a cell showing 15/01/2024 arrives as that
+# day at midnight exactly. The loader used to write that out as
+# "2024-01-15 00:00:00" for every attribute that had not declared itself a
+# DATE - a varchar one, an untyped one, and any source key built from one -
+# inventing a time of day nobody typed and loading it into Fusion.
+PLAIN = [
+    Attr("PersonNumber", "VARCHAR", True),
+    # Typed as text although it holds dates, which is the case this is about:
+    # a DATE attribute already read the time back off.
+    Attr("HireDate", "VARCHAR", False),
+    Attr("LastUpdated", "VARCHAR", False),
+]
+PLAIN_HEADERS = ["PersonNumber", "HireDate", "LastUpdated"]
+
+
+def plain(rows: list[list[Any]], keys: list[dict[str, str]] | None = None) -> Any:
+    return transform("Worker", PLAIN, SheetData(PLAIN_HEADERS, rows), keys or [])
+
+
+def test_a_date_cell_is_written_as_a_date_whatever_the_attribute_is_typed() -> None:
+    rows: list[list[Any]] = [["300008", datetime(2024, 1, 15), datetime(2024, 1, 15, 9, 30)]]
+    row = plain(rows).rows[0]
+    assert row[1] == "2024-01-15"
+    # A time of day that really is in the sheet stays on it: the cell said it.
+    assert row[2] == "2024-01-15 09:30:00"
+
+
+def test_a_source_key_built_from_a_date_carries_the_date_alone() -> None:
+    """Where it did the most damage: the key is the row's identity in Fusion,
+    so a midnight glued into it is a different worker every time the console
+    changed its mind about writing one."""
+    keys = [{"key": "SourceSystemId", "value": "{PersonNumber}_{HireDate}"}]
+    result = transform(
+        "Worker",
+        [*PLAIN, Attr("SourceSystemId", "VARCHAR", False)],
+        SheetData(PLAIN_HEADERS, [["300008", datetime(2024, 1, 15), None]]),
+        keys,
+    )
+    built = dict(zip(result.headers, result.rows[0], strict=True))
+    assert built["SourceSystemId"] == "300008_2024-01-15"
+
+
+def test_a_real_workbook_loses_no_time_that_was_in_it() -> None:
+    """The whole way in: openpyxl is what turns a date cell into a datetime,
+    so the sheet is written and read rather than described."""
+    import io
+
+    from openpyxl import Workbook
+
+    from charlie.services.workbook import read_shapes, read_sheet
+
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.title = "Worker"
+    sheet.append(PLAIN_HEADERS)
+    sheet.append(["300008", date(2024, 1, 15), datetime(2024, 1, 15, 9, 30)])
+    buf = io.BytesIO()
+    book.save(buf)
+    data = buf.getvalue()
+
+    content = read_sheet(data, read_shapes(data)[0].name)
+    # What openpyxl gives back, which is the reason any of this is needed.
+    assert content.rows[0][1] == datetime(2024, 1, 15, 0, 0)
+    row = transform("Worker", PLAIN, SheetData(content.headers, content.rows), []).rows[0]
+    assert [row[1], row[2]] == ["2024-01-15", "2024-01-15 09:30:00"]

@@ -1,5 +1,6 @@
 """Mapping a legacy value to what Oracle takes, and the template and file."""
 
+from datetime import datetime
 from typing import Any
 
 import pytest
@@ -41,6 +42,30 @@ def test_a_mapped_date_is_then_read_as_a_date() -> None:
     )
     assert mapped.rows[0][1] == "2024-01-15"
     assert not any("could not be read as a date" in n for n in mapped.notes)
+
+
+def test_a_mapping_is_found_by_the_date_the_cell_shows() -> None:
+    """A date cell is keyed on the date, not on a midnight nobody typed.
+
+    Excel gives a date and a date with a time the same cell type, so a cell
+    showing 15/01/2024 reaches the loader as that day at midnight. Spelled
+    "2024-01-15 00:00:00" it matched no mapping anybody would write: the file
+    is filled in against what the customer sees in the cell.
+    """
+    rows: list[list[Any]] = [["1001", datetime(2024, 1, 15), "HIRE_OLD"]]
+    out = transform.transform(
+        "Worker", ATTRS, sheet(rows), [], {("StartDate", "2024-01-15"): "2024-06-30"}
+    )
+    assert out.rows[0][1] == "2024-06-30"
+
+
+def test_a_cell_with_a_time_in_it_is_still_keyed_on_the_time() -> None:
+    """The time is in the sheet, so it is part of what the file matches."""
+    rows: list[list[Any]] = [["1001", "2024-01-15", datetime(2024, 1, 15, 9, 30)]]
+    out = transform.transform(
+        "Worker", ATTRS, sheet(rows), [], {("ActionCode", "2024-01-15 09:30:00"): "HIRE"}
+    )
+    assert out.rows[0][2] == "HIRE"
 
 
 def test_an_unmapped_value_loads_unchanged() -> None:
