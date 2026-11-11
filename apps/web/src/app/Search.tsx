@@ -52,6 +52,10 @@ export function Search({ me }: { me: Me }) {
       <button
         type="button"
         className="palette-btn"
+        /* Named, not left to its contents. Narrow screens hide the word and
+           both the icon and the key are decorative, which left the button
+           with no name at all for anyone not looking at it. */
+        aria-label="Search"
         onClick={() => {
           setWoken(true);
           setOpen(true);

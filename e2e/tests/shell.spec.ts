@@ -1,7 +1,7 @@
 /* The shell across every page, both themes, with an accessibility scan. */
 
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 import { setTheme, signIn, watchConsole } from './helpers';
 
@@ -58,7 +58,21 @@ for (const theme of ['light', 'dark'] as const) {
           await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
           // Scan the settled page: mid-fade (the 0.25s page-enter animation)
           // every colour is blended toward the background and fails contrast.
-          await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+          //
+          // Settled means "no longer animating", which is not the same as
+          // finished. A page whose data arrives mid-fade is replaced, and
+          // replacing the element cancels its animation - a cancelled one
+          // rejects `finished` with AbortError rather than resolving, which
+          // used to fail the scan before it had looked at anything. The new
+          // element then starts a fade of its own, so settling is repeated
+          // until nothing is running.
+          await page.evaluate(async () => {
+            for (let round = 0; round < 5; round += 1) {
+              const running = document.getAnimations();
+              if (running.length === 0) return;
+              await Promise.all(running.map((a) => a.finished.catch(() => undefined)));
+            }
+          });
 
           let axe = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']);
           // Known light-theme issue kept deliberately to match the mockup:
@@ -84,11 +98,25 @@ for (const theme of ['light', 'dark'] as const) {
   });
 }
 
+/* This test's own analyst, because it is the one test here that stores a
+   theme instead of clearing it. The sweeps above sign in as `user` and expect
+   the emulated OS to decide; sharing the account meant a sweep asking for
+   light found the dark this test had just chosen, two tests apart and only on
+   the project this one runs in. `john.doe` is seeded and nothing else signs
+   in as them. */
+const THEME_ACCOUNT = 'john.doe';
+
+async function signInAs(page: Page, username: string): Promise<string> {
+  const response = await page.request.post('/api/auth/dev-login', { data: { username } });
+  expect(response.status(), await response.text()).toBe(200);
+  return ((await response.json()) as { csrfToken: string }).csrfToken;
+}
+
 test('the theme choice is stored on the server and survives a new session', async ({ browser }, testInfo) => {
-  // Writes the analyst's stored preference: run it in one project only.
-  test.skip(testInfo.project.name !== 'desktop', 'mutates shared account state');
+  // One project only: three of these would race each other over the account.
+  test.skip(testInfo.project.name !== 'desktop', 'stores a preference on one account');
   const first = await browser.newPage();
-  const csrf = await signIn(first, 'analyst');
+  const csrf = await signInAs(first, THEME_ACCOUNT);
   await setTheme(first, csrf, null);
   await first.goto('/workspaces');
   const toggle = first.getByRole('button', { name: /Switch to (dark|light) theme/ });
@@ -99,7 +127,7 @@ test('the theme choice is stored on the server and survives a new session', asyn
   const chosen = await first.locator('html').getAttribute('data-theme');
 
   const second = await browser.newPage();
-  await signIn(second, 'analyst');
+  await signInAs(second, THEME_ACCOUNT);
   await second.goto('/workspaces');
   await expect(second.locator('html')).toHaveAttribute('data-theme', chosen!);
 
