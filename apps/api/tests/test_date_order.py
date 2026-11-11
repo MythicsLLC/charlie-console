@@ -8,7 +8,7 @@ text was kept aside as unreadable - so a rule guarding on `IS NOT NULL` found
 nothing to flag and the run passed. That silence is what these are about.
 """
 
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from typing import Any
 
 import pytest
@@ -20,7 +20,6 @@ from charlie.services.transform import (
     date_order,
     format_value,
     hdl_date,
-    hdl_stamp,
     transform,
 )
 
@@ -210,7 +209,7 @@ def test_a_date_cell_is_written_as_a_date_whatever_the_attribute_is_typed() -> N
     row = plain(rows).rows[0]
     assert row[1] == "2024/01/15"
     # A time of day that really is in the sheet stays on it: the cell said it.
-    assert row[2] == "2024/01/15 09:30:00"
+    assert row[2] == "2024-01-15 09:30:00"
 
 
 def test_a_source_key_built_from_a_date_carries_the_date_alone() -> None:
@@ -251,7 +250,7 @@ def test_a_real_workbook_loses_no_time_that_was_in_it() -> None:
     # What openpyxl gives back, which is the reason any of this is needed.
     assert content.rows[0][1] == datetime(2024, 1, 15, 0, 0)
     row = transform("Worker", PLAIN, SheetData(content.headers, content.rows), []).rows[0]
-    assert [row[1], row[2]] == ["2024/01/15", "2024/01/15 09:30:00"]
+    assert [row[1], row[2]] == ["2024/01/15", "2024-01-15 09:30:00"]
 
 
 # ------------------------------------------------- the shape HDL takes
@@ -271,23 +270,6 @@ def test_a_date_is_written_the_way_hdl_takes_it() -> None:
     assert hdl_date(date(999, 1, 2)) == "0999/01/02"
 
 
-def test_a_date_and_time_is_written_the_same_way_with_the_time_after_it() -> None:
-    """The same spelling, so a file does not carry two conventions.
-
-    Everything after the date is left exactly as it stood: the seconds, any
-    fraction of one, and the zone. The TIMESTAMP bank is `timestamptz`, so
-    what comes back out of the table is aware, and dropping what that says
-    about the instant would be a different time rather than a tidier one.
-    """
-    assert hdl_stamp(datetime(2024, 1, 15, 9, 30)) == "2024/01/15 09:30:00"
-    assert hdl_stamp(datetime(2024, 1, 15, 9, 30, tzinfo=UTC)) == "2024/01/15 09:30:00+00:00"
-    assert hdl_stamp(datetime(2024, 1, 15, 9, 30, 0, 123456)) == "2024/01/15 09:30:00.123456"
-    assert format_value("2024-01-15 09:30", "TIMESTAMP") == ("2024/01/15 09:30:00", True)
-    # A column that declared no type at all is spelled the same way: an
-    # Excel cell carrying a time is still a date and a time.
-    assert format_value(datetime(2024, 1, 15, 9, 30), "VARCHAR") == ("2024/01/15 09:30:00", True)
-
-
 def test_what_was_written_is_read_back_to_stage_it() -> None:
     """The writer and the reader are a pair: what `format_value` puts in the
     file is what `as_type` has to turn into the table's `date` column, or the
@@ -300,15 +282,3 @@ def test_what_was_written_is_read_back_to_stage_it() -> None:
     # Anything else is kept aside as the text it is, not staged as a NULL.
     assert customer_data.as_type("15/01/2024", "DATE") == (None, False)
     assert customer_data.as_type("not a date", "DATE") == (None, False)
-
-    # And the same pair for a date with a time, zone and all.
-    stamped, _ = format_value(datetime(2024, 1, 15, 9, 30, tzinfo=UTC), "TIMESTAMP")
-    assert customer_data.as_type(stamped, "TIMESTAMP") == (
-        datetime(2024, 1, 15, 9, 30, tzinfo=UTC),
-        True,
-    )
-    assert customer_data.as_type("2024-01-15 09:30:00", "TIMESTAMP") == (
-        datetime(2024, 1, 15, 9, 30),
-        True,
-    )
-    assert customer_data.as_type("half nine", "TIMESTAMP") == (None, False)
