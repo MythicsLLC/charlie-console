@@ -87,7 +87,18 @@ def date_formats(order: str) -> tuple[str, ...]:
 
 
 TIME_FORMATS = ("%H:%M:%S", "%H:%M", "%I:%M %p")
-STAMP_FORMATS = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d")
+STAMP_FORMATS = (
+    "%Y-%m-%d %H:%M:%S",
+    "%Y-%m-%dT%H:%M:%S",
+    "%Y-%m-%d %H:%M",
+    "%Y-%m-%d",
+    # And the same four the way this console writes a date, so a sheet that
+    # holds what an earlier .dat carried reads back.
+    "%Y/%m/%d %H:%M:%S",
+    "%Y/%m/%dT%H:%M:%S",
+    "%Y/%m/%d %H:%M",
+    "%Y/%m/%d",
+)
 # Fusion has no boolean: HDL ships Y/N, so that is what is stored and sent.
 TRUE = {"y", "yes", "true", "t", "1"}
 FALSE = {"n", "no", "false", "f", "0"}
@@ -113,13 +124,14 @@ class Result:
     notes: list[str] = field(default_factory=list)
 
 
-# How this console writes a date, and the spellings it reads one back from.
-# Oracle HCM Data Loader takes YYYY/MM/DD, and that is what every .dat built
-# from here carries. YYYY-MM-DD is what it wrote before, and is still in the
-# staged rows and stored workbooks of every transform run until then, so it
-# is read back as well - which costs nothing and saves re-transforming a
-# workspace to open it.
+# How this console writes a date and a date with a time, and the spellings
+# it reads one back from. Oracle HCM Data Loader takes YYYY/MM/DD, and that
+# is what every .dat built from here carries. YYYY-MM-DD is what it wrote
+# before, and is still in the staged rows and stored workbooks of every
+# transform run until then, so it is read back as well - which costs nothing
+# and saves re-transforming a workspace to open it.
 HDL_DATE = "YYYY/MM/DD"
+HDL_STAMP = f"{HDL_DATE} HH:MM:SS"
 _READ_BACK = ("%Y/%m/%d", "%Y-%m-%d")
 
 
@@ -147,6 +159,29 @@ def read_hdl_date(text: str) -> date:
         except ValueError:
             continue
     raise ValueError(f"{text!r} is not a date in {HDL_DATE}")
+
+
+def hdl_stamp(moment: datetime) -> str:
+    """A date and time as a .dat line spells it.
+
+    The date in the shape HDL takes and the rest of it exactly as it stood:
+    the seconds, any fraction of one, and the zone the column carries. A
+    `timestamptz` read back out of the table is aware, and dropping what it
+    says about the instant would be a different time, not a tidier one.
+    """
+    # `isoformat` pads the year to four digits, so the date is always the
+    # first ten characters and the rest is whatever this moment has.
+    return f"{hdl_date(moment.date())} {moment.isoformat(sep=' ')[11:]}"
+
+
+def read_hdl_stamp(text: str) -> datetime:
+    """A date and time this console wrote, back again.
+
+    Only the date leads, so putting its separators back is enough to hand
+    the whole thing to `fromisoformat` - which already knows the fraction
+    and the offset, and would be a poor thing to write out again here.
+    """
+    return datetime.fromisoformat(text[:10].replace("/", "-") + text[10:])
 
 
 def date_cell(value: Any) -> date | None:
@@ -180,6 +215,8 @@ def _trimmed(value: Any) -> str:
     # typed - keyed on "2024-01-15 00:00:00" it matched nothing.
     if (day := date_cell(value)) is not None:
         return hdl_date(day)
+    if isinstance(value, datetime):
+        return hdl_stamp(value)
     return str(value).strip()
 
 
@@ -240,13 +277,13 @@ def format_value(value: Any, data_type: str, order: str = "") -> tuple[str, bool
         return text, False
     if data_type == "TIMESTAMP":
         if isinstance(value, datetime):
-            return value.isoformat(sep=" "), True
+            return hdl_stamp(value), True
         text = str(value).strip()
         if not text:
             return "", True
         for fmt in STAMP_FORMATS:
             try:
-                return datetime.strptime(text, fmt).isoformat(sep=" "), True
+                return hdl_stamp(datetime.strptime(text, fmt)), True
             except ValueError:
                 continue
         return text, False
@@ -291,7 +328,7 @@ def format_value(value: Any, data_type: str, order: str = "") -> tuple[str, bool
     if (day := date_cell(value)) is not None:
         return hdl_date(day), True
     if isinstance(value, datetime):
-        return value.isoformat(sep=" "), True
+        return hdl_stamp(value), True
     return str(value).strip(), True
 
 
@@ -303,7 +340,7 @@ def format_value(value: Any, data_type: str, order: str = "") -> tuple[str, bool
 # CLOB, BLOB and a blank type), and its cell stays empty.
 DESCRIPTIONS: dict[str, str] = {
     "DATE": f"Formatted as a date, {HDL_DATE}",
-    "TIMESTAMP": "Formatted as a timestamp, YYYY-MM-DD HH:MM:SS",
+    "TIMESTAMP": f"Formatted as a timestamp, {HDL_STAMP}",
     "TIME": "Formatted as a time, HH:MM:SS",
     "NUMBER": "Written as a plain number: thousands separators removed, no trailing .0",
     "FLAG": "Written as Y or N",

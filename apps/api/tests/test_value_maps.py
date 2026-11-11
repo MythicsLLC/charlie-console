@@ -64,7 +64,7 @@ def test_a_cell_with_a_time_in_it_is_still_keyed_on_the_time() -> None:
     """The time is in the sheet, so it is part of what the file matches."""
     rows: list[list[Any]] = [["1001", "2024-01-15", datetime(2024, 1, 15, 9, 30)]]
     out = transform.transform(
-        "Worker", ATTRS, sheet(rows), [], {("ActionCode", "2024-01-15 09:30:00"): "HIRE"}
+        "Worker", ATTRS, sheet(rows), [], {("ActionCode", "2024/01/15 09:30:00"): "HIRE"}
     )
     assert out.rows[0][2] == "HIRE"
 
