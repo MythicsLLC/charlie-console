@@ -40,7 +40,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import Engine
 
 from charlie.models import CheckStatus, RuleSeverity, RunStatus
-from charlie.services import common_rules, rule_schema, sandbox, transform
+from charlie.services import common_rules, rule_schema, sandbox
 from charlie.services import reasons as reason_text
 from charlie.services.rule_schema import RuleSchema
 
@@ -186,7 +186,7 @@ def _types_check(staging: Staging) -> Check:
         findings=staging.unreadable_count,
         message=(
             f"{_plural(staging.unreadable_count, 'value')} can't be read as its type "
-            f"(dates must be {transform.HDL_DATE})."
+            "(dates must be YYYY-MM-DD)."
         ),
         columns=["line_number", "attribute", "value"],
         sample=staging.unreadable,

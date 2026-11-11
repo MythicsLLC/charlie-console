@@ -8,10 +8,10 @@ The transform:
    SourceSystemId = "{PersonNumber}_{EffectiveStartDate}" per row, where
    {Attribute} is that row's value, {Iterator} the row number and
    {<Component>} the component's name;
-4. formats DATE attributes as YYYY/MM/DD, which is what HDL takes, whole
-   numbers without a trailing ".0", and a date cell as a date whatever the
-   attribute is typed - Excel gives a date and a date-with-a-time the same
-   cell type, so the time of day has to be there to be written;
+4. formats DATE attributes as YYYY-MM-DD (the catalog's transformation),
+   whole numbers without a trailing ".0", and a date cell as a date whatever
+   the attribute is typed - Excel gives a date and a date-with-a-time the
+   same cell type, so the time of day has to be there to be written;
 5. reports what it couldn't do — missing required columns, blank required
    values, values that aren't dates — as notes, rather than failing.
 """
@@ -113,42 +113,6 @@ class Result:
     notes: list[str] = field(default_factory=list)
 
 
-# How this console writes a date, and the spellings it reads one back from.
-# Oracle HCM Data Loader takes YYYY/MM/DD, and that is what every .dat built
-# from here carries. YYYY-MM-DD is what it wrote before, and is still in the
-# staged rows and stored workbooks of every transform run until then, so it
-# is read back as well - which costs nothing and saves re-transforming a
-# workspace to open it.
-HDL_DATE = "YYYY/MM/DD"
-_READ_BACK = ("%Y/%m/%d", "%Y-%m-%d")
-
-
-def hdl_date(day: date) -> str:
-    """A date as a .dat line spells it.
-
-    Written out by hand rather than with strftime, whose %Y pads a year of
-    fewer than four digits differently from one platform to the next. Oracle
-    writes 4712-12-31 for the end of time and customers' files carry worse,
-    so the spelling may not depend on where the console happens to run.
-    """
-    return f"{day.year:04d}/{day.month:02d}/{day.day:02d}"
-
-
-def read_hdl_date(text: str) -> date:
-    """A date this console wrote, back again.
-
-    Raises ValueError for anything else, which is how the caller knows to
-    keep the text aside as unreadable rather than silently staging a NULL
-    (`charlie.services.customer_data.as_type`).
-    """
-    for fmt in _READ_BACK:
-        try:
-            return datetime.strptime(text, fmt).date()
-        except ValueError:
-            continue
-    raise ValueError(f"{text!r} is not a date in {HDL_DATE}")
-
-
 def date_cell(value: Any) -> date | None:
     """The date a cell holds, where a date is all it holds.
 
@@ -175,11 +139,11 @@ def _trimmed(value: Any) -> str:
         return ""
     if isinstance(value, float) and value.is_integer():
         return str(int(value))
-    # The one spelling a date has anywhere here, so the file is written
-    # against the date the console shows and not against a midnight nobody
-    # typed - keyed on "2024-01-15 00:00:00" it matched nothing.
+    # The same spelling the value is written with, so a mapping file written
+    # against 2024-01-15 - the date the customer sees in the cell - matches
+    # the cell. Keyed on "2024-01-15 00:00:00" it matched nothing.
     if (day := date_cell(value)) is not None:
-        return hdl_date(day)
+        return day.isoformat()
     return str(value).strip()
 
 
@@ -226,15 +190,15 @@ def format_value(value: Any, data_type: str, order: str = "") -> tuple[str, bool
         return "", True
     if data_type == "DATE":
         if isinstance(value, datetime):
-            return hdl_date(value.date()), True
+            return value.date().isoformat(), True
         if isinstance(value, date):
-            return hdl_date(value), True
+            return value.isoformat(), True
         text = str(value).strip()
         if not text:
             return "", True
         for fmt in date_formats(order):
             try:
-                return hdl_date(datetime.strptime(text, fmt).date()), True
+                return datetime.strptime(text, fmt).date().isoformat(), True
             except ValueError:
                 continue
         return text, False
@@ -289,7 +253,7 @@ def format_value(value: Any, data_type: str, order: str = "") -> tuple[str, bool
     # time back off again, but a varchar one kept it, and so did a source
     # key built from it.
     if (day := date_cell(value)) is not None:
-        return hdl_date(day), True
+        return day.isoformat(), True
     if isinstance(value, datetime):
         return value.isoformat(sep=" "), True
     return str(value).strip(), True
@@ -302,7 +266,7 @@ def format_value(value: Any, data_type: str, order: str = "") -> tuple[str, bool
 # A type absent here is one `format_value` passes through unchanged (VARCHAR,
 # CLOB, BLOB and a blank type), and its cell stays empty.
 DESCRIPTIONS: dict[str, str] = {
-    "DATE": f"Formatted as a date, {HDL_DATE}",
+    "DATE": "Formatted as a date, YYYY-MM-DD",
     "TIMESTAMP": "Formatted as a timestamp, YYYY-MM-DD HH:MM:SS",
     "TIME": "Formatted as a time, HH:MM:SS",
     "NUMBER": "Written as a plain number: thousands separators removed, no trailing .0",

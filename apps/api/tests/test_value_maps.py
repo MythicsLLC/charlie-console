@@ -40,7 +40,7 @@ def test_a_mapped_date_is_then_read_as_a_date() -> None:
     mapped = transform.transform(
         "Worker", ATTRS, sheet(rows), [], {("StartDate", "15-JAN-24"): "2024-01-15"}
     )
-    assert mapped.rows[0][1] == "2024/01/15"
+    assert mapped.rows[0][1] == "2024-01-15"
     assert not any("could not be read as a date" in n for n in mapped.notes)
 
 
@@ -49,15 +49,14 @@ def test_a_mapping_is_found_by_the_date_the_cell_shows() -> None:
 
     Excel gives a date and a date with a time the same cell type, so a cell
     showing 15/01/2024 reaches the loader as that day at midnight. Spelled
-    "2024-01-15 00:00:00" it matched no mapping anybody would write. The key
-    is the one spelling a date has anywhere here, which is the one the
-    console writes.
+    "2024-01-15 00:00:00" it matched no mapping anybody would write: the file
+    is filled in against what the customer sees in the cell.
     """
     rows: list[list[Any]] = [["1001", datetime(2024, 1, 15), "HIRE_OLD"]]
     out = transform.transform(
-        "Worker", ATTRS, sheet(rows), [], {("StartDate", "2024/01/15"): "2024-06-30"}
+        "Worker", ATTRS, sheet(rows), [], {("StartDate", "2024-01-15"): "2024-06-30"}
     )
-    assert out.rows[0][1] == "2024/06/30"
+    assert out.rows[0][1] == "2024-06-30"
 
 
 def test_a_cell_with_a_time_in_it_is_still_keyed_on_the_time() -> None:
