@@ -10,7 +10,7 @@
  * value. The quotes SQL needs are not wanted there: a reason is a sentence,
  * and its names are matched without case. */
 
-import { Button, ConfirmModal, cx, Modal, PageHeader, TableWrap, Tag } from '@charlie/ui';
+import { Button, ConfirmModal, cx, Modal, PageHeader, TableWrap, Tag, useToast } from '@charlie/ui';
 import { Fragment, useRef, useState, type FormEvent } from 'react';
 
 import { useSignedIn } from '../api/auth';
@@ -66,6 +66,7 @@ import { useNarrow } from '../features/rules/useNarrow';
 import { SqlEditor, type SqlEditorHandle } from '../features/rules/SqlEditor';
 import { BindValues, BindVariablesDialog } from '../features/rules/BindVariables';
 import { bindsProblem, braced, nameProblem, undeclared } from '../features/rules/bindText';
+import { briefFor } from '../features/rules/prompt';
 import { WILDCARD } from '../features/rules/sqlText';
 import { reachLabel, reachOf, same, type Reach } from '../features/rules/reach';
 import { duration, errorText, formatStamp, plural, relTime } from '../lib/format';
@@ -161,6 +162,7 @@ function RuleEditor({
    *  administrator, approving the rule they have just written and tried. */
   onClose: (saved?: Rule) => void;
 }) {
+  const toast = useToast();
   const create = useCreateRule();
   const update = useUpdateRule();
   // The rule's own test, run on the way out of here: see `submit`.
@@ -302,6 +304,32 @@ function RuleEditor({
   function insertWildcard() {
     sqlBox.current?.insertWildcard();
     setVerdict(null);
+  }
+
+  /* The brief for whatever assistant the author already uses.
+   *
+   * Not everyone writes rules in this box with the console's own assistant
+   * turned on; plenty have a ChatGPT, Gemini or Claude window open beside
+   * it. What that window is missing is the only thing it cannot guess - the
+   * tables, and the exact spelling of every name in them - and typing a
+   * column from memory is how a rule comes back naming `personnumber`.
+   *
+   * So it is handed over in one click, written by the server from the same
+   * schema the built-in assistant is given (`briefFor`). Copied rather than
+   * shown: it is pages of DDL, and the place it gets read is the other
+   * window.
+   */
+  async function copyPrompt() {
+    const brief = briefFor(schema.data?.prompt ?? '', binds);
+    if (!brief) return;
+    try {
+      await navigator.clipboard.writeText(brief);
+      toast('Prompt copied — paste it into ChatGPT, Claude or Gemini and paste the SQL back here');
+    } catch {
+      // No clipboard (an insecure origin, or a browser that refuses): say so
+      // rather than leaving the button looking as though it worked.
+      toast('This browser would not let the page copy it — Show tables has the same names', 'error');
+    }
   }
 
   /** The query laid out, by the same parser that checks it. Nothing is
@@ -743,6 +771,14 @@ function RuleEditor({
                   <Button size="sm" aria-haspopup="dialog" onClick={() => setShowTables(true)}>
                     Show tables
                   </Button>
+                  <Button
+                    size="sm"
+                    onClick={copyPrompt}
+                    disabled={!schema.data?.prompt}
+                    title="Copy a brief describing these tables — paste it into ChatGPT, Claude or Gemini, and paste the SQL it writes back here"
+                  >
+                    Copy prompt
+                  </Button>
                   {/* Where the values this rule compares against are
                       declared. A dialog of its own, like Show tables: four
                       rows unrolling in the middle of the form push the rest
@@ -799,7 +835,8 @@ function RuleEditor({
               <span className="mono">{tableSql || 'staging'}</span> — the table of whichever component the rule runs
               against — so moving or widening the rule needs no edit here. Typing a name offers the columns here, quotes
               and capitals as the table has them; <span className="mono">Ctrl</span>+<span className="mono">Space</span>{' '}
-              offers them without one.
+              offers them without one. <b>Copy prompt</b> puts these tables, spelt the same way, on the clipboard as a
+              brief for ChatGPT, Claude or Gemini — paste the SQL it writes back here.
               {reach.scope !== 'component' &&
                 assistant &&
                 ' Claude writes SQL for one component, so this one is yours.'}

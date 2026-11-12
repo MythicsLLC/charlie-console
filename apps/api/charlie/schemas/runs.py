@@ -165,6 +165,12 @@ class RuleSchemaOut(ApiModel):
     # out of `component_tables` because the reach is bigger than the cap.
     workspace_id: int | None = None
     more_tables: int = 0
+    # These same tables as a brief to hand another assistant: what a rule has
+    # to be, and the schema as DDL (`charlie.services.assistant.for_hand`).
+    # The editor's Copy prompt button is a copy of this and nothing more - the
+    # words are the server's, so what somebody's ChatGPT is told and what the
+    # built-in assistant is told cannot drift apart.
+    prompt: str = ""
 
 
 # ------------------------------------------------------------ the assistant

@@ -110,6 +110,12 @@ export interface RuleSchema {
    *  reach has beyond the ones here. */
   workspaceId: number | null;
   moreTables: number;
+  /** These same tables written as a brief for an assistant this console is
+   *  not talking to: what a validation rule has to be, and the schema as
+   *  DDL. The editor's Copy prompt button hands it over unchanged, so an
+   *  author writing rules in their own ChatGPT window is told what the
+   *  built-in assistant is told. */
+  prompt: string;
 }
 
 export type AiModelCategory = 'writing' | 'drafting' | 'review';

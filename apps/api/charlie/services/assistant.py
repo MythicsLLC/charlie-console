@@ -34,14 +34,12 @@ def _now() -> float:
 # Models with server-side refusal fallbacks: a declined request is re-run on
 # Anthropic's recommended fallback model inside the same call.
 
-# The prompt asks for the JSON shape in words as well as through each
-# provider's own structured-output mechanism. Anthropic and OpenAI are held
-# to a schema; a model that ignores the one it is given has still been told,
-# and an answer in prose is what `_answer` can only report as a shape it did
-# not expect.
-SYSTEM_PROMPT = """You write PostgreSQL validation queries for Oracle HCM Data Loader (HDL) data.
-
-A validation rule is a single read-only SELECT. Every row it returns is shown to \
+# What a validation rule has to be, in the words any model writing one is
+# given. One text, because the console accepts one kind of query: a rule
+# written by whatever assistant an author happens to use (`for_hand`) is
+# held to exactly what the built-in one is told, and a change to what the
+# library will take is a change here.
+HOUSE_RULES = """A validation rule is a single read-only SELECT. Every row it returns is shown to \
 the person loading the data as a finding: one record that breaks the rule. A rule \
 that returns no rows means the data passed.
 
@@ -58,13 +56,52 @@ whitespace, CURRENT_DATE for today, `||` to concatenate.
 - To check a value exists in reference data, LEFT JOIN the reference table and \
 test the joined side for NULL.
 - One statement, no trailing semicolon, nothing that writes.
-- Uppercase keywords, one clause per line.
+- Uppercase keywords, one clause per line."""
+
+OPENING = "You write PostgreSQL validation queries for Oracle HCM Data Loader (HDL) data."
+
+# The prompt asks for the JSON shape in words as well as through each
+# provider's own structured-output mechanism. Anthropic and OpenAI are held
+# to a schema; a model that ignores the one it is given has still been told,
+# and an answer in prose is what `_answer` can only report as a shape it did
+# not expect.
+SYSTEM_PROMPT = f"""{OPENING}
+
+{HOUSE_RULES}
 
 In the explanation, say in one plain sentence what the rule flags.
 
 Answer with one JSON object and nothing else: no prose around it and no
-code fence. {"sql": "the SELECT", "explanation": "one sentence"}.
+code fence. {{"sql": "the SELECT", "explanation": "one sentence"}}.
 """
+
+
+def for_hand(ddl: str) -> str:
+    """The same instructions, for a model this console is not talking to.
+
+    An author with a ChatGPT, Gemini or Claude window open has everything
+    needed to write the rule except the one thing only this console knows:
+    what the tables are called and how they are spelt. Copying that out by
+    hand is where a rule comes back naming `personnumber`, which PostgreSQL
+    folds and the component has not got.
+
+    So it is handed over whole - the house rules above and the schema as
+    DDL, the same two things the built-in assistant is given - and the
+    answer is asked for as SQL rather than as the JSON a program reads.
+    """
+    return f"""{OPENING}
+
+{HOUSE_RULES}
+
+Answer with the SELECT alone in one SQL code block, then one plain sentence
+under it saying what the rule flags. Ask me about anything in the
+requirement the schema does not settle.
+
+SCHEMA
+------
+{ddl}
+"""
+
 
 OUTPUT_SCHEMA: dict[str, Any] = {
     "type": "object",

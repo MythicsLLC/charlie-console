@@ -120,6 +120,7 @@ from charlie.schemas.runs import (
     SqlVerdict,
 )
 from charlie.services import (
+    assistant,
     audit,
     reasons,
     reports,
@@ -784,6 +785,11 @@ def schema(
         # is a sentence. The bookkeeping columns are left out: a reason is
         # about the record's own values, and the finding names the line.
         attributes=[c.name for c in built.staging.columns if c.attribute],
+        # The brief for an assistant this console is not talking to. Built
+        # from the same DDL the built-in one is given, so an author who
+        # writes rules in their own ChatGPT window is working from the real
+        # spelling of the real tables rather than from memory.
+        prompt=assistant.for_hand(rule_schema.render_ddl(built)),
     )
 
 

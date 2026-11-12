@@ -1125,3 +1125,25 @@ def test_the_servers_key_does_not_follow_a_model_to_another_endpoint(
     author.base_url = "https://somewhere-else.example/v1"
     app_db.commit()
     assert key_for(author) == "", "the fallback does not follow it"
+
+
+def test_the_schema_carries_a_prompt_to_hand_another_assistant(
+    login: Callable[[str], Api],
+) -> None:
+    """The one thing an author's own ChatGPT cannot know is the spelling.
+
+    So the console hands it over: what a rule has to be, in the same words
+    the built-in assistant is given, and this component's tables as DDL with
+    every name written as a rule has to write it.
+    """
+    api = login("admin")
+    component = api.get("/api/catalog").json()[0]["businessObjects"][0]["components"][0]
+    prompt = api.get(f"/api/rules/schema?componentId={component['id']}").json()["prompt"]
+
+    # The house rules, not a second set of them.
+    assert assistant.HOUSE_RULES in prompt
+    # The schema, spelt as PostgreSQL needs it.
+    assert 'CREATE TABLE "PersonName" (' in prompt
+    assert '"PersonNumber"' in prompt and "line_number" in prompt
+    # And an answer a person can read, rather than the JSON a program reads.
+    assert "SQL code block" in prompt and "JSON" not in prompt
