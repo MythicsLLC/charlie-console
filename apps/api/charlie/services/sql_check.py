@@ -128,6 +128,45 @@ def format_sql(sql: str) -> str:
     return str(laid_out[0]).replace(STANDIN, WILDCARD)
 
 
+# How much of the query to quote back around the token the parser gave up
+# on. Enough to recognise the place, short enough to read in a verdict.
+BEFORE = 48
+AFTER = 24
+
+# sqlglot names the construct it was building with the Python class that
+# holds it - `<class 'sqlglot.expressions.core.And'>` - which is the engine
+# talking to itself. The word in it is the one the author typed.
+_CLASS = re.compile(r"<class '[\w.]*\.(\w+)'>")
+
+
+def unparseable(err: ParseError) -> str:
+    """A parse failure in the words the author needs: where it gave up, on
+    what, and the text it was reading there.
+
+    The line and column are into the SQL the parser saw, which is not quite
+    the SQL anybody typed - the bind variables are filled in and
+    `{component}` stands for a table (`charlie.services.binds`), so every
+    column after the first of them has moved. Quoting the text back is what
+    makes the number usable: the author reads what the parser choked on
+    instead of counting characters in a string nobody is looking at.
+    """
+    first = err.errors[0] if err.errors else {}
+    if not first:
+        return "It does not parse as PostgreSQL."
+    where = f" (line {first.get('line')}, column {first.get('col')})"
+    said = _CLASS.sub(lambda m: m.group(1).upper(), str(first.get("description") or "")).rstrip(".")
+    before = str(first.get("start_context") or "")
+    token = str(first.get("highlight") or "")
+    after = str(first.get("end_context") or "")
+    read = " ".join(
+        f"{'...' if len(before) > BEFORE else ''}{before[-BEFORE:]}{token}"
+        f"{after[:AFTER]}{'...' if len(after) > AFTER else ''}".split()
+    )
+    # Not twice: sqlglot's own sentence often ends with the same word.
+    at = "" if not token.strip() or said.endswith(token.strip()) else f", at {token.strip()}"
+    return f"It does not parse as PostgreSQL{where}: {said}{at}, reading: {read}"
+
+
 def check(sql: str) -> Verdict:
     text = (sql or "").strip()
     if not text:
@@ -137,9 +176,7 @@ def check(sql: str) -> Verdict:
     try:
         statements = [s for s in sqlglot.parse(text, read="postgres") if s is not None]
     except ParseError as err:
-        first = err.errors[0] if err.errors else {}
-        where = f" (line {first.get('line')}, column {first.get('col')})" if first else ""
-        return Verdict(False, [f"It does not parse as PostgreSQL{where}."])
+        return Verdict(False, [unparseable(err)])
     if len(statements) != 1:
         return Verdict(False, ["Write exactly one statement."])
     tree = statements[0]

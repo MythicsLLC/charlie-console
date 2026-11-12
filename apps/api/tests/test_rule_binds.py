@@ -22,7 +22,7 @@ import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
 from charlie.models import RuleStatus, WorkspaceRule
-from charlie.services import binds
+from charlie.services import binds, sql_check
 from tests.conftest import Api, Ctx
 from tests.test_rule_verdicts import ROWS, check_of, library_rule, transformed
 
@@ -432,3 +432,67 @@ def test_what_a_kind_can_read_is_asked_by_filling_it_in() -> None:
     assert binds.unreadable("number", "sixteen") == "sixteen is not a number."
     assert binds.unreadable("number", "16") == ""
     assert binds.unreadable("text", "sixteen") == "" and binds.unreadable("list", "a, b") == ""
+
+
+# ------------------------------------------- a brace that cannot be filled in
+def test_a_brace_inside_quotes_is_found_before_the_parser_sees_it() -> None:
+    """Quoting a brace is always a mistake, and never one the parser can
+    describe: the value arrives quoted, so `'{Flagged}'` becomes `''US''`
+    and PostgreSQL gives up somewhere to the right of what was typed."""
+    quoted = "SELECT line_number FROM {component} WHERE \"LegislationCode\" = '{Flagged}'"
+    assert binds.quoted(quoted) == ["Flagged"]
+    # The table's name arrives quoted too, so the wildcard is the same mistake.
+    assert binds.quoted('SELECT line_number FROM "{component}"') == ["component"]
+    # An escaped quote does not end the text, so this brace is still inside it.
+    assert binds.quoted("SELECT a FROM t WHERE b = 'it''s {Flagged}'") == ["Flagged"]
+    # Joined on rather than quoted, which is how a value goes inside a
+    # pattern - and the pattern's own quotes hold no brace.
+    assert binds.quoted("SELECT a FROM t WHERE b LIKE '%' || {Flagged} || '%'") == []
+    assert binds.quoted(FLAG_SQL) == []
+
+
+def test_a_quoted_brace_is_refused_with_what_the_quotes_do(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """By name, with the way to put a value inside a longer piece of text -
+    not as a column number in a query the author never wrote."""
+    admin = login("admin")
+    refused = admin.send(
+        "POST",
+        "/api/rules",
+        {
+            "name": "Quoted brace",
+            "componentId": ctx.person,
+            "sql": ('SELECT line_number FROM "PersonName" WHERE "LegislationCode" = \'{Flagged}\''),
+            "binds": [FLAGGED],
+        },
+    )
+    assert refused.status_code == 400
+    detail = refused.json()["detail"]
+    assert "{Flagged} is written inside quotes" in detail
+    assert "'%' || {Flagged} || '%'" in detail
+    # And the editor says so as it is typed, rather than at save.
+    checked = admin.send(
+        "POST",
+        "/api/rules/verify",
+        {
+            "componentId": ctx.person,
+            "sql": 'SELECT line_number FROM "{component}"',
+            "binds": [FLAGGED],
+        },
+    )
+    assert checked.status_code == 400 and "{component}" in checked.json()["detail"]
+
+
+def test_sql_that_does_not_parse_says_what_was_read_there() -> None:
+    """The line and column are into the query as it runs - variables filled
+    in, wildcard standing for a table - so the text is quoted back with them.
+    Without it the author counts characters in a string nobody is looking
+    at, and sqlglot's own answer is a Python class name."""
+    verdict = sql_check.check("SELECT line_number FROM \"PersonName\" WHERE \"Code\" = ''US''")
+    assert not verdict.ok
+    said = verdict.errors[0]
+    assert "line 1, column" in said and "reading: " in said
+    assert "''US''" in said
+    ended = sql_check.check('SELECT line_number FROM "PersonName" WHERE "Code" = \'US\' AND')
+    assert not ended.ok and "<class" not in ended.errors[0] and "AND" in ended.errors[0]

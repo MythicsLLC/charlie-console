@@ -164,6 +164,48 @@ def expand(sql: str, binds: Sequence[Bind]) -> str:
     return PLACEHOLDER.sub(fill, sql or "")
 
 
+def quoted(sql: str) -> list[str]:
+    """The placeholders this SQL writes inside quotes, in the order written.
+
+    A brace is filled in with something already written as SQL - a bind
+    variable as a quoted value, `{component}` as the table's quoted name - so
+    quoting it again produces `''HIRE''`, which is a parse error somewhere
+    to the right of where the author was looking. It is always a mistake, and
+    it is one the parser cannot describe, so it is caught by name before the
+    parser is asked.
+
+    Both kinds of quote: `'{Codes}'` is text and `"{component}"` an
+    identifier, and the brace means nothing inside either. A doubled quote is
+    an escaped one, exactly as PostgreSQL reads it, so `'it''s {Codes}'`
+    is one piece of text with a brace in it and is reported.
+    """
+    text = sql or ""
+    spans: list[tuple[int, int]] = []
+    i, start, mark = 0, -1, ""
+    while i < len(text):
+        char = text[i]
+        if not mark:
+            if char in "'\"":
+                mark, start = char, i
+        elif char == mark:
+            # Doubled: an escaped quote, so the run of text carries on.
+            if i + 1 < len(text) and text[i + 1] == mark:
+                i += 1
+            else:
+                spans.append((start, i))
+                mark = ""
+        i += 1
+    if mark:
+        # Unclosed: the parser will say so. Everything after it reads as
+        # inside the quotes, which is what makes a brace there meaningless.
+        spans.append((start, len(text)))
+    return [
+        match.group(1)
+        for match in PLACEHOLDER.finditer(text)
+        if any(begin < match.start() and match.end() <= end for begin, end in spans)
+    ]
+
+
 # What a bind becomes while the query is laid out: an identifier sqlglot
 # carries through untouched, in a spelling no column of ours could collide
 # with. A bind stands where a value stands, and an identifier parses there.
