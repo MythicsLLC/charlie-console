@@ -3,10 +3,9 @@
 from datetime import datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import Field, StringConstraints
+from pydantic import ConfigDict, Field, StringConstraints
 
 from charlie.schemas import ApiModel
-from charlie.schemas.core import BindValues
 
 
 class SheetOut(ApiModel):
@@ -264,10 +263,6 @@ class AttachedRule(ApiModel):
     rule_id: int
     active: bool
     added_by: str
-    # What this workspace's validations use for the rule's bind variables,
-    # by name. Only the names it overrides: anything unsaid runs with the
-    # value configured in the library (`charlie.services.binds`).
-    bind_values: dict[str, str] = Field(default_factory=dict)
 
 
 class AttachRules(ApiModel):
@@ -275,16 +270,20 @@ class AttachRules(ApiModel):
 
 
 class RuleToggle(ApiModel):
-    """A change to one attached rule: whether it runs here, and what it runs
-    with.
+    """A change to one attached rule: whether it runs here.
 
-    Either may be left out. Sending `bind_values` replaces the whole set of
-    overrides for this attachment, so taking a name out of it puts that
-    variable back to the library's own value.
+    Whether, and nothing else. A bind variable's value belongs to the rule in
+    the library and nowhere else, so an attachment says that this component
+    is checked and never what the check is about (`charlie.services.binds`).
+
+    Nothing else is accepted, rather than quietly ignored: a console still
+    offering a workspace its own values is told so, instead of reporting a
+    value saved that no validation would ever read.
     """
 
+    model_config = ConfigDict(extra="forbid")
+
     active: bool | None = None
-    bind_values: BindValues | None = None
 
 
 class TemplateOut(ApiModel):

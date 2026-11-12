@@ -17,13 +17,7 @@ import {
 import { useRef, useState } from 'react';
 
 import type { Me } from '../../api/auth';
-import {
-  useRules,
-  type BindValues as BindValueMap,
-  type BusinessObject,
-  type Component,
-  type Rule,
-} from '../../api/core';
+import { useRules, type BusinessObject, type Component, type Rule } from '../../api/core';
 import {
   downloadUrl,
   useAttachedRules,
@@ -42,7 +36,6 @@ import {
 import { useComponentRuns, useRunActions, type Run } from '../../api/runs';
 import { plural, relTime } from '../../lib/format';
 import { quietly, useRun } from '../../lib/useRun';
-import { BindValues } from '../rules/BindVariables';
 import { RunModal, RunsTable } from '../runs/RunViews';
 import { LookupDialog } from './LookupDialog';
 import { SubStepper } from './TransformSteps';
@@ -868,16 +861,12 @@ export function RulesStep({ workspaceId, component, me }: StepProps) {
   const run = useRun();
   const [adding, setAdding] = useState(false);
   const [sql, setSql] = useState<Rule | null>(null);
-  // Which attached rule's values are being set for this workspace.
-  const [values, setValues] = useState<Rule | null>(null);
   const admin = me.role === 'admin';
   const byId = new Map((rules.data ?? []).map((r) => [r.id, r]));
   const rows = (attached.data ?? []).flatMap((a) => {
     const rule = byId.get(a.ruleId);
     return rule ? [{ ...a, rule }] : [];
   });
-  const held = (ruleId: number) => (attached.data ?? []).find((a) => a.ruleId === ruleId)?.bindValues ?? {};
-
   return (
     <>
       <PanelHeader
@@ -893,7 +882,7 @@ export function RulesStep({ workspaceId, component, me }: StepProps) {
       />
       <div className="row-list">
         {rows.length ? (
-          rows.map(({ rule, active, bindValues }) => (
+          rows.map(({ rule, active }) => (
             <div className={`row-item${active ? '' : ' is-disabled'}`} key={rule.id}>
               <div className="row-main">
                 <Checkbox
@@ -919,16 +908,12 @@ export function RulesStep({ workspaceId, component, me }: StepProps) {
                     {rule.description || 'No description'}
                     {rule.status !== 'approved' &&
                       ' — edited since it was last approved; it will not run here until an administrator approves it again.'}
-                    {/* What this workspace compares against, where that is
-                        not what the library configured: the rule is the same
-                        rule, and the words it looks for are this
-                        customer's. */}
+                    {/* What this rule compares against. One value, held on
+                        the rule in the library: the check and the words it
+                        looks for were approved together, and this is a
+                        reading of them, not somewhere to change them. */}
                     {rule.binds.length > 0 &&
-                      (Object.keys(bindValues).length
-                        ? ` — ${Object.entries(bindValues)
-                            .map(([name, value]) => `{${name}} = ${value || '(empty)'}`)
-                            .join(', ')} here`
-                        : ` — ${plural(rule.binds.length, 'value')} from the library`)}
+                      ` — ${rule.binds.map((bind) => `{${bind.name}} = ${bind.value || '(empty)'}`).join(', ')}`}
                   </div>
                 </div>
               </div>
@@ -936,11 +921,6 @@ export function RulesStep({ workspaceId, component, me }: StepProps) {
                 <Button size="sm" onClick={() => setSql(rule)}>
                   SQL
                 </Button>
-                {admin && rule.binds.length > 0 && (
-                  <Button size="sm" onClick={() => setValues(rule)}>
-                    Values
-                  </Button>
-                )}
                 {admin && (
                   <Button
                     size="sm"
@@ -983,15 +963,6 @@ export function RulesStep({ workspaceId, component, me }: StepProps) {
       {adding && rules.data && (
         <AddRules workspaceId={workspaceId} component={component} rules={rules.data} onClose={() => setAdding(false)} />
       )}
-      {values && (
-        <RuleValues
-          workspaceId={workspaceId}
-          component={component}
-          rule={values}
-          held={held(values.id)}
-          onClose={() => setValues(null)}
-        />
-      )}
       {sql && (
         <Modal
           open
@@ -1010,82 +981,6 @@ export function RulesStep({ workspaceId, component, me }: StepProps) {
         </Modal>
       )}
     </>
-  );
-}
-
-/* What this workspace's validations compare against.
- *
- * A rule's bind variables carry the value the library configured them with -
- * one customer's word for a hire - and this is where the customer in front of
- * you says theirs. It is not an edit to the rule: a value goes into the query
- * as a value, the approved SQL is untouched, and the rule stays approved and
- * goes on running everywhere else exactly as it did.
- *
- * Which is why it lives here, beside the switch that turns the rule on, and
- * not in the library: the library holds the check, and a workspace holds what
- * the check is about. */
-function RuleValues({
-  workspaceId,
-  component,
-  rule,
-  held,
-  onClose,
-}: {
-  workspaceId: number;
-  component: Component;
-  rule: Rule;
-  /** What this attachment already overrides, by name. */
-  held: BindValueMap;
-  onClose: () => void;
-}) {
-  const actions = useJourneyActions(workspaceId);
-  const run = useRun();
-  const [values, setValues] = useState<BindValueMap>(held);
-  const changed = JSON.stringify(values) !== JSON.stringify(held);
-
-  return (
-    <Modal
-      open
-      size="large"
-      onOpenChange={(open) => !open && onClose()}
-      title={`${rule.name} — values for ${component.name}`}
-      foot={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button
-            variant="primary"
-            disabled={!changed || actions.toggleRule.isPending}
-            onClick={() =>
-              quietly(
-                run(
-                  () =>
-                    actions.toggleRule.mutateAsync({
-                      componentId: component.id,
-                      ruleId: rule.id,
-                      bindValues: values,
-                    }),
-                  `${rule.name}: values saved for ${component.name}`,
-                ).then(onClose),
-              )
-            }
-          >
-            Save values
-          </Button>
-        </>
-      }
-    >
-      <p className="pick-intro">
-        What this rule compares against here. Changing a value is not changing the rule — the SQL that was approved is
-        untouched, and it stays approved. The next validation of {component.name} reads these.
-      </p>
-      <BindValues
-        binds={rule.binds}
-        values={values}
-        onChange={setValues}
-        label={component.name}
-        hint="Left as the configured value, this workspace follows the library — including a later edit to it."
-      />
-    </Modal>
   );
 }
 

@@ -208,10 +208,10 @@ test('the AI assistant page says what it needs, and only administrators see it',
 });
 
 test('a rule compares against a named value, picked from the brace that holds it', async ({ page }) => {
-  // The value the rule looks for is a parameter of it, not part of it: the
-  // library configures one, each workspace may say what its own customer
-  // calls it, and changing either never touches the approved SQL. That is
-  // what replaced a pod's miscellaneous setup.
+  // The value the rule looks for is a parameter of it, not part of it: it
+  // is configured on the rule in the library, every workspace the rule runs
+  // in reads that one value, and changing it never touches the approved SQL.
+  // That is what replaced a pod's miscellaneous setup.
   await signIn(page, 'analyst');
   await page.goto('/rules');
   const name = `E2E bind ${test.info().project.name} ${Date.now().toString(36)}`;

@@ -101,8 +101,8 @@ def _rules(
     staging: rule_schema.Table,
     lookups: Collection[str] = (),
 ) -> list[validation.RuleToRun]:
-    attached = db.execute(
-        select(Rule, WorkspaceRule.bind_values)
+    attached = db.scalars(
+        select(Rule)
         .join(WorkspaceRule, WorkspaceRule.rule_id == Rule.id)
         .where(
             WorkspaceRule.workspace_id == workspace_id,
@@ -111,24 +111,21 @@ def _rules(
             Rule.status == RuleStatus.approved,
         )
         .order_by(Rule.id)
-    ).all()
+    )
     out: list[validation.RuleToRun] = []
-    for r, overrides in attached:
+    for r in attached:
         if r.scope is not RuleScope.common:
             # Written SQL, and the reason its author wrote with it. The bind
-            # variables are filled in here, with whatever this attachment
-            # says and the library's own value for the rest: the run, the
-            # sandbox and the SQL written down against the result are then
-            # the one text, and no later reader has to know a brace was ever
-            # in it (`charlie.services.binds`).
+            # variables are filled in here, with the values the library
+            # configured them with: the run, the sandbox and the SQL written
+            # down against the result are then the one text, and no later
+            # reader has to know a brace was ever in it
+            # (`charlie.services.binds`).
             out.append(
                 validation.RuleToRun(
                     r.id,
                     r.name,
-                    binds.expand(
-                        r.sql,
-                        binds.with_values(binds.of(r.binds), binds.values_of(overrides)),
-                    ),
+                    binds.expand(r.sql, binds.of(r.binds)),
                     severity=r.severity,
                     include_in_dat=r.include_in_dat,
                     reason=r.reason,

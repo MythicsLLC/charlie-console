@@ -147,7 +147,7 @@ simulated.
 | `component_progress` | workspace_id, component_id, step, attributes_reviewed, source_key_values (jsonb), excel_transformed, oracle_fetched, validated_at, dat_reviewed — **replaces browser-only `hdl.js`** |
 | `customer_workbooks` | workspace_id, business_object_id, file_key, sheet map, uploaded_by, uploaded_at |
 | `rules` | id, name, component_id / generic, sql, binds (jsonb — the bind variables its SQL names, each with a description and the value it is configured with), mode (`build`/`describe`/`sql`), state, author_id, approved_by, rejection_note |
-| `workspace_rules` | workspace_id, rule_id, active, bind_values (jsonb — what this workspace's validations use for those variables) |
+| `workspace_rules` | workspace_id, rule_id, active, bind_values (jsonb — kept, unread: a bind variable's value is the rule's, in the library) |
 | `reports` | id, name, catalog_path, category (`validation`/`lookup`/`mandatory`), table_name (the table it fills, and the name rules read it by), params (jsonb), columns (jsonb — the shape its last run returned) |
 | `report_mappings` | workspace_id, component_id, report_id, edges (jsonb) |
 | `pod_reference_data` | pod_id, table_name, report_id, columns (jsonb), rows (jsonb), row_count, loaded_by, loaded_at |

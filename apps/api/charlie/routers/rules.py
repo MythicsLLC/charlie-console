@@ -49,9 +49,15 @@ the logic is written once. Each variable carries a description of what it is
 for and the value it is configured with, and that value is filled in - as a
 literal, never as SQL - everywhere the query is read: saved, verified, laid
 out, tested and run. Which is why a value is policy like the three above and
-not logic: one workspace's attachment may say what its own customer calls the
-thing (`routers/journey.toggle_rule`), a single test may be run with somebody
-else's words, and the rule stays approved through both.
+not logic: changing one does not send the rule back to draft, and a single
+test may be run with somebody else's words without the rule becoming a rule
+about them.
+
+A variable is configured here and only here. Every workspace the rule runs in
+reads the same value, because the rule is one check and what it compares
+against is part of what was reviewed: a workspace that needed other codes
+would be running something nobody approved. Which customer's words they are
+is a question for whoever maintains the rule.
 """
 
 from collections import Counter
@@ -573,6 +579,17 @@ def update_rule(
     # leave approved SQL that cannot run.
     held = bind_vars.of(rule.binds)
     declared = held if body.binds is None else _binds(body.binds)
+    # A built-in has no written SQL to name one in: its checks are generated
+    # per component from that component's own shape (`services.common_rules`),
+    # and nothing there fills a brace in. Declaring one would do nothing at
+    # all - and then a workspace could set a value against it, which is a
+    # validation run reading something other than what somebody chose.
+    if body.binds is not None and declared and rule.scope is RuleScope.common:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"{rule.name} is built in: it is generated for each component, so there is no SQL "
+            "to name a bind variable in.",
+        )
     sql_changed = body.sql is not None and body.sql.strip() != rule.sql
     # The settings are checked against whichever SQL will be in force, which
     # is the new one when it is changing in the same request.
@@ -603,12 +620,6 @@ def update_rule(
             )
     rule.severity, rule.include_in_dat, rule.reason = severity, include_in_dat, reason
     rule.binds = bind_vars.dumped(declared)
-    if body.binds is not None:
-        # An attachment keeps the values this workspace uses, and a bind
-        # renamed or taken off the rule leaves one behind that nothing fills
-        # in. They are tidied where the rule is, so no run has to wonder.
-        for held_by in db.scalars(select(WorkspaceRule).where(WorkspaceRule.rule_id == rule.id)):
-            held_by.bind_values = bind_vars.kept(declared, bind_vars.values_of(held_by.bind_values))
     if sql_changed and body.sql is not None:
         rule.sql = body.sql.strip()
     if sql_changed or moved:

@@ -1566,7 +1566,7 @@ function RuleTrial({
             hint={
               mode === 'approve'
                 ? 'What this rule is approved on is its logic. Try it with another customer’s words here — nothing is saved.'
-                : 'Just for this test. Each workspace sets its own when the rule is attached there.'
+                : 'Just for this test — the rule keeps the values it was configured with.'
             }
           />
           <RowsPicker
