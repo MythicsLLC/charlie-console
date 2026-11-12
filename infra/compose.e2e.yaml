@@ -1,0 +1,24 @@
+# Running the E2E suite against the local stack:
+#
+#   docker compose -f infra/compose.yaml -f infra/compose.e2e.yaml up -d
+#   pnpm --filter @charlie/e2e e2e        # the suite's default base URL is :8080
+#
+# Only one thing differs from the local stack, and it is the same thing the
+# promote workflow changes: the suite signs in about 150 times from one
+# address in a couple of minutes, which the sign-in rate limit is there to
+# refuse. Left at its default of 10, every test past the first few fails with
+# 429 and the run tells you nothing about the console.
+#
+# Seeding happens once, in the `migrate` service. Bringing the stack up a
+# second time over the same volumes runs it again and seeds a second copy,
+# which shows up as "strict mode violation: resolved to 2 elements" in tests
+# that expect one of something. Start from `down -v` rather than `up` again.
+name: charlie-local
+
+services:
+  api:
+    environment:
+      LOGIN_ATTEMPTS_PER_WINDOW: '100000'
+  worker:
+    environment:
+      LOGIN_ATTEMPTS_PER_WINDOW: '100000'
