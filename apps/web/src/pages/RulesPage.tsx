@@ -11,7 +11,7 @@
  * and its names are matched without case. */
 
 import { Button, ConfirmModal, cx, Modal, PageHeader, TableWrap, Tag, useToast } from '@charlie/ui';
-import { Fragment, useRef, useState, type FormEvent } from 'react';
+import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { useSignedIn } from '../api/auth';
 import {
@@ -67,6 +67,8 @@ import { SqlEditor, type SqlEditorHandle } from '../features/rules/SqlEditor';
 import { BindValues, BindVariablesDialog } from '../features/rules/BindVariables';
 import { bindsProblem, braced, nameProblem, undeclared } from '../features/rules/bindText';
 import { briefFor } from '../features/rules/prompt';
+import { ReasonBox } from '../features/rules/ReasonBox';
+import { offersFor, stagingOf } from '../features/rules/reasonText';
 import { WILDCARD } from '../features/rules/sqlText';
 import { reachLabel, reachOf, same, type Reach } from '../features/rules/reach';
 import { duration, errorText, formatStamp, plural, relTime } from '../lib/format';
@@ -255,6 +257,8 @@ function RuleEditor({
   const [startedAt, setStartedAt] = useState<string | null>(null);
   const waited = useElapsed(startedAt, writing);
   const [verdict, setVerdict] = useState<SqlVerdict | null>(null);
+  // The query as it stands now, for an answer that comes back after it moved.
+  const latest = useRef(sql);
   const [showTables, setShowTables] = useState(false);
   // Which workspace names the flexfield slots in Show tables: `flex1`
   // says nothing until a workspace says what it put there.
@@ -292,12 +296,18 @@ function RuleEditor({
   // The same table as a rule has to write it: a component's own is
   // `"PersonName"`, and PostgreSQL would fold it unquoted.
   const tableSql = schema.data?.stagingTableSql ?? '';
-  const columns = verdict?.outputs.length
-    ? verdict.outputs
-    : reach.scope === 'component'
-      ? (schema.data?.attributes ?? [])
-      : [];
-  const tokens = table ? columns.map((column) => `${table}.${column}`) : columns;
+  // The rows being validated, column by column: what each name the reason
+  // offers holds, which is what it is chosen by.
+  const staging = stagingOf(schema.data?.tables ?? [], table);
+  // And which of them the query returns, which is the only list a reason can
+  // honestly be offered: a rule selects three columns out of ninety, and the
+  // run has in hand what it selected. Kept current as the SQL is typed, by
+  // the verify above.
+  const returned = verdict?.outputs ?? [];
+  // The same names the box offers while they are typed, as chips to put one
+  // in without typing at all. One list, so the two cannot disagree about
+  // what this rule can name.
+  const tokens = offersFor(returned, staging?.columns ?? [], table, '');
 
   /** The wildcard as a chip, where the caret is. The box owns the caret, so
    *  it is the box that puts it in; here is only the button that asks. */
@@ -381,12 +391,38 @@ function RuleEditor({
   };
 
   function check() {
+    const asked = sql;
     verifySql(reach, sql, binds)
-      .then(setVerdict)
-      .catch((err: unknown) =>
-        setVerdict({ ok: false, errors: [errorText(err)], warnings: [], tables: [], reach: 0, fits: [], outputs: [] }),
-      );
+      .then((read) => {
+        // Not over a newer query: the answer describes the text it was sent,
+        // and an older one landing last would offer the reason columns the
+        // query no longer returns.
+        if (asked === latest.current) setVerdict(read);
+      })
+      .catch((err: unknown) => {
+        if (asked !== latest.current) return;
+        setVerdict({ ok: false, errors: [errorText(err)], warnings: [], tables: [], reach: 0, fits: [], outputs: [] });
+      });
   }
+
+  /* What the query returns, read while it is being written.
+   *
+   * It is what the reason below may fill in - the run has in hand what the
+   * SELECT returned for the flagged record and nothing else - so the box
+   * offering those names has to know them before anybody presses anything.
+   * `/verify` exists for this: it parses, says what comes back, and saves
+   * nothing. Held back until the typing stops, and never sent for a query
+   * with a half-written variable in it, which would only come back as a
+   * parse error nobody asked for.
+   */
+  useEffect(() => {
+    latest.current = sql;
+    if (!sql.trim() || badBind || missing.length > 0) return;
+    const timer = setTimeout(check, 600);
+    return () => clearTimeout(timer);
+    // `check` is read, not depended on: it closes over exactly these.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sql, reach, binds, badBind, missing.length]);
 
   function tryRows() {
     if (trialWorkspace === null) return;
@@ -901,43 +937,53 @@ function RuleEditor({
           </div>
           <div className="form-field full">
             <label htmlFor="r_reason">Reason for failure</label>
-            <textarea
+            <ReasonBox
               id="r_reason"
-              rows={3}
               value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              onBlur={() => keep()}
+              onChange={setReason}
+              onCommit={() => keep()}
+              // The query's own columns, as the server reads them off it
+              // while it is typed. Empty where it cannot say what it returns
+              // - a `SELECT *`, or a column built in a subquery - and there
+              // the component's own are offered, because there the library
+              // has no opinion either.
+              returned={returned}
+              columns={staging?.columns ?? []}
+              table={table}
               placeholder="{PersonName.PersonNumber} has no last name, so the record cannot be loaded."
             />
             <span className="field-hint">
-              Optional, and shown against each flagged record. Put <span className="mono">{'{table.column}'}</span> in
-              the sentence and that record&apos;s value is filled in; the SQL has to return the columns you name.
+              Optional, and shown against each flagged record. Typing <span className="mono">{'{'}</span> offers the
+              columns the SQL above returns — those are the only values the run has in hand for a flagged record — and
+              the one you pick is filled in per record. <span className="mono">Ctrl</span>+
+              <span className="mono">Space</span> offers them without a brace.
             </span>
             {tokens.length > 0 ? (
               // Chips rather than buttons: they put a token into the sentence
               // above, which is what the wildcard chip over the SQL does too.
               <div className="token-row" role="group" aria-label="Columns to put in the reason">
                 <span className="field-hint">Insert</span>
-                {tokens.map((column) => (
+                {tokens.map((offer) => (
                   <button
-                    key={column}
+                    key={offer.token}
                     type="button"
                     className="tag tag-btn mono"
+                    title={offer.said}
                     onClick={() => {
-                      const next = `${reason}{${column}}`;
+                      const next = `${reason}${offer.token}`;
                       setReason(next);
                       keep({ reason: next });
                     }}
                   >
-                    {`{${column}}`}
+                    {offer.token}
                   </button>
                 ))}
               </div>
             ) : (
               <span className="field-hint">
                 {reach.scope === 'component'
-                  ? 'Check the SQL to see which of its columns you can name here.'
-                  : 'This rule runs against whichever component is being validated, so what it can name is whatever its own SELECT returns \u2014 check the SQL to list them.'}
+                  ? 'Write the SQL above and the columns it returns are offered here.'
+                  : 'This rule runs against whichever component is being validated, so what it can name is whatever its own SELECT returns \u2014 write it above and they are offered here.'}
               </span>
             )}
           </div>

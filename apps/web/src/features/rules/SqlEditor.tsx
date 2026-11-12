@@ -255,16 +255,27 @@ export function SqlEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [menu]);
 
-  function read(): void {
+  /** What the box holds now, told to whoever owns it.
+   *
+   *  Only when it has actually moved: this runs on the way out of the box as
+   *  well as on every keystroke, and a blur that reports the same query the
+   *  parent already has is an edit that did not happen. The page above reads
+   *  it as one - it throws away what it knows about the query, which is what
+   *  the reason box below offers its columns from - so leaving the SQL box
+   *  to write the sentence emptied the list of names to write it with.
+   *
+   *  `offering` is false on the way out: a list of what fits where the caret
+   *  was is for somebody still typing there. */
+  function read(offering = true): void {
     const root = box.current;
     if (!root) return;
     const sql = serialize(root);
     held.current = sql;
     root.dataset.empty = sql ? 'false' : 'true';
-    onChange(sql);
+    if (sql !== value) onChange(sql);
     // What is being typed may be a name. Not while the brace list is open:
     // that one is about the character, and it closes on the next keystroke.
-    if (menu?.kind !== 'brace') offer(root, sql);
+    if (offering && menu?.kind !== 'brace') offer(root, sql);
   }
 
   /** Put text in where the caret is, or over the word it is in. */
@@ -465,13 +476,13 @@ export function SqlEditor({
         data-placeholder={placeholder}
         aria-expanded={menu ? true : undefined}
         aria-haspopup={menu ? 'listbox' : undefined}
-        onInput={read}
+        onInput={() => read()}
         // A click puts the caret somewhere else, which is the same thing.
         onMouseDown={() => {
           if (menu?.kind === 'word') shut();
         }}
         onBlur={() => {
-          read();
+          read(false);
           // Not on a click inside the menu: the mousedown there has already
           // taken the offer, and shutting on the way would undo it.
           if (menu && !taking.current) shut();

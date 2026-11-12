@@ -1178,3 +1178,22 @@
 .bind-wrong {
   margin: -2px 0 2px;
 }
+
+/* The reason, with the values it can name offered as they are reached for.
+   The list hangs under the box rather than at the caret: a textarea cannot
+   say where its caret is on screen without a mirror of itself, and under the
+   field is where a list belongs anyway. */
+.reason-box {
+  position: relative;
+}
+
+.reason-box textarea {
+  width: 100%;
+}
+
+.reason-menu {
+  left: 0;
+  top: calc(100% + 4px);
+  right: 0;
+  max-width: none;
+}

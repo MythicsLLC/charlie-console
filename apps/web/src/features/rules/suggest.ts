@@ -430,8 +430,13 @@ function heads(name: string): number[] {
 }
 
 /** How well a name answers what was typed, best first. Null is no answer at
- *  all, and leaves it out. */
-function fit(token: string, typed: string): number | null {
+ *  all, and leaves it out.
+ *
+ *  Exported because the reason box below the query matches the same way: an
+ *  author reaching for `"PersonNumber"` types `pn`, `person` or `number` in
+ *  either place, and being answered in one and not the other would read as a
+ *  fault in whichever one came second. */
+export function fit(token: string, typed: string): number | null {
   const name = token.replace(/["{}]/g, '');
   const lower = name.toLowerCase();
   if (!typed) return 1;
