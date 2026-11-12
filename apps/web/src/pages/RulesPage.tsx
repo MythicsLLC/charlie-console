@@ -702,6 +702,11 @@ function RuleEditor({
                 // So a declared name is a chip here, like the wildcard, and
                 // typing `{` offers them rather than putting a bare brace in.
                 binds={named}
+                // And so the columns this rule may name are offered as they
+                // are typed, written as SQL has to write them: a column is
+                // `"PersonNumber"`, and typing that from memory is how a
+                // rule comes back from the save as `personnumber`.
+                tables={schema.data?.tables}
                 onNewBind={() => setBindsOpen({ fresh: true })}
                 onChange={(next) => {
                   setSql(next);
@@ -719,7 +724,9 @@ function RuleEditor({
             <span className="field-hint">
               The <span className="mono">{WILDCARD}</span> chip stands for{' '}
               <span className="mono">{tableSql || 'staging'}</span> — the table of whichever component the rule runs
-              against — so moving or widening the rule needs no edit here.
+              against — so moving or widening the rule needs no edit here. Typing a name offers the columns here, quotes
+              and capitals as the table has them; <span className="mono">Ctrl</span>+<span className="mono">Space</span>{' '}
+              offers them without one.
               {reach.scope !== 'component' &&
                 assistant &&
                 ' Claude writes SQL for one component, so this one is yours.'}
