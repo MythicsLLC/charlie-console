@@ -1146,8 +1146,10 @@
   color: var(--accent-text);
 }
 
-/* A hint that offers the one action that settles it. */
-.field-hint .link-btn {
+/* A hint, or a dialog's opening line, that offers the one action that
+   settles it: a word in the sentence rather than a button beside it. */
+.field-hint .link-btn,
+.pick-intro .link-btn {
   padding: 0;
   border: none;
   background: none;

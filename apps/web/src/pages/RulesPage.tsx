@@ -125,6 +125,18 @@ function LastTested({ rule }: { rule: Rule }) {
   );
 }
 
+/** A trial that passed, and what it passed on: the query as it stood, the
+ *  rows it read, and the workspace by name. Saving turns it into the rule's
+ *  own test, so what is kept is what that test would have to be run against
+ *  again - and enough to notice that the box has moved on since. */
+interface Tried {
+  sql: string;
+  reach: Reach;
+  workspaceId: number;
+  componentId: number | null;
+  workspaceName: string;
+}
+
 /* Writing a rule, editing one, or copying one.
  *
  * A copy is a new rule that starts as an old one: `copy.from` seeds every
@@ -144,10 +156,15 @@ function RuleEditor({
   /** The rule being copied, and what to call the copy (`copyName`). */
   copy?: { from: Rule; name: string };
   entries: ComponentPath[];
-  onClose: () => void;
+  /** Closing, with the rule that was saved where one was: the library opens
+   *  on it, which is where everything there is to do to it now is - for an
+   *  administrator, approving the rule they have just written and tried. */
+  onClose: (saved?: Rule) => void;
 }) {
   const create = useCreateRule();
   const update = useUpdateRule();
+  // The rule's own test, run on the way out of here: see `submit`.
+  const test = useTestRule();
   const run = useRun();
   // What the fields start as: the rule being edited, or the one being copied.
   const seed = rule ?? copy?.from;
@@ -202,11 +219,21 @@ function RuleEditor({
   const [trialWorkspace, setTrialWorkspace] = useState<number | null>(null);
   const [trialComponent, setTrialComponent] = useState<number | null>(null);
   const [trial, setTrial] = useState<SqlTrial | null>(null);
+  // And what that trial proved, about which query. A rule tried here against
+  // a workspace's rows has been tested; keeping what it was tried on is what
+  // lets saving write that down, instead of handing the author a draft that
+  // has to be tested a second time from the library before anybody can
+  // approve it.
+  const [tried, setTried] = useState<Tried | null>(null);
   const [trying, setTrying] = useState(false);
   const [trialOpen, setTrialOpen] = useState(false);
   const busy = create.isPending || update.isPending;
   const sqlChanged = !!rule && sql.trim() !== rule.sql;
   const moved = !!rule && !same(reach, reachOf(rule));
+  // Whether there is anything here for a save to commit: a new rule, or SQL
+  // or a reach that has moved. It is what the button is offered on, and what
+  // the trial box goes by in saying its test will be kept.
+  const commits = !rule || sqlChanged || moved;
   const ai = useAiStatus();
   // Describing a new rule to Claude is offered when the assistant is on, and
   // only for one component: it is prompted with that component's own tables,
@@ -337,8 +364,25 @@ function RuleEditor({
     if (trialWorkspace === null) return;
     setTrying(true);
     trialSql(reach, sql, trialWorkspace, trialComponent, binds, trialBinds)
-      .then(setTrial)
-      .catch((err: unknown) =>
+      .then((result) => {
+        setTrial(result);
+        // The query as it was tried, not as the box may read by the time it
+        // is saved: editing it afterwards makes the trial about something
+        // else, which is what `proven` notices.
+        setTried(
+          result.ok
+            ? {
+                sql,
+                reach,
+                workspaceId: trialWorkspace,
+                componentId: trialComponent,
+                workspaceName: result.workspaceName,
+              }
+            : null,
+        );
+      })
+      .catch((err: unknown) => {
+        setTried(null);
         setTrial({
           ok: false,
           errors: [errorText(err)],
@@ -352,8 +396,8 @@ function RuleEditor({
           columns: [],
           sample: [],
           capped: false,
-        }),
-      )
+        });
+      })
       .finally(() => setTrying(false));
   }
 
@@ -366,10 +410,14 @@ function RuleEditor({
 
   function submit(event?: FormEvent) {
     event?.preventDefault();
+    // A trial that is still about the query in the box. Read here, before
+    // the save: editing the SQL or moving the rule would make it a trial of
+    // something else, and saving does not change what passed.
+    const tested = tried && tried.sql.trim() === sql.trim() && same(tried.reach, reach) ? tried : null;
     quietly(
       run(
-        () =>
-          rule
+        async () => {
+          const saved = await (rule
             ? update.mutateAsync({
                 id: rule.id,
                 name,
@@ -401,9 +449,34 @@ function RuleEditor({
                   (copy?.from.generatedBy === 'claude' && sql.trim() === copy.from.sql.trim())
                     ? 'claude'
                     : 'manual',
-              }),
-        rule ? `Saved "${name.trim()}"` : `Added "${name.trim()}" as a draft`,
-      ).then(onClose),
+              }));
+          // A rule tried here against a workspace's rows has been tested, and
+          // the library should not ask for that same test again before
+          // anybody can approve it. It is run against the saved rule rather
+          // than taken on the trial's word: what is written down is then a
+          // test of what was saved, with the rule's own configured values -
+          // and a query that will not run against them leaves the rule the
+          // draft it is.
+          const check = tested
+            ? await test
+                .mutateAsync({
+                  id: saved.id,
+                  workspaceId: tested.workspaceId,
+                  ...(tested.componentId === null ? {} : { componentId: tested.componentId }),
+                })
+                .catch(() => null)
+            : null;
+          return { saved, check };
+        },
+        ({ check }) => {
+          const what = rule ? `Saved "${name.trim()}"` : `Added "${name.trim()}"`;
+          const where = tested?.workspaceName || 'those rows';
+          if (!check) return rule ? what : `${what} as a draft`;
+          return check.ok
+            ? `${what} — tested against ${where}, awaiting approval`
+            : `${what} as a draft — it did not pass against ${where}`;
+        },
+      ).then(({ saved }) => onClose(saved)),
     );
   }
 
@@ -422,7 +495,7 @@ function RuleEditor({
             <Button onClick={close}>{rule ? 'Close' : 'Cancel'}</Button>
             {/* The one thing left for a button: SQL and reach are what send a
                 rule back to draft, so they are committed on purpose. */}
-            {(!rule || sqlChanged || moved) && (
+            {commits && (
               <Button
                 variant="primary"
                 onClick={() => submit()}
@@ -847,6 +920,7 @@ function RuleEditor({
           running={trying}
           onRun={tryRows}
           trial={trial}
+          records={commits}
           onClose={() => setTrialOpen(false)}
           binds={binds}
           values={trialBinds}
@@ -1167,6 +1241,7 @@ function SqlTrialBox({
   running,
   onRun,
   trial,
+  records,
   onClose,
   binds,
   values,
@@ -1183,6 +1258,11 @@ function SqlTrialBox({
   running: boolean;
   onRun: () => void;
   trial: SqlTrial | null;
+  /** Whether saving will keep what passes here as the rule's own test. It
+   *  will for a new rule, and for one whose SQL or reach has moved - those
+   *  are what the save button commits. An edit that only changes policy
+   *  saves itself as it goes and leaves the standing test alone. */
+  records: boolean;
   onClose: () => void;
   /** The variables the editor declared, with the values they are configured
    *  with. */
@@ -1236,6 +1316,13 @@ function SqlTrialBox({
         />
       ) : (
         verdict && <Verdict verdict={verdict} />
+      )}
+      {trial?.ok && records && (
+        <p className="pick-intro">
+          This counts as the rule&apos;s test: saving now runs it once more against <b>{trial.workspaceName}</b>, with
+          the rule&apos;s own values, and writes it down — so the rule is awaiting approval rather than a draft nobody
+          has tried.
+        </p>
       )}
     </Modal>
   );
@@ -1514,6 +1601,12 @@ function RuleTrial({
   // What to compare against for this one test: the rule's own values unless
   // somebody says otherwise here, and nothing is saved either way.
   const [values, setValues] = useState<BindValueMap>({});
+  // Approving a rule that has already passed is a confirmation, not a second
+  // test: what it passed and when is named at the top, and the query is at
+  // the bottom. Running it again is still offered - an approver who wants to
+  // watch it should not have to leave - and is what the dialog opens on when
+  // there is no test to name.
+  const [again, setAgain] = useState(mode === 'test' || !rule.testedAt);
 
   const tryIt = () =>
     quietly(
@@ -1565,27 +1658,39 @@ function RuleTrial({
         </p>
       ) : (
         <>
-          <BindValues
-            binds={rule.binds}
-            values={values}
-            onChange={setValues}
-            label="this test"
-            hint={
-              mode === 'approve'
-                ? 'What this rule is approved on is its logic. Try it with another customer’s words here — nothing is saved.'
-                : 'Just for this test — the rule keeps the values it was configured with.'
-            }
-          />
-          <RowsPicker
-            reach={reachOf(rule)}
-            entries={entries}
-            workspaceId={workspaceId}
-            setWorkspaceId={setWorkspaceId}
-            componentId={componentId}
-            setComponentId={setComponentId}
-            running={test.isPending}
-            onRun={tryIt}
-          />
+          {again ? (
+            <>
+              <BindValues
+                binds={rule.binds}
+                values={values}
+                onChange={setValues}
+                label="this test"
+                hint={
+                  mode === 'approve'
+                    ? 'What this rule is approved on is its logic. Try it with another customer’s words here — nothing is saved.'
+                    : 'Just for this test — the rule keeps the values it was configured with.'
+                }
+              />
+              <RowsPicker
+                reach={reachOf(rule)}
+                entries={entries}
+                workspaceId={workspaceId}
+                setWorkspaceId={setWorkspaceId}
+                componentId={componentId}
+                setComponentId={setComponentId}
+                running={test.isPending}
+                onRun={tryIt}
+              />
+            </>
+          ) : (
+            <p className="pick-intro">
+              Approve it on that test, or{' '}
+              <button type="button" className="link-btn" onClick={() => setAgain(true)}>
+                run it again first
+              </button>{' '}
+              against a workspace&apos;s rows. Either way nothing about the rule changes until you approve it.
+            </p>
+          )}
         </>
       )}
       {result && (
@@ -1703,6 +1808,15 @@ export function RulesPage() {
     setChosen(id);
     setOnDetails(true);
     clearFound();
+  };
+
+  /** The editor closing. A rule that was saved is the one to open on: it is
+   *  where what can be done to it now is said - tested, approved, sent back,
+   *  cloned - and a new rule otherwise goes into a list of hundreds with
+   *  nothing to say it arrived. */
+  const written = (saved?: Rule) => {
+    if (saved) pick(saved.id);
+    close();
   };
 
   /* What can be done to one rule, wherever it was asked for.
@@ -1881,10 +1995,10 @@ export function RulesPage() {
         {(!narrow || onDetails) && details}
       </div>
 
-      {dialog?.kind === 'new' && <RuleEditor entries={entries} onClose={close} />}
-      {dialog?.kind === 'edit' && <RuleEditor rule={dialog.rule} entries={entries} onClose={close} />}
+      {dialog?.kind === 'new' && <RuleEditor entries={entries} onClose={written} />}
+      {dialog?.kind === 'edit' && <RuleEditor rule={dialog.rule} entries={entries} onClose={written} />}
       {dialog?.kind === 'clone' && (
-        <RuleEditor copy={{ from: dialog.rule, name: dialog.name }} entries={entries} onClose={close} />
+        <RuleEditor copy={{ from: dialog.rule, name: dialog.name }} entries={entries} onClose={written} />
       )}
       {dialog?.kind === 'trial' && (
         <RuleTrial rule={dialog.rule} mode={dialog.mode} entries={entries} onClose={close} />
