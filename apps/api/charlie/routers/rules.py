@@ -789,7 +789,9 @@ def schema(
         # from the same DDL the built-in one is given, so an author who
         # writes rules in their own ChatGPT window is working from the real
         # spelling of the real tables rather than from memory.
-        prompt=assistant.for_hand(rule_schema.render_ddl(built)),
+        prompt=assistant.for_hand(
+            rule_schema.render_ddl(built), rule_schema.sql_name(built.staging.name)
+        ),
     )
 
 

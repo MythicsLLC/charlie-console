@@ -4960,10 +4960,21 @@ button.dash-pod:hover {
   color: var(--text-secondary);
 }
 
+/* The things that act on the box, which are not a fixed set: every value the
+   rule compares against is a chip here beside the buttons. So the row wraps
+   onto a second line rather than squashing - a rule with four bind variables
+   was pushing the buttons at the end off the edge of the dialog, and a button
+   nobody can see is a button that does not exist. */
 .sql-editor-tools {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 6px;
+}
+
+.sql-editor-head {
+  flex-wrap: wrap;
 }
 
 /* The editing surface is the surface the rest of the console reads SQL on,

@@ -76,7 +76,7 @@ code fence. {{"sql": "the SELECT", "explanation": "one sentence"}}.
 """
 
 
-def for_hand(ddl: str) -> str:
+def for_hand(ddl: str, staging: str) -> str:
     """The same instructions, for a model this console is not talking to.
 
     An author with a ChatGPT, Gemini or Claude window open has everything
@@ -88,10 +88,27 @@ def for_hand(ddl: str) -> str:
     So it is handed over whole - the house rules above and the schema as
     DDL, the same two things the built-in assistant is given - and the
     answer is asked for as SQL rather than as the JSON a program reads.
+
+    One thing is said here that the built-in assistant is not told: the
+    wildcard. A rule written with `{component}` can be moved or widened
+    without an edit, which is the difference between one rule and a copy of
+    it per component, and an author who does not know the brace exists never
+    writes it. `staging` is the table it stands for, spelt as a rule has to
+    spell it, so the offer can be made concretely.
     """
     return f"""{OPENING}
 
 {HOUSE_RULES}
+
+THE {{component}} WILDCARD
+This console reads one brace of its own. `{{component}}` stands for the table
+holding the rows being validated - here, {staging} - and is filled in with
+that table's name, already quoted, every time the rule is read or run. So
+`FROM {{component}}` and `FROM {staging}` run identically today, and only the
+first still runs if the rule is later moved to another component or widened
+to a whole business object. Prefer `{{component}}`, and never put quotes
+round it: it arrives quoted. Alias it like any table - `FROM {{component}} p`
+- and write `p."PersonNumber"` after that.
 
 Answer with the SELECT alone in one SQL code block, then one plain sentence
 under it saying what the rule flags. Ask me about anything in the

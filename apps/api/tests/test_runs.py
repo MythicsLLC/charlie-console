@@ -1145,5 +1145,9 @@ def test_the_schema_carries_a_prompt_to_hand_another_assistant(
     # The schema, spelt as PostgreSQL needs it.
     assert 'CREATE TABLE "PersonName" (' in prompt
     assert '"PersonNumber"' in prompt and "line_number" in prompt
+    # The console's own brace, and the table it stands for here: a rule
+    # written with it survives being moved, and nobody writes a brace they
+    # have not been told about.
+    assert "{component}" in prompt and 'FROM {component}` and `FROM "PersonName"' in prompt
     # And an answer a person can read, rather than the JSON a program reads.
     assert "SQL code block" in prompt and "JSON" not in prompt
