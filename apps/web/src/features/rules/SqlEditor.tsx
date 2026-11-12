@@ -120,6 +120,14 @@ function setCaret(root: HTMLElement, offset: number): void {
         seen += length;
         continue;
       }
+      if (child instanceof HTMLElement && child.tagName === 'BR') {
+        seen += 1;
+        if (seen >= offset) {
+          range.setStartAfter(child);
+          return true;
+        }
+        continue;
+      }
       if (child instanceof HTMLElement && child.dataset.token) {
         seen += child.dataset.token.length;
         if (seen >= offset) {
@@ -219,6 +227,34 @@ export function SqlEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, names]);
 
+  /* Escape, while a list is open, belongs to the list.
+   *
+   * The box sits in a dialog, and the dialog closes on Escape - from a
+   * listener of its own, on the document, in the capture phase, so an
+   * `onKeyDown` here runs far too late to say otherwise. Leaving the list
+   * would take the rule being written with it. So the key is caught on the
+   * window, which is the one place that runs first, and the list is shut
+   * there: the dialog never hears it. The brace list puts the plain brace in
+   * on the way out, for the rare query that wants one; the names list stands
+   * over what somebody typed, and leaves it alone.
+   */
+  useEffect(() => {
+    if (!menu) return;
+    const mine = (event: KeyboardEvent): void => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      event.preventDefault();
+      const brace = menu.kind === 'brace';
+      shut();
+      if (brace) put('{');
+    };
+    window.addEventListener('keydown', mine, true);
+    return () => window.removeEventListener('keydown', mine, true);
+    // `put` and `shut` are this render's; the list being open is what this
+    // is about, and re-reading them on every keystroke would say nothing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [menu]);
+
   function read(): void {
     const root = box.current;
     if (!root) return;
@@ -253,7 +289,7 @@ export function SqlEditor({
    *  letter of something. Between words it shuts instead: a list standing
    *  open over a query nobody is naming anything in is in the way. */
   function offer(root: HTMLElement, sql: string, asked = false): void {
-    const found = suggest(sql, caretOffset(root), tables);
+    const found = suggest(sql, caretOffset(root), tables, binds);
     if (found.offers.length === 0 || (!asked && !found.text)) {
       shut();
       return;
@@ -326,6 +362,7 @@ export function SqlEditor({
   /** Paste as text: a query copied out of a mail client brings its fonts. */
   function paste(event: ReactClipboardEvent<HTMLDivElement>): void {
     event.preventDefault();
+    shut();
     const text = event.clipboardData.getData('text/plain');
     const root = box.current;
     if (!root) return;
@@ -382,15 +419,6 @@ export function SqlEditor({
         take(picked);
         return;
       }
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        shut();
-        // The brace list stands where a brace was typed, so leaving it puts
-        // the plain brace in. The names list stands where the author is
-        // already typing, and leaving it leaves what they typed.
-        if (menu.kind === 'brace') put('{');
-        return;
-      }
       // Anything else is somebody carrying on typing. The brace list is
       // about the character just typed and goes; the names list is about the
       // word being typed, and `read` is about to offer it again.
@@ -411,6 +439,8 @@ export function SqlEditor({
     }
     if (event.key !== 'Enter') return;
     event.preventDefault();
+    // Whatever was being typed has been left behind.
+    shut();
     const at = caretOffset(root);
     const sql = serialize(root);
     const next = `${sql.slice(0, at)}\n${sql.slice(at)}`;

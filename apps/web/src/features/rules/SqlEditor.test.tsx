@@ -220,3 +220,30 @@ describe('typing a name', () => {
     expect(options.some((text) => text?.includes('"PersonName"'))).toBe(true);
   });
 });
+
+describe('Escape, while a list is open', () => {
+  it('belongs to the list and goes no further', async () => {
+    // The box sits in a dialog that closes on Escape, from a listener of its
+    // own on the document. Leaving the list would take the rule with it.
+    const closed = vi.fn();
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') closed();
+    };
+    document.addEventListener('keydown', onKey, true);
+    try {
+      const { box } = show('', [HIRE], [PERSON]);
+      await userEvent.click(box);
+      await userEvent.keyboard('SELECT lin');
+      expect(screen.getByRole('listbox')).toBeInTheDocument();
+      await userEvent.keyboard('{Escape}');
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+      expect(closed).not.toHaveBeenCalled();
+
+      // And with nothing open it is the dialog's again.
+      await userEvent.keyboard('{Escape}');
+      expect(closed).toHaveBeenCalled();
+    } finally {
+      document.removeEventListener('keydown', onKey, true);
+    }
+  });
+});
