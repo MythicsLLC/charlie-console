@@ -154,7 +154,15 @@ export function RuleDetails({
         <Button size="sm" onClick={actions.onTest}>
           Run test
         </Button>
-        {me.role === 'admin' && rule.status === 'configured' && (
+        {/* An administrator's two answers to a rule, on anything not already
+            approved - a draft as much as one awaiting approval. The gate used
+            to be "awaiting approval", which meant an administrator who had
+            just written a rule, or who was reading somebody else's draft, was
+            offered neither answer until a test had been run from here: the
+            one thing they wanted to do was the one thing missing. Approving a
+            draft tests it first (`RuleTrial`), so nothing is approved on
+            nothing. */}
+        {me.role === 'admin' && rule.status !== 'approved' && (
           <>
             <Button size="sm" onClick={actions.onSendBack}>
               Send back

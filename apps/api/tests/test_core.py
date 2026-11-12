@@ -674,6 +674,11 @@ def test_rule_workflow_draft_configured_approved(login: Callable[[str], Api]) ->
 
     # Approving an untested rule is refused; testing moves it on.
     assert admin.send("POST", f"/api/rules/{rule['id']}/approve", {}).status_code == 409
+    # A draft can still be sent back, though: seeing what is wrong with
+    # somebody's draft does not wait on their running it first.
+    early = admin.send("POST", f"/api/rules/{rule['id']}/reject", {"note": "Name it better"})
+    assert early.status_code == 200, early.text
+    assert early.json()["status"] == "draft" and early.json()["reviewNote"] == "Name it better"
     check = analyst.send("POST", f"/api/rules/{rule['id']}/test").json()
     assert check["ok"] and check["status"] == "configured"
     assert check["tables"] == ["PersonName"]

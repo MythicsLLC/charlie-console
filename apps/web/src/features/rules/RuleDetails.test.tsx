@@ -115,3 +115,35 @@ describe('cloning a rule', () => {
     expect(screen.queryByRole('button', { name: 'Clone' })).toBeNull();
   });
 });
+
+/* What an administrator can say about a rule, and when.
+ *
+ * Two answers - approve it, or send it back with a note - and both of them
+ * belong on anything not already approved. The panel used to offer them only
+ * on a rule awaiting approval, so an administrator reading a draft, their own
+ * included, was offered neither until somebody had run a test from here. The
+ * test a draft needs is run when it is approved, not demanded before the
+ * buttons appear. */
+describe('approving, as an administrator', () => {
+  const ADMIN: Me = { ...ME, username: 'admin', role: 'admin' };
+
+  it.each(['draft', 'configured'] as const)('is offered on a %s rule', async (status) => {
+    const actions = show({ status }, ADMIN);
+    await userEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    expect(actions.onApprove).toHaveBeenCalledOnce();
+    await userEvent.click(screen.getByRole('button', { name: 'Send back' }));
+    expect(actions.onSendBack).toHaveBeenCalledOnce();
+  });
+
+  it('is not offered on a rule already approved, which is running', () => {
+    show({ status: 'approved' }, ADMIN);
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send back' })).toBeNull();
+  });
+
+  it('is nobody else’s to say, whatever the rule’s standing', () => {
+    show({ status: 'configured' });
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Send back' })).toBeNull();
+  });
+});

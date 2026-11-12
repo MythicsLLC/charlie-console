@@ -2,9 +2,13 @@
 
 Anyone on staff may write a rule; it starts as a draft. "Test" checks it and
 moves it to configured (awaiting approval); an administrator approves it or
-sends it back with a note. Changing a rule's SQL resets it to draft, so what
-was approved is always what runs. Authors manage their own rules until
-approval; administrators manage any. Built-in common rules can't be deleted.
+sends it back with a note - a draft included, so a rule can be returned to its
+author before anybody has run it. What is never approved is a rule no test has
+passed: approving a draft is refused here, and the console tests it against
+its component's schema on the way in rather than making an administrator ask
+for that test by hand. Changing a rule's SQL resets it to draft, so what was
+approved is always what runs. Authors manage their own rules until approval;
+administrators manage any. Built-in common rules can't be deleted.
 
 A component rule's SQL is verified against its component's schema when it is
 saved (unknown tables and anything that writes are refused), and "Test" runs
@@ -1161,9 +1165,15 @@ def reject_rule(
     if not body.note:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Say what needs changing.")
     rule = _get(db, rule_id)
-    if rule.status is not RuleStatus.configured:
+    # A draft as readily as a rule awaiting approval: an administrator reading
+    # somebody's draft and seeing what is wrong with it should be able to say
+    # so there, and the note is the whole point of sending it back. What is
+    # refused is sending back what is approved - that is already running, and
+    # what takes it out of service is a change to it.
+    if rule.status is RuleStatus.approved:
         raise HTTPException(
-            status.HTTP_409_CONFLICT, "Only a rule awaiting approval can be sent back."
+            status.HTTP_409_CONFLICT,
+            f"{rule.name} is approved. Change its SQL to send it back to draft.",
         )
     rule.status = RuleStatus.draft
     rule.reviewed_by = admin.username

@@ -1601,12 +1601,12 @@ function RuleTrial({
   // What to compare against for this one test: the rule's own values unless
   // somebody says otherwise here, and nothing is saved either way.
   const [values, setValues] = useState<BindValueMap>({});
-  // Approving a rule that has already passed is a confirmation, not a second
-  // test: what it passed and when is named at the top, and the query is at
-  // the bottom. Running it again is still offered - an approver who wants to
-  // watch it should not have to leave - and is what the dialog opens on when
-  // there is no test to name.
-  const [again, setAgain] = useState(mode === 'test' || !rule.testedAt);
+  // Approving is a confirmation, not a test: what the rule passed and when is
+  // named at the top, the query is at the bottom, and the answer is one
+  // button. Running it against a workspace's rows is still offered - an
+  // approver who wants to watch it should not have to leave - but it is
+  // asked for rather than stood in the way.
+  const [again, setAgain] = useState(mode === 'test');
 
   const tryIt = () =>
     quietly(
@@ -1620,6 +1620,36 @@ function RuleTrial({
       ).then(setResult),
     );
 
+  /* Approving.
+   *
+   * A draft has never passed anything, and nothing is approved untested - so
+   * the test it needs is run here rather than asked for. That test reads no
+   * rows: it is the query against the schema the rule is written for, which
+   * is the one check a rule can pass with no data behind it, and it takes
+   * about as long as the approval itself. An administrator who has read the
+   * rule should not have to stop, pick a workspace and run it before they
+   * can say yes.
+   *
+   * What it will not do is let SQL through that does not fit. Then the rule
+   * is still a draft, nothing is approved, and what the test said is what
+   * the toast says. */
+  const approveIt = () =>
+    quietly(
+      run(
+        async () => {
+          if (rule.status === 'draft') {
+            // Its own configured values, whatever is being tried above: what
+            // is approved is the rule, not somebody else's words for it.
+            const first = await test.mutateAsync({ id: rule.id, binds: {} });
+            setResult(first);
+            if (!first.ok) throw new Error(first.errors[0] ?? `${rule.name} does not pass.`);
+          }
+          return approve.mutateAsync({ id: rule.id });
+        },
+        (r) => `"${r.name}" approved — workspaces can use it now`,
+      ).then(onClose),
+    );
+
   return (
     <Modal
       open
@@ -1630,26 +1660,28 @@ function RuleTrial({
         <>
           <Button onClick={onClose}>Close</Button>
           {mode === 'approve' && (
-            <Button
-              variant="primary"
-              onClick={() =>
-                quietly(
-                  run(
-                    () => approve.mutateAsync({ id: rule.id }),
-                    (r) => `"${r.name}" approved — workspaces can use it now`,
-                  ).then(onClose),
-                )
-              }
-            >
-              Approve
+            <Button variant="primary" disabled={test.isPending || approve.isPending} onClick={approveIt}>
+              {test.isPending || approve.isPending ? 'Approving…' : 'Approve'}
             </Button>
           )}
         </>
       }
     >
       <p className="pick-intro">
-        {mode === 'approve' ? 'Approving this rule. Last ' : 'Last '}
-        <LastTested rule={rule} />.
+        {mode === 'approve' && 'Approving this rule. '}
+        {/* A draft being approved has no test to name, and "Last never
+            tested" is not a sentence. What it says instead is what approving
+            it will actually do. */}
+        {mode === 'approve' && !rule.testedAt ? (
+          <>
+            It has never been run against a workspace&apos;s rows, so approving it checks the query against the schema
+            it is written for — which is the one check a rule can pass with no data behind it.
+          </>
+        ) : (
+          <>
+            Last <LastTested rule={rule} />.
+          </>
+        )}
       </p>
       {rule.scope === 'common' ? (
         <p className="pick-intro">
@@ -1684,11 +1716,11 @@ function RuleTrial({
             </>
           ) : (
             <p className="pick-intro">
-              Approve it on that test, or{' '}
+              Approve it as it stands, or{' '}
               <button type="button" className="link-btn" onClick={() => setAgain(true)}>
-                run it again first
+                try it against a workspace&apos;s rows
               </button>{' '}
-              against a workspace&apos;s rows. Either way nothing about the rule changes until you approve it.
+              first. Either way nothing about the rule changes until you approve it.
             </p>
           )}
         </>
