@@ -25,9 +25,17 @@ swallowing it.
 **A value is a value.** It becomes a quoted literal, a number, or a
 comma-separated list of quoted literals, and nothing else: no fragment of a
 caller's text ever reaches the query as SQL. That is what lets the value be
-changed for one workspace, or for one test, without the rule going back to
-draft - the logic that was approved is untouched, and the sandbox still sees
-one read-only SELECT over the tables the rule was verified against.
+changed, or a test be run with somebody else's words, without the rule going
+back to draft - the logic that was approved is untouched, and the sandbox
+still sees one read-only SELECT over the tables the rule was verified
+against.
+
+A variable is declared and configured on the rule, in the library, and
+nowhere else. Every workspace the rule runs in reads the same value: the
+check and what it compares against were reviewed together, and a workspace
+quietly running it against other codes would be running something nobody
+approved. `with_values` exists for the one case that is not a change to the
+rule at all - a single test of it, which is forgotten when it ends.
 """
 
 import re
@@ -123,6 +131,21 @@ def literal(kind: str, value: str) -> str:
     return _quoted(value or "")
 
 
+def unreadable(kind: str, value: str) -> str:
+    """Why this kind cannot read this value, in the words whoever sent it
+    needs, or "" when it can.
+
+    The one question asked wherever a value arrives - declared on a rule, or
+    typed for a single test of one - and asked by filling it in, so what is
+    refused here is exactly what `literal` could not do.
+    """
+    try:
+        literal(kind, value)
+    except Wrong as err:
+        return str(err)
+    return ""
+
+
 def expand(sql: str, binds: Sequence[Bind]) -> str:
     """The SQL as it is parsed and as it runs: every bind filled in.
 
@@ -207,8 +230,8 @@ def clean(rows: Iterable[Mapping[str, object]]) -> list[Bind]:
             raise Wrong(f"{name}'s value is longer than {MAX_VALUE} characters.")
         if len(description) > MAX_DESCRIPTION:
             raise Wrong(f"{name}'s description is longer than {MAX_DESCRIPTION} characters.")
-        if kind == NUMBER:
-            number(value)  # raises Wrong, naming the value
+        if wrong := unreadable(kind, value):
+            raise Wrong(f"{name}: {wrong}")
         found.append(Bind(name, description, kind, value))
     if len(found) > MAX_BINDS:
         raise Wrong(f"A rule may have at most {MAX_BINDS} bind variables.")
@@ -244,21 +267,14 @@ def dumped(binds: Sequence[Bind]) -> list[dict[str, str]]:
     ]
 
 
-def values_of(stored: object) -> dict[str, str]:
-    """The values one attachment overrides, from its JSON column."""
-    if not isinstance(stored, dict):
-        return {}
-    return {str(k): str(v) for k, v in stored.items() if isinstance(k, str)}
-
-
 def with_values(binds: Sequence[Bind], values: Mapping[str, str] | None) -> list[Bind]:
-    """The same binds, with the values this one validation uses.
+    """The same binds, with the values one test of the rule asks for.
 
-    A workspace's attachment and a one-off test both say "this rule, these
-    values, here" - and neither may invent a parameter the rule does not
-    have, or hand a number bind something that is not one. Both are refused
-    by name, because a value silently ignored is a validation run that
-    reports on the wrong codes.
+    Nothing is stored: this is "try the same check with these words", which
+    is a question about the rule rather than a change to it. A test may not
+    invent a parameter the rule does not have, or hand a number bind
+    something that is not one; both are refused by name, because a value
+    silently ignored is a test that reports on the wrong codes.
     """
     if not values:
         return list(binds)
@@ -276,32 +292,7 @@ def with_values(binds: Sequence[Bind], values: Mapping[str, str] | None) -> list
         value = str(sent[bind.key] or "")
         if len(value) > MAX_VALUE:
             raise Wrong(f"{bind.name}'s value is longer than {MAX_VALUE} characters.")
-        if bind.kind == NUMBER:
-            number(value)  # raises Wrong, naming the value
+        if wrong := unreadable(bind.kind, value):
+            raise Wrong(f"{bind.name}: {wrong}")
         out.append(Bind(bind.name, bind.description, bind.kind, value))
     return out
-
-
-def kept(binds: Sequence[Bind], values: Mapping[str, str]) -> dict[str, str]:
-    """The overrides worth storing: those naming a bind the rule still has,
-    under the name the rule spells it with.
-
-    An attachment outlives an edit to the rule, so a bind that has since been
-    renamed or removed would leave a value behind that nothing fills in. It
-    is dropped here instead, when the attachment is next written.
-    """
-    by_key = {b.key: b.name for b in binds}
-    return {
-        by_key[name.lower()]: str(text) for name, text in values.items() if name.lower() in by_key
-    }
-
-
-def used(sql: str, binds: Sequence[Bind]) -> list[str]:
-    """The declared binds this SQL actually names.
-
-    What the editor says beside a bind nothing uses - a parameter whose value
-    changes nothing, which is worth knowing before a consultant spends an
-    afternoon changing it.
-    """
-    named = {match.group(1).lower() for match in PLACEHOLDER.finditer(sql or "")}
-    return [b.name for b in binds if b.key in named]

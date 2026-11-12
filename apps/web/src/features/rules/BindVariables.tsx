@@ -11,11 +11,13 @@
  * three the consultant filling this in actually needs, and nothing that only
  * the parser cares about.
  *
- * `BindValues` is where one of those values is changed without touching the
- * rule: for a single test of it, or for one workspace's own validations. It
- * shows what each variable is for and what the library configured it as, so
- * the value being typed over is in front of whoever types it, and it says
- * which values are no longer the library's.
+ * `BindValues` is where one of those values is changed for a single test,
+ * without touching the rule: the same check, tried against another
+ * customer's words. It shows what each variable is for and what the library
+ * configured it as, so the value being typed over is in front of whoever
+ * types it, and it says which values are no longer the library's. Nothing it
+ * holds is saved - a value that outlives the test is an edit to the rule,
+ * made in the dialog above.
  */
 
 import { Button, cx, Modal } from '@charlie/ui';
@@ -72,8 +74,8 @@ export function BindVariablesDialog({
     >
       <p className="pick-intro">
         A rule that looks for &lsquo;HIRE&rsquo; has one customer&apos;s word written into it. Give the word a name
-        here, write the name in the SQL, and the same rule runs anywhere &mdash; each workspace says what its own
-        customer calls it, and the logic is never copied.
+        here, write the name in the SQL, and the next customer&apos;s word is a value to change rather than a rule to
+        copy &mdash; changed here, where the check itself is written and approved.
       </p>
       <BindVariables binds={binds} sql={sql} onChange={onChange} onCommit={onCommit} onInsert={onInsert} />
       <p className="field-hint">
@@ -271,7 +273,7 @@ export function BindValues({
   binds: RuleBind[];
   values: Values;
   onChange: (values: Values) => void;
-  /** What this set of values is for: "this test", "this workspace". */
+  /** What this set of values is for, as a sentence names it: "this test". */
   label: string;
   hint?: string;
 }) {

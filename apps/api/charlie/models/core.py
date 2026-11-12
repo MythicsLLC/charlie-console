@@ -415,11 +415,12 @@ class WorkspaceRule(AppBase):
     )
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     added_by: Mapped[str] = mapped_column(String(120), default="")
-    # What this workspace's validations use for the rule's bind variables,
-    # by name: the customer in front of you calls a hire something, and
-    # saying so here is not editing the rule everybody else runs. Only the
-    # names the rule still has (`charlie.services.binds.kept`); anything
-    # unsaid takes the value configured in the library.
+    # Values a workspace once held for the rule's bind variables, by name.
+    # Nothing reads it: a variable is configured on the rule in the library
+    # and every workspace the rule runs in reads that one value
+    # (`charlie.services.binds`). The column stays because what was stored
+    # against it is a customer's own codes, and dropping it would throw them
+    # away to save a column nothing has to look at.
     bind_values: Mapped[dict[str, Any]] = mapped_column(Json, default=dict, server_default="{}")
 
 

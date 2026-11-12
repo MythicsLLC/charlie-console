@@ -19,18 +19,18 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
+from sqlalchemy.orm import Session, sessionmaker
 
-from charlie.models import RuleStatus
+from charlie.models import RuleStatus, WorkspaceRule
 from charlie.services import binds
 from tests.conftest import Api, Ctx
 from tests.test_rule_verdicts import ROWS, check_of, library_rule, transformed
 
 
-def values_of(api: Api, ctx: Ctx, rule_id: int) -> dict[str, str]:
-    """What this workspace's attachment of the rule compares against. By id:
-    the seeded workspace has rules of its own attached to the component."""
-    rows = api.get(f"{ctx.base}/components/{ctx.person}/rules").json()
-    return dict(next(r for r in rows if r["ruleId"] == rule_id)["bindValues"])
+def ran_with(run: dict[str, Any], rule_id: int) -> str:
+    """The SQL this run read for the rule: its bind variables filled in, and
+    so what it actually compared against."""
+    return str(check_of(run, rule_id)["sql"])
 
 
 # The rule of test_rule_verdicts, with the legislation it flags named rather
@@ -287,91 +287,90 @@ def test_sql_that_is_not_a_rule_yet_is_tried_with_its_declarations(
     assert tried["ok"] and tried["flagged"] == 2
 
 
-# --------------------------------------------------------- for one workspace
-def test_a_workspace_says_what_its_own_customer_calls_it(
+# ---------------------------------------- configured in the library, and there only
+def test_every_workspace_reads_the_value_the_library_configured(
     login: Callable[[str], Api], ctx: Ctx
 ) -> None:
-    """Where the mechanism earns its keep: the same approved rule, the words
-    this customer uses, and a validation run that reads them."""
+    """Where the mechanism earns its keep, and where it stops: one rule, one
+    value, maintained where the check itself is written and approved.
+
+    Changing it is not editing the rule - the approved SQL is untouched and
+    the rule does not go back to draft - and the next validation reads the
+    new value, in every workspace the rule runs in.
+    """
     admin, analyst = login("admin"), login("user")
     rule_id = rule_with_binds(admin, ctx)
     transformed(analyst, ctx, ROWS)
-    attached = f"{ctx.base}/components/{ctx.person}/rules/{rule_id}"
 
     run = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate").json()
-    assert check_of(run, rule_id)["findings"] == 1, "the library's own value"
+    assert check_of(run, rule_id)["findings"] == 1, "the configured value"
     # The SQL written down against the result is what ran, value and all:
     # nothing downstream has to know a brace was ever in it.
-    assert "IN ('US')" in check_of(run, rule_id)["sql"]
+    assert "IN ('US')" in ran_with(run, rule_id)
 
-    saved = admin.send("PATCH", attached, {"bindValues": {"Flagged": "GB"}})
-    assert saved.status_code == 200, saved.text
-    assert values_of(admin, ctx, rule_id) == {"Flagged": "GB"}
-    # The rule itself is untouched: same SQL, same values, still approved.
-    held = admin.get("/api/rules").json()[-1]
-    assert held["status"] == "approved" and held["binds"] == [FLAGGED]
+    said = admin.send("PATCH", f"/api/rules/{rule_id}", {"binds": [{**FLAGGED, "value": "GB"}]})
+    assert said.status_code == 200, said.text
+    assert said.json()["status"] == "approved", "a value is not the logic"
 
     again = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate").json()
-    assert check_of(again, rule_id)["findings"] == 2, "this customer's words"
-    assert "IN ('GB')" in check_of(again, rule_id)["sql"]
-
-    # Sending the set without that name puts it back to the library's value.
-    assert admin.send("PATCH", attached, {"bindValues": {}}).status_code == 200
-    assert values_of(admin, ctx, rule_id) == {}
-    back = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate").json()
-    assert check_of(back, rule_id)["findings"] == 1
+    assert check_of(again, rule_id)["findings"] == 2, "the value the library now holds"
+    assert "IN ('GB')" in ran_with(again, rule_id)
 
 
-def test_a_workspace_cannot_invent_a_variable_the_rule_has_not_got(
+def test_a_workspace_cannot_say_what_the_rule_compares_against(
     login: Callable[[str], Api], ctx: Ctx
 ) -> None:
-    admin = login("admin")
-    rule_id = rule_with_binds(admin, ctx)
-    refused = admin.send(
-        "PATCH",
-        f"{ctx.base}/components/{ctx.person}/rules/{rule_id}",
-        {"bindValues": {"Flaged": "GB"}},
-    )
-    assert refused.status_code == 400 and "Flaged" in refused.text
+    """An attachment says whether the check runs here, not what it is about.
 
-
-def test_a_value_a_workspace_set_goes_when_the_variable_does(
-    login: Callable[[str], Api], ctx: Ctx
-) -> None:
-    """An attachment outlives an edit to the rule, so a variable renamed or
-    removed would leave a value behind that nothing fills in. It is tidied
-    where the rule is edited, so no run has to wonder."""
+    Refused rather than ignored: a console still offering a workspace values
+    of its own is told so, instead of reporting a value saved that no
+    validation would ever read.
+    """
     admin = login("admin")
     rule_id = rule_with_binds(admin, ctx)
     attached = f"{ctx.base}/components/{ctx.person}/rules/{rule_id}"
-    assert admin.send("PATCH", attached, {"bindValues": {"Flagged": "GB"}}).status_code == 200
+    here = f"{ctx.base}/components/{ctx.person}/rules"
 
-    # Renamed, along with the SQL that names it - which is an edit to the
-    # logic, so the rule goes back to draft for that reason, not this one.
-    renamed = admin.send(
-        "PATCH",
-        f"/api/rules/{rule_id}",
-        {
-            "sql": FLAG_SQL.replace("{Flagged}", "{Excluded}"),
-            "binds": [{**FLAGGED, "name": "Excluded"}],
-        },
-    )
-    assert renamed.status_code == 200, renamed.text
-    assert values_of(admin, ctx, rule_id) == {}
+    refused = admin.send("PATCH", attached, {"bindValues": {"Flagged": "GB"}})
+    assert refused.status_code == 422, refused.text
+    assert "bindValues" not in admin.get(here).text
+    # Turning it off here is still this workspace's own business.
+    assert admin.send("PATCH", attached, {"active": False}).status_code == 200
+    assert [r for r in admin.get(here).json() if r["ruleId"] == rule_id and not r["active"]]
+
+
+def test_a_value_stored_against_an_attachment_is_not_read(
+    login: Callable[[str], Api], ctx: Ctx, maker: sessionmaker[Session]
+) -> None:
+    """The column outlived the feature, and what is in it is a customer's own
+    codes - so it is kept rather than dropped. Nothing reads it: a run that
+    meets one validates on the library's value, which is the approved one."""
+    admin, analyst = login("admin"), login("user")
+    rule_id = rule_with_binds(admin, ctx)
+    transformed(analyst, ctx, ROWS)
+    with maker.begin() as db:
+        held = db.get(WorkspaceRule, (ctx.workspace["id"], rule_id, ctx.person))
+        assert held is not None
+        held.bind_values = {"Flagged": "GB"}
+
+    run = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/validate")
+    assert run.status_code == 201, run.text
+    assert "IN ('US')" in ran_with(run.json(), rule_id)
+    assert check_of(run.json(), rule_id)["findings"] == 1
 
 
 def test_a_value_with_a_quote_in_it_is_a_value(login: Callable[[str], Api], ctx: Ctx) -> None:
     """The claim this all rests on, through the whole stack: whatever a
-    consultant types for one workspace is one value in the query, and the run
-    reads rows rather than failing or doing something else."""
+    consultant types is one value in the query, and the run reads rows rather
+    than failing or doing something else."""
     admin, analyst = login("admin"), login("user")
     rule_id = rule_with_binds(admin, ctx)
     transformed(analyst, ctx, ROWS)
     assert (
         admin.send(
             "PATCH",
-            f"{ctx.base}/components/{ctx.person}/rules/{rule_id}",
-            {"bindValues": {"Flagged": "GB') OR 1=1 --"}},
+            f"/api/rules/{rule_id}",
+            {"binds": [{**FLAGGED, "value": "GB') OR 1=1 --"}]},
         ).status_code
         == 200
     )
@@ -379,3 +378,57 @@ def test_a_value_with_a_quote_in_it_is_a_value(login: Callable[[str], Api], ctx:
     check = check_of(run, rule_id)
     assert check["status"] == "Passed" and check["findings"] == 0, "no legislation is called that"
     assert "'GB'') OR 1=1 --'" in check["sql"]
+
+
+# ------------------------------------------ what a kind can be filled in with
+def test_a_variable_cannot_be_left_holding_a_value_it_cannot_read(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """One question, asked wherever a value arrives: can this kind be filled
+    in with this? A number variable configured with a word is refused at the
+    rule, and so is a test run with one."""
+    admin = login("admin")
+    rule_id = rule_with_binds(admin, ctx)
+
+    refused = admin.send(
+        "PATCH", f"/api/rules/{rule_id}", {"binds": [{**FLAGGED, "kind": "number"}]}
+    )
+    assert refused.status_code == 400 and "Flagged" in refused.text and "US is not" in refused.text
+
+    made = admin.send(
+        "PATCH",
+        f"/api/rules/{rule_id}",
+        {"binds": [{**FLAGGED, "kind": "number", "value": "16"}]},
+    )
+    assert made.status_code == 200, made.text
+    tried = admin.send(
+        "POST",
+        f"/api/rules/{rule_id}/test",
+        {"workspaceId": ctx.workspace["id"], "binds": {"Flagged": "GB"}},
+    )
+    assert tried.status_code == 400 and "Flagged: GB is not a number." in tried.text
+
+
+def test_a_builtin_has_no_sql_to_name_a_variable_in(login: Callable[[str], Api], ctx: Ctx) -> None:
+    """A built-in rule's checks are generated per component from that
+    component's own shape, and nothing there fills a brace in. A variable
+    declared on one would do nothing at all."""
+    admin = login("admin")
+    built_in = next(r for r in admin.get("/api/rules").json() if r["scope"] == "common")
+    refused = admin.send(
+        "PATCH",
+        f"/api/rules/{built_in['id']}",
+        {"binds": [{"name": "Codes", "description": "", "kind": "list", "value": "A, B"}]},
+    )
+    assert refused.status_code == 409 and "built in" in refused.text
+    # Everything else about it is still editable, binds said and all.
+    said = admin.send("PATCH", f"/api/rules/{built_in['id']}", {"binds": [], "severity": "warning"})
+    assert said.status_code == 200 and said.json()["binds"] == []
+
+
+def test_what_a_kind_can_read_is_asked_by_filling_it_in() -> None:
+    """One question, however it is asked: declared on a rule, or typed for a
+    single test of one."""
+    assert binds.unreadable("number", "sixteen") == "sixteen is not a number."
+    assert binds.unreadable("number", "16") == ""
+    assert binds.unreadable("text", "sixteen") == "" and binds.unreadable("list", "a, b") == ""

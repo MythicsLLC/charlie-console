@@ -243,7 +243,7 @@ function Details({ rule, where }: { rule: Rule; where: string }) {
  * On Details rather than tucked under the SQL, because this is where someone
  * asks "what would I have to change for another customer" - and the answer
  * is these rows, not the query below them. Read-only here: a value is
- * changed in the editor, or per workspace where the rule is attached. */
+ * changed in the editor, which is the one place it is held. */
 function Binds({ rule }: { rule: Rule }) {
   if (!rule.binds.length) return null;
   return (
@@ -251,7 +251,7 @@ function Binds({ rule }: { rule: Rule }) {
       <h3>Values it compares against</h3>
       <p className="field-hint">
         Named in the SQL instead of written into it, so the same rule runs for a customer who calls these things
-        something else. Each workspace can set its own where the rule is attached.
+        something else. Configured here, and read by every workspace the rule runs in.
       </p>
       <dl className="rule-facts">
         {rule.binds.map((bind) => (
