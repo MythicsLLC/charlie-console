@@ -16,6 +16,13 @@
  * have to remember how they spelt one. Escape closes it and puts the plain
  * brace in, for the rare query that wants a literal one.
  *
+ * The same list serves the names that are not the author's own either: a
+ * column is `"PersonNumber"`, quotes and capitals and all, and typing it
+ * from memory is how a rule comes back from the save as `personnumber`. So
+ * what fits where the caret is - the columns here, the tables, the words a
+ * rule is built out of - is offered as it is typed (`./suggest`), and
+ * Ctrl+Space asks for the list without a word to start it.
+ *
  * So the box is a contenteditable rather than a textarea - a textarea holds
  * characters and nothing else - and everything else about it stays a plain
  * text box: no rich text, paste arrives as text, and what the server is sent
@@ -37,7 +44,19 @@ import {
 import { cx } from '@charlie/ui';
 
 import type { RuleBind } from '../../api/core';
+import type { SchemaTable } from '../../api/runs';
 import { pieces, serialize, WILDCARD } from './sqlText';
+import { suggest, type Offer } from './suggest';
+
+/** Keys that move the caret out of the word the names list stands over. */
+const MOVES = new Set(['ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']);
+
+/** Which list is open. `brace` is what a `{` may stand for; `word` is what
+ *  fits where the caret is, and carries the typed word it replaces. Both
+ *  sit at the caret, in the box's own coordinates. */
+type Menu =
+  | { kind: 'brace'; x: number; y: number }
+  | { kind: 'word'; x: number; y: number; from: number; to: number; offers: Offer[] };
 
 /** Fill the box from the text: text nodes, and a chip per braced name. */
 function render(root: HTMLElement, sql: string, binds: readonly RuleBind[]): void {
@@ -135,6 +154,7 @@ export function SqlEditor({
   placeholder,
   handle,
   binds = [],
+  tables = [],
   onNewBind,
 }: {
   id: string;
@@ -146,15 +166,24 @@ export function SqlEditor({
   /** The rule's bind variables: which braced names are chips here, and what
    *  the `{` menu offers. */
   binds?: RuleBind[];
+  /** The tables a rule here may read, the rows being validated first: what
+   *  the box offers while a name is being typed. Empty until the schema has
+   *  loaded, which only means there is nothing to offer yet. */
+  tables?: SchemaTable[];
   /** Declare another one. The menu offers it because the name somebody is
    *  reaching for may not exist yet, and leaving the box to go and make it
    *  is how a thought gets lost. */
   onNewBind?: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  // Where the `{` menu is, in the box's own coordinates. Null when shut.
-  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  // Which list is open, and where. Null when shut.
+  const [menu, setMenu] = useState<Menu | null>(null);
   const [picked, setPicked] = useState(0);
+  // Whether the highlight was moved on purpose. Enter takes an offer only
+  // then: the names list opens on its own as somebody types, and a box where
+  // Enter sometimes writes a column name instead of a newline is a box that
+  // cannot be typed in. Tab takes it either way, which is what Tab is for.
+  const chose = useRef(false);
   // Whether a click in the menu is under way. The box blurs before that
   // click lands, and shutting the menu on the blur would take the offer out
   // from under the pointer.
@@ -197,19 +226,41 @@ export function SqlEditor({
     held.current = sql;
     root.dataset.empty = sql ? 'false' : 'true';
     onChange(sql);
+    // What is being typed may be a name. Not while the brace list is open:
+    // that one is about the character, and it closes on the next keystroke.
+    if (menu?.kind !== 'brace') offer(root, sql);
   }
 
-  function put(text: string): void {
+  /** Put text in where the caret is, or over the word it is in. */
+  function put(text: string, from?: number, to?: number): void {
     const root = box.current;
     if (!root) return;
     const at = caretOffset(root);
     const sql = serialize(root);
-    const next = sql.slice(0, at) + text + sql.slice(at);
+    const start = from ?? at;
+    const next = sql.slice(0, start) + text + sql.slice(to ?? at);
     held.current = next;
     render(root, next, binds);
     root.focus();
-    setCaret(root, at + text.length);
+    setCaret(root, start + text.length);
     onChange(next);
+  }
+
+  /** Offer what fits where the caret is.
+   *
+   *  While a name is being typed, and on Ctrl+Space whether one is or not -
+   *  `asked`, which is how the whole list is seen without guessing the first
+   *  letter of something. Between words it shuts instead: a list standing
+   *  open over a query nobody is naming anything in is in the way. */
+  function offer(root: HTMLElement, sql: string, asked = false): void {
+    const found = suggest(sql, caretOffset(root), tables);
+    if (found.offers.length === 0 || (!asked && !found.text)) {
+      shut();
+      return;
+    }
+    chose.current = false;
+    setPicked(0);
+    setMenu({ kind: 'word', ...caretAt(root), from: found.from, to: found.to, offers: found.offers });
   }
 
   useImperativeHandle(handle, () => ({
@@ -217,10 +268,10 @@ export function SqlEditor({
     insert: put,
   }));
 
-  /* ------------------------------------------------------------ the { menu */
+  /* --------------------------------------------------------------- the list */
   /** What a brace can hold here, in the order somebody reaches for it: the
    *  table first, because every rule has one, then this rule's own values. */
-  const offers = [
+  const braces = [
     { token: WILDCARD, said: 'The table holding the rows being validated' },
     ...binds
       .filter((bind) => bind.name.trim())
@@ -229,6 +280,9 @@ export function SqlEditor({
         said: bind.description || 'A value this rule compares against',
       })),
   ];
+
+  /** And what is on offer now, which is whichever list is open. */
+  const offers: { token: string; said: string }[] = menu?.kind === 'word' ? menu.offers : braces;
 
   /** Where the caret is, in the box's own coordinates, so the menu opens
    *  under the brace somebody just typed rather than in a corner. */
@@ -250,18 +304,23 @@ export function SqlEditor({
   function shut(): void {
     setMenu(null);
     setPicked(0);
+    chose.current = false;
   }
 
-  /** Take what the menu offered: one of the tokens, or - past the last of
-   *  them - a new variable to declare. */
+  /** Take what the list offered: one of the tokens, or - past the last of
+   *  them, which only the brace list has - a new variable to declare.
+   *
+   *  A name goes in over the word it was found by, so `"Per` becomes
+   *  `"PersonNumber"` rather than `"Per"PersonNumber"`. */
   function take(at: number): void {
     const chosen = offers[at];
+    const from = menu?.kind === 'word' ? menu : null;
     shut();
-    if (chosen) {
-      put(chosen.token);
+    if (!chosen) {
+      onNewBind?.();
       return;
     }
-    onNewBind?.();
+    put(chosen.token, from?.from, from?.to);
   }
 
   /** Paste as text: a query copied out of a mail client brings its fonts. */
@@ -281,9 +340,15 @@ export function SqlEditor({
 
   /** The keyboard, in the order the keys matter.
    *
-   *  While the menu is open it owns the arrows, Enter and Escape: it is a
-   *  list being chosen from, and a newline in the middle of that is not what
-   *  the key meant.
+   *  While a list is open it owns the arrows, Tab and Escape: it is a list
+   *  being chosen from. Enter too, for the brace list - that one was asked
+   *  for by typing `{`, and a newline in the middle of it is not what the
+   *  key meant. The names list opens on its own, so Enter only takes an
+   *  offer there once the arrows have moved the highlight; otherwise it is
+   *  the newline it has always been.
+   *
+   *  Ctrl+Space asks for the names list between words, which is how it is
+   *  read down rather than guessed at a letter at a time.
    *
    *  `{` opens it rather than typing a brace, because every brace in a rule
    *  stands for something, and the something has a name the author gave it
@@ -295,15 +360,24 @@ export function SqlEditor({
   function keyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
     const root = box.current;
     if (!root) return;
-    const rows = offers.length + 1; // the offers, then "declare another"
+    // The offers, and for the brace list "declare another" after them.
+    const rows = offers.length + (menu?.kind === 'brace' ? 1 : 0);
 
     if (menu) {
+      // The caret leaving the word takes the list with it: what it offered
+      // stood over that word, and putting a name there once the caret has
+      // moved writes it somewhere nobody is looking.
+      if (menu.kind === 'word' && MOVES.has(event.key)) {
+        shut();
+        return;
+      }
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
+        chose.current = true;
         setPicked((at) => (at + (event.key === 'ArrowDown' ? 1 : rows - 1)) % rows);
         return;
       }
-      if (event.key === 'Enter' || event.key === 'Tab') {
+      if (event.key === 'Tab' || (event.key === 'Enter' && (menu.kind === 'brace' || chose.current))) {
         event.preventDefault();
         take(picked);
         return;
@@ -311,17 +385,28 @@ export function SqlEditor({
       if (event.key === 'Escape') {
         event.preventDefault();
         shut();
-        put('{');
+        // The brace list stands where a brace was typed, so leaving it puts
+        // the plain brace in. The names list stands where the author is
+        // already typing, and leaving it leaves what they typed.
+        if (menu.kind === 'brace') put('{');
         return;
       }
-      // Anything else is somebody carrying on typing, so the menu goes.
-      if (event.key.length === 1) shut();
+      // Anything else is somebody carrying on typing. The brace list is
+      // about the character just typed and goes; the names list is about the
+      // word being typed, and `read` is about to offer it again.
+      if (menu.kind === 'brace' && event.key.length === 1) shut();
     }
 
+    if (event.key === ' ' && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      offer(root, serialize(root), true);
+      return;
+    }
     if (event.key === '{') {
       event.preventDefault();
       setPicked(0);
-      setMenu(caretAt(root));
+      chose.current = false;
+      setMenu({ kind: 'brace', ...caretAt(root) });
       return;
     }
     if (event.key !== 'Enter') return;
@@ -351,6 +436,10 @@ export function SqlEditor({
         aria-expanded={menu ? true : undefined}
         aria-haspopup={menu ? 'listbox' : undefined}
         onInput={read}
+        // A click puts the caret somewhere else, which is the same thing.
+        onMouseDown={() => {
+          if (menu?.kind === 'word') shut();
+        }}
         onBlur={() => {
           read();
           // Not on a click inside the menu: the mousedown there has already
@@ -364,17 +453,20 @@ export function SqlEditor({
         <ul
           className="sql-menu"
           role="listbox"
-          aria-label="What this brace stands for"
+          aria-label={menu.kind === 'brace' ? 'What this brace stands for' : 'What fits here'}
           style={{ left: menu.x, top: menu.y }}
         >
           {offers.map((offer, at) => (
-            <li key={offer.token}>
+            <li key={`${offer.token}-${at}`}>
               <button
                 type="button"
                 role="option"
                 aria-selected={picked === at}
                 className={cx('sql-menu-item', picked === at && 'is-picked')}
-                onMouseEnter={() => setPicked(at)}
+                onMouseEnter={() => {
+                  chose.current = true;
+                  setPicked(at);
+                }}
                 onMouseDown={() => (taking.current = true)}
                 onClick={() => {
                   taking.current = false;
@@ -387,24 +479,30 @@ export function SqlEditor({
             </li>
           ))}
           {/* The name somebody is reaching for may not exist yet, and going
-              away to make it is how a thought gets lost. */}
-          <li>
-            <button
-              type="button"
-              role="option"
-              aria-selected={picked === offers.length}
-              className={cx('sql-menu-item', 'is-new', picked === offers.length && 'is-picked')}
-              onMouseEnter={() => setPicked(offers.length)}
-              onMouseDown={() => (taking.current = true)}
-              onClick={() => {
-                taking.current = false;
-                take(offers.length);
-              }}
-            >
-              <span>+ New bind variable…</span>
-              <span className="sql-menu-said">A value this rule compares against</span>
-            </button>
-          </li>
+              away to make it is how a thought gets lost. Only where a brace
+              was typed: the names list offers what there is. */}
+          {menu.kind === 'brace' && (
+            <li>
+              <button
+                type="button"
+                role="option"
+                aria-selected={picked === offers.length}
+                className={cx('sql-menu-item', 'is-new', picked === offers.length && 'is-picked')}
+                onMouseEnter={() => {
+                  chose.current = true;
+                  setPicked(offers.length);
+                }}
+                onMouseDown={() => (taking.current = true)}
+                onClick={() => {
+                  taking.current = false;
+                  take(offers.length);
+                }}
+              >
+                <span>+ New bind variable…</span>
+                <span className="sql-menu-said">A value this rule compares against</span>
+              </button>
+            </li>
+          )}
         </ul>
       )}
     </div>

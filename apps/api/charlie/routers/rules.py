@@ -349,12 +349,33 @@ def _for_this_test(
 
 def _filled(sql: str, declared: Sequence[bind_vars.Bind]) -> str:
     """The SQL with every bind variable filled in, or a refusal naming the
-    braces that stand for nothing.
+    braces that stand for nothing - or the ones written inside quotes.
 
-    Checked before the parser sees it so a misspelt `{HireCode}` is answered
-    with the name and the list of names there are, rather than with the line
-    and column where PostgreSQL gave up on a brace.
+    Both checked before the parser sees it, because neither is something the
+    parser can describe. A misspelt `{HireCode}` is answered with the name
+    and the list of names there are; a quoted `'{HireCodes}'` with what the
+    quotes do to it. Either way the author is told about the braces they
+    typed, rather than about a line and column in a query they never wrote
+    (`charlie.services.binds`).
     """
+    if inside := bind_vars.quoted(sql or ""):
+        found = sorted(set(inside), key=str.lower)
+        values = [name for name in found if name.lower() not in bind_vars.RESERVED]
+        # Only where a bind is one of them: the wildcard is a table, and
+        # there is nothing to join it to.
+        joined = (
+            f" To use a value inside a longer piece of text, join it on: "
+            f"'%' || {{{values[0]}}} || '%'."
+            if values
+            else ""
+        )
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"{_braced(found)} {_is_are(found)} written inside quotes. A brace is filled in with "
+            "SQL that is already written - a bind variable as a quoted value, {component} as the "
+            "table's own quoted name - so quoting it again leaves text PostgreSQL cannot read. "
+            f"Take the quotes off.{joined}",
+        )
     held = {b.key for b in declared} | bind_vars.RESERVED
     unknown = sorted(
         {

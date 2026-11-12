@@ -12,6 +12,7 @@ import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { RuleBind } from '../../api/core';
+import type { SchemaTable } from '../../api/runs';
 import { SqlEditor, type SqlEditorHandle } from './SqlEditor';
 import { WILDCARD } from './sqlText';
 
@@ -22,7 +23,38 @@ const HIRE: RuleBind = {
   value: 'HIRE, REHIRE',
 };
 
-function show(value = '', binds: RuleBind[] = []) {
+/** The rows this rule is written against, as the schema describes them. */
+const PERSON: SchemaTable = {
+  name: 'PersonName',
+  sqlName: '"PersonName"',
+  componentId: 1,
+  description: 'Rows from the transformed PersonName file. One row per record.',
+  reference: false,
+  columns: [
+    {
+      name: 'line_number',
+      sqlName: 'line_number',
+      type: 'integer',
+      note: '1-based line in the HDL file',
+      kind: 'load',
+      attribute: '',
+      required: false,
+      key: false,
+    },
+    {
+      name: 'PersonNumber',
+      sqlName: '"PersonNumber"',
+      type: 'varchar(240)',
+      note: 'user key',
+      kind: 'template',
+      attribute: 'PersonNumber',
+      required: true,
+      key: true,
+    },
+  ],
+};
+
+function show(value = '', binds: RuleBind[] = [], tables: SchemaTable[] = []) {
   const onChange = vi.fn();
   const onNewBind = vi.fn();
   const handle = createRef<SqlEditorHandle>();
@@ -31,6 +63,7 @@ function show(value = '', binds: RuleBind[] = []) {
       id="sql"
       value={value}
       binds={binds}
+      tables={tables}
       onChange={onChange}
       onNewBind={onNewBind}
       handle={handle}
@@ -130,5 +163,60 @@ describe('typing a brace', () => {
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     expect(onChange).toHaveBeenCalledWith('{');
+  });
+});
+
+describe('typing a name', () => {
+  it('offers the columns this rule may name, written as SQL writes them', async () => {
+    const { box } = show('', [], [PERSON]);
+    await userEvent.click(box);
+    await userEvent.keyboard('SELECT lin');
+
+    expect(screen.getByRole('listbox', { name: 'What fits here' })).toBeInTheDocument();
+    const offered = screen.getByRole('option', { name: /line_number/ });
+    expect(offered).toBeInTheDocument();
+    // What it holds, beside the name: enough to pick by.
+    expect(offered).toHaveTextContent('1-based line in the HDL file');
+  });
+
+  it('goes in over the word it was found by', async () => {
+    // Not after it: `"Per` with `"PersonNumber"` appended is three quotes
+    // and a column nothing has.
+    const { box, onChange } = show('', [], [PERSON]);
+    await userEvent.click(box);
+    await userEvent.keyboard('SELECT "per');
+    await userEvent.click(screen.getByRole('option', { name: /PersonNumber/ }));
+    expect(onChange).toHaveBeenLastCalledWith('SELECT "PersonNumber"');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
+  it('leaves Enter the newline it was, until the list is being chosen from', async () => {
+    // The list opens on its own while somebody types, so Enter taking an
+    // offer would mean a box that sometimes writes a column name instead of
+    // a line break. The arrows say the list is being used.
+    const { box, onChange } = show('', [], [PERSON]);
+    await userEvent.click(box);
+    await userEvent.keyboard('SELECT lin{Enter}');
+    expect(onChange).toHaveBeenLastCalledWith('SELECT lin\n');
+
+    await userEvent.keyboard('line{ArrowDown}{Enter}');
+    expect(onChange).toHaveBeenLastCalledWith('SELECT lin\nline_number');
+  });
+
+  it('is asked for between words with Ctrl+Space', async () => {
+    const { box } = show('', [], [PERSON]);
+    await userEvent.click(box);
+    await userEvent.keyboard('SELECT ');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    await userEvent.keyboard('{Control>} {/Control}');
+    expect(screen.getByRole('listbox', { name: 'What fits here' })).toBeInTheDocument();
+  });
+
+  it('offers the tables after FROM, the wildcard first', async () => {
+    const { box } = show('', [], [PERSON]);
+    await userEvent.click(box);
+    await userEvent.keyboard('SELECT line_number FROM p');
+    const options = screen.getAllByRole('option').map((o) => o.textContent);
+    expect(options.some((text) => text?.includes('"PersonName"'))).toBe(true);
   });
 });
