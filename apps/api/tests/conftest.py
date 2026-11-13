@@ -254,7 +254,7 @@ def ctx(login: Callable[[str], Api]) -> Ctx:
 
 def upload(api: Api, path: str, data: bytes, name: str) -> Any:
     return api.client.request(
-        "POST" if path.endswith("workbook") else "PUT",
+        "POST" if path.endswith(("workbook", "preview")) else "PUT",
         path,
         files={"file": (name, data, XLSX)},
         headers={"X-CSRF-Token": api.csrf},

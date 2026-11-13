@@ -945,3 +945,99 @@ def test_a_progress_row_written_between_the_read_and_the_insert_is_taken(
         )
         == 1
     )
+
+
+# --------------------------------------------------------------- the preview
+# Choosing a file in the Customer Data dialog reads it before anything is
+# kept, so the table under it describes the file in the dialog rather than
+# the workbook already loaded. What that is worth rests on two things: that
+# it reads the file the way the upload would, and that it keeps nothing.
+
+
+def _preview(ctx: Ctx, api: Api, data: bytes, name: str = "w.xlsx") -> Any:
+    return upload(
+        api, f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook/preview", data, name
+    )
+
+
+def test_a_preview_reads_the_file_the_upload_would_land(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """The same reader: the same sheets matched to the same components, and
+    the same rows counted under the same header row."""
+    analyst = login("user")
+    read = _preview(ctx, analyst, worker_workbook())
+    assert read.status_code == 200, read.text
+    body = read.json()
+    assert body["fileName"] == "w.xlsx"
+    found = {c["componentId"]: c for c in body["components"]}
+    assert found[ctx.person]["sheet"]["name"] == "PersonName"
+    assert found[ctx.person]["sheet"]["rows"] == len(PERSON_ROWS) - 1
+    # A component the workbook has no sheet for says so rather than guessing.
+    assert found[ctx.relationship]["sheet"] is None
+
+    # And what it said is what the upload then lands.
+    _upload(ctx, analyst, {"PersonName": PERSON_ROWS, "Assignment": [["AssignmentNumber"], ["E1"]]})
+    journey = analyst.get(f"{ctx.base}/journey").json()
+    assert state_of(journey, ctx.person)["sheet"]["rows"] == found[ctx.person]["sheet"]["rows"]
+
+
+def test_a_preview_keeps_nothing(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session, files_dir: Path
+) -> None:
+    """The point of reading before uploading is that the workbook that is
+    loaded is still loaded, and the rows it landed are still landed. A
+    preview that took them out would be the thing it exists to avoid."""
+    analyst = login("user")
+    _upload(ctx, analyst, {"PersonName": PERSON_ROWS})
+    before = analyst.get(f"{ctx.base}/journey").json()
+    files_before = sorted(p.name for p in files_dir.rglob("*") if p.is_file())
+
+    read = _preview(ctx, analyst, xlsx({"PersonName": [PERSON_ROWS[0], *[PERSON_ROWS[1]] * 3]}))
+    assert read.status_code == 200, read.text
+    # Three rows in the chosen file, two in the one that is loaded, and the
+    # journey still says two.
+    assert read.json()["components"][0]["sheet"]["rows"] == 3
+    assert analyst.get(f"{ctx.base}/journey").json() == before
+    assert (
+        app_db.scalars(select(CustomerWorkbook).where(CustomerWorkbook.current))
+        .one()
+        .sheets[0]["rows"]
+        == len(PERSON_ROWS) - 1
+    )
+    assert sorted(p.name for p in files_dir.rglob("*") if p.is_file()) == files_before
+
+
+def test_a_preview_counts_the_columns_a_mapping_would_be_about(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """The extra columns are the file's too: a workbook that adds one says so
+    before it is uploaded, not after."""
+    read = _preview(
+        ctx,
+        login("user"),
+        xlsx({"PersonName": [["PersonNumber", "LastName", "Cost Centre"], ["100", "Doe", "FIN"]]}),
+    )
+    found = {c["componentId"]: c for c in read.json()["components"]}
+    assert found[ctx.person]["flexfields"] == 1
+
+
+def test_a_preview_names_the_sheets_no_component_answers_to(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """A cover sheet is ordinary; a misspelt tab name reads exactly like a
+    missing one, so both are named rather than quietly dropped."""
+    read = _preview(
+        ctx, login("user"), xlsx({"PersonName": PERSON_ROWS, "Read me first": [["Notes"], ["hi"]]})
+    )
+    assert read.json()["unmatched"] == ["Read me first"]
+
+
+def test_a_file_that_cannot_be_read_is_refused_before_it_is_uploaded(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """Refused by the reader the upload uses, which is the whole point of
+    there being one reader: learning it here costs nothing."""
+    read = _preview(ctx, login("user"), b"this is not a workbook")
+    assert read.status_code == 400
+    assert "xlsx" in read.json()["detail"]

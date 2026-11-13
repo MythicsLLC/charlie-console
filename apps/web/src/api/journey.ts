@@ -23,6 +23,27 @@ export interface WorkbookInfo {
   status: string;
 }
 
+/** What a chosen file holds for one component, read before it is uploaded. */
+export interface SheetPreview {
+  componentId: number;
+  /** The sheet its rows would come from, null where the file has no sheet
+   *  named after it. */
+  sheet: Sheet | null;
+  /** How many of that sheet's columns the template does not carry. */
+  flexfields: number;
+}
+
+/** A file that has been read but not uploaded: what it would land, per
+ *  component. Asked as soon as a file is chosen, so the dialog's table is
+ *  about the file in the dialog rather than about the one already there. */
+export interface WorkbookPreview {
+  fileName: string;
+  size: number;
+  components: SheetPreview[];
+  /** Sheets no component of this business object is named after. */
+  unmatched: string[];
+}
+
 export interface SourceKey {
   key: string;
   value: string;
@@ -289,6 +310,18 @@ export function useJourneyActions(ws: number) {
     );
 
   return {
+    /* Reading a chosen file without uploading it. Nothing is stored, landed
+       or wiped by asking, so there is nothing to invalidate afterwards. */
+    previewWorkbook: useMutation({
+      mutationFn: ({ boId, file }: { boId: number; file: File }) => {
+        const body = new FormData();
+        body.append('file', file);
+        return api<WorkbookPreview>(`${base(ws)}/business-objects/${boId}/workbook/preview`, {
+          method: 'POST',
+          body,
+        });
+      },
+    }),
     uploadWorkbook: useMutation({
       mutationFn: ({ boId, file }: { boId: number; file: File }) => {
         const body = new FormData();

@@ -26,6 +26,37 @@ class WorkbookOut(ApiModel):
     status: str = ""
 
 
+class SheetPreview(ApiModel):
+    """What a chosen file holds for one component, before anything is kept."""
+
+    component_id: int
+    # The sheet this component's rows would come from, or null where the
+    # file has no sheet by its name.
+    sheet: SheetOut | None = None
+    # How many of that sheet's columns the template does not carry, which is
+    # what the component's flexfield mapping would be about.
+    flexfields: int = 0
+
+
+class WorkbookPreviewOut(ApiModel):
+    """A file that has been read but not uploaded: what it would land, per
+    component, and what it is called.
+
+    Read with the same reader the upload uses, so what the dialog shows is
+    what the upload would do - and nothing is stored, landed or wiped by
+    asking.
+    """
+
+    file_name: str
+    size: int
+    components: list[SheetPreview] = Field(default_factory=list)
+    # Sheets in the file that no component of this business object is named
+    # after. Not an error - a workbook routinely carries a cover sheet and
+    # instructions - but worth saying, because a misspelt tab name reads the
+    # same way as a missing one.
+    unmatched: list[str] = Field(default_factory=list)
+
+
 class SourceKey(ApiModel):
     key: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
     value: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]

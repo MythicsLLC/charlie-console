@@ -1,6 +1,13 @@
 /* Upload Customer Data (§B4 "Customer Data dialog"): one workbook for a whole
  * business object, with a sheet per component, matched by sheet name.
  *
+ * The table under the file is about the file: choose one and every row of it
+ * is read back from the server's own reader before anything is kept, so the
+ * counts on the screen are the counts this file would land. They used to be
+ * the counts the last one landed, which is the one thing nobody opening this
+ * dialog wants to know - the numbers that decide whether to replace a
+ * workbook were the numbers being replaced.
+ *
  * The component each sheet loads is a button, because for a component with
  * descriptive flexfields there is something to say about it that cannot be
  * said anywhere else: which column of the customer's workbook fills each
@@ -14,8 +21,8 @@ import { Button, Modal, Pill } from '@charlie/ui';
 import { useRef, useState } from 'react';
 
 import { DATE_FORMATS, useUpdateWorkspace, useWorkspaces, type BusinessObject, type Component } from '../../api/core';
-import { useJourneyActions, type Journey } from '../../api/journey';
-import { plural } from '../../lib/format';
+import { useJourneyActions, type Journey, type WorkbookPreview } from '../../api/journey';
+import { errorText, plural } from '../../lib/format';
 import { quietly, useRun } from '../../lib/useRun';
 import { FlexfieldDialog } from './FlexfieldDialog';
 import { stateOf, workbookOf } from './model';
@@ -42,9 +49,13 @@ export function CustomerDataModal({
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [problem, setProblem] = useState('');
+  // What the chosen file holds, read by the server without keeping any of
+  // it. Null until one is chosen, and null again the moment another is.
+  const [preview, setPreview] = useState<WorkbookPreview | null>(null);
   // The component whose flexfields are being mapped, over this dialog.
   const [mapping, setMapping] = useState<Component | null>(null);
   const current = workbookOf(journey, bo.id);
+  const reading = actions.previewWorkbook.isPending;
 
   // How this customer writes dates. Kept on the workspace, because one
   // customer writes one way and the same answer serves every sheet in every
@@ -72,6 +83,7 @@ export function CustomerDataModal({
 
   function choose(chosen: File | undefined) {
     setProblem('');
+    setPreview(null);
     if (!chosen) return;
     if (!/\.(xlsx|xlsm)$/i.test(chosen.name)) {
       setProblem('Choose an .xlsx workbook (older .xls files need saving as .xlsx first).');
@@ -82,6 +94,29 @@ export function CustomerDataModal({
       return;
     }
     setFile(chosen);
+    read(chosen);
+  }
+
+  /* Read as soon as it is chosen, not on the way out: a file that cannot be
+     read is refused by the same reader either way, and learning it here
+     costs nothing - no file has been stored, no rows have been taken out,
+     and the workbook that is loaded is still loaded. */
+  function read(chosen: File) {
+    actions.previewWorkbook
+      .mutateAsync({ boId: bo.id, file: chosen })
+      .then(setPreview)
+      .catch((err: unknown) => {
+        setPreview(null);
+        setProblem(errorText(err));
+      });
+  }
+
+  /** What this component's sheet holds: the chosen file's, where one has
+   *  been read, and otherwise what the loaded workbook landed. */
+  function held(componentId: number) {
+    if (preview) return preview.components.find((c) => c.componentId === componentId);
+    const state = stateOf(journey, componentId);
+    return state && { sheet: state.sheet, flexfields: state.flexfields };
   }
 
   function upload() {
@@ -105,7 +140,7 @@ export function CustomerDataModal({
       foot={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={upload} disabled={!file || actions.uploadWorkbook.isPending}>
+          <Button variant="primary" onClick={upload} disabled={!file || reading || actions.uploadWorkbook.isPending}>
             {actions.uploadWorkbook.isPending ? 'Uploading…' : current ? 'Replace workbook' : 'Upload workbook'}
           </Button>
         </>
@@ -181,6 +216,16 @@ export function CustomerDataModal({
         </div>
       </div>
 
+      {reading && <p className="field-hint hint-gap">Reading {file?.name}…</p>}
+      {preview && (
+        <p className="field-hint hint-gap">
+          What <span className="mono">{preview.fileName}</span> would land. Nothing is loaded until you{' '}
+          {current ? 'replace the workbook' : 'upload it'}.
+          {preview.unmatched.length > 0 &&
+            ` Sheets no component is named after are left: ${preview.unmatched.join(', ')}.`}
+        </p>
+      )}
+
       <div className="excel-sheets">
         <div className="excel-sheets-head">
           <span>Sheet</span>
@@ -188,21 +233,27 @@ export function CustomerDataModal({
           <span />
         </div>
         {components.map((component) => {
-          const state = stateOf(journey, component.id);
-          const sheet = state?.sheet;
-          const flexfields = state?.flexfields ?? 0;
+          const found = held(component.id);
+          const sheet = found?.sheet;
+          const flexfields = found?.flexfields ?? 0;
+          // The mapping is about the workbook this workspace has loaded, and
+          // while a new file is being read it is the one thing on the screen
+          // that is not about that file. Said rather than silently stale.
+          const mappable = flexfields > 0 && !preview;
           return (
             <div className="excel-sheet" key={component.id}>
               <span className="mono">{sheet?.name ?? component.name}</span>
               <Button
                 size="sm"
                 className="excel-component"
-                disabled={!flexfields}
-                aria-haspopup={flexfields ? 'dialog' : undefined}
+                disabled={!mappable}
+                aria-haspopup={mappable ? 'dialog' : undefined}
                 title={
-                  flexfields
-                    ? `${plural(flexfields, 'column')} in this sheet that the template does not carry — put them in ${component.name}'s flexfield slots`
-                    : `Every column of this sheet is one ${component.name}'s template carries, so there is nothing to map`
+                  preview
+                    ? `Upload this workbook first — a mapping is about the columns this workspace has loaded`
+                    : flexfields
+                      ? `${plural(flexfields, 'column')} in this sheet that the template does not carry — put them in ${component.name}'s flexfield slots`
+                      : `Every column of this sheet is one ${component.name}'s template carries, so there is nothing to map`
                 }
                 onClick={() => setMapping(component)}
               >
@@ -210,11 +261,11 @@ export function CustomerDataModal({
                 {flexfields > 0 && <span className="excel-flex-count">{flexfields}</span>}
               </Button>
               {sheet ? (
-                <Pill tone="success" dot>
+                <Pill tone={preview ? 'accent' : 'success'} dot>
                   {plural(sheet.rows, 'row')}
                 </Pill>
               ) : (
-                <Pill>Not yet</Pill>
+                <Pill>{preview ? 'Not in this file' : 'Not yet'}</Pill>
               )}
             </div>
           );

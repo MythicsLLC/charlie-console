@@ -5,7 +5,7 @@ administrators, the rest is for anyone working in the workspace.
 """
 
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Any
 from urllib.parse import quote
 from uuid import uuid4
 
@@ -48,10 +48,12 @@ from charlie.schemas.journey import (
     ProgressPatch,
     RuleToggle,
     SheetOut,
+    SheetPreview,
     SourceKey,
     TransformationFileOut,
     TransformOut,
     WorkbookOut,
+    WorkbookPreviewOut,
 )
 from charlie.services import (
     audit,
@@ -261,15 +263,22 @@ def _flexfield_counts(
     for cid, component in components.items():
         book = books.get(component.business_object_id)
         sheet = workbook.match_sheet(component.name, book.sheets) if book else None
-        if not sheet:
-            continue
-        carried = _carried(db, workspace_id, component)
-        out[cid] = sum(
-            1
-            for header in sheet.get("columns", [])
-            if str(header) and workbook.exact(str(header)) not in carried
-        )
+        if sheet:
+            out[cid] = _extra_count(db, workspace_id, component, sheet)
     return out
+
+
+def _extra_count(
+    db: Session, workspace_id: int, component: CatalogComponent, sheet: dict[str, Any]
+) -> int:
+    """How many of a sheet's columns this component's template does not
+    carry - the ones a flexfield mapping would be about."""
+    carried = _carried(db, workspace_id, component)
+    return sum(
+        1
+        for header in sheet.get("columns", [])
+        if str(header) and workbook.exact(str(header)) not in carried
+    )
 
 
 def _active_rules(db: Session, workspace_id: int) -> dict[int, int]:
@@ -737,22 +746,30 @@ def set_flexfields(
 
 
 # ------------------------------------------------------- Customer Data upload
-@router.post("/business-objects/{bo_id}/workbook", status_code=status.HTTP_201_CREATED)
-def upload_workbook(
-    workspace_id: int,
-    bo_id: int,
-    db: Db,
-    user: StaffUser,
-    request: Request,
-    file: Annotated[UploadFile, File()],
-) -> JourneyOut:
-    workspace = require_workspace(db, user, workspace_id)
+def _business_object(
+    db: Session, workspace: Workspace, bo_id: int
+) -> tuple[CatalogBusinessObject, set[int]]:
+    """The business object being loaded, and which of its components this
+    workspace carries."""
     bo = db.get(CatalogBusinessObject, bo_id)
     in_workspace = {c.component_id for c in workspace.components}
     if bo is None or not any(c.id in in_workspace for c in bo.components):
         raise HTTPException(
             status.HTTP_404_NOT_FOUND, "That business object is not in this workspace"
         )
+    return bo, in_workspace
+
+
+def _read_workbook(
+    db: Session, bo: CatalogBusinessObject, file: UploadFile
+) -> tuple[bytes, str, list[workbook.Sheet]]:
+    """A chosen file's bytes, its name, and the shape of every sheet in it.
+
+    One reader for the upload and for the preview beside it, so what the
+    dialog shows before anybody commits is what the upload would land - the
+    same header row found the same way, the same rows counted, and the same
+    refusal for a file that cannot be read.
+    """
     name = files.safe_name(file.filename, f"{bo.name}.xlsx")
     if not name.lower().endswith((".xlsx", ".xlsm")):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Upload an .xlsx workbook")
@@ -764,6 +781,69 @@ def upload_workbook(
         data,
         {workbook.exact(c.name): customer_data.attribute_names(db, c.id) for c in bo.components},
     )
+    return data, name, sheets
+
+
+@router.post("/business-objects/{bo_id}/workbook/preview")
+def preview_workbook(
+    workspace_id: int,
+    bo_id: int,
+    db: Db,
+    user: StaffUser,
+    file: Annotated[UploadFile, File()],
+) -> WorkbookPreviewOut:
+    """What this file holds, without uploading it.
+
+    The dialog's table is about the workbook a component's rows come from,
+    and until this existed it could only be about the one already uploaded:
+    choose a new file and every row count on the screen still described the
+    old one, right up until Replace workbook was pressed. The numbers that
+    decide whether to press it were the numbers it would replace.
+
+    So the file is read here first, by the same reader, and nothing is kept:
+    no file is stored, no rows are landed, nothing is wiped, and nothing
+    already loaded moves. A file that cannot be read is refused here exactly
+    as it would be on upload, which is a better place to learn it.
+    """
+    workspace = require_workspace(db, user, workspace_id)
+    bo, in_workspace = _business_object(db, workspace, bo_id)
+    data, name, sheets = _read_workbook(db, bo, file)
+    shapes = [s.as_json() for s in sheets]
+    components: list[SheetPreview] = []
+    for component in bo.components:
+        if component.id not in in_workspace:
+            continue
+        sheet = workbook.match_sheet(component.name, shapes)
+        components.append(
+            SheetPreview(
+                component_id=component.id,
+                sheet=SheetOut.model_validate(sheet) if sheet else None,
+                flexfields=_extra_count(db, workspace.id, component, sheet) if sheet else 0,
+            )
+        )
+    named = {workbook.exact(c.name) for c in bo.components}
+    return WorkbookPreviewOut(
+        file_name=name,
+        size=len(data),
+        components=components,
+        unmatched=[
+            str(s.get("name", "")) for s in shapes if workbook.exact(s.get("name", "")) not in named
+        ],
+    )
+
+
+@router.post("/business-objects/{bo_id}/workbook", status_code=status.HTTP_201_CREATED)
+def upload_workbook(
+    workspace_id: int,
+    bo_id: int,
+    db: Db,
+    user: StaffUser,
+    request: Request,
+    file: Annotated[UploadFile, File()],
+) -> JourneyOut:
+    workspace = require_workspace(db, user, workspace_id)
+    bo, in_workspace = _business_object(db, workspace, bo_id)
+    data, name, sheets = _read_workbook(db, bo, file)
     stored = files.save_bytes(data, f"workbooks/{workspace.id}/{bo.id}", ".xlsx")
 
     db.execute(
