@@ -56,11 +56,14 @@ export interface StepProps {
   blockers: Blocker[];
 }
 
-/* The two steps the Oracle integration did not bring with it. Both are
-   placeholders in the mockup as well, and neither has a design yet, so the
-   reason names what is missing rather than a phase that has shipped. */
+/* The two halves of Report mapping, neither of which the Oracle integration
+   brought with it. Both are placeholders in the mockup as well, and neither
+   has a design yet, so the reason names what is missing rather than a phase
+   that has shipped. */
 const NO_DELTA_REPORT =
   "Comparing with what the pod already holds has not been built yet. The pod's reference data is on the Report Library page.";
+const NO_COLUMN_MAPPING =
+  "Mapping a report's columns to attributes has not been built yet. The reports themselves are on the Report Library page.";
 
 // ------------------------------------------------------------ Customer Data
 export function CustomerDataStep({
@@ -732,38 +735,39 @@ export function TransformStep({ workspaceId, component, state }: StepProps) {
   );
 }
 
-// ---------------------------------------------------------------- Oracle
-export function OracleStep({ component }: StepProps) {
-  const applies = oracleApplies(component.name);
-  return (
-    <div className="panel-pad">
-      <div className="hdl-action-row">
-        <Button variant="primary" blockedReason={applies ? NO_DELTA_REPORT : `Not needed for ${component.name}`}>
-          Fetch delta report
-        </Button>
-        {!applies && (
-          <span className="dim">Delta report is only available for the Assignment component. Nothing to do here.</span>
-        )}
-      </div>
-    </div>
-  );
-}
-
 // ------------------------------------------------------------ Report map
+/* Both of this step's facilities fetch something the pod holds: the delta
+ * report, which says how this component's rows differ from what is already
+ * there, and a BI Publisher report whose columns are mapped onto attributes.
+ * They were two steps, which read as one dead end twice over. One step, one
+ * row each, and no prominent button: the two are equals and both optional. */
 export function ReportMapStep({ component }: StepProps) {
+  const delta = oracleApplies(component.name);
   return (
-    <div className="panel-pad">
+    <div className="panel-pad rm-rows">
       <div className="rm-summary">
         <div className="rm-summary-main">
           <div className="rm-summary-title">No report mapped yet</div>
-          <div className="dim">
-            Map {component.name}&apos;s key attributes to a BI Publisher report&apos;s columns. Optional.
-          </div>
+          <div className="dim">Map {component.name}&apos;s key attributes to a BI Publisher report&apos;s columns.</div>
         </div>
-        <Button blockedReason="Mapping a report's columns to attributes has not been built yet. The reports themselves are on the Report Library page.">
-          Map report columns
-        </Button>
+        <Button blockedReason={NO_COLUMN_MAPPING}>Map report columns</Button>
       </div>
+      {delta ? (
+        <div className="rm-summary">
+          <div className="rm-summary-main">
+            <div className="rm-summary-title">No delta report fetched</div>
+            <div className="dim">Compare {component.name}&apos;s rows with the ones the pod already holds.</div>
+          </div>
+          <Button blockedReason={NO_DELTA_REPORT}>Fetch delta report</Button>
+        </div>
+      ) : (
+        /* A dead control for something that can never apply here is noise, so
+           the sentence stands on its own. Assignment is the only component
+           Oracle returns a delta report for. */
+        <div className="dim">
+          A delta report is only available for Assignment, so there is nothing to compare for {component.name}.
+        </div>
+      )}
     </div>
   );
 }

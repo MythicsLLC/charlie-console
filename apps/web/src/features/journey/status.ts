@@ -4,7 +4,7 @@
  * Status is always derived from real state; the step being viewed is not. */
 
 export type StepId =
-  'customerData' | 'attributes' | 'keys' | 'transform' | 'oracle' | 'reportMap' | 'rules' | 'validate' | 'review';
+  'customerData' | 'attributes' | 'keys' | 'transform' | 'reportMap' | 'rules' | 'validate' | 'review';
 
 export interface StepDef {
   id: StepId;
@@ -48,18 +48,11 @@ export const STEPS: StepDef[] = [
     why: 'Reshape your file to fit this component. Required.',
   },
   {
-    id: 'oracle',
-    short: 'Oracle',
-    label: 'Oracle data',
-    title: 'Fetch Oracle data',
-    why: 'Compare your data with what Oracle already holds.',
-  },
-  {
     id: 'reportMap',
     short: 'Report map',
     label: 'Report mapping',
-    title: 'Map report columns to attributes',
-    why: "Match a report's columns to this component's attributes.",
+    title: 'Bring in a report from the pod',
+    why: "Compare with what Oracle holds, and map a report's columns.",
   },
   {
     id: 'rules',
@@ -84,6 +77,10 @@ export const STEPS: StepDef[] = [
   },
 ];
 
+/* 'skipped' is kept - the stepper draws it as a dash (plan §B4) and the CSS
+ * has it - but no step returns it since Oracle data was folded into Report
+ * mapping: a component the delta report does not apply to is left with a
+ * step that still has its other half to offer. */
 export type StepState = 'done' | 'todo' | 'optional' | 'skipped';
 
 export interface Status {
@@ -107,7 +104,8 @@ export interface Facts {
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
-/** The Oracle delta report only exists for Assignment. */
+/** The Oracle delta report only exists for Assignment. The rest of the
+ *  Report mapping step applies to every component. */
 export const oracleApplies = (component: string) => component === 'Assignment';
 
 const BLOCKED_BY: Partial<Record<StepId, string>> = {
@@ -137,15 +135,22 @@ export function stepStatus(id: StepId, f: Facts): Status {
       return f.transformedRows !== null
         ? { state: 'done', note: `transformed_${f.component}.xlsx · ${count(f.transformedRows, 'row')}` }
         : { state: 'todo', note: 'Transform the customer Excel (mandatory).' };
-    case 'oracle':
-      if (!oracleApplies(f.component)) return { state: 'skipped', note: `Not needed for ${f.component}.` };
-      return f.oracleFetched
-        ? { state: 'done', note: 'Delta report fetched' }
-        : { state: 'optional', note: 'Optional. Fetch a delta report.' };
-    case 'reportMap':
-      return f.reportMapped
-        ? { state: 'done', note: `${count(f.reportMapped, 'attribute')} mapped` }
-        : { state: 'optional', note: 'Optional. Map report columns to attributes.' };
+    case 'reportMap': {
+      // Two optional facilities, one step: the pod's delta report and the
+      // column mapping. Either one done is the step engaged, and the note
+      // names what was done rather than how many of the two.
+      const delta = oracleApplies(f.component) && f.oracleFetched;
+      const mapped = f.reportMapped > 0 ? `${count(f.reportMapped, 'attribute')} mapped` : '';
+      if (delta && mapped) return { state: 'done', note: `Delta report fetched · ${mapped}` };
+      if (delta) return { state: 'done', note: 'Delta report fetched' };
+      if (mapped) return { state: 'done', note: mapped };
+      return {
+        state: 'optional',
+        note: oracleApplies(f.component)
+          ? 'Optional. Fetch a delta report, or map report columns.'
+          : 'Optional. Map report columns to attributes.',
+      };
+    }
     case 'rules':
       return f.activeRules
         ? { state: 'done', note: count(f.activeRules, 'active rule') }

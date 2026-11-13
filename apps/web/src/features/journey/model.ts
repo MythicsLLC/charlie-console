@@ -68,6 +68,8 @@ export function factsFor(component: Component, boId: number, journey: Journey | 
     sourceKeys: state?.sourceKeys.length ?? 0,
     transformedRows: state?.transformedAt ? state.transformedRows : null,
     oracleFetched: !!state?.oracleFetchedAt,
+    // The server has no column mapping yet, so the other half of the Report
+    // mapping step is the only one with a fact behind it.
     reportMapped: 0,
     activeRules: state?.activeRules ?? 0,
     validated: !!state?.validatedAt,

@@ -857,7 +857,7 @@ and Run validation were removed.
 | optional | dashed ring |
 | skipped | dashed ring, "–" instead of the number |
 
-**Steps.** There are 9, in this order. Only Customer Data, Keys and Transform
+**Steps.** There are 8, in this order. Only Customer Data, Keys and Transform
 are required before Validate.
 
 | # | Stepper label | Full name | Required |
@@ -866,11 +866,19 @@ are required before Validate.
 | 2 | Attributes | Attributes | |
 | 3 | Keys | Source key mapping | yes |
 | 4 | Transform | Transformation Excel | yes |
-| – | Oracle | Oracle data | optional / skipped per component |
-| 6 | Report map | Report mapping | optional |
-| 7 | Rules | Rules | optional |
-| 8 | Validate | Validate | |
-| 9 | Review | Review .dat | |
+| 5 | Report map | Report mapping | optional |
+| 6 | Rules | Rules | optional |
+| 7 | Validate | Validate | |
+| 8 | Review | Review .dat | |
+
+Deviation from the mockup: it had 9 steps, Oracle data (step 5) before Report
+mapping (step 6). Both fetch something the pod holds, neither is built, and
+Oracle data was `skipped` on every component but Assignment - so the stepper
+carried a step that said "nothing to do here" to almost everyone, and two
+steps in a row that were one dead button each. They are one step now: Report
+mapping holds the delta report and the column mapping as a row each, and the
+delta row is drawn only for Assignment. No step returns `skipped` any more;
+the state and its dash stay, since the status logic may need it again.
 
 Step behaviour:
 - Uploading Customer Data for a business object marks step 1 done for
@@ -940,7 +948,7 @@ button to toast.
 | Audit | Upload audit, Cloud upload |
 | Logs | API log |
 | + Add BO · + Add Component · + Add Template File | +BO, +Component |
-| Review (step 9, stepper label) | .dat |
+| Review (step 8, stepper label) | .dat |
 
 Page intros are **one short sentence**. For example:
 

@@ -3729,6 +3729,14 @@ button.dash-pod:hover {
   font-weight: 700;
   color: var(--text);
 }
+/* Not in the mockup: the mockup had Oracle data and Report mapping as two
+ * steps. They are one step here, so the panel holds a row per facility with
+ * a hairline between them - the same separator the step tables use. */
+.rm-rows > * + * {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
 
 /* Activity (not in the mockup): its filters sit in the panel, not in a card of their own. */
 .panel > .cloud-toolbar {
