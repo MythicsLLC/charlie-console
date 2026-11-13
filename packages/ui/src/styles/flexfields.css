@@ -2,27 +2,61 @@
    The component a sheet loads is a button in the Customer Data dialog: for a
    component with descriptive flexfields it opens their mapping, and for one
    without it is disabled, because the column has to read as one thing either
-   way. */
-.excel-component {
+   way.
+
+   It reads as a name, not as a box. Twelve components used to be twelve
+   bordered buttons stacked down the middle of the dialog, most of them
+   disabled, and the column read as chrome rather than as a list of
+   components. The border and fill now appear on hover and focus only, which
+   is also where a pointer finds out there is something behind the name. What
+   says so at rest is the count beside it: a component with columns to map
+   carries a number, and one with nothing to map carries nothing. State by a
+   mark, not by a colour. */
+.excel-component.btn {
   justify-self: start;
   max-width: 100%;
   gap: 7px;
+  height: 26px;
+  margin-left: -8px;
+  padding: 0 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.excel-component.btn:hover:not(:disabled) {
+  background: var(--surface-2);
+  border-color: var(--border);
+}
+
+/* Disabled, but still legible: this is a component's name, and a name at 45%
+   opacity measured 2.9:1. It reads as inert by being quieter and by carrying
+   no count, not by fading out of contrast. */
+.excel-component.btn:disabled {
+  opacity: 1;
+  color: var(--text-secondary);
+  cursor: default;
 }
 
 /* How many there are to map, on the button that maps them. */
 .excel-flex-count {
-  min-width: 17px;
-  padding: 0 5px;
+  min-width: 18px;
+  padding: 1px 6px;
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent-text);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-size: 10.5px;
   font-weight: 700;
 }
 
 .btn[disabled] .excel-flex-count {
   background: var(--surface-2);
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
 }
 
 /* A row per flexfield: what the tool calls it, what fills it, and what its

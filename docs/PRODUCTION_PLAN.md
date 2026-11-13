@@ -458,8 +458,8 @@ How the theme is chosen:
   --border: #DDE2EA;
   --border-strong: #C6CCD8;    /* inputs, secondary buttons            */
   --text: #14171F;
-  --text-secondary: #5B6472;
-  --text-tertiary: #8991A1;    /* labels, meta, placeholders           */
+  --text-secondary: #525A68;   /* 6.95:1 on white, 5.89:1 on the tints */
+  --text-tertiary: #626A78;    /* labels, meta, placeholders; 5.45/4.62 */
   --accent: #2952E3;           /* primary fill, active tree node, dots */
   --accent-text: #2952E3;      /* NEW: links / active labels (= accent in light) */
   --accent-hover: #1F42BD;
@@ -495,7 +495,7 @@ from light. Only colours and shadows differ.
   --border-strong: #3A4250;
   --text: #E8EBF1;
   --text-secondary: #A3ABB9;
-  --text-tertiary: #8A93A3;
+  --text-tertiary: #949DAC;   /* 6.38:1 on surface, 4.98:1 on the tints */
   --accent: #4A67F0;           /* fills: white text on it = 4.68:1  */
   --accent-text: #7894FF;      /* links / labels: 6.2:1 on surface, 4.9:1 on accent-soft */
   --accent-hover: #3D5CE8;    /* white on it = 5.4:1 */
@@ -519,7 +519,7 @@ Measured on `#161A21`:
 | --- | --- |
 | `--text` | 14.6 |
 | `--text-secondary` | 7.6 |
-| `--text-tertiary` | 5.6 |
+| `--text-tertiary` | 6.4 |
 | `--accent-text` | 6.2 (4.9 on `--accent-soft`) |
 | `--success` | 7.7 |
 | `--warning` | 7.8 |
@@ -537,10 +537,16 @@ Measured on `#161A21`:
 > uses `background: var(--accent)`, keep `--accent`. In light they are the
 > same colour, so the light theme is unchanged.
 
-> **Known light-theme issue (unchanged here):** `--text-tertiary` `#8991A1` on
-> white is 3.2:1. That is below AA for small text. The spec keeps it so light
-> matches the mockup exactly. If AA is required, change it to `#6B7484` (4.7:1)
-> in one place.
+> **Why the greys moved off the mockup's.** The mockup's `--text-tertiary`
+> `#8991A1` measured 3.2:1 on white and 2.7:1 on `--accent-soft`, below AA for
+> small text, and that colour carries the hints that say what a control does.
+> AA is measured on every surface a colour is allowed to sit on, not only on
+> `--surface`: `#6B7484` would clear white at 4.7:1 and still fail the tints
+> at 4.0:1. Light is therefore `--text-secondary` `#525A68` (6.95:1 white,
+> 5.89:1 worst tint) and `--text-tertiary` `#626A78` (5.45:1, 4.62:1), and
+> dark's tertiary moves `#8A93A3` → `#949DAC` (4.40:1 → 4.98:1 on the tints).
+> The two levels sit closer together than the mockup's did; hierarchy is
+> carried by size and weight first, grey level second.
 
 ### B2.3 Fonts
 

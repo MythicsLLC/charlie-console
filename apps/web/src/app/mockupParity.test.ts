@@ -33,6 +33,13 @@ const DEVIATIONS: Record<string, string> = {
   '|.ctx-menu-item:hover': 'replaced by [data-highlighted], which the pointer and the arrow keys both move',
   '|.ctx-menu-item.danger:hover': 'replaced by [data-highlighted], as above',
   '|.ctx-menu-item[disabled]': 'a menu item is a div with aria-disabled, not a disabled button: [data-disabled]',
+  // The Customer Data dialog's ledger (`customer-data.css`). The mockup drew
+  // it as a div grid of three equal columns with a pill in the third; the
+  // port draws a real <table>, so the row is a <tr> whose columns come from
+  // the table and whose count is a cell, not a pill. The grid, the gap and
+  // the padding the mockup put on `.excel-sheet` all belong to the cells now.
+  '|.excel-sheet': 'the row is a <tr> in a real table: columns, padding and height come from .cd-table',
+  '|.excel-sheet .pill': 'the count is a right-aligned tabular cell (.cd-rows), not a pill',
 };
 
 /** One property of one rule that deliberately differs, keyed "<rule> <property>".
@@ -43,6 +50,8 @@ const PROPERTY_DEVIATIONS: Record<string, string> = {
     'the pane is dragged wider, so the width is var(--tree-w) and the mockup’s 250px is its fallback',
   '|.ctx-menu position': 'Radix positions the wrapper around the menu; the menu itself must not position itself',
   '|.ctx-menu display': 'the menu is mounted while it is open rather than hidden with display: none',
+  '|.excel-icon font-size':
+    'the strip’s glyph is a drawn <svg> sized by its own attribute, not an emoji sized by font-size',
 };
 
 type Rules = Map<string, Map<string, string>>;
@@ -171,10 +180,12 @@ describe('the ported CSS against the mockup', () => {
         continue;
       }
       for (const [property, theirs] of declarations) {
+        // A property the port drops on purpose is as much a deviation as one
+        // it changes, so both branches consult the same list.
+        if (`${key} ${property}` in PROPERTY_DEVIATIONS) continue;
         const mine = ours.get(property);
         if (mine === undefined) findings.push(`${key} lacks ${property}: ${theirs}`);
-        else if (!same(theirs, mine) && !(`${key} ${property}` in PROPERTY_DEVIATIONS))
-          findings.push(`${key} ${property}: mockup ${theirs}, port ${mine}`);
+        else if (!same(theirs, mine)) findings.push(`${key} ${property}: mockup ${theirs}, port ${mine}`);
       }
     }
     expect(findings).toEqual([]);

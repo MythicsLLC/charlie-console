@@ -9,6 +9,7 @@ import {
   Loading,
   Modal,
   PanelHeader,
+  SheetIcon,
   StatePill,
   Switch,
   TableWrap,
@@ -81,7 +82,7 @@ export function CustomerDataStep({
     <div className="panel-pad">
       <div className="excel-strip">
         <span className="excel-icon" aria-hidden="true">
-          🗂
+          <SheetIcon size={20} />
         </span>
         <div>
           <b>Customer Data workbook</b>

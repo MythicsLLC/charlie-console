@@ -10,6 +10,22 @@
  *
  * The theme follows the OS unless the user picked one, which sets
  * data-theme="light|dark" on <html>.
+ *
+ * Text colours clear WCAG AA (4.5:1) on every surface they are allowed to sit
+ * on, including the soft tints, not only on `--surface`. §B2.2 of the plan
+ * kept light's `--text-tertiary` at the mockup's #8991A1 and recorded the
+ * shortfall as a known issue: it measured 3.2:1 on white and 2.7:1 on
+ * `--accent-soft`, which is where the hints that say what a control does
+ * actually sit. The ramp below is the fix the plan named, taken a step
+ * further so the tints pass too:
+ *
+ *   light  secondary #525A68  6.95:1 white, 5.89:1 worst tint
+ *   light  tertiary  #626A78  5.45:1 white, 4.62:1 worst tint
+ *   dark   secondary #A3ABB9  7.55:1 surface, 5.91:1 worst tint
+ *   dark   tertiary  #949DAC  6.38:1 surface, 4.98:1 worst tint
+ *
+ * Tertiary and secondary sit closer together than they did. Hierarchy is
+ * carried by size and weight first, by grey level second.
  */
 
 :root {
@@ -20,8 +36,8 @@
   --border: #dde2ea;
   --border-strong: #c6ccd8;
   --text: #14171f;
-  --text-secondary: #5b6472;
-  --text-tertiary: #8991a1;
+  --text-secondary: #525a68;
+  --text-tertiary: #626a78;
   --accent: #2952e3;
   --accent-text: #2952e3;
   --accent-hover: #1f42bd;
@@ -59,7 +75,7 @@
     --border-strong: #3a4250;
     --text: #e8ebf1;
     --text-secondary: #a3abb9;
-    --text-tertiary: #8a93a3;
+    --text-tertiary: #949dac;
     --accent: #4a67f0;
     --accent-text: #7894ff;
     --accent-hover: #3d5ce8;
@@ -90,7 +106,7 @@
   --border-strong: #3a4250;
   --text: #e8ebf1;
   --text-secondary: #a3abb9;
-  --text-tertiary: #8a93a3;
+  --text-tertiary: #949dac;
   --accent: #4a67f0;
   --accent-text: #7894ff;
   --accent-hover: #3d5ce8;

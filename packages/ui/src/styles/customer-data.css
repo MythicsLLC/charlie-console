@@ -1,0 +1,453 @@
+/* ============================ the Upload Customer Data dialog (`.cd`)
+ *
+ * The dialog answers one question - is this the right workbook - and the
+ * ledger at the bottom is where the answer is. Everything above it is setup,
+ * and is drawn as setup: one boxed thing (the drop target, boxed because you
+ * can drop on it), one plain labelled row (the date format), and no other
+ * containers. The previous version drew three different boxes in four
+ * different treatments above the answer, and the answer itself in the
+ * smallest, palest type on the screen.
+ *
+ * What it should be remembered by: the ledger. Sheet names and row counts in
+ * IBM Plex Mono with tabular figures, the counts right-aligned so the digits
+ * line up down the column, and one summary line under them that no other
+ * screen in the product shows - how many components this workbook answers and
+ * how many rows it brings. Spreadsheet work, set like a spreadsheet. The type
+ * is the product's own mono, already in the tokens; nothing new is imported
+ * to make the dialog look like something.
+ *
+ * Alignment: every child of `.cd` starts at the modal body's own 22px gutter.
+ * The two strips used to add `margin: 14px 22px` on top of that padding and
+ * sat 22px further in than the paragraph above them and the table below.
+ *
+ * Scale, and what each size is for (desktop minimum is 10px; nothing here is
+ * under 11, and nothing instructional is under 12):
+ *   15.5/700  dialog title            13.5/600  chosen file name
+ *   13/500    component name, select  13/400    intro, row counts
+ *   12.5/400  sheet name (mono)       12/400    hints, sub-lines, note
+ *   11/600    column heads (eyebrow, uppercase, tertiary)
+ */
+
+/* The dialog, not the modal body, decides what scrolls. The body is a column
+   that does not grow; the ledger inside it takes whatever height is left, so
+   the setup above it and the summary line under it are always on screen and
+   only the rows move. Left to itself the body scrolled as a whole, and the
+   one line the dialog exists to produce - how many components matched and how
+   many rows they bring - sat below the fold behind the footer. */
+.modal-body:has(> .cd) {
+  display: flex;
+  flex-direction: column;
+}
+
+.cd {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.cd-intro,
+.cd-replacing,
+.cd-drop,
+.cd-problem,
+.cd-field,
+.cd-note {
+  flex-shrink: 0;
+}
+
+.cd-intro {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  max-width: 62ch;
+}
+
+.cd-intro b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* The one warning in the dialog, so it is the only amber thing in it. A rule
+   and a mark rather than a filled block: it qualifies the button in the
+   footer, it is not a region of its own. */
+.cd-replacing {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: -4px 0 0;
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--warning);
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.cd-replacing svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--warning);
+}
+
+.cd-replacing .mono {
+  font-size: 12px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------------ drop target */
+
+.cd-drop {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.cd-drop.has-file {
+  border-style: solid;
+  border-color: var(--border);
+  background: var(--surface-2);
+}
+
+/* The one moment of motion, and it is feedback: the target says it is the
+   thing that will catch what is being dragged. */
+.cd-drop.is-over {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.cd-drop-mark {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.cd-drop.has-file .cd-drop-mark {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+
+.cd-drop-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cd-drop-text b {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.cd-drop-text b.mono {
+  font-size: 12.5px;
+}
+
+.cd-drop-text span {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.cd-drop .btn {
+  flex-shrink: 0;
+}
+
+.cd-problem {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: -6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--danger);
+}
+
+.cd-problem svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+/* ------------------------------------------- the one question beside the file
+
+   A setting, not a region, so it is not in a box. Label and control on one
+   line, the line that says what the choice does underneath, indented to the
+   control so the three read as one thing. */
+
+.cd-field {
+  display: grid;
+  grid-template-columns: 26px auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.cd-field-mark {
+  display: grid;
+  place-items: center;
+  grid-row: 1;
+  color: var(--text-tertiary);
+}
+
+.cd-field label {
+  grid-row: 1;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.cd-field select {
+  grid-row: 1;
+  justify-self: start;
+  min-width: 230px;
+  max-width: 100%;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.cd-field select:disabled {
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  cursor: default;
+}
+
+.cd-field-hint {
+  grid-row: 2;
+  grid-column: 2 / -1;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  max-width: 62ch;
+}
+
+/* ------------------------------------------------------------- the ledger */
+
+.cd-ledger {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.cd-ledger-cap {
+  flex-shrink: 0;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.cd-ledger-cap .mono {
+  font-size: 11.5px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* `min-height: 0` up the chain (.cd, .cd-ledger) so the ledger can give back
+   height instead of pushing the dialog past 85vh; the floor is set here, once,
+   and in pixels, because a flex item's automatic minimum is its content's and
+   a scroll container nested two levels down does not lower it. 181px is the
+   column head (30) plus three rows (114) plus the total (37): squeeze the
+   dialog below that and the modal body scrolls rather than the table
+   swallowing its own total, which is what `overflow: hidden` here would
+   otherwise do to it. */
+.cd-table {
+  display: flex;
+  flex-direction: column;
+  min-height: 181px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+/* The ledger is the only part of the dialog that scrolls. The file and the
+   date format stay where they are: a count read halfway down the list is
+   worth nothing once the name of the file it came from has gone. */
+.cd-table-scroll {
+  /* basis auto, so the ledger asks for all its rows and the dialog grows to
+     85vh before the rows start scrolling instead of the other way round. */
+  flex: 1 1 auto;
+  min-height: 0; /* the floor is .cd-table's, so this one only has to give */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+
+  /* A row cut in half at the bottom edge reads as a mistake. This is the
+     classic scroll shadow: a gradient pinned to the viewport of the scroller
+     (`scroll`) that fades out against one pinned to its content (`local`), so
+     it is there while there is more below and gone at the end of the list.
+     Derived from `--text`, so it is dark on light and light on dark. */
+  background:
+    linear-gradient(var(--surface) 40%, transparent) top / 100% 16px no-repeat,
+    linear-gradient(transparent, var(--surface) 60%) bottom / 100% 16px no-repeat,
+    linear-gradient(transparent, color-mix(in srgb, var(--text) 14%, transparent)) bottom / 100% 10px no-repeat;
+  background-attachment: local, local, scroll;
+}
+
+.cd-table table {
+  width: 100%;
+  table-layout: fixed;
+}
+
+.cd-table th,
+.cd-table td {
+  text-align: left;
+  padding: 0 14px;
+}
+
+/* Sticky, because a row count with no column heading above it is a number
+   with no unit. `border-collapse: collapse` drops borders on sticky cells,
+   so the hairline is a shadow. */
+.cd-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 30px;
+  background: var(--surface-2);
+  box-shadow: inset 0 -1px 0 var(--border);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.cd-table .cd-rows-col,
+.cd-table .cd-rows {
+  width: 108px;
+  text-align: right;
+}
+
+.cd-table tbody tr {
+  height: 38px;
+}
+
+.cd-table tbody tr + tr td {
+  border-top: 1px solid var(--border);
+}
+
+.cd-sheet-name {
+  font-size: 12.5px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.excel-sheet.is-empty .cd-sheet-name {
+  color: var(--text-tertiary);
+}
+
+/* The counts: tabular, so the digits line up down the column and a jump from
+   40 to 912 is visible as a jump. State is never the colour alone - the cell
+   says "912 rows", "Not yet" or "Not in this file" in words. */
+.cd-rows {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.cd-rows.is-new {
+  color: var(--accent-text);
+}
+
+.excel-sheet.is-empty .cd-rows {
+  font-family: var(--font-body);
+  font-weight: 400;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+/* The answer, once, in the ledger's own foot. It never shrinks: in a short
+   window the rows give up height, not the line that totals them. */
+.cd-table-foot {
+  flex-shrink: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 9px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.cd-total {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.cd-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-tertiary);
+  max-width: 70ch;
+}
+
+/* Narrow windows: the chooser stacks rather than squeezing the file name to
+   nothing, and the date row loses its icon gutter. */
+@media (max-width: 620px) {
+  /* A grid rather than a wrapping row: flex-wrap shrank the file name to two
+     words a line and kept the button beside it. The button drops under the
+     text instead, aligned to it. */
+  .cd-drop {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr);
+    row-gap: 12px;
+  }
+
+  .cd-drop-mark,
+  .cd-drop-text {
+    grid-row: 1;
+  }
+
+  .cd-drop .btn {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .cd-field {
+    grid-template-columns: 26px minmax(0, 1fr);
+  }
+
+  .cd-field select {
+    grid-row: 2;
+    grid-column: 2;
+  }
+
+  .cd-field-hint {
+    grid-row: 3;
+    grid-column: 2;
+  }
+}

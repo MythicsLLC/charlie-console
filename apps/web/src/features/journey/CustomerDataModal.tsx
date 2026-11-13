@@ -8,6 +8,14 @@
  * dialog wants to know - the numbers that decide whether to replace a
  * workbook were the numbers being replaced.
  *
+ * Which makes the ledger the dialog, and everything above it the setup. It is
+ * laid out that way: an intro, a drop target, one date question, and then the
+ * ledger, which is the only part that scrolls and ends in the line the whole
+ * dialog exists to produce - how many components this file answers and how
+ * many rows it brings. The setup stays put while the ledger moves, because a
+ * number read halfway down a list is worth nothing if the file it belongs to
+ * has scrolled off the top.
+ *
  * The component each sheet loads is a button, because for a component with
  * descriptive flexfields there is something to say about it that cannot be
  * said anywhere else: which column of the customer's workbook fills each
@@ -15,9 +23,12 @@
  * by the instance and the column by the customer, so the two only meet in a
  * mapping (`FlexfieldDialog`). A component with no flexfields has nothing to
  * map, and its button says so by being disabled rather than by being absent
- * - the column reads as one thing either way. */
+ * - the column reads as one thing either way. It reads as a name either way
+ * too: the button draws no border until it is hovered or focused, so twelve
+ * components are twelve names, not twelve boxes.
+ */
 
-import { Button, Modal, Pill } from '@charlie/ui';
+import { AlertIcon, Button, CalendarIcon, Modal, SheetIcon, UploadIcon } from '@charlie/ui';
 import { useRef, useState } from 'react';
 
 import { DATE_FORMATS, useUpdateWorkspace, useWorkspaces, type BusinessObject, type Component } from '../../api/core';
@@ -28,6 +39,12 @@ import { FlexfieldDialog } from './FlexfieldDialog';
 import { stateOf, workbookOf } from './model';
 
 const MAX_MB = 25;
+
+/** "4.2 MB", "860 KB" - the size of the thing being handed over. */
+function fileSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
 
 export function CustomerDataModal({
   workspaceId,
@@ -52,6 +69,9 @@ export function CustomerDataModal({
   // What the chosen file holds, read by the server without keeping any of
   // it. Null until one is chosen, and null again the moment another is.
   const [preview, setPreview] = useState<WorkbookPreview | null>(null);
+  // A workbook being dragged over the target, so the target can say it is
+  // the thing that will catch it.
+  const [over, setOver] = useState(false);
   // The component whose flexfields are being mapped, over this dialog.
   const [mapping, setMapping] = useState<Component | null>(null);
   const current = workbookOf(journey, bo.id);
@@ -132,6 +152,13 @@ export function CustomerDataModal({
     );
   }
 
+  /* The ledger, read once: the rows draw from it and so does the line under
+     them, so the two can never disagree. */
+  const ledger = components.map((component) => ({ component, found: held(component.id) }));
+  const matched = ledger.filter((l) => l.found?.sheet).length;
+  const totalRows = ledger.reduce((n, l) => n + (l.found?.sheet?.rows ?? 0), 0);
+  const busy = actions.uploadWorkbook.isPending;
+
   return (
     <Modal
       open
@@ -140,61 +167,94 @@ export function CustomerDataModal({
       foot={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={upload} disabled={!file || reading || actions.uploadWorkbook.isPending}>
-            {actions.uploadWorkbook.isPending ? 'Uploading…' : current ? 'Replace workbook' : 'Upload workbook'}
+          <Button
+            variant="primary"
+            onClick={upload}
+            blockedReason={
+              busy || reading || file ? undefined : 'Choose a workbook first — there is nothing to upload yet'
+            }
+            disabled={reading || busy}
+          >
+            {busy ? 'Uploading…' : current ? 'Replace workbook' : 'Upload workbook'}
           </Button>
         </>
       }
     >
-      <p className="pick-intro">
-        One workbook for all of <b>{bo.name}</b>, with a sheet per component. Sheets are matched to components by name.
-      </p>
-      {current && !file && (
-        <div className="excel-current">
-          Replaces <span className="mono">{current.fileName}</span>. Transformed files will need regenerating.
-        </div>
-      )}
-      <div className="excel-strip field-gap">
-        <span className="excel-icon" aria-hidden="true">
-          🗂
-        </span>
-        <div>
-          <b>Excel workbook</b>
-          <div className="dim">{file ? <span className="mono">{file.name}</span> : 'No file selected'}</div>
-        </div>
-        <input
-          ref={input}
-          type="file"
-          accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-          className="visually-hidden"
-          aria-label="Choose the Customer Data workbook"
-          onChange={(e) => choose(e.target.files?.[0])}
-        />
-        <Button size="sm" className="push-right" onClick={() => input.current?.click()}>
-          {file ? 'Choose another' : 'Choose file'}
-        </Button>
-      </div>
-      {problem && (
-        <p className="signin-error" role="alert">
-          {problem}
+      <div className="cd">
+        <p className="cd-intro">
+          One workbook for all of <b>{bo.name}</b>, with a sheet per component. Sheets are matched to components by
+          name.
         </p>
-      )}
 
-      {/* Beside the file, because it is about the file: two numbers before a
-          year say nothing about which is the month, and 3/4/2024 is the 3rd
-          of April to half the world and the 4th of March to the other half.
-          Read off the column where the column settles it, and guessed day
-          first where it does not - which is how a US workbook loaded with
-          every date silently wrong. Said here instead, and converted to
-          YYYY/MM/DD on the way into the database like every other date. */}
-      <div className="excel-strip field-gap">
-        <span className="excel-icon" aria-hidden="true">
-          📅
-        </span>
-        <div className="excel-dates">
-          <label htmlFor="cd_date_format">
-            <b>Dates in this workbook</b>
-          </label>
+        {current && !file && (
+          <p className="cd-replacing">
+            <AlertIcon size={16} />
+            <span>
+              Replaces <span className="mono">{current.fileName}</span>. Transformed files will need regenerating.
+            </span>
+          </p>
+        )}
+
+        {/* A dashed edge means something can be dropped on it, so something
+            can: the browser hands over the same File either way, and the
+            dialog that would not take one was drawing the invitation and
+            refusing it. */}
+        <div
+          className={`cd-drop${over ? ' is-over' : ''}${file ? ' has-file' : ''}`}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setOver(true);
+          }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setOver(false);
+            choose(e.dataTransfer.files?.[0]);
+          }}
+        >
+          <span className="cd-drop-mark" aria-hidden="true">
+            {file ? <SheetIcon size={22} /> : <UploadIcon size={22} />}
+          </span>
+          <div className="cd-drop-text">
+            <b className={file ? 'mono' : undefined}>{file ? file.name : 'Drop a workbook here'}</b>
+            <span>
+              {file
+                ? `${fileSize(file.size)} — nothing is kept until you ${current ? 'replace the workbook' : 'upload it'}`
+                : `or choose one. .xlsx or .xlsm, up to ${MAX_MB} MB.`}
+            </span>
+          </div>
+          <input
+            ref={input}
+            type="file"
+            accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            className="visually-hidden"
+            aria-label="Choose the Customer Data workbook"
+            onChange={(e) => choose(e.target.files?.[0])}
+          />
+          <Button size="sm" data-autofocus onClick={() => input.current?.click()}>
+            {file ? 'Choose another' : 'Choose file'}
+          </Button>
+        </div>
+
+        {problem && (
+          <p className="cd-problem" role="alert">
+            <AlertIcon size={16} />
+            <span>{problem}</span>
+          </p>
+        )}
+
+        {/* Beside the file, because it is about the file: two numbers before a
+            year say nothing about which is the month, and 3/4/2024 is the 3rd
+            of April to half the world and the 4th of March to the other half.
+            Read off the column where the column settles it, and guessed day
+            first where it does not - which is how a US workbook loaded with
+            every date silently wrong. Said here instead, and converted to
+            YYYY/MM/DD on the way into the database like every other date. */}
+        <div className="cd-field">
+          <span className="cd-field-mark" aria-hidden="true">
+            <CalendarIcon size={18} />
+          </span>
+          <label htmlFor="cd_date_format">Dates in this workbook</label>
           <select
             id="cd_date_format"
             value={dateFormat}
@@ -208,74 +268,111 @@ export function CustomerDataModal({
               </option>
             ))}
           </select>
-          <span className="field-hint">
+          <p className="cd-field-hint">
             {dateFormat
               ? 'Read as given and written as YYYY/MM/DD. A date in another shape is reported rather than read another way round.'
               : 'Each column is read from its own values, falling back to day first.'}
-          </span>
+          </p>
         </div>
-      </div>
 
-      {reading && <p className="field-hint hint-gap">Reading {file?.name}…</p>}
-      {preview && (
-        <p className="field-hint hint-gap">
-          What <span className="mono">{preview.fileName}</span> would land. Nothing is loaded until you{' '}
-          {current ? 'replace the workbook' : 'upload it'}.
-          {preview.unmatched.length > 0 &&
-            ` Sheets no component is named after are left: ${preview.unmatched.join(', ')}.`}
-        </p>
-      )}
+        <div className="cd-ledger">
+          <p className="cd-ledger-cap">
+            {reading ? (
+              <>Reading {file?.name}…</>
+            ) : preview ? (
+              <>
+                What <span className="mono">{preview.fileName}</span> would land. Nothing is loaded until you{' '}
+                {current ? 'replace the workbook' : 'upload it'}.
+                {preview.unmatched.length > 0 && (
+                  <> Sheets no component is named after are left: {preview.unmatched.join(', ')}.</>
+                )}
+              </>
+            ) : current ? (
+              <>
+                What <span className="mono">{current.fileName}</span> landed.
+              </>
+            ) : (
+              <>No workbook loaded yet.</>
+            )}
+          </p>
 
-      <div className="excel-sheets">
-        <div className="excel-sheets-head">
-          <span>Sheet</span>
-          <span>Component</span>
-          <span />
-        </div>
-        {components.map((component) => {
-          const found = held(component.id);
-          const sheet = found?.sheet;
-          const flexfields = found?.flexfields ?? 0;
-          // The mapping is about the workbook this workspace has loaded, and
-          // while a new file is being read it is the one thing on the screen
-          // that is not about that file. Said rather than silently stale.
-          const mappable = flexfields > 0 && !preview;
-          return (
-            <div className="excel-sheet" key={component.id}>
-              <span className="mono">{sheet?.name ?? component.name}</span>
-              <Button
-                size="sm"
-                className="excel-component"
-                disabled={!mappable}
-                aria-haspopup={mappable ? 'dialog' : undefined}
-                title={
-                  preview
-                    ? `Upload this workbook first — a mapping is about the columns this workspace has loaded`
-                    : flexfields
-                      ? `${plural(flexfields, 'column')} in this sheet that the template does not carry — put them in ${component.name}'s flexfield slots`
-                      : `Every column of this sheet is one ${component.name}'s template carries, so there is nothing to map`
-                }
-                onClick={() => setMapping(component)}
-              >
-                {component.name}
-                {flexfields > 0 && <span className="excel-flex-count">{flexfields}</span>}
-              </Button>
-              {sheet ? (
-                <Pill tone={preview ? 'accent' : 'success'} dot>
-                  {plural(sheet.rows, 'row')}
-                </Pill>
-              ) : (
-                <Pill>{preview ? 'Not in this file' : 'Not yet'}</Pill>
-              )}
+          {/* A real table, so the three columns are announced as columns and
+              every count is read with the sheet it belongs to. The head stays
+              put while the body scrolls: a row count means nothing without
+              the heading that says it is a row count. */}
+          <div className="cd-table">
+            <div className="cd-table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Sheet</th>
+                    <th scope="col">Component</th>
+                    <th scope="col" className="cd-rows-col">
+                      Rows
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {ledger.map(({ component, found }) => {
+                    const sheet = found?.sheet;
+                    const flexfields = found?.flexfields ?? 0;
+                    // The mapping is about the workbook this workspace has
+                    // loaded, and while a new file is being read it is the one
+                    // thing on the screen that is not about that file. Said
+                    // rather than silently stale.
+                    const mappable = flexfields > 0 && !preview;
+                    return (
+                      <tr className={`excel-sheet${sheet ? '' : ' is-empty'}`} key={component.id}>
+                        <td className="mono cd-sheet-name">{sheet?.name ?? component.name}</td>
+                        <td>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="excel-component"
+                            disabled={!mappable}
+                            aria-haspopup={mappable ? 'dialog' : undefined}
+                            title={
+                              preview
+                                ? `Upload this workbook first — a mapping is about the columns this workspace has loaded`
+                                : flexfields
+                                  ? `${plural(flexfields, 'column')} in this sheet that the template does not carry — put them in ${component.name}'s flexfield slots`
+                                  : `Every column of this sheet is one ${component.name}'s template carries, so there is nothing to map`
+                            }
+                            onClick={() => setMapping(component)}
+                          >
+                            {component.name}
+                            {flexfields > 0 && <span className="excel-flex-count">{flexfields}</span>}
+                          </Button>
+                        </td>
+                        <td className={`cd-rows${sheet && preview ? ' is-new' : ''}`}>
+                          {sheet ? plural(sheet.rows, 'row') : preview ? 'Not in this file' : 'Not yet'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
-          );
-        })}
+            {/* The line the dialog exists to produce, and the only place the
+                whole workbook is one number. */}
+            <p className="cd-table-foot">
+              <span>
+                {matched} of {plural(ledger.length, 'component')} matched
+              </span>
+              <span className="cd-total">{plural(totalRows, 'row')}</span>
+            </p>
+          </div>
+        </div>
+
+        {/* The sentence that explained the component buttons has gone: the
+            count beside a name says there is something to map, and the
+            button's own tooltip says what. What is left is the disclosure,
+            which nothing on the screen can show. */}
+        <p className="cd-note">
+          Customer workbooks contain personal data — kept only on the Mythics server, used only to prepare this load,
+          never written to logs.
+        </p>
       </div>
-      <p className="field-hint hint-gap">
-        A component whose sheet holds columns the template does not is a button: open it to put those columns in its
-        flexfield slots. Customer workbooks contain personal data. They are kept only on the Mythics server, used only
-        to prepare this load, and never written to logs.
-      </p>
       {mapping && (
         <FlexfieldDialog
           workspaceId={workspaceId}

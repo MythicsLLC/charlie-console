@@ -1665,8 +1665,12 @@ body.is-col-resizing {
   background: var(--accent-soft);
   font-size: 12.5px;
 }
+/* Holds a drawn glyph, not an emoji: sized by the svg, coloured from here. */
 .excel-icon {
-  font-size: 20px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--accent-text);
 }
 .hdl-action-row {
   display: flex;
@@ -2230,46 +2234,6 @@ body.is-col-resizing {
 }
 .bo-card-actions a.btn {
   text-decoration: none;
-}
-.excel-current {
-  margin: 0 0 12px;
-  padding: 10px 14px;
-  border-radius: var(--radius-sm);
-  background: var(--warning-soft);
-  color: var(--text-secondary);
-  font-size: 12.5px;
-}
-.excel-current .mono {
-  color: var(--text);
-  font-weight: 600;
-}
-.excel-sheets {
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-}
-.excel-sheets-head,
-.excel-sheet {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 96px;
-  align-items: center;
-  gap: 12px;
-  padding: 9px 14px;
-}
-.excel-sheets-head {
-  background: var(--surface-2);
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
-}
-.excel-sheet {
-  border-top: 1px solid var(--border);
-  font-size: 13px;
-}
-.excel-sheet .pill {
-  justify-self: start;
 }
 .bo-card-top {
   display: flex;
@@ -5156,30 +5120,4 @@ button.dash-pod:hover {
   display: flex;
   align-items: center;
   gap: 10px;
-}
-
-/* The date format beside the workbook upload: a label, the dropdown, and the
-   line that says what the choice does. Shares the strip the file chooser
-   uses, so the two read as one pair of questions about the same file. */
-.excel-dates {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  flex: 1;
-}
-
-.excel-dates select {
-  max-width: 280px;
-  padding: 6px 9px;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  font: inherit;
-  font-size: 12.5px;
-}
-
-.excel-dates .field-hint {
-  margin: 0;
 }

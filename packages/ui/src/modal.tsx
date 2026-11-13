@@ -7,6 +7,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useState, type ReactNode } from 'react';
 
 import { Button, cx } from './components';
+import { CloseIcon } from './icons';
 
 export type ModalSize = 'default' | 'large' | 'wide';
 
@@ -22,6 +23,18 @@ export interface ModalProps {
   size?: ModalSize;
   /** Read by screen readers; defaults to none (the title carries it). */
   description?: string;
+}
+
+/* Where the keyboard lands when the dialog opens. Radix focuses the first
+ * tabbable child, which is the close button, so every dialog used to open
+ * with a focus ring drawn around the way out - the one thing nobody came
+ * here to do. A dialog that marks a control `data-autofocus` gets the
+ * keyboard there instead, and the ring then sits on the task. */
+function focusTheTask(event: Event, node: HTMLElement | null) {
+  const wanted = node?.querySelector<HTMLElement>('[data-autofocus]');
+  if (!wanted) return;
+  event.preventDefault();
+  wanted.focus();
 }
 
 export function Modal({
@@ -40,6 +53,7 @@ export function Modal({
         <Dialog.Overlay className="modal-overlay show">
           <Dialog.Content
             className={cx('modal-box', size !== 'default' && `modal-${size}`)}
+            onOpenAutoFocus={(e) => focusTheTask(e, e.currentTarget as HTMLElement)}
             // Without a description, say so explicitly (Radix warns otherwise).
             {...(description ? {} : { 'aria-describedby': undefined })}
           >
@@ -47,8 +61,8 @@ export function Modal({
               <Dialog.Title asChild>
                 <h2>{title}</h2>
               </Dialog.Title>
-              <Dialog.Close className="icon-btn" aria-label="Close">
-                ✕
+              <Dialog.Close className="icon-btn" aria-label="Close" title="Close">
+                <CloseIcon size={17} />
               </Dialog.Close>
             </div>
             {description && <Dialog.Description className="visually-hidden">{description}</Dialog.Description>}
