@@ -28,6 +28,7 @@
   },
   "dependencies": {
     "@radix-ui/react-context-menu": "^2.4.1",
-    "@radix-ui/react-dialog": "^1.1.23"
+    "@radix-ui/react-dialog": "^1.1.23",
+    "lucide-react": "^1.72.0"
   }
 }

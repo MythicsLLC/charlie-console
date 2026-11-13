@@ -28,32 +28,28 @@
  *   11/600    column heads (eyebrow, uppercase, tertiary)
  */
 
-/* The dialog, not the modal body, decides what scrolls. The body is a column
-   that does not grow; the ledger inside it takes whatever height is left, so
-   the setup above it and the summary line under it are always on screen and
-   only the rows move. Left to itself the body scrolled as a whole, and the
-   one line the dialog exists to produce - how many components matched and how
-   many rows they bring - sat below the fold behind the footer. */
+/* One scroll container in this dialog, and it is the modal body - the thing
+   browsers already scroll correctly. The previous version made the body a
+   flex column and put a second scroller two levels inside it so the ledger
+   could keep its total on screen. A flex item's automatic minimum is its
+   content's, a nested scroller does not lower it, and `min-height: 0` put in
+   to force the shrink let the table overflow a box with `overflow: hidden`
+   on it: the ledger printed itself over the paragraph below. The total moved
+   to the footer instead, which never scrolls, and the chain went with it. */
+/* The gutter belongs to the dialog, not to the scrollport. A sticky heading
+   offsets from the scroll container's padding box, so with the modal body's
+   own 22px padding the column heads parked 22px down and rows paraded
+   through the gap above them and hid behind them. The body scrolls edge to
+   edge; `.cd` carries the inset, and it scrolls away with the content. */
 .modal-body:has(> .cd) {
-  display: flex;
-  flex-direction: column;
+  padding: 0;
 }
 
 .cd {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.cd-intro,
-.cd-replacing,
-.cd-drop,
-.cd-problem,
-.cd-field,
-.cd-note {
-  flex-shrink: 0;
+  padding: 22px;
 }
 
 .cd-intro {
@@ -248,12 +244,9 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  flex: 1 1 auto;
-  min-height: 0;
 }
 
 .cd-ledger-cap {
-  flex-shrink: 0;
   margin: 0;
   font-size: 12px;
   line-height: 1.45;
@@ -266,48 +259,12 @@
   font-weight: 600;
 }
 
-/* `min-height: 0` up the chain (.cd, .cd-ledger) so the ledger can give back
-   height instead of pushing the dialog past 85vh; the floor is set here, once,
-   and in pixels, because a flex item's automatic minimum is its content's and
-   a scroll container nested two levels down does not lower it. 181px is the
-   column head (30) plus three rows (114) plus the total (37): squeeze the
-   dialog below that and the modal body scrolls rather than the table
-   swallowing its own total, which is what `overflow: hidden` here would
-   otherwise do to it. */
+/* Rules, not a box. A bordered container round the ledger put a fourth
+   frame in a dialog that had too many, and its `overflow: hidden` is what
+   stopped a sticky head working and what hid the overflow that printed one
+   element over another. A head rule and a rule per row say the same thing
+   with nothing to clip. */
 .cd-table {
-  display: flex;
-  flex-direction: column;
-  min-height: 181px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  overflow: hidden;
-}
-
-/* The ledger is the only part of the dialog that scrolls. The file and the
-   date format stay where they are: a count read halfway down the list is
-   worth nothing once the name of the file it came from has gone. */
-.cd-table-scroll {
-  /* basis auto, so the ledger asks for all its rows and the dialog grows to
-     85vh before the rows start scrolling instead of the other way round. */
-  flex: 1 1 auto;
-  min-height: 0; /* the floor is .cd-table's, so this one only has to give */
-  overflow-y: auto;
-  overscroll-behavior: contain;
-
-  /* A row cut in half at the bottom edge reads as a mistake. This is the
-     classic scroll shadow: a gradient pinned to the viewport of the scroller
-     (`scroll`) that fades out against one pinned to its content (`local`), so
-     it is there while there is more below and gone at the end of the list.
-     Derived from `--text`, so it is dark on light and light on dark. */
-  background:
-    linear-gradient(var(--surface) 40%, transparent) top / 100% 16px no-repeat,
-    linear-gradient(transparent, var(--surface) 60%) bottom / 100% 16px no-repeat,
-    linear-gradient(transparent, color-mix(in srgb, var(--text) 14%, transparent)) bottom / 100% 10px no-repeat;
-  background-attachment: local, local, scroll;
-}
-
-.cd-table table {
   width: 100%;
   table-layout: fixed;
 }
@@ -315,18 +272,23 @@
 .cd-table th,
 .cd-table td {
   text-align: left;
-  padding: 0 14px;
+  padding: 0 12px 0 0;
 }
 
-/* Sticky, because a row count with no column heading above it is a number
-   with no unit. `border-collapse: collapse` drops borders on sticky cells,
-   so the hairline is a shadow. */
+.cd-table th:last-child,
+.cd-table td:last-child {
+  padding-right: 0;
+}
+
+/* Sticky against the modal body: a row count with no column heading above
+   it is a number with no unit. Opaque, and the hairline is a shadow because
+   `border-collapse: collapse` drops borders on a sticky cell. */
 .cd-table thead th {
   position: sticky;
   top: 0;
   z-index: 1;
   height: 30px;
-  background: var(--surface-2);
+  background: var(--surface);
   box-shadow: inset 0 -1px 0 var(--border);
   font-size: 11px;
   font-weight: 600;
@@ -337,7 +299,7 @@
 
 .cd-table .cd-rows-col,
 .cd-table .cd-rows {
-  width: 108px;
+  width: 112px;
   text-align: right;
 }
 
@@ -384,23 +346,21 @@
   color: var(--text-tertiary);
 }
 
-/* The answer, once, in the ledger's own foot. It never shrinks: in a short
-   window the rows give up height, not the line that totals them. */
-.cd-table-foot {
-  flex-shrink: 0;
+/* The answer, in the footer, beside the button it qualifies. */
+.cd-tally {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 7px;
   margin: 0;
-  padding: 9px 14px;
-  border-top: 1px solid var(--border);
-  background: var(--surface-2);
   font-size: 12.5px;
   color: var(--text-secondary);
 }
 
-.cd-total {
+.cd-tally-sep {
+  color: var(--text-tertiary);
+}
+
+.cd-tally-rows {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-weight: 700;
@@ -449,5 +409,45 @@
   .cd-field-hint {
     grid-row: 3;
     grid-column: 2;
+  }
+
+  /* The sheet column goes. Sheets are matched to components by name, so on
+     a matched row it holds the same string as the column beside it, and
+     three columns in 358px put the two names on top of each other. Where
+     the two spellings differ the component's title says so. */
+  .cd-sheet-name,
+  .cd-table th:first-child {
+    display: none;
+  }
+
+  .cd-table .cd-rows-col,
+  .cd-table .cd-rows {
+    width: 92px;
+  }
+
+  /* Room for the names, and no negative inset pulling one into the other. */
+  .excel-component.btn {
+    margin-left: 0;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .excel-component.btn:hover:not(:disabled) {
+    background: transparent;
+    border-color: transparent;
+    text-decoration: underline;
+  }
+}
+
+/* The tally takes its own line rather than squeezing Cancel and the primary
+   action into three-word columns. */
+@media (max-width: 560px) {
+  .modal-foot:has(.cd-tally) {
+    flex-wrap: wrap;
+  }
+
+  .modal-foot .foot-left:has(> .cd-tally) {
+    margin-right: 0;
+    flex-basis: 100%;
   }
 }

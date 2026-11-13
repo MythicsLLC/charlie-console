@@ -164,6 +164,26 @@ export function CustomerDataModal({
       open
       onOpenChange={(open) => !open && onClose()}
       title={`Upload Customer Data — ${bo.name}`}
+      /* The tally lives in the footer, beside the button it qualifies. It
+         was a line under the last row, which meant it was only on screen
+         when the list happened to be short enough - and the arrangement
+         that tried to keep it on screen (a scroller nested two flex levels
+         down) let the table overflow its own box and print itself over the
+         paragraph underneath. The footer never scrolls, so the one number
+         that decides whether to press Replace is always beside Replace. */
+      footLeft={
+        current || preview ? (
+          <p className="cd-tally">
+            <span>
+              {matched} of {plural(ledger.length, 'component')} matched
+            </span>
+            <span className="cd-tally-sep" aria-hidden="true">
+              ·
+            </span>
+            <span className="cd-tally-rows">{plural(totalRows, 'row')}</span>
+          </p>
+        ) : undefined
+      }
       foot={
         <>
           <Button onClick={onClose}>Cancel</Button>
@@ -297,71 +317,61 @@ export function CustomerDataModal({
           </p>
 
           {/* A real table, so the three columns are announced as columns and
-              every count is read with the sheet it belongs to. The head stays
-              put while the body scrolls: a row count means nothing without
-              the heading that says it is a row count. */}
-          <div className="cd-table">
-            <div className="cd-table-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th scope="col">Sheet</th>
-                    <th scope="col">Component</th>
-                    <th scope="col" className="cd-rows-col">
-                      Rows
-                    </th>
+              every count is read with the sheet it belongs to. One scroller
+              in this dialog and it is the modal body, so the head sticks to
+              the top of that - a row count means nothing without the heading
+              that says it is a row count. Nothing here nests a second
+              scroller inside the first; that is what overflowed. */}
+          <table className="cd-table">
+            <thead>
+              <tr>
+                <th scope="col">Sheet</th>
+                <th scope="col">Component</th>
+                <th scope="col" className="cd-rows-col">
+                  Rows
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {ledger.map(({ component, found }) => {
+                const sheet = found?.sheet;
+                const flexfields = found?.flexfields ?? 0;
+                // The mapping is about the workbook this workspace has
+                // loaded, and while a new file is being read it is the one
+                // thing on the screen that is not about that file. Said
+                // rather than silently stale.
+                const mappable = flexfields > 0 && !preview;
+                return (
+                  <tr className={`excel-sheet${sheet ? '' : ' is-empty'}`} key={component.id}>
+                    <td className="mono cd-sheet-name">{sheet?.name ?? component.name}</td>
+                    <td>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="excel-component"
+                        disabled={!mappable}
+                        aria-haspopup={mappable ? 'dialog' : undefined}
+                        title={
+                          preview
+                            ? `Upload this workbook first — a mapping is about the columns this workspace has loaded`
+                            : flexfields
+                              ? `${plural(flexfields, 'column')} in this sheet that the template does not carry — put them in ${component.name}'s flexfield slots`
+                              : `Every column of this sheet is one ${component.name}'s template carries, so there is nothing to map`
+                        }
+                        onClick={() => setMapping(component)}
+                      >
+                        {component.name}
+                        {flexfields > 0 && <span className="excel-flex-count">{flexfields}</span>}
+                      </Button>
+                    </td>
+                    <td className={`cd-rows${sheet && preview ? ' is-new' : ''}`}>
+                      {sheet ? plural(sheet.rows, 'row') : preview ? 'Not in this file' : 'Not yet'}
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {ledger.map(({ component, found }) => {
-                    const sheet = found?.sheet;
-                    const flexfields = found?.flexfields ?? 0;
-                    // The mapping is about the workbook this workspace has
-                    // loaded, and while a new file is being read it is the one
-                    // thing on the screen that is not about that file. Said
-                    // rather than silently stale.
-                    const mappable = flexfields > 0 && !preview;
-                    return (
-                      <tr className={`excel-sheet${sheet ? '' : ' is-empty'}`} key={component.id}>
-                        <td className="mono cd-sheet-name">{sheet?.name ?? component.name}</td>
-                        <td>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="excel-component"
-                            disabled={!mappable}
-                            aria-haspopup={mappable ? 'dialog' : undefined}
-                            title={
-                              preview
-                                ? `Upload this workbook first — a mapping is about the columns this workspace has loaded`
-                                : flexfields
-                                  ? `${plural(flexfields, 'column')} in this sheet that the template does not carry — put them in ${component.name}'s flexfield slots`
-                                  : `Every column of this sheet is one ${component.name}'s template carries, so there is nothing to map`
-                            }
-                            onClick={() => setMapping(component)}
-                          >
-                            {component.name}
-                            {flexfields > 0 && <span className="excel-flex-count">{flexfields}</span>}
-                          </Button>
-                        </td>
-                        <td className={`cd-rows${sheet && preview ? ' is-new' : ''}`}>
-                          {sheet ? plural(sheet.rows, 'row') : preview ? 'Not in this file' : 'Not yet'}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-            {/* The line the dialog exists to produce, and the only place the
-                whole workbook is one number. */}
-            <p className="cd-table-foot">
-              <span>
-                {matched} of {plural(ledger.length, 'component')} matched
-              </span>
-              <span className="cd-total">{plural(totalRows, 'row')}</span>
-            </p>
-          </div>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
 
         {/* The sentence that explained the component buttons has gone: the

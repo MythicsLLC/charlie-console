@@ -332,6 +332,16 @@ textarea.code-block {
   align-items: center;
   padding: 18px 22px;
   border-bottom: 1px solid var(--border);
+  position: relative;
+  z-index: 2;
+  transition: box-shadow 0.15s ease;
+}
+
+/* There is content out of sight behind this edge. Without it a paragraph
+   sliced in half by the head, or a table row by the foot, reads as a
+   rendering fault rather than as a list that carries on. */
+.modal-head.is-over-content {
+  box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--text) 38%, transparent);
 }
 
 .modal-head h2 {
@@ -352,7 +362,15 @@ textarea.code-block {
   background: var(--surface-2);
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   gap: 10px;
+  position: relative;
+  z-index: 2;
+  transition: box-shadow 0.15s ease;
+}
+
+.modal-foot.is-over-content {
+  box-shadow: 0 -6px 16px -8px color-mix(in srgb, var(--text) 38%, transparent);
 }
 
 .assist {
@@ -1180,6 +1198,8 @@ button.wizard-step:focus-visible {
 
 .modal-foot .foot-left {
   margin-right: auto;
+  display: flex;
+  align-items: center;
 }
 
 .bundle-intro .pick-intro {

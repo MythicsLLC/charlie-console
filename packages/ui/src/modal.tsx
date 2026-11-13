@@ -4,7 +4,7 @@
  * left (`footLeft`), then Cancel/Close, then the primary action last. */
 
 import * as Dialog from '@radix-ui/react-dialog';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { Button, cx } from './components';
 import { CloseIcon } from './icons';
@@ -23,6 +23,38 @@ export interface ModalProps {
   size?: ModalSize;
   /** Read by screen readers; defaults to none (the title carries it). */
   description?: string;
+}
+
+/* Whether the body has content out of sight above or below, so the head and
+ * the foot can cast a shadow over it and a row cut in half by the footer
+ * reads as a list that continues rather than a list that stops. CSS alone
+ * cannot ask a scroll container where it is: the background scroll-shadow
+ * trick paints under the text, which is exactly where it is not needed. */
+function useScrollEdges(ref: React.RefObject<HTMLDivElement | null>): { above: boolean; below: boolean } {
+  const [edges, setEdges] = useState({ above: false, below: false });
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const read = () => {
+      const room = el.scrollHeight - el.clientHeight;
+      const next = { above: el.scrollTop > 1, below: room > 1 && el.scrollTop < room - 1 };
+      // Same answer, same object: this effect runs after every render, so a
+      // fresh object here would re-render, re-run it, and never stop.
+      setEdges((prev) => (prev.above === next.above && prev.below === next.below ? prev : next));
+    };
+    read();
+    el.addEventListener('scroll', read, { passive: true });
+    // The content grows and shrinks under it - a file is chosen, a preview
+    // lands, an error appears - so the edges are re-read on resize too.
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(read);
+    observer?.observe(el);
+    for (const child of Array.from(el.children)) observer?.observe(child);
+    return () => {
+      el.removeEventListener('scroll', read);
+      observer?.disconnect();
+    };
+  });
+  return edges;
 }
 
 /* Where the keyboard lands when the dialog opens. Radix focuses the first
@@ -47,6 +79,9 @@ export function Modal({
   size = 'default',
   description,
 }: ModalProps) {
+  const body = useRef<HTMLDivElement>(null);
+  const edges = useScrollEdges(body);
+
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -57,7 +92,7 @@ export function Modal({
             // Without a description, say so explicitly (Radix warns otherwise).
             {...(description ? {} : { 'aria-describedby': undefined })}
           >
-            <div className="modal-head">
+            <div className={cx('modal-head', edges.above && 'is-over-content')}>
               <Dialog.Title asChild>
                 <h2>{title}</h2>
               </Dialog.Title>
@@ -66,9 +101,11 @@ export function Modal({
               </Dialog.Close>
             </div>
             {description && <Dialog.Description className="visually-hidden">{description}</Dialog.Description>}
-            <div className="modal-body">{children}</div>
+            <div className="modal-body" ref={body}>
+              {children}
+            </div>
             {(foot || footLeft) && (
-              <div className="modal-foot">
+              <div className={cx('modal-foot', edges.below && 'is-over-content')}>
                 {footLeft && <div className="foot-left">{footLeft}</div>}
                 {foot}
               </div>
