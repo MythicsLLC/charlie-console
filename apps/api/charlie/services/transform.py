@@ -61,16 +61,39 @@ ORDERS = {"day": DAY_FIRST, "month": MONTH_FIRST, "": DAY_FIRST, "mixed": DAY_FI
 # where every value reads both ways, and there the console used to pick day
 # first and say nothing. This is the answer being given rather than guessed.
 #
-# Each one takes the separators of its own convention, because 31/12 and
-# 31-12 and 31.12 are the same convention written three ways. Nothing else
-# is tried: a value that is not in the stated shape is handed back as
-# unreadable, with the text the customer wrote, rather than read a second
-# way round - which is the whole point of having been asked.
+# One entry per order *and* separator. An analyst whose customer writes
+# 31-12-2024 has to find that spelt with dashes in the list, or conclude the
+# console cannot read the file - and each entry is then read exactly as it is
+# written and no other way: a value in another shape is handed back as
+# unreadable, with the text the customer wrote, rather than read a second way
+# round, which is the whole point of having been asked. A workbook that mixes
+# separators from column to column is what "work it out from the file" (the
+# empty string) is for, and that still tries all of them.
+#
+# A named month is the one place an entry holds two patterns, because Dec and
+# December are the same order written at two lengths, not two conventions.
 DATE_PATTERNS: dict[str, tuple[str, ...]] = {
-    "DD/MM/YYYY": ("%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y"),
-    "MM/DD/YYYY": ("%m/%d/%Y", "%m-%d-%Y", "%m.%d.%Y"),
-    "YYYY-MM-DD": ("%Y-%m-%d", "%Y/%m/%d", "%Y%m%d"),
-    "DD-MON-YYYY": ("%d-%b-%Y", "%d %b %Y", "%d-%B-%Y", "%d %B %Y"),
+    # Day first.
+    "DD/MM/YYYY": ("%d/%m/%Y",),
+    "DD-MM-YYYY": ("%d-%m-%Y",),
+    "DD.MM.YYYY": ("%d.%m.%Y",),
+    "DDMMYYYY": ("%d%m%Y",),
+    # Month first.
+    "MM/DD/YYYY": ("%m/%d/%Y",),
+    "MM-DD-YYYY": ("%m-%d-%Y",),
+    "MM.DD.YYYY": ("%m.%d.%Y",),
+    "MMDDYYYY": ("%m%d%Y",),
+    # Year first.
+    "YYYY-MM-DD": ("%Y-%m-%d",),
+    "YYYY/MM/DD": ("%Y/%m/%d",),
+    "YYYY.MM.DD": ("%Y.%m.%d",),
+    "YYYYMMDD": ("%Y%m%d",),
+    # The month named.
+    "DD-MON-YYYY": ("%d-%b-%Y", "%d-%B-%Y"),
+    "DD/MON/YYYY": ("%d/%b/%Y", "%d/%B/%Y"),
+    "DD MON YYYY": ("%d %b %Y", "%d %B %Y"),
+    "MON-DD-YYYY": ("%b-%d-%Y", "%B-%d-%Y"),
+    "MON DD, YYYY": ("%b %d, %Y", "%B %d, %Y"),
 }
 
 

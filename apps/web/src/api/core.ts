@@ -130,17 +130,66 @@ export interface WorkspaceInput {
   dateFormat?: string;
 }
 
-/** The date formats the console reads a customer's workbook with. Empty is
- *  "work it out from the file", which reads each column's own values and
- *  falls back to day first. The rest are read as given: a value in another
- *  shape is handed back as unreadable rather than read a second way round.
- *  Mirrors `transform.DATE_PATTERNS` on the server. */
-export const DATE_FORMATS: { id: string; label: string }[] = [
-  { id: '', label: 'Work it out from the file' },
-  { id: 'DD/MM/YYYY', label: 'DD/MM/YYYY — 31/12/2024' },
-  { id: 'MM/DD/YYYY', label: 'MM/DD/YYYY — 12/31/2024' },
-  { id: 'YYYY-MM-DD', label: 'YYYY-MM-DD — 2024-12-31' },
-  { id: 'DD-MON-YYYY', label: 'DD-MON-YYYY — 31-Dec-2024' },
+/** One entry in the dropdown beside the workbook upload. The id is what the
+ *  server stores and reads by; the label is what it says, with an example of
+ *  the 31st of December 2024 written that way. */
+export interface DateFormat {
+  id: string;
+  label: string;
+}
+
+/** Said nothing: each date column is read from its own values, which settles
+ *  day-first against month-first for any column holding one date that only
+ *  reads one way, and falls back to day first for one that does not. This is
+ *  also the answer for a workbook whose columns do not agree on a separator,
+ *  because every stated format below is read exactly as written. */
+export const DATE_FORMAT_UNSET: DateFormat = { id: '', label: 'Work it out from the file' };
+
+/** The date formats the console reads a customer's workbook with, grouped by
+ *  the only thing a separator cannot tell you: which part comes first. Each
+ *  is read as given and no other way, so a date written with a different
+ *  separator is reported rather than read a second way round. Mirrors
+ *  `transform.DATE_PATTERNS` on the server, in the same order. */
+export const DATE_FORMATS: { group: string; options: DateFormat[] }[] = [
+  {
+    group: 'Day first',
+    options: [
+      { id: 'DD/MM/YYYY', label: 'DD/MM/YYYY — 31/12/2024' },
+      { id: 'DD-MM-YYYY', label: 'DD-MM-YYYY — 31-12-2024' },
+      { id: 'DD.MM.YYYY', label: 'DD.MM.YYYY — 31.12.2024' },
+      { id: 'DDMMYYYY', label: 'DDMMYYYY — 31122024' },
+    ],
+  },
+  {
+    group: 'Month first',
+    options: [
+      { id: 'MM/DD/YYYY', label: 'MM/DD/YYYY — 12/31/2024' },
+      { id: 'MM-DD-YYYY', label: 'MM-DD-YYYY — 12-31-2024' },
+      { id: 'MM.DD.YYYY', label: 'MM.DD.YYYY — 12.31.2024' },
+      { id: 'MMDDYYYY', label: 'MMDDYYYY — 12312024' },
+    ],
+  },
+  {
+    group: 'Year first',
+    options: [
+      { id: 'YYYY-MM-DD', label: 'YYYY-MM-DD — 2024-12-31' },
+      { id: 'YYYY/MM/DD', label: 'YYYY/MM/DD — 2024/12/31' },
+      { id: 'YYYY.MM.DD', label: 'YYYY.MM.DD — 2024.12.31' },
+      { id: 'YYYYMMDD', label: 'YYYYMMDD — 20241231' },
+    ],
+  },
+  {
+    /* Dec and December both read, so each of these covers the month
+       abbreviated and the month spelt out. */
+    group: 'Month named',
+    options: [
+      { id: 'DD-MON-YYYY', label: 'DD-MON-YYYY — 31-Dec-2024' },
+      { id: 'DD/MON/YYYY', label: 'DD/MON/YYYY — 31/Dec/2024' },
+      { id: 'DD MON YYYY', label: 'DD MON YYYY — 31 Dec 2024' },
+      { id: 'MON-DD-YYYY', label: 'MON-DD-YYYY — Dec-31-2024' },
+      { id: 'MON DD, YYYY', label: 'MON DD, YYYY — Dec 31, 2024' },
+    ],
+  },
 ];
 
 export interface UserRow {

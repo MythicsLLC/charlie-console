@@ -31,7 +31,14 @@
 import { AlertIcon, Button, CalendarIcon, Modal, SheetIcon, UploadIcon } from '@charlie/ui';
 import { useRef, useState } from 'react';
 
-import { DATE_FORMATS, useUpdateWorkspace, useWorkspaces, type BusinessObject, type Component } from '../../api/core';
+import {
+  DATE_FORMAT_UNSET,
+  DATE_FORMATS,
+  useUpdateWorkspace,
+  useWorkspaces,
+  type BusinessObject,
+  type Component,
+} from '../../api/core';
 import { useJourneyActions, type Journey, type WorkbookPreview } from '../../api/journey';
 import { errorText, plural } from '../../lib/format';
 import { quietly, useRun } from '../../lib/useRun';
@@ -282,15 +289,24 @@ export function CustomerDataModal({
             title={admin ? undefined : 'An administrator sets how this customer writes dates'}
             onChange={(e) => setDateFormat(e.target.value)}
           >
-            {DATE_FORMATS.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.label}
-              </option>
+            {/* Grouped by which part comes first, because that is the only
+                thing the separator cannot tell you - and every separator is
+                spelt out within each group, so an analyst looking for the way
+                their customer writes a date finds it written that way. */}
+            <option value={DATE_FORMAT_UNSET.id}>{DATE_FORMAT_UNSET.label}</option>
+            {DATE_FORMATS.map((g) => (
+              <optgroup key={g.group} label={g.group}>
+                {g.options.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.label}
+                  </option>
+                ))}
+              </optgroup>
             ))}
           </select>
           <p className="cd-field-hint">
             {dateFormat
-              ? 'Read as given and written as YYYY/MM/DD. A date in another shape is reported rather than read another way round.'
+              ? 'Read exactly as written, separator and all, and written out as YYYY/MM/DD. A date in another shape is reported rather than read another way round.'
               : 'Each column is read from its own values, falling back to day first.'}
           </p>
         </div>

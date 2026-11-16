@@ -167,9 +167,52 @@ def test_a_stated_format_beats_what_the_column_would_have_said() -> None:
 def test_every_date_reaches_the_table_in_one_shape() -> None:
     """Whatever shape it was written in, one shape is written out: the
     YYYY/MM/DD that HDL takes."""
-    rows: list[list[Any]] = [["300008", "31-Dec-2024", "1 Jan 2025"]]
+    rows: list[list[Any]] = [["300008", "31-Dec-2024", "1-January-2025"]]
     result = transform("Worker", ATTRIBUTES, SheetData(HEADERS, rows), [], None, "DD-MON-YYYY")
     assert [result.rows[0][1], result.rows[0][2]] == ["2024/12/31", "2025/01/01"]
+
+
+@pytest.mark.parametrize(
+    ("written", "stated"),
+    [
+        ("31/12/2024", "DD/MM/YYYY"),
+        ("31-12-2024", "DD-MM-YYYY"),
+        ("31.12.2024", "DD.MM.YYYY"),
+        ("31122024", "DDMMYYYY"),
+        ("12/31/2024", "MM/DD/YYYY"),
+        ("12-31-2024", "MM-DD-YYYY"),
+        ("12.31.2024", "MM.DD.YYYY"),
+        ("12312024", "MMDDYYYY"),
+        ("2024-12-31", "YYYY-MM-DD"),
+        ("2024/12/31", "YYYY/MM/DD"),
+        ("2024.12.31", "YYYY.MM.DD"),
+        ("20241231", "YYYYMMDD"),
+        ("31-Dec-2024", "DD-MON-YYYY"),
+        ("31/Dec/2024", "DD/MON/YYYY"),
+        ("31 Dec 2024", "DD MON YYYY"),
+        ("Dec-31-2024", "MON-DD-YYYY"),
+        ("Dec 31, 2024", "MON DD, YYYY"),
+    ],
+)
+def test_the_dropdown_offers_every_separator_and_each_one_reads(written: str, stated: str) -> None:
+    """A separator is not a convention, but an analyst looking for the way
+    their customer writes a date has to find it spelt that way or conclude
+    the console cannot read the file. Every entry the dropdown offers reads
+    the date it is named after."""
+    assert told([["300008", written, ""]], stated).rows[0][1] == "2024/12/31"
+
+
+def test_a_stated_separator_is_part_of_what_was_stated() -> None:
+    """Told dashes, a file written with slashes is reported rather than read
+    anyway: the answer given was about the whole shape, separator included,
+    and a file that does not match it is one nobody has described yet."""
+    result = told([["300008", "31/12/2024", ""]], "DD-MM-YYYY")
+    assert result.rows[0][1] == "31/12/2024"
+    assert any("1 value" in note and "EffectiveStartDate" in note for note in result.notes)
+    # Which leaves a workbook whose columns disagree on a separator to the
+    # answer it has always had: say nothing, and every separator is tried.
+    assert told([["300008", "31/12/2024", ""]], "").rows[0][1] == "2024/12/31"
+    assert told([["300008", "31-12-2024", ""]], "").rows[0][1] == "2024/12/31"
 
 
 def test_the_analyst_is_told_which_format_was_used() -> None:
