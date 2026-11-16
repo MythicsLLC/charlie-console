@@ -77,11 +77,7 @@ export const STEPS: StepDef[] = [
   },
 ];
 
-/* 'skipped' is kept - the stepper draws it as a dash (plan §B4) and the CSS
- * has it - but no step returns it since Oracle data was folded into Report
- * mapping: a component the delta report does not apply to is left with a
- * step that still has its other half to offer. */
-export type StepState = 'done' | 'todo' | 'optional' | 'skipped';
+export type StepState = 'done' | 'todo' | 'optional';
 
 export interface Status {
   state: StepState;
@@ -181,7 +177,9 @@ export function validateBlockers(f: Facts): Blocker[] {
   );
 }
 
-const finished = (state: StepState) => state === 'done' || state === 'skipped';
+/* Optional is not finished: a step nobody has to do is still a step nobody
+ * has done, and the progress bar says how far the component has come. */
+const finished = (state: StepState) => state === 'done';
 
 export function progress(f: Facts): { done: number; total: number } {
   return { done: STEPS.filter((s) => finished(stepStatus(s.id, f).state)).length, total: STEPS.length };

@@ -91,9 +91,3 @@ export function usePageShortcuts(shortcuts: Shortcut[]): void {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signature]);
 }
-
-/** Everything the page in front of us offers: the `?` sheet reads it, and so
- *  can a test that wants the keys without pressing them. */
-export function useShortcutList(): Shortcut[] {
-  return useContext(Keys)?.shortcuts ?? [];
-}

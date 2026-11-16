@@ -45,7 +45,6 @@ const PILL: Record<string, [Tone, string]> = {
   done: ['success', 'Done'],
   todo: ['accent', 'To do'],
   optional: ['neutral', 'Optional'],
-  skipped: ['neutral', 'Skipped'],
 };
 
 export function Journey({
@@ -103,7 +102,7 @@ export function Journey({
                   title={`${s.label} — ${PILL[state]![1]}`}
                   onClick={() => onStep(n)}
                 >
-                  <span className="jr-dot">{state === 'done' ? '✓' : state === 'skipped' ? '–' : n}</span>
+                  <span className="jr-dot">{state === 'done' ? '✓' : n}</span>
                   <span className="jr-label">{s.short}</span>
                 </button>
               </Fragment>

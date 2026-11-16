@@ -21,7 +21,6 @@ import {
   CalendarDays,
   CircleAlert,
   FileSpreadsheet,
-  Check as LucideCheck,
   X as LucideX,
   UploadCloud,
   type LucideIcon,
@@ -57,7 +56,5 @@ export const CalendarIcon = icon(CalendarDays, 'CalendarIcon');
 export const UploadIcon = icon(UploadCloud, 'UploadIcon');
 /** Something to know before pressing the button, or a refusal. */
 export const AlertIcon = icon(CircleAlert, 'AlertIcon');
-/** Matched, landed, done. */
-export const CheckIcon = icon(LucideCheck, 'CheckIcon');
 /** Dismiss. */
 export const CloseIcon = icon(LucideX, 'CloseIcon');

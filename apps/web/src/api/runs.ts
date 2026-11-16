@@ -182,14 +182,6 @@ export interface AiStatus {
   requestsPerHour: number;
 }
 
-export interface AiDraft {
-  sql: string;
-  explanation: string;
-  model: string;
-  rounds: number;
-  verification: SqlVerdict;
-}
-
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 
 export const runKeys = {
@@ -339,9 +331,6 @@ export const trialSql = (
       binds,
     },
   });
-
-export const writeSql = (componentId: number, request: string) =>
-  api<AiDraft>('/api/ai/sql', { method: 'POST', body: { componentId, request } });
 
 /** One pass at the model, as the NLP tab shows it. */
 export interface NlpRound {

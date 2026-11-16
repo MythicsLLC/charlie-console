@@ -855,7 +855,6 @@ and Run validation were removed.
 | current | filled accent, white number |
 | next | accent ring + 3px accent-soft glow |
 | optional | dashed ring |
-| skipped | dashed ring, "–" instead of the number |
 
 **Steps.** There are 8, in this order. Only Customer Data, Keys and Transform
 are required before Validate.
@@ -873,12 +872,12 @@ are required before Validate.
 
 Deviation from the mockup: it had 9 steps, Oracle data (step 5) before Report
 mapping (step 6). Both fetch something the pod holds, neither is built, and
-Oracle data was `skipped` on every component but Assignment - so the stepper
+Oracle data was skipped on every component but Assignment - so the stepper
 carried a step that said "nothing to do here" to almost everyone, and two
 steps in a row that were one dead button each. They are one step now: Report
 mapping holds the delta report and the column mapping as a row each, and the
-delta row is drawn only for Assignment. No step returns `skipped` any more;
-the state and its dash stay, since the status logic may need it again.
+delta row is drawn only for Assignment. With it went the `skipped` state and
+its dashed "–" dot: no step reaches that state any longer.
 
 Step behaviour:
 - Uploading Customer Data for a business object marks step 1 done for
