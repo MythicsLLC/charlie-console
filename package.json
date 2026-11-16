@@ -16,14 +16,20 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "eslint": "^10.11.0",
+    "eslint": "^10.15.0",
     "eslint-plugin-react-hooks": "^7.1.1",
-    "eslint-plugin-react-refresh": "^0.5.7",
-    "globals": "^17.12.0",
-    "prettier": "^3.9.9",
+    "eslint-plugin-react-refresh": "^0.5.8",
+    "globals": "^17.14.0",
+    "prettier": "^3.10.1",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.70.1",
-    "vitest": "^5.0.2"
+    "typescript-eslint": "^8.72.2",
+    "vitest": "^5.1.0"
   },
-  "type": "module"
+  "type": "module",
+  "pnpm": {
+    "overrides": {
+      "minimatch@<11.0.1": ">=11.0.1"
+    },
+    "overrideComment": "typescript-estree pins minimatch 10, which GHSA-pc96-cvxr-2gmf (glob-parts amplification) covers. The globs minimatch sees here are our own tsconfig paths, never a user's, so this is lint-time hygiene rather than exposure - but the API the plugin uses is unchanged in 11, and `pnpm lint` proves it."
+  }
 }
