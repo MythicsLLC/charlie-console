@@ -92,11 +92,13 @@ function FormSection({ title, hint }: { title: string; hint?: string }) {
   );
 }
 
-/* Copy prompt is off: the button stays where it was, disabled, and says so
- * rather than disappearing - a tool that was there yesterday and is gone
- * today reads as a bug. The names it would have handed over are still one
- * click away in Show tables. */
-const NO_COPY_PROMPT = 'Copy prompt is turned off. Show tables has the same names, spelt the same way.';
+/* Copy prompt is off, and off means gone: no button in the toolbar, not a
+ * disabled one. The button and its handler are kept behind this flag rather
+ * than deleted, so bringing it back is this one word and nothing else - and
+ * so the brief the server writes (`briefFor`, and `prompt` on the schema it
+ * returns) keeps the one caller that says what it is for. Show tables has
+ * the same names, spelt the same way, while this is false. */
+const COPY_PROMPT = false;
 
 /* What a rule's findings mean, as the two cards that choose it. One choice
  * and not two: an error leaves the record out of the load, a warning loads
@@ -334,6 +336,10 @@ function RuleEditor({
    * schema the built-in assistant is given (`briefFor`). Copied rather than
    * shown: it is pages of DDL, and the place it gets read is the other
    * window.
+   *
+   * Nothing calls this while `COPY_PROMPT` is false: the button it belongs
+   * to is not rendered. Kept whole, so turning the flag back on needs no
+   * archaeology.
    */
   async function copyPrompt() {
     const brief = briefFor(schema.data?.prompt ?? '', binds);
@@ -813,13 +819,16 @@ function RuleEditor({
                   <Button size="sm" aria-haspopup="dialog" onClick={() => setShowTables(true)}>
                     Show tables
                   </Button>
-                  {/* Turned off. The handler and the brief it copies are
-                      left wired, so switching it back on is this one prop:
-                      put `disabled={!schema.data?.prompt}` and the old title
-                      back, and drop `blockedReason`. */}
-                  <Button size="sm" onClick={copyPrompt} blockedReason={NO_COPY_PROMPT}>
-                    Copy prompt
-                  </Button>
+                  {COPY_PROMPT && (
+                    <Button
+                      size="sm"
+                      onClick={copyPrompt}
+                      disabled={!schema.data?.prompt}
+                      title="Copy a brief describing these tables — paste it into ChatGPT, Claude or Gemini, and paste the SQL it writes back here"
+                    >
+                      Copy prompt
+                    </Button>
+                  )}
                   {/* Where the values this rule compares against are
                       declared. A dialog of its own, like Show tables: four
                       rows unrolling in the middle of the form push the rest
