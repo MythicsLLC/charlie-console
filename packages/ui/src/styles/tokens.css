@@ -26,6 +26,27 @@
  *
  * Tertiary and secondary sit closer together than they did. Hierarchy is
  * carried by size and weight first, by grey level second.
+ *
+ * The same measurement, applied to the three status colours, found the same
+ * fault the greys had: every one of them is text on its own soft tint (the
+ * pills, the role chips, the verdicts, the pod notes), and light's three sat
+ * at 3.63:1, 3.84:1 and 3.91:1 there. They move the way the greys did, far
+ * enough to clear 4.6:1 on the darkest light surface they sit on:
+ *
+ *   --success  #1B8F52 -> #177A46   3.63 -> 4.76 on its tint, 5.40 on white
+ *   --warning  #AD6A00 -> #985D00   3.84 -> 4.78 on its tint, 5.40 on white
+ *   --danger   #D1403F -> #C4302F   3.91 -> 4.62 on its tint, 5.49 on white
+ *
+ * Dark's three are already light enough as text and need no move. What dark
+ * does need is `--status-contrast`: a toast and a push step put text *on* one
+ * of these as a fill, and dark's success at #3CC37D carried white at 2.26:1.
+ * White in light, near-black in dark, which is 8.4:1 and 6.8:1.
+ *
+ * `--code-dim` is the quiet text on the code surface - the SQL editor's
+ * placeholder, its footer, and `.dim2` in a code block. That surface is dark
+ * in both themes, and the #6B7385 it used read 3.84:1 there.
+ *
+ * `apps/web/src/app/tokens.test.ts` measures all of this on every build.
  */
 
 :root {
@@ -43,13 +64,19 @@
   --accent-hover: #1f42bd;
   --accent-soft: #e7ecfc;
   --accent-contrast: #ffffff;
-  --success: #1b8f52;
+  --success: #177a46;
   --success-soft: #e3f5ea;
-  --warning: #ad6a00;
+  --warning: #985d00;
   --warning-soft: #fbf0dc;
-  --danger: #d1403f;
+  --danger: #c4302f;
   --danger-soft: #fbe7e6;
+  /* Text on a --success or --danger fill, which the two of them carry only
+   * as a toast and a push step's mark. Light's fills are dark, so this is
+   * white there and near-black in dark, where they are light. */
+  --status-contrast: #ffffff;
   --code-bg: #12151c;
+  /* The quiet text on the code surface, which is dark in both themes. */
+  --code-dim: #80889a;
   --code-text: #e7e9ee;
   --code-border: #262b36;
   --shadow-sm: 0 1px 2px rgba(20, 23, 31, 0.06);
@@ -87,7 +114,9 @@
     --warning-soft: rgba(224, 162, 58, 0.14);
     --danger: #ff6b66;
     --danger-soft: rgba(255, 107, 102, 0.14);
+    --status-contrast: #0e1116;
     --code-bg: #0a0c10;
+    --code-dim: #80889a;
     --code-text: #e7e9ee;
     --code-border: #2a303b;
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -118,7 +147,9 @@
   --warning-soft: rgba(224, 162, 58, 0.14);
   --danger: #ff6b66;
   --danger-soft: rgba(255, 107, 102, 0.14);
+  --status-contrast: #0e1116;
   --code-bg: #0a0c10;
+  --code-dim: #80889a;
   --code-text: #e7e9ee;
   --code-border: #2a303b;
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);

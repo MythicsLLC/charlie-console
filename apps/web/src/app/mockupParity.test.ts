@@ -52,6 +52,19 @@ const PROPERTY_DEVIATIONS: Record<string, string> = {
   '|.ctx-menu display': 'the menu is mounted while it is open rather than hidden with display: none',
   '|.excel-icon font-size':
     'the strip’s glyph is a drawn <svg> sized by its own attribute, not an emoji sized by font-size',
+  // §B2.2 again, for the status colours this time. The mockup writes #fff on
+  // a --success or --danger fill. That works while the fill is dark, which it
+  // is in light; dark's success is #3CC37D and carried white at 2.26:1. The
+  // port names the foreground instead, and --status-contrast flips with the
+  // theme. Light renders exactly what the mockup does.
+  '|.toast.success color': 'white on a status fill only works in light: --status-contrast flips in dark',
+  '|.toast.error color': 'white on a status fill only works in light: --status-contrast flips in dark',
+  '|.push-step.is-done .push-step-mark color': 'as .toast.success, and the mark is the same fill',
+  '|.push-step.is-failed .push-step-mark color': 'as .toast.error, and the mark is the same fill',
+  // The code surface is dark in both themes, so this one is not about the
+  // theme: the mockup's #6B7385 reads at 3.84:1 on it, and the same grey
+  // carries the SQL editor's placeholder and its footer at 10.5px.
+  '|.code-block .dim2 color': '--code-dim: #6B7385 measured 3.84:1 on the code surface',
 };
 
 type Rules = Map<string, Map<string, string>>;

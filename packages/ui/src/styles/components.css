@@ -505,11 +505,11 @@
 }
 .toast.error {
   background: var(--danger);
-  color: #fff;
+  color: var(--status-contrast);
 }
 .toast.success {
   background: var(--success);
-  color: #fff;
+  color: var(--status-contrast);
 }
 
 /* A segmented control built from buttons (the mockup used divs). */

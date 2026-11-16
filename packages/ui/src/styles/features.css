@@ -232,7 +232,7 @@
 }
 
 .code-block .dim2 {
-  color: #6b7385;
+  color: var(--code-dim);
 }
 
 textarea.code-block {
@@ -2087,12 +2087,12 @@ body.is-col-resizing {
 .push-step.is-done .push-step-mark {
   background: var(--success);
   border-color: var(--success);
-  color: #fff;
+  color: var(--status-contrast);
 }
 .push-step.is-failed .push-step-mark {
   background: var(--danger);
   border-color: var(--danger);
-  color: #fff;
+  color: var(--status-contrast);
 }
 .push-step.is-skipped .push-step-mark {
   border-style: dashed;
@@ -4440,7 +4440,7 @@ button.dash-pod:hover {
 }
 
 .sql-editor-area::placeholder {
-  color: #6b7385;
+  color: var(--code-dim);
 }
 
 /* ---------------------------------------------------------- choice cards
@@ -4554,7 +4554,7 @@ button.dash-pod:hover {
 .sql-editor-area:empty::before,
 .sql-editor-area[data-empty='true']::before {
   content: attr(data-placeholder);
-  color: #6b7385;
+  color: var(--code-dim);
   white-space: pre-wrap;
 }
 
@@ -4565,7 +4565,7 @@ button.dash-pod:hover {
   padding: 6px 12px;
   border-top: 1px solid var(--code-border);
   background: var(--code-bg);
-  color: #6b7385;
+  color: var(--code-dim);
   font-family: var(--font-mono);
   font-size: 10.5px;
 }

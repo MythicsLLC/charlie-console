@@ -74,11 +74,13 @@ for (const theme of ['light', 'dark'] as const) {
             }
           });
 
-          let axe = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']);
-          // Known light-theme issue kept deliberately to match the mockup:
-          // --text-tertiary is 3.2:1 on white (PRODUCTION_PLAN.md §B2.2).
-          // Dark must pass contrast in full.
-          if (theme === 'light') axe = axe.disableRules(['color-contrast']);
+          // Both themes are held to contrast in full. Light used to be
+          // excused here for the mockup's --text-tertiary at 3.2:1 on white;
+          // §B2.2 moved that grey off the mockup's and the excuse outlived
+          // it, which is how light's three status colours went on failing on
+          // their own soft tints (3.63:1, 3.84:1, 3.91:1) with the scan that
+          // would have said so turned off.
+          const axe = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']);
           const { violations } = await axe.analyze();
           const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
           // Name the elements too, so a failure says what to fix.

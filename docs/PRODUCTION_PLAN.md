@@ -465,10 +465,12 @@ How the theme is chosen:
   --accent-hover: #1F42BD;
   --accent-soft: #E7ECFC;      /* active nav item, tint buttons, chips */
   --accent-contrast: #FFFFFF;
-  --success: #1B8F52;  --success-soft: #E3F5EA;
-  --warning: #AD6A00;  --warning-soft: #FBF0DC;
-  --danger:  #D1403F;  --danger-soft:  #FBE7E6;
+  --success: #177A46;  --success-soft: #E3F5EA;   /* 4.76:1 on its tint */
+  --warning: #985D00;  --warning-soft: #FBF0DC;   /* 4.78:1 on its tint */
+  --danger:  #C4302F;  --danger-soft:  #FBE7E6;   /* 4.62:1 on its tint */
+  --status-contrast: #FFFFFF;  /* NEW: text on a --success/--danger fill */
   --code-bg: #12151C;  --code-text: #E7E9EE;  --code-border: #262B36;
+  --code-dim: #80889A;         /* NEW: quiet text on the code surface */
   --shadow-sm: 0 1px 2px rgba(20,23,31,.06);
   --shadow-md: 0 6px 20px rgba(20,23,31,.08);
   --shadow-lg: 0 20px 48px rgba(20,23,31,.16);
@@ -547,6 +549,31 @@ Measured on `#161A21`:
 > dark's tertiary moves `#8A93A3` → `#949DAC` (4.40:1 → 4.98:1 on the tints).
 > The two levels sit closer together than the mockup's did; hierarchy is
 > carried by size and weight first, grey level second.
+
+> **Why the status colours moved too.** The greys above were measured on every
+> surface they sit on; the status colours were not, and they sit on their own
+> soft tints everywhere a pill, a role chip, a verdict or a pod note appears.
+> The mockup's three measured 3.63:1, 3.84:1 and 3.91:1 there, all below AA
+> for the 10.5–12px they are usually set in. Light becomes `--success`
+> `#177A46` (4.76:1 on its tint, 5.40:1 on white), `--warning` `#985D00`
+> (4.78:1, 5.40:1) and `--danger` `#C4302F` (4.62:1, 5.49:1). Dark's three
+> already read as text and do not move.
+
+> **Why `--status-contrast` is new.** The mockup writes `color: #fff` on a
+> `--success` or `--danger` fill — the toast and the push step's mark. That
+> holds while the fill is dark, which it is in light; dark's success is
+> `#3CC37D` and carried white at 2.26:1. `--status-contrast` is white in light
+> and `#0E1116` in dark, which reads at 8.4:1 and 6.8:1. It is the same
+> argument as `--accent-text`, the other way up: there no one blue could be
+> both fill and text, here no one foreground can sit on a fill that changes
+> lightness with the theme.
+
+> **Why the light scan was switched back on.** `e2e/tests/shell.spec.ts`
+> excused light from axe's `color-contrast` rule, citing the mockup's
+> `--text-tertiary` at 3.2:1. §B2.2 moved that grey off the mockup's and the
+> excuse stayed, so the only check that would have caught the three status
+> colours was off for the one theme that failed. Both themes are scanned in
+> full now.
 
 ### B2.3 Fonts
 
