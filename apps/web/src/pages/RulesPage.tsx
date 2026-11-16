@@ -92,6 +92,12 @@ function FormSection({ title, hint }: { title: string; hint?: string }) {
   );
 }
 
+/* Copy prompt is off: the button stays where it was, disabled, and says so
+ * rather than disappearing - a tool that was there yesterday and is gone
+ * today reads as a bug. The names it would have handed over are still one
+ * click away in Show tables. */
+const NO_COPY_PROMPT = 'Copy prompt is turned off. Show tables has the same names, spelt the same way.';
+
 /* What a rule's findings mean, as the two cards that choose it. One choice
  * and not two: an error leaves the record out of the load, a warning loads
  * it, and what happens to the record is not a second question. */
@@ -807,12 +813,11 @@ function RuleEditor({
                   <Button size="sm" aria-haspopup="dialog" onClick={() => setShowTables(true)}>
                     Show tables
                   </Button>
-                  <Button
-                    size="sm"
-                    onClick={copyPrompt}
-                    disabled={!schema.data?.prompt}
-                    title="Copy a brief describing these tables — paste it into ChatGPT, Claude or Gemini, and paste the SQL it writes back here"
-                  >
+                  {/* Turned off. The handler and the brief it copies are
+                      left wired, so switching it back on is this one prop:
+                      put `disabled={!schema.data?.prompt}` and the old title
+                      back, and drop `blockedReason`. */}
+                  <Button size="sm" onClick={copyPrompt} blockedReason={NO_COPY_PROMPT}>
                     Copy prompt
                   </Button>
                   {/* Where the values this rule compares against are
@@ -871,8 +876,7 @@ function RuleEditor({
               <span className="mono">{tableSql || 'staging'}</span> — the table of whichever component the rule runs
               against — so moving or widening the rule needs no edit here. Typing a name offers the columns here, quotes
               and capitals as the table has them; <span className="mono">Ctrl</span>+<span className="mono">Space</span>{' '}
-              offers them without one. <b>Copy prompt</b> puts these tables, spelt the same way, on the clipboard as a
-              brief for ChatGPT, Claude or Gemini — paste the SQL it writes back here.
+              offers them without one.
               {reach.scope !== 'component' &&
                 assistant &&
                 ' Claude writes SQL for one component, so this one is yours.'}
