@@ -30,6 +30,20 @@ log = logging.getLogger(__name__)
 BACKEND_API = "https://api.clerk.com/v1"
 KEYS_TTL_SECONDS = 3600
 LEEWAY_SECONDS = 10
+# How soon a refused token may send us back to Clerk for its keys.
+#
+# A token that will not verify might mean Clerk rotated its keys, so `verify`
+# refetches and tries once more. Without a floor that is one outbound request
+# per refused token: a caller sending junk to /api/auth/clerk makes this
+# server call api.clerk.com with its secret key, once per attempt, holding a
+# worker thread for up to the ten-second timeout and the key lock with it -
+# and Clerk's own rate limit then falls on the real sign-ins. The sign-in
+# throttle caps attempts per address, which is not a cap at all across many
+# addresses.
+#
+# A rotation is still noticed within a minute, because a rotation makes every
+# token fail and the first one after the minute refetches.
+REFRESH_EVERY_SECONDS = 60
 # Clerk adds its own header fields (e.g. "cat", "oiat"); joserfc refuses unknown
 # ones by default. They are covered by the signature, and the algorithm stays pinned.
 JWS = JWSRegistry(algorithms=["RS256"], strict_check_header=False)
@@ -82,9 +96,17 @@ class Clerk:
         self._lock = Lock()
 
     def _key_set(self, refresh: bool = False) -> KeySet:
+        """Clerk's signing keys, cached.
+
+        `refresh` asks for them again because a token would not verify. It is
+        honoured only if the last fetch was more than REFRESH_EVERY_SECONDS
+        ago; otherwise the keys we already hold come back unchanged, and the
+        caller can tell by identity that nothing was refetched.
+        """
         with self._lock:
-            stale = time.monotonic() - self._keys_at > KEYS_TTL_SECONDS
-            if self._keys is None or stale or refresh:
+            age = time.monotonic() - self._keys_at
+            stale = age > KEYS_TTL_SECONDS
+            if self._keys is None or stale or (refresh and age > REFRESH_EVERY_SECONDS):
                 # From the Backend API, not the Frontend API host: that host may
                 # not resolve at all when Clerk is reached through a proxy.
                 response = httpx.get(
@@ -100,11 +122,18 @@ class Clerk:
     def verify(self, token: str) -> str:
         """The Clerk user id behind a valid session token."""
         try:
+            keys = self._key_set()
             try:
-                decoded = jwt.decode(token, self._key_set(), registry=JWS)
+                decoded = jwt.decode(token, keys, registry=JWS)
             except JoseError:
                 # Clerk may have rotated its keys since we last fetched them.
-                decoded = jwt.decode(token, self._key_set(refresh=True), registry=JWS)
+                # Only worth a second attempt if the refetch actually
+                # happened: the same key set cannot give a different answer,
+                # and most refused tokens are refused on their own merits.
+                fresher = self._key_set(refresh=True)
+                if fresher is keys:
+                    raise
+                decoded = jwt.decode(token, fresher, registry=JWS)
             jwt.JWTClaimsRegistry(
                 leeway=LEEWAY_SECONDS,
                 iss={"essential": True, "values": self.issuers},

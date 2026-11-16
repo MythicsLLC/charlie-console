@@ -134,6 +134,98 @@ def test_unsigned_tokens_are_refused(verifier: clerk.Clerk) -> None:
         verifier.verify(unsigned)
 
 
+# ------------------------------------------------- fetching Clerk's keys
+"""A token that will not verify might mean Clerk rotated its keys, so `verify`
+refetches and tries again. That retry is an outbound request this server makes
+with its secret key, decided by whoever sent the token, so it is bounded: one
+fetch per REFRESH_EVERY_SECONDS however many tokens are refused in between."""
+
+
+class FakeResponse:
+    def __init__(self, payload: dict[str, Any]) -> None:
+        self._payload = payload
+
+    def raise_for_status(self) -> None:
+        return None
+
+    def json(self) -> dict[str, Any]:
+        return self._payload
+
+
+@pytest.fixture
+def fetches(monkeypatch: pytest.MonkeyPatch) -> tuple[clerk.Clerk, list[str]]:
+    """A verifier that fetches a real key set, and the log of its fetches."""
+    calls: list[str] = []
+
+    def fake_get(url: str, **_: Any) -> FakeResponse:
+        calls.append(url)
+        return FakeResponse({"keys": [KEY.as_dict(private=False)]})
+
+    monkeypatch.setattr(clerk.httpx, "get", fake_get)
+    return clerk.Clerk(SETTINGS), calls
+
+
+def test_the_keys_are_fetched_once_and_then_cached(
+    fetches: tuple[clerk.Clerk, list[str]],
+) -> None:
+    verifier, calls = fetches
+    for _ in range(3):
+        assert verifier.verify(token()) == "user_1"
+    assert len(calls) == 1
+
+
+def test_a_flood_of_refused_tokens_cannot_become_a_flood_of_requests(
+    fetches: tuple[clerk.Clerk, list[str]],
+) -> None:
+    """The point of the floor. Each of these fails on its own merits - another
+    instance's key - and without the floor each would send us back to Clerk."""
+    verifier, calls = fetches
+    other = RSAKey.generate_key(2048, parameters={"kid": "k1"})
+    for _ in range(50):
+        with pytest.raises(ClerkError):
+            verifier.verify(token(key=other))
+    assert len(calls) == 1
+
+
+def test_a_rotation_is_picked_up_once_the_floor_has_passed(
+    fetches: tuple[clerk.Clerk, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """And the floor does not keep a real rotation out: the first refused
+    token after it refetches, and the token then verifies."""
+    verifier, calls = fetches
+    rotated = RSAKey.generate_key(2048, parameters={"kid": "k2"})
+    assert verifier.verify(token()) == "user_1"
+    assert len(calls) == 1
+
+    # Clerk now signs with a key this server has never seen.
+    def now_rotated(url: str, **_: Any) -> FakeResponse:
+        calls.append(url)
+        return FakeResponse({"keys": [rotated.as_dict(private=False)]})
+
+    monkeypatch.setattr(clerk.httpx, "get", now_rotated)
+    # Inside the floor: refused, and no second request.
+    with pytest.raises(ClerkError):
+        verifier.verify(token(key=rotated))
+    assert len(calls) == 1
+
+    # Past it: fetched again, and the new key verifies the token.
+    verifier._keys_at -= clerk.REFRESH_EVERY_SECONDS + 1
+    assert verifier.verify(token(key=rotated)) == "user_1"
+    assert len(calls) == 2
+
+
+def test_the_keys_are_refetched_once_they_are_simply_old(
+    fetches: tuple[clerk.Clerk, list[str]],
+) -> None:
+    """Separate from the floor: a key set older than its TTL is refetched on
+    the next verify, refused token or not."""
+    verifier, calls = fetches
+    assert verifier.verify(token()) == "user_1"
+    verifier._keys_at -= clerk.KEYS_TTL_SECONDS + 1
+    assert verifier.verify(token()) == "user_1"
+    assert len(calls) == 2
+
+
 def test_profile_uses_the_primary_verified_email() -> None:
     profile = profile_from(
         {
