@@ -112,19 +112,24 @@ export function Shell({ me }: { me: Me }) {
                         {section.group}
                       </div>
                     )}
-                    {section.pages.map((page) => (
-                      <NavLink
-                        key={page.id}
-                        to={page.path}
-                        className={({ isActive }) => cx('nav-item', isActive && 'active')}
-                        tabIndex={collapsed ? -1 : undefined}
-                      >
-                        <span className="nav-icon" aria-hidden="true">
-                          {page.icon}
-                        </span>
-                        {page.label(me.role)}
-                      </NavLink>
-                    ))}
+                    {section.pages.map((page) => {
+                      // Capitalised so JSX reads it as a component and not a tag.
+                      const Icon = page.icon;
+                      return (
+                        <NavLink
+                          key={page.id}
+                          to={page.path}
+                          className={({ isActive }) => cx('nav-item', isActive && 'active')}
+                          tabIndex={collapsed ? -1 : undefined}
+                        >
+                          <span className="nav-icon">
+                            {/* Decorative: the label beside it says where this goes. */}
+                            <Icon size={18} />
+                          </span>
+                          {page.label(me.role)}
+                        </NavLink>
+                      );
+                    })}
                   </div>
                 );
               })}

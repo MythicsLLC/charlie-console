@@ -124,11 +124,18 @@
   border-radius: 3px 0 0 3px;
   background: var(--accent);
 }
+/* The mockup's glyph was text, centred by text-align. The port draws an SVG
+   from the house icon set instead (`ui/icons.tsx`), which needs a box of its
+   own to sit in - the width and the font-size below are the mockup's, kept so
+   the label beside it lands where it always did. */
 .nav-icon {
   width: 18px;
+  display: grid;
+  place-items: center;
   text-align: center;
   font-size: 14px;
   flex-shrink: 0;
+  color: currentcolor;
 }
 
 .sidebar-foot {

@@ -20,9 +20,21 @@
 import {
   CalendarDays,
   CircleAlert,
+  ClipboardCheck,
+  FileChartColumn,
   FileSpreadsheet,
+  Gauge,
+  History,
+  Layers,
+  LayoutDashboard,
+  Library,
   X as LucideX,
+  ScrollText,
+  Server,
+  ShieldCheck,
+  Sparkles,
   UploadCloud,
+  Users,
   type LucideIcon,
   type LucideProps,
 } from 'lucide-react';
@@ -58,3 +70,35 @@ export const UploadIcon = icon(UploadCloud, 'UploadIcon');
 export const AlertIcon = icon(CircleAlert, 'AlertIcon');
 /** Dismiss. */
 export const CloseIcon = icon(LucideX, 'CloseIcon');
+
+/* ------------------------------------------------------------ navigation
+ * One per page in the sidebar (`apps/web/src/app/pages.ts`). These were the
+ * last glyphs in the app: ◷ ☁ ≡ ⚙ ▤ ◫ ▪ ✦, typed as text, so they were drawn
+ * by whatever font had them - never the stroke of the icons beside them, and
+ * ▤ stood for two different libraries at once. Each page now has one of its
+ * own, from the same set as everything else. */
+
+/** Where things stand across every pod and workspace. */
+export const OverviewIcon = icon(LayoutDashboard, 'OverviewIcon');
+/** What a customer's own loads did. */
+export const DashboardIcon = icon(Gauge, 'DashboardIcon');
+/** A pod paired with part of the HDL catalog. */
+export const WorkspaceIcon = icon(Layers, 'WorkspaceIcon');
+/** Validation runs, newest first. */
+export const RunsIcon = icon(History, 'RunsIcon');
+/** Every push to a pod, and how it went. */
+export const AuditIcon = icon(ClipboardCheck, 'AuditIcon');
+/** Every call made to a pod's instance. */
+export const LogsIcon = icon(ScrollText, 'LogsIcon');
+/** Checks that run before data loads. */
+export const RulesIcon = icon(ShieldCheck, 'RulesIcon');
+/** BI Publisher reports. */
+export const ReportsIcon = icon(FileChartColumn, 'ReportsIcon');
+/** Modules, business objects, components and their templates. */
+export const HdlLibraryIcon = icon(Library, 'HdlLibraryIcon');
+/** A customer environment. */
+export const PodsIcon = icon(Server, 'PodsIcon');
+/** Who may come in, and to what. */
+export const UsersIcon = icon(Users, 'UsersIcon');
+/** Plain English into verified SQL. */
+export const AiIcon = icon(Sparkles, 'AiIcon');

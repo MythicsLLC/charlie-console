@@ -2,6 +2,23 @@
  * serves; the sidebar and the route guards both read this list, so a page is
  * added in one place. The API enforces the same roles independently. */
 
+import {
+  AiIcon,
+  AuditIcon,
+  DashboardIcon,
+  HdlLibraryIcon,
+  LogsIcon,
+  OverviewIcon,
+  PodsIcon,
+  ReportsIcon,
+  RulesIcon,
+  RunsIcon,
+  UsersIcon,
+  WorkspaceIcon,
+  type IconProps,
+} from '@charlie/ui';
+import type { ComponentType } from 'react';
+
 import type { Role } from '../api/auth';
 
 export type NavGroup = 'Workspace' | 'Libraries' | 'Administration';
@@ -9,7 +26,9 @@ export type NavGroup = 'Workspace' | 'Libraries' | 'Administration';
 export interface PageDef {
   id: string;
   path: string;
-  icon: string;
+  /** The sidebar's mark for this page, from the house icon set
+   *  (`packages/ui/src/icons.tsx`). One per page, none shared. */
+  icon: ComponentType<IconProps>;
   group: NavGroup | null;
   roles: readonly Role[];
   label: (role: Role) => string;
@@ -26,7 +45,7 @@ export const PAGES: readonly PageDef[] = [
   {
     id: 'dashboard',
     path: '/dashboard',
-    icon: '▦',
+    icon: DashboardIcon,
     group: null,
     roles: ['customer'],
     label: fixed('Dashboard'),
@@ -37,7 +56,7 @@ export const PAGES: readonly PageDef[] = [
   {
     id: 'overview',
     path: '/overview',
-    icon: '▦',
+    icon: OverviewIcon,
     group: null,
     roles: ['admin'],
     label: fixed('Overview'),
@@ -48,7 +67,7 @@ export const PAGES: readonly PageDef[] = [
   {
     id: 'workspaces',
     path: '/workspaces',
-    icon: '▣',
+    icon: WorkspaceIcon,
     group: 'Workspace',
     roles: ['admin', 'analyst'],
     label: (role) => (role === 'admin' ? 'Workspaces' : 'My workspaces'),
@@ -63,7 +82,7 @@ export const PAGES: readonly PageDef[] = [
   {
     id: 'runs',
     path: '/runs',
-    icon: '◷',
+    icon: RunsIcon,
     group: 'Workspace',
     roles: ['admin', 'analyst'],
     label: fixed('Run history'),
@@ -74,7 +93,7 @@ export const PAGES: readonly PageDef[] = [
   {
     id: 'audit',
     path: '/audit',
-    icon: '☁',
+    icon: AuditIcon,
     group: 'Workspace',
     roles: ['admin', 'analyst'],
     label: fixed('Audit'),
@@ -85,7 +104,7 @@ export const PAGES: readonly PageDef[] = [
   {
     id: 'logs',
     path: '/logs',
-    icon: '≡',
+    icon: LogsIcon,
     group: 'Workspace',
     roles: ['admin', 'analyst'],
     label: fixed('Logs'),
@@ -96,7 +115,7 @@ export const PAGES: readonly PageDef[] = [
   {
     id: 'rules',
     path: '/rules',
-    icon: '⚙',
+    icon: RulesIcon,
     group: 'Libraries',
     roles: ['admin', 'analyst'],
     label: fixed('Rule library'),
@@ -107,7 +126,7 @@ export const PAGES: readonly PageDef[] = [
   {
     id: 'reports',
     path: '/reports',
-    icon: '▤',
+    icon: ReportsIcon,
     group: 'Libraries',
     roles: ['admin', 'analyst'],
     label: fixed('Report Library'),
@@ -118,7 +137,7 @@ export const PAGES: readonly PageDef[] = [
   {
     id: 'hdl-library',
     path: '/hdl-library',
-    icon: '▤',
+    icon: HdlLibraryIcon,
     group: 'Libraries',
     roles: ['admin'],
     label: fixed('HDL Library'),
@@ -129,7 +148,7 @@ export const PAGES: readonly PageDef[] = [
   {
     id: 'pods',
     path: '/pods',
-    icon: '◫',
+    icon: PodsIcon,
     group: 'Administration',
     roles: ['admin', 'analyst'],
     label: fixed('Pods'),
@@ -143,7 +162,7 @@ export const PAGES: readonly PageDef[] = [
   {
     id: 'users',
     path: '/users',
-    icon: '▪',
+    icon: UsersIcon,
     group: 'Administration',
     roles: ['admin'],
     label: fixed('Users'),
@@ -154,7 +173,7 @@ export const PAGES: readonly PageDef[] = [
   {
     id: 'ai',
     path: '/ai',
-    icon: '✦',
+    icon: AiIcon,
     group: 'Administration',
     roles: ['admin'],
     label: fixed('AI assistant'),
