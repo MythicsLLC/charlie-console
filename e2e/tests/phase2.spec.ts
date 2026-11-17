@@ -131,7 +131,11 @@ test('the tree folds to a rail and back', async ({ page, browser }) => {
     await signIn(page, 'analyst');
     await page.goto(`/workspaces/${ws.id}`);
     await page.getByRole('button', { name: 'Hide HDL structure' }).click();
-    await expect(page.locator('.tree-panel.is-collapsed')).toBeVisible();
+    // Folded, the pane is not a narrow .tree-panel any more: it is replaced
+    // by the rail both panes fold to (`lib/RailDock`), which is what the
+    // button has to produce for the tree to have gone anywhere.
+    await expect(page.locator('.pane-dock.tree-dock')).toBeVisible();
+    await expect(page.locator('.tree-panel')).toBeHidden();
     await page.getByRole('button', { name: 'Show HDL structure' }).click();
     await expect(page.getByRole('tree')).toBeVisible();
   } finally {
