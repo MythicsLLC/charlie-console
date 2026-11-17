@@ -56,7 +56,8 @@ def library_rule(admin: Api, ctx: Ctx, sql: str = FLAG_US, **settings: Any) -> i
     created = admin.send("POST", "/api/rules", body)
     assert created.status_code == 201, created.text
     rule_id = created.json()["id"]
-    assert admin.send("POST", f"/api/rules/{rule_id}/test").json()["ok"]
+    checked = admin.send("POST", f"/api/rules/{rule_id}/test").json()
+    assert checked["ok"], checked
     assert admin.send("POST", f"/api/rules/{rule_id}/approve", {"note": ""}).status_code == 200
     attached = admin.send(
         "POST", f"{ctx.base}/components/{ctx.person}/rules", {"ruleIds": [rule_id]}

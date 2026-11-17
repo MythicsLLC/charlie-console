@@ -978,11 +978,23 @@ def _rows_to_try(
     Only when there is nothing usable to read. A component already staged
     whole is left alone: transforming again clears what was validated and
     what was reviewed, and trying a rule is no reason to undo either.
+
+    The commit is the point. On PostgreSQL the sandbox reads through its own
+    connection, as the sandbox role, and a table this request created but has
+    not committed does not exist as far as that connection is concerned - the
+    view the run builds over `ws_<id>."<Component>"` fails to create, and the
+    trial comes back with a missing table instead of an answer. (SQLite never
+    showed it: the stand-in copies the rows into a private database and never
+    opens a second connection at all.) Committing is also what the trial
+    means to do - the rows it transformed are the analyst's, and the second
+    trial of the same SQL finds them already staged.
     """
     staged = staging.count(db, workspace.id, component)
     if staged and not staging.completeness(db, workspace.id, component):
         return 0
-    return run_transform(workspace.id, component.id, db, user, request).rows
+    rows = run_transform(workspace.id, component.id, db, user, request).rows
+    db.commit()
+    return rows
 
 
 def _against_workspace(
