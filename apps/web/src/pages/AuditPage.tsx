@@ -4,6 +4,7 @@
 
 import { cx, PageHeader, Panel, PanelHeader, StatCard, StatePill, TableWrap } from '@charlie/ui';
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router';
 
 import { eventsCsvUrl, uploadsCsvUrl, useAllUploads, useAuditEvents, type EventFilter } from '../api/audit';
 import { useSignedIn } from '../api/auth';
@@ -183,7 +184,21 @@ export function AuditPage() {
   const uploads = useAllUploads();
   const [status, setStatus] = useState<UploadStatus | null>(null);
   const [text, setText] = useState('');
-  const [open, setOpen] = useState<number | null>(null);
+  /* ?upload=<id> opens that load's record straight away. The workspace's
+     Upload to Cloud card no longer carries the record itself and links here
+     for it, so the link has to land on the load and not on the list. */
+  const [params, setParams] = useSearchParams();
+  const asked = Number(params.get('upload'));
+  const [picked, setPicked] = useState<number | null>(null);
+  const open = picked ?? (Number.isInteger(asked) && asked > 0 ? asked : null);
+  const close = () => {
+    setPicked(null);
+    if (params.has('upload')) {
+      const next = new URLSearchParams(params);
+      next.delete('upload');
+      setParams(next, { replace: true });
+    }
+  };
   const all = useMemo(() => uploads.data ?? [], [uploads.data]);
   const needle = text.trim().toLowerCase();
   const shown = useMemo(
@@ -238,13 +253,13 @@ export function AuditPage() {
       </div>
       {uploads.data ? (
         <Panel>
-          <PushesTable uploads={shown} empty={empty} onOpen={setOpen} />
+          <PushesTable uploads={shown} empty={empty} onOpen={setPicked} />
         </Panel>
       ) : (
         <PageState error={uploads.error} />
       )}
       {me.role === 'admin' && <Activity />}
-      {open !== null && <UploadModal id={open} logLink onClose={() => setOpen(null)} />}
+      {open !== null && <UploadModal id={open} logLink onClose={close} />}
     </div>
   );
 }

@@ -15,7 +15,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { PushActions, PushPanel } from './CloudUpload';
+import { PushActions, PushPanel, StatusPanel } from './CloudUpload';
 import { usePushState } from './usePush';
 import type { BusinessObject, Pod } from '../../api/core';
 import type { DatFile } from '../../api/journey';
@@ -166,6 +166,21 @@ function Screen({ dat, boId = BO.id }: { dat: DatFile | null; boId?: number }) {
   );
 }
 
+/* The same panel as the Audit dialog draws it: `record` left at its default,
+   so the load's own account is in it. The workspace passes record={false}. */
+function showRecord(upload: Upload) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <ToastProvider>
+          <StatusPanel upload={upload} />
+        </ToastProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+}
+
 function show(dat: DatFile | null = DAT) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -312,7 +327,7 @@ describe('starting a push', () => {
   });
 });
 
-describe('what Oracle said', () => {
+describe('what Oracle said, on Audit', () => {
   const message = (line: number, severity: LoadMessage['severity'], text: string): LoadMessage => ({
     id: line,
     line,
@@ -331,9 +346,8 @@ describe('what Oracle said', () => {
   const DONE: Upload = { ...RUNNING, status: 'Completed with errors', finishedAt: new Date().toISOString() };
 
   it('shows the messages a finished load brought back, so nobody opens Excel', async () => {
-    history = [DONE];
     said = [message(2, 'error', 'No legal employer exists for the date supplied.'), message(3, 'warning', 'Replaced.')];
-    show();
+    showRecord(DONE);
 
     expect(await screen.findByRole('heading', { name: /What Oracle said/ })).toBeInTheDocument();
     expect(screen.getByText('No legal employer exists for the date supplied.')).toBeInTheDocument();
@@ -343,9 +357,8 @@ describe('what Oracle said', () => {
 
   it('filters down to the errors without changing what it says the load held', async () => {
     const user = userEvent.setup();
-    history = [DONE];
     said = [message(2, 'error', 'Bad.'), message(3, 'warning', 'Odd.')];
-    show();
+    showRecord(DONE);
 
     await user.click(await screen.findByRole('button', { name: 'Errors only' }));
     await waitFor(() => expect(screen.queryByText('Odd.')).not.toBeInTheDocument());
@@ -357,21 +370,41 @@ describe('what Oracle said', () => {
   it('says nothing at all for a load that brought none back', async () => {
     // A load from before the messages were kept, or one Oracle was happy
     // with. An empty table would read as Oracle having been silent.
-    history = [DONE];
     said = [];
-    show();
+    showRecord(DONE);
 
     await waitFor(() => expect(screen.getByText('Worker.dat')).toBeInTheDocument());
     expect(screen.queryByRole('heading', { name: /What Oracle said/ })).not.toBeInTheDocument();
   });
 
   it('does not ask while the push is still running', async () => {
-    history = [RUNNING];
     said = [message(2, 'error', 'Bad.')];
-    show();
+    showRecord(RUNNING);
 
     await waitFor(() => expect(screen.getByText('Worker.dat')).toBeInTheDocument());
     expect(screen.queryByRole('heading', { name: /What Oracle said/ })).not.toBeInTheDocument();
+  });
+
+  it('is not in the workspace, which sends people here for it', async () => {
+    /* A workspace is where the next load is prepared. The account of a load
+       that already happened belongs on Audit, and the panel under the cards
+       carries the link rather than the table. */
+    history = [DONE];
+    said = [message(2, 'error', 'No legal employer exists for the date supplied.')];
+    show();
+
+    // Wait for the panel itself, not only for the file waiting above it.
+    expect(await screen.findByRole('heading', { name: /What's happening/ })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /What Oracle said/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('No legal employer exists for the date supplied.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'What this load kept' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Audit' })).toHaveAttribute('href', `/audit?upload=${DONE.id}`);
+  });
+
+  it('still shows what is happening, which is the thing a workspace is watching', async () => {
+    history = [RUNNING];
+    show();
+    expect(await screen.findByRole('heading', { name: /What's happening/ })).toBeInTheDocument();
   });
 });
 

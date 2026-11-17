@@ -205,7 +205,23 @@ function WhatOracleSaid({ upload }: { upload: Upload }) {
   );
 }
 
-export function StatusPanel({ upload, logLink = true }: { upload: Upload; logLink?: boolean }) {
+/** One upload, as both the workspace and the Audit dialog draw it.
+ *
+ *  `record` is what the load left behind: Oracle's messages, record by
+ *  record, and the three files the load kept. That is the account of a load
+ *  that has already happened, and it lives on Audit - a workspace is where
+ *  the next load is prepared, and reading a past one there put a table of
+ *  errors from some earlier day under the file waiting to go. The workspace
+ *  keeps what is happening *now* and links across for the rest. */
+export function StatusPanel({
+  upload,
+  logLink = true,
+  record = true,
+}: {
+  upload: Upload;
+  logLink?: boolean;
+  record?: boolean;
+}) {
   const live = isLive(upload);
   const c = upload.counts;
   return (
@@ -264,8 +280,8 @@ export function StatusPanel({ upload, logLink = true }: { upload: Upload; logLin
           ))}
         </ol>
       </section>
-      <WhatOracleSaid upload={upload} />
-      {upload.archive && <Archived uploadId={upload.id} archive={upload.archive} />}
+      {record && <WhatOracleSaid upload={upload} />}
+      {record && upload.archive && <Archived uploadId={upload.id} archive={upload.archive} />}
       <div className="push-foot">
         <span className="push-note">Every call made to the pod is on the Logs page.</span>
         {logLink && (
@@ -381,8 +397,9 @@ export function PushPanel({
                   &apos;s staging tables
                 </b>
                 <span>
-                  Nothing has reached the customer&apos;s records yet. Read what Oracle said below, then either load
-                  this data set or leave it and build the file again — the workspace still has its rows.
+                  Nothing has reached the customer&apos;s records yet. Read what Oracle said on{' '}
+                  <Link to={`/audit?upload=${push.shown.id}`}>Audit</Link>, then either load this data set or leave it
+                  and build the file again — the workspace still has its rows.
                 </span>
               </div>
               <Button variant="primary" disabled={push.loadingNow} onClick={push.loadNow}>
@@ -397,7 +414,13 @@ export function PushPanel({
         )}
 
         {push.shown ? (
-          <StatusPanel upload={push.shown} />
+          <>
+            <StatusPanel upload={push.shown} record={false} />
+            <p className="push-note">
+              What Oracle said about each record, and the files this load kept, are on{' '}
+              <Link to={`/audit?upload=${push.shown.id}`}>Audit</Link>.
+            </p>
+          </>
         ) : (
           <div className="push-empty">
             {push.loadingList ? 'Asking the server for the latest status…' : `Nothing pushed to ${podName} yet.`}
