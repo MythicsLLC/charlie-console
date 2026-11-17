@@ -164,6 +164,7 @@ export function SqlEditor({
   binds = [],
   tables = [],
   onNewBind,
+  busy = false,
 }: {
   id: string;
   value: string;
@@ -182,6 +183,10 @@ export function SqlEditor({
    *  reaching for may not exist yet, and leaving the box to go and make it
    *  is how a thought gets lost. */
   onNewBind?: () => void;
+  /** The server has the query and is laying it out. The box shows it is
+   *  working and refuses the caret meanwhile: a query being re-indented end
+   *  to end is not one to be typing into. */
+  busy?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   // Which list is open, and where. Null when shut.
@@ -462,12 +467,16 @@ export function SqlEditor({
   }
 
   return (
-    <div className="sql-editor-box">
+    <div className={cx('sql-editor-box', busy && 'is-busy')}>
+      {/* The sweep across the box while the parser has the query. Hidden
+          from screen readers, which have `aria-busy` instead. */}
+      {busy && <span className="sql-sweep" aria-hidden="true" />}
       <div
         id={id}
         ref={box}
         className="sql-editor-area code-block"
-        contentEditable
+        aria-busy={busy || undefined}
+        contentEditable={!busy}
         suppressContentEditableWarning
         role="textbox"
         aria-label="SQL"

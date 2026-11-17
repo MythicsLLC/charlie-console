@@ -12,6 +12,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@ashutoshswamy/smoui": "^0.1.0",
     "@charlie/ui": "workspace:*",
     "@clerk/react": "^6.18.8",
     "@fontsource/ibm-plex-mono": "^5.3.0",

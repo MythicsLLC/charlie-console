@@ -10,6 +10,7 @@
  * value. The quotes SQL needs are not wanted there: a reason is a sentence,
  * and its names are matched without case. */
 
+import { FileDiffCard, ShimmerText, StatefulButton } from '@ashutoshswamy/smoui';
 import { Button, ConfirmModal, cx, Modal, PageHeader, TableWrap, Tag, useToast } from '@charlie/ui';
 import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
 
@@ -79,6 +80,8 @@ import { isFound, useFound } from '../lib/useFound';
 import { SaveLine } from '../lib/SaveLine';
 import { useAutosave } from '../lib/useAutosave';
 import { quietly, useRun } from '../lib/useRun';
+import { diffHunks, withDecisions, type DiffHunk } from '../lib/sqlDiff';
+import { useReveal } from '../lib/useReveal';
 
 /** A heading inside a long form, so a dialog of eight fields reads as the
  *  four questions it actually asks. Spans the grid; the first one carries no
@@ -241,11 +244,29 @@ function RuleEditor({
   const [trialOpen, setTrialOpen] = useState(false);
   const busy = create.isPending || update.isPending;
   const sqlChanged = !!rule && sql.trim() !== rule.sql;
+  /* Changing a saved query, confirmed hunk by hunk.
+   *
+   * `confirming` holds what the save would do, and `rejected` the hunks of
+   * it the person has turned down - so what is written is the edit minus
+   * those, and not whatever the box happens to hold. Null while nothing is
+   * being confirmed, which is also how `submit` knows it has already asked. */
+  const [confirming, setConfirming] = useState<DiffHunk[] | null>(null);
+  const [rejected, setRejected] = useState<ReadonlySet<string>>(new Set());
+  // The query as it was before Format laid it out, for as long as nobody
+  // has typed since: the one edit in this dialog nobody made by hand.
+  const [unformatted, setUnformatted] = useState<string | null>(null);
+  const { reveal, stop: stopReveal } = useReveal(setSql);
   const moved = !!rule && !same(reach, reachOf(rule));
   // Whether there is anything here for a save to commit: a new rule, or SQL
   // or a reach that has moved. It is what the button is offered on, and what
   // the trial box goes by in saying its test will be kept.
   const commits = !rule || sqlChanged || moved;
+  /* What the confirmation would save, and whether that is anything at all.
+   * Rejecting every hunk puts the query back exactly as the rule has it, and
+   * then there is nothing to commit - unless the reach has moved, which is
+   * the other thing this button writes. */
+  const keeping = rule && confirming ? withDecisions(rule.sql, sql.trim(), rejected) : sql;
+  const nothingToSave = !!rule && !!confirming && keeping === rule.sql && !moved;
   const ai = useAiStatus();
   // Describing a new rule to Claude is offered when the assistant is on, and
   // only for one component: it is prompted with that component's own tables,
@@ -371,17 +392,33 @@ function RuleEditor({
   /** The query laid out, by the same parser that checks it. Nothing is
    *  guessed at: SQL it cannot read comes back as the error it is, and the
    *  box is left exactly as it was. */
-  function format() {
-    if (!sql.trim()) return;
+  /* Returned rather than swallowed: the button is the one reading how this
+   * went, and a rejection is how it knows to say so. `useRun` has already
+   * put the message on screen, so nothing is lost by letting it through. */
+  function format(): Promise<void> {
+    if (!sql.trim()) return Promise.resolve();
+    const was = sql;
     setFormatting(true);
-    quietly(
-      run(() => formatSql(sql, binds), 'Formatted')
-        .then((laid) => {
-          setSql(laid.sql);
-          setVerdict(null);
-        })
-        .finally(() => setFormatting(false)),
-    );
+    return run(() => formatSql(sql, binds))
+      .then((laid) => {
+        setVerdict(null);
+        // Written in rather than dropped in, and kept so Undo has
+        // something to put back (`lib/useReveal.ts`).
+        setUnformatted(was);
+        reveal(laid.sql);
+      })
+      .finally(() => setFormatting(false));
+  }
+
+  /** The query as it was before the parser had it. Offered only while it is
+   *  still the same query that came back: once somebody types, what they
+   *  typed is theirs and there is nothing here to undo. */
+  function undoFormat() {
+    if (unformatted === null) return;
+    stopReveal();
+    setSql(unformatted);
+    setUnformatted(null);
+    setVerdict(null);
   }
 
   /* The part of a rule that saves itself.
@@ -498,12 +535,38 @@ function RuleEditor({
     onClose();
   }
 
+  /* Saving a change to a rule that already exists asks first.
+   *
+   * Not because a save is dangerous - it is not, the rule keeps its history
+   * - but because this one has a consequence somewhere else: an approved
+   * rule goes back to draft, and whoever approved it has to read the query
+   * again. "The SQL has changed" is what the box already says; what the
+   * dialog adds is the lines, and the chance to keep one edit and drop
+   * another without going back to find them.
+   *
+   * A new rule, and a rule whose query has not moved, go straight through:
+   * there is nothing to show and nobody to send back to draft. */
   function submit(event?: FormEvent) {
     event?.preventDefault();
-    // A trial that is still about the query in the box. Read here, before
+    if (rule && sqlChanged && confirming === null) {
+      setRejected(new Set());
+      setConfirming(diffHunks(rule.sql, sql.trim()));
+      return;
+    }
+    save(rule ? withDecisions(rule.sql, sql.trim(), rejected) : sql);
+  }
+
+  /** Write it, with the query the confirmation settled on. */
+  function save(keeping: string) {
+    const next = keeping.trim();
+    // What the box holds is what was saved: a hunk left out here is left out
+    // of the editor too, or the next save would offer it again.
+    if (next !== sql.trim()) setSql(next);
+    setConfirming(null);
+    // A trial that is still about the query being saved. Read here, before
     // the save: editing the SQL or moving the rule would make it a trial of
     // something else, and saving does not change what passed.
-    const tested = tried && tried.sql.trim() === sql.trim() && same(tried.reach, reach) ? tried : null;
+    const tested = tried && tried.sql.trim() === next && same(tried.reach, reach) ? tried : null;
     quietly(
       run(
         async () => {
@@ -516,7 +579,7 @@ function RuleEditor({
                 includeInDat,
                 reason,
                 binds,
-                ...(sqlChanged ? { sql } : {}),
+                ...(next === rule.sql ? {} : { sql: next }),
                 // Only when it has actually moved: sending a reach that is
                 // the one it already has would send it back to draft for
                 // nothing.
@@ -526,7 +589,7 @@ function RuleEditor({
                 name,
                 description,
                 ...reach,
-                sql,
+                sql: next,
                 binds,
                 severity,
                 includeInDat,
@@ -535,8 +598,8 @@ function RuleEditor({
                 // the box is the one Claude wrote for the original unless
                 // somebody has since changed it here.
                 generatedBy:
-                  (draft && sql.trim() === draft.sql.trim()) ||
-                  (copy?.from.generatedBy === 'claude' && sql.trim() === copy.from.sql.trim())
+                  (draft && next === draft.sql.trim()) ||
+                  (copy?.from.generatedBy === 'claude' && next === copy.from.sql.trim())
                     ? 'claude'
                     : 'manual',
               }));
@@ -827,9 +890,35 @@ function RuleEditor({
                         {braced(bind.name)}
                       </button>
                     ))}
-                  <Button size="sm" onClick={format} disabled={!sql.trim() || formatting}>
-                    {formatting ? 'Formatting…' : 'Format'}
-                  </Button>
+                  {/* Format is the one button here that changes the whole
+                      box, so it is the one that says it is working: smoui's
+                      `StatefulButton` carries the click through its spinner
+                      to its tick, and the query itself arrives written in
+                      rather than swapped out (`lib/useReveal.ts`).
+                      It has no disabled state of its own, so a query that
+                      cannot be laid out because there isn't one is the
+                      app's own button, blocked and saying why. */}
+                  {sql.trim() ? (
+                    <StatefulButton
+                      className="btn btn-sm"
+                      style={{ borderRadius: 'var(--radius-sm)' }}
+                      onClick={format}
+                      loadingLabel="Formatting"
+                      successLabel="Formatted"
+                      errorLabel="Not laid out"
+                    >
+                      Format
+                    </StatefulButton>
+                  ) : (
+                    <Button size="sm" disabled blockedReason="There is no query to lay out yet">
+                      Format
+                    </Button>
+                  )}
+                  {unformatted !== null && !formatting && (
+                    <Button size="sm" className="fmt-undo" onClick={undoFormat}>
+                      Undo
+                    </Button>
+                  )}
                   <Button size="sm" aria-haspopup="dialog" onClick={() => setShowTables(true)}>
                     Show tables
                   </Button>
@@ -872,6 +961,7 @@ function RuleEditor({
                 id="r_sql"
                 value={sql}
                 handle={sqlBox}
+                busy={formatting}
                 // So a declared name is a chip here, like the wildcard, and
                 // typing `{` offers them rather than putting a bare brace in.
                 binds={named}
@@ -882,6 +972,10 @@ function RuleEditor({
                 tables={schema.data?.tables}
                 onNewBind={() => setBindsOpen({ fresh: true })}
                 onChange={(next) => {
+                  // Typed, so the rest of what was arriving is no longer
+                  // wanted and there is nothing left to undo.
+                  stopReveal();
+                  setUnformatted(null);
                   setSql(next);
                   setVerdict(null);
                 }}
@@ -890,7 +984,12 @@ function RuleEditor({
               {/* What the box holds, said plainly: a query is a thing with a
                   length, and the dialect it is read as is not a guess. */}
               <div className="sql-editor-foot">
-                <span>{plural(sql ? sql.split('\n').length : 0, 'line')}</span>
+                {/* While the parser has it, the count is not the news. */}
+                {formatting ? (
+                  <ShimmerText className="smoui-shimmer" text="Laying the query out" />
+                ) : (
+                  <span>{plural(sql ? sql.split('\n').length : 0, 'line')}</span>
+                )}
                 <span>PostgreSQL</span>
               </div>
             </div>
@@ -1017,6 +1116,57 @@ function RuleEditor({
           <button type="submit" hidden />
         </form>
       </Modal>
+      {/* Changing a query that is already saved, shown as what it changes.
+          `FileDiffCard` holds the verdicts; the SQL written is rebuilt from
+          them (`lib/sqlDiff.ts`), so rejecting a hunk here leaves that part
+          of the rule exactly as it stands. */}
+      {confirming && rule && (
+        <Modal
+          open
+          size="large"
+          onOpenChange={(open) => !open && setConfirming(null)}
+          title={`Change the SQL of ${rule.name}?`}
+          foot={
+            <>
+              <Button onClick={() => setConfirming(null)}>Cancel</Button>
+              <Button
+                variant="primary"
+                onClick={() => save(keeping)}
+                disabled={busy}
+                blockedReason={
+                  nothingToSave ? 'Every change is rejected, so the query would be the one already saved' : undefined
+                }
+              >
+                {rule.status === 'approved' ? 'Save, and send it back to draft' : 'Save the SQL'}
+              </Button>
+            </>
+          }
+        >
+          <p className="confirm-message">
+            {rule.status === 'approved'
+              ? `${rule.name} is approved. Saving a different query sends it back to draft, and an administrator has to read it and approve it again.`
+              : `What this save changes in the query ${rule.name} already has.`}{' '}
+            Reject a change to leave that part of the rule as it is; what is left is what gets saved.
+          </p>
+          {confirming.length === 0 ? (
+            <p className="diff-none">The query is the one already saved.</p>
+          ) : (
+            <FileDiffCard
+              className="smoui-diff"
+              path={`${rule.name}.sql`}
+              hunks={confirming}
+              onDecide={(id, decision) =>
+                setRejected((was) => {
+                  const next = new Set(was);
+                  if (decision === 'rejected') next.add(id);
+                  else next.delete(id);
+                  return next;
+                })
+              }
+            />
+          )}
+        </Modal>
+      )}
       {trialOpen && (
         <SqlTrialBox
           name={name}

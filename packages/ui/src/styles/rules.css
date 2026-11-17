@@ -1197,3 +1197,136 @@
   right: 0;
   max-width: none;
 }
+
+/* ------------------------------------------------- changing a saved query
+ *
+ * An edit to a rule that is already saved is confirmed before it is kept,
+ * and the confirmation shows the lines rather than the fact. The card is
+ * smoui's `FileDiffCard`; what is here is the theming it asks for.
+ *
+ * The library styles itself inline from `--smoui-*` custom properties, each
+ * with a fallback, and mixes its greys out of the inherited text colour. So
+ * matching this console is a matter of handing it the tokens - no rule here
+ * overrides anything it draws, and both themes follow for free because the
+ * tokens already do. */
+.smoui-diff {
+  --smoui-positive: var(--success);
+  --smoui-negative: var(--danger);
+  --smoui-warning: var(--warning);
+  --smoui-accent: var(--accent);
+  --smoui-on-accent: var(--accent-contrast);
+  --smoui-surface: var(--surface);
+  --smoui-ink: var(--text);
+  --smoui-ring: var(--border-strong);
+  /* What the library calls "solid" - Accept, and Accept all - is this
+     console's primary button, not the library's ink-on-paper one. */
+  --smoui-inverse: var(--accent);
+  --smoui-on-inverse: var(--accent-contrast);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+/* The one thing the card does not take from a property is its monospace
+   stack, and a query in two monospaces on one screen reads as two queries.
+   Matched by what the library set rather than by a class, because it sets it
+   inline - which is also why this needs `!important` to be heard at all. */
+.smoui-diff pre[style*='monospace'],
+.smoui-diff span[style*='monospace'] {
+  font-family: var(--font-mono) !important;
+}
+
+.diff-none {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+/* ---------------------------------------------------- laying a query out
+ *
+ * Format is a round trip to the server's parser, and the query comes back
+ * re-indented from top to bottom - the one edit in this dialog nobody typed.
+ * So it arrives the way it was written: the box shimmers while the parser
+ * has it, and the laid-out query is put in a couple of words at a time
+ * (`lib/useReveal.ts`), with an Undo beside the button for as long as the
+ * query has not been touched since. The button itself is smoui's
+ * `StatefulButton`, which carries the click through its spinner to its tick.
+ *
+ * All of it is motion only. Under `prefers-reduced-motion` the sweep is
+ * gone, the library's own springs are flat, and the query lands in one go -
+ * `base.css`'s blanket rule for the animations, each component's reading of
+ * the same query for the rest. */
+/* One layer over the query, doing two things.
+ *
+ * It veils: the query steps back while the parser has it. Not with
+ * `opacity` on the box - the box carries the dark code surface, and fading
+ * that fades it into the page, which in the light theme turned a near-black
+ * block into a grey one. A wash of the surface's own colour over the top
+ * quiets what is drawn on it and leaves the surface alone.
+ *
+ * And it clips: the band below travels past both edges, and the box it
+ * travels across cannot be the thing that clips it - the `{` menu hangs out
+ * of that box on purpose, and `overflow: hidden` there would cut the list
+ * off. So the clipping is this layer's own. */
+.sql-sweep {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--code-bg) 45%, transparent);
+  pointer-events: none;
+}
+
+.sql-sweep::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 38%;
+  /* Half strength: at full, the band reads as a second surface laid over
+     the query rather than a light passing across it. */
+  opacity: 0.45;
+  background: linear-gradient(90deg, transparent, var(--code-border), transparent);
+  animation: sql-sweep 1.1s linear infinite;
+}
+
+@keyframes sql-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(240%);
+  }
+}
+
+.fmt-undo {
+  animation: fmt-undo 0.22s ease both;
+}
+
+@keyframes fmt-undo {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* The library's shimmer draws its text out of `currentColor`, and the foot
+   it sits in is a dark bar, so it is given the colour the rest of that bar
+   is read in. The dim half of the effect is lifted with it: the library
+   draws that at four tenths, which on this background is about three and a
+   half to one - fine for something decorative, and this says what the box
+   is doing (§B2.2). Both are inline styles, hence the weight. */
+.sql-editor-foot .smoui-shimmer {
+  color: var(--code-text);
+}
+
+.sql-editor-foot .smoui-shimmer > span:first-child {
+  opacity: 0.7 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sql-sweep {
+    display: none;
+  }
+}
