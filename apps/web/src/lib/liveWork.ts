@@ -11,10 +11,15 @@
  * component, and `LiveIsland` - mounted once in the shell - polls it and
  * draws it. Neither belongs to a route, so neither ends when one does.
  *
- * A push is also written to localStorage, because the server pushes whether
- * this tab is open or not: a reload picks the push back up instead of losing
- * it. An in-flight call is not written down - a reload ends the request that
- * was waiting on it, and there is nothing left to follow.
+ * The same is true of a batch of reports (`api/reports.ts`): BI Publisher
+ * takes ten to fifteen minutes per report, the worker runs them, and the pod
+ * page is the last place anybody waiting on one wants to be held.
+ *
+ * Work the server owns is also written to localStorage, because the server
+ * carries on whether this tab is open or not: a reload picks the push or the
+ * batch back up instead of losing it. An in-flight call is not written down -
+ * a reload ends the request that was waiting on it, and there is nothing left
+ * to follow.
  *
  * Nothing in here fetches. This says what is worth watching; `LiveIsland`
  * watches it and `island.ts` decides what that looks like. */
@@ -30,6 +35,20 @@ export interface Outcome {
   message: string;
 }
 
+/** Work the server owns, which outlives the request that started it and is
+ *  followed by asking after it. A push is one upload; a batch of reports is
+ *  one load, asked after on the pod it runs on. Anything else - a call this
+ *  console is holding a request open for - follows nothing: the fetch that
+ *  is waiting on it is its own progress, and it dies with the tab. */
+export type Follow = { kind: 'upload'; id: number } | { kind: 'load'; id: number; podId: number };
+
+const isFollow = (f: unknown): f is Follow => {
+  if (!f || typeof f !== 'object') return false;
+  const { kind, id, podId } = f as Partial<Follow> & { podId?: unknown };
+  if (typeof id !== 'number') return false;
+  return kind === 'upload' || (kind === 'load' && typeof podId === 'number');
+};
+
 export interface Work {
   /** Unique and stable for as long as the work runs: `push:14`, or whatever
    *  the caller named a one-off call. Showing the same key twice replaces
@@ -43,9 +62,9 @@ export interface Work {
   where: string;
   /** When Oracle was asked, in epoch ms. */
   startedAt: number;
-  /** The push this follows, which `LiveIsland` polls. A call that is simply
-   *  in flight has none: the fetch waiting on it is its own progress. */
-  uploadId: number | null;
+  /** What `LiveIsland` polls to see how this is going, or null for a call
+   *  that is simply in flight. */
+  follow: Follow | null;
   /** Set when it is over. The work stays here for the moment it takes the
    *  island to say so, and the island drops it once it has. */
   outcome?: Outcome;
@@ -74,7 +93,7 @@ function stored(): Work[] {
         (w): w is Work =>
           !!w &&
           typeof w.key === 'string' &&
-          typeof w.uploadId === 'number' &&
+          isFollow(w.follow) &&
           typeof w.startedAt === 'number' &&
           now - w.startedAt < KEEP_MS,
       )
@@ -91,11 +110,11 @@ let works: Work[] = stored();
 function keep(next: Work[]): void {
   works = next.slice(0, MAX);
   try {
-    // Only the pushes: a call in flight cannot survive the page that is
-    // waiting for it, so writing one down would restore work that has
-    // already stopped.
-    const pushes = works.filter((w) => w.uploadId !== null);
-    if (pushes.length) localStorage.setItem(KEY, JSON.stringify(pushes));
+    // Only what the server owns: a call in flight cannot survive the page
+    // that is waiting for it, so writing one down would restore work that
+    // has already stopped.
+    const theirs = works.filter((w) => w.follow !== null);
+    if (theirs.length) localStorage.setItem(KEY, JSON.stringify(theirs));
     else localStorage.removeItem(KEY);
   } catch {
     /* storage unavailable: the island lasts for this page view only */
@@ -129,6 +148,9 @@ export function clearWork(): void {
 }
 
 export const pushKey = (uploadId: number): string => `push:${uploadId}`;
+
+/** A batch of reports, which the pod page calls a load. */
+export const batchKey = (loadId: number): string => `load:${loadId}`;
 
 const subscribe = (notify: () => void): (() => void) => {
   listeners.add(notify);

@@ -1,9 +1,16 @@
 /* The island: one pill, at the bottom of every page, for work Oracle is
  * still doing (`liveWork.ts` says what that is).
  *
- * Why one and not one each: a push is the only long thing the console starts,
- * the gate allows one per business object, and two at once is already
- * unusual. A stack of pills for a case that barely happens would cost the
+ * Three kinds of thing end up here. A push, which Oracle carries out over
+ * minutes; a batch of reports, which the worker runs on a pod and which can
+ * take a quarter of an hour each; and any call slow enough that the page
+ * which started it is not where the person wants to spend the wait. The
+ * first two outlive the tab that asked for them and are followed by asking
+ * the server; the third lives as long as its request does.
+ *
+ * Why one pill and not one each: these are all things somebody starts and
+ * then waits on, so two at once is already unusual and three is a mistake
+ * somewhere. A stack of pills for a case that barely happens would cost the
  * page more than it gives, so the island shows the work that has been
  * running longest and counts the rest.
  *
@@ -11,16 +18,21 @@
  * steps before a record is loaded, and only two of them count anything: the
  * bar is drawn from Oracle's own counts while the import or the load is
  * running, and the rest of the time the island shows the step it is on and
- * how long it has been there. A bar that moved by itself would be a
- * reassurance this console has no way to earn (`lib/useElapsed.ts`).
+ * how long it has been there. A batch of reports is counted the one way it
+ * can be - reports finished out of reports asked for - because BI Publisher
+ * says nothing at all while one of them runs. A bar that moved by itself
+ * would be a reassurance this console has no way to earn
+ * (`lib/useElapsed.ts`).
  *
  * `islandFor` is pure and tested; the rest of this drives dynaura, which is
  * imperative and global by design - exactly what outliving a route needs. */
 
 import { dynaura, type DismissReason, type ToastOptions } from 'dynaura';
 
+import { type Load } from '../api/reports';
 import { isLive, type Upload } from '../api/uploads';
 import { resultLine } from '../features/journey/pushText';
+import { plural } from '../lib/format';
 import { endWork, type Outcome, type Work } from '../lib/liveWork';
 
 /** One island, so one id: a push that ends morphs the pill it was already
@@ -56,8 +68,8 @@ export interface IslandState {
   done: string | null;
 }
 
-/** A piece of work with whatever the server last said about its push. */
-export type Watched = Work & { upload?: Upload };
+/** A piece of work with whatever the server last said about it. */
+export type Watched = Work & { upload?: Upload; load?: Load };
 
 const verb = (u: Upload): string => (u.fileAction === 'IMPORT_ONLY' ? 'Importing' : 'Pushing');
 
@@ -131,6 +143,71 @@ function finishedPush(work: Watched, upload: Upload): IslandState {
   };
 }
 
+/** A batch of reports, counted the only way it can be.
+ *
+ *  BI Publisher reports nothing while a report runs, so a batch of one has
+ *  nothing to draw and gets the island's clock instead - which is the same
+ *  reading the pod's own panel takes of it. A batch of several is counted by
+ *  the reports that have finished, because the worker finishes them one at a
+ *  time and "two of nine" is a fact. */
+function liveBatch(work: Watched, load: Load): IslandState {
+  const current = load.items.find((i) => i.status === 'Running')?.reportName ?? '';
+  const counted = load.total > 1;
+  const doing = current || (load.status === 'Queued' ? 'Queued for the worker' : work.detail);
+  return {
+    type: 'live',
+    title: work.title,
+    detail: counted ? `${load.done} of ${plural(load.total, 'report')} · ${doing}` : doing,
+    progress: counted ? load.done / load.total : null,
+    where: work.where,
+    signature: `${work.key}:${load.status}:${load.done}:${current}`,
+    done: null,
+  };
+}
+
+/** How the batch went. One report - a try, or one tile's Load - is named,
+ *  because it is the thing that was asked for; several are the pod's
+ *  reference data, which is a set of tables and not a list of reports to
+ *  read out on a pill. */
+function finishedBatch(work: Watched, load: Load): IslandState {
+  const one = load.total === 1;
+  const what = one ? (load.items[0]?.reportName ?? 'the report') : 'Reference data';
+  const rows = plural(one ? (load.preview?.total ?? load.rows) : load.rows, 'row');
+  // Several reports: the batch counts them. One: it is named above, and the
+  // count would only repeat the name.
+  const lost = load.items.filter((i) => i.status === 'Failed').length;
+  const at = work.detail;
+  const outcome =
+    load.status === 'Succeeded'
+      ? {
+          type: 'success' as const,
+          title: one ? `${what}: ${rows}` : `Loaded ${plural(load.total, 'report')} from ${at}`,
+          detail: one ? at : rows,
+        }
+      : load.status === 'Completed with errors'
+        ? {
+            type: 'warning' as const,
+            title: `${plural(lost, 'report')} did not arrive from ${at}`,
+            detail: `${rows} loaded by the rest`,
+          }
+        : load.status === 'Cancelled'
+          ? { type: 'info' as const, title: `Stopped: ${what}`, detail: `${rows} loaded first · ${at}` }
+          : {
+              type: 'error' as const,
+              title: one ? `Could not run ${what}` : `Could not load reference data from ${at}`,
+              // The batch's own reason, or the first report that gave one:
+              // a batch fails because something in it did.
+              detail: load.error || load.items.find((i) => i.error)?.error || at,
+            };
+  return {
+    ...outcome,
+    progress: null,
+    where: work.where,
+    signature: `${work.key}:${load.status}`,
+    done: work.key,
+  };
+}
+
 /** How a call went, in the island the call was already being watched in.
  *
  *  Success is the sentence itself, under a tick and nothing else: "Transformed
@@ -171,15 +248,20 @@ const earliest = (a: Watched, b: Watched): number => a.startedAt - b.startedAt;
  *  a load is the thing somebody is waiting to hear, and holding it behind a
  *  second push would mean never saying it. */
 export function islandFor(watched: Watched[]): IslandState | null {
-  const over = watched.filter((w) => w.outcome || (w.upload && !isLive(w.upload))).sort(earliest);
+  const over = watched.filter((w) => w.outcome || (w.upload && !isLive(w.upload)) || w.load?.finished).sort(earliest);
   const ended = over[0];
   if (ended?.outcome) return settledCall(ended, ended.outcome);
   if (ended?.upload) return finishedPush(ended, ended.upload);
+  if (ended?.load) return finishedBatch(ended, ended.load);
 
   const running = [...watched].sort(earliest);
   const first = running[0];
   if (!first) return null;
-  const state = first.upload ? livePush(first, first.upload) : liveCall(first);
+  const state = first.upload
+    ? livePush(first, first.upload)
+    : first.load
+      ? liveBatch(first, first.load)
+      : liveCall(first);
   if (running.length === 1) return state;
   // More than one at once: the one that has been running longest is named
   // and the others are counted. A tap goes to the one it names.

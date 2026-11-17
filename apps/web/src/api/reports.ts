@@ -1,7 +1,7 @@
 /* The Report Library and pods' reference data (Phase 4.4). Types mirror
  * apps/api/charlie/schemas/reports.py. */
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api } from './client';
 
@@ -181,6 +181,22 @@ export function useLoad(pod: number, id: number | null) {
     },
   });
 }
+
+/** The same question for every batch the island is following, on the same
+ *  key `useLoad` uses: a batch watched from the shell and the same batch
+ *  open on its pod's page are one request, not two. */
+export const useTrackedLoads = (refs: Array<{ podId: number; id: number }>) =>
+  useQueries({
+    queries: refs.map(({ podId, id }) => ({
+      queryKey: loadKey(podId, id),
+      queryFn: () => api<Load>(`/api/pods/${podId}/reference/loads/${id}`),
+      refetchInterval: (query: { state: { data: Load | undefined } }) => {
+        const load = query.state.data;
+        if (!load || load.finished) return false as const;
+        return pollAfter(Date.now() - new Date(load.startedAt).getTime());
+      },
+    })),
+  });
 
 /** The batch the pod is showing: the one running, or the last one. Asked for
  * once on load, so a page opened mid-batch picks the running one back up. */

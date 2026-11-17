@@ -38,9 +38,10 @@ import {
 import { PageState } from '../lib/Loading';
 import { SaveLine } from '../lib/SaveLine';
 import { useAutosave } from '../lib/useAutosave';
+import { batchKey, beginWork } from '../lib/liveWork';
 import { quietly, useRun } from '../lib/useRun';
 import { usePageShortcuts } from '../lib/shortcuts';
-import { isFound, scrollToFound, useFound } from '../lib/useFound';
+import { FIND, isFound, scrollToFound, useFound } from '../lib/useFound';
 
 const ENVIRONMENTS: PodEnv[] = ['Production', 'UAT', 'Development', 'Test'];
 const PHASE_2 = 'Transformation files arrive with Customer Data uploads (Phase 2)';
@@ -227,6 +228,31 @@ const PHASE: Record<ItemStatus, string> = {
   Cancelled: 'Cancelled',
 };
 
+/* Hand the batch to the island (`app/island.ts`).
+ *
+ * This is the longest thing the console starts: ten to fifteen minutes per
+ * report, several reports to a batch, and a panel that says so in as many
+ * words - "you can leave this page". Somebody who does should not have to
+ * take the console's word for it and come back to check, so the island
+ * follows the batch from the shell and says how it went wherever they are.
+ *
+ * Keyed by the batch rather than by the pod: a retry carries on the same
+ * batch, so it replaces what is being followed instead of adding to it. */
+function follow(pod: Pod, load: Load): void {
+  beginWork({
+    key: batchKey(load.id),
+    // The panel's own words for it, so the island and the page it came from
+    // say the same thing. One report asked for on its own is named instead:
+    // "Loading reference data" for a single lookup table is a grander claim
+    // than the tile that started it makes.
+    title: load.total === 1 ? `Loading ${load.items[0]?.reportName ?? 'a report'}` : 'Loading reference data',
+    detail: pod.name,
+    where: `/pods?${FIND}=${encodeURIComponent(pod.name)}`,
+    follow: { kind: 'load', id: load.id, podId: pod.id },
+    startedAt: new Date(load.startedAt).getTime() || Date.now(),
+  });
+}
+
 /** The batch panel: one progress bar for the whole load, so lookups and
  * mandatory fields read as one thing being fetched rather than several. */
 function LoadPanel({ pod, load }: { pod: Pod; load: Load }) {
@@ -294,7 +320,11 @@ function LoadPanel({ pod, load }: { pod: Pod; load: Load }) {
               onClick={() =>
                 quietly(
                   run(
-                    () => actions.retry.mutateAsync(load.id),
+                    async () => {
+                      const next = await actions.retry.mutateAsync(load.id);
+                      follow(pod, next);
+                      return next;
+                    },
                     () => 'Retrying the reports that failed',
                   ),
                 )
@@ -352,6 +382,7 @@ function ReferenceTiles({ pod }: { pod: Pod }) {
         async () => {
           const next = await promise;
           setWatching(next.id);
+          follow(pod, next);
           return next;
         },
         (next) => `Loading ${plural(next.total, 'report')} from ${pod.name}`,

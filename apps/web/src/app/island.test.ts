@@ -1,18 +1,20 @@
-/* The island, which is what a push looks like from any page but its own.
+/* The island, which is what slow work looks like from any page but its own.
  *
- * Three things are worth holding to: what is written down (a push survives a
- * reload because the server pushes without this tab; a call in flight does
- * not, because its request died with the page), what the island says about a
- * push at each point (and what it refuses to say - there is no progress bar
- * for a step Oracle counts nothing in), and that saying it again changes
- * nothing. The last one matters more than it looks: the island is re-asserted
- * every two seconds for minutes on end, and a pill that redrew itself each
- * time would be a flickering pill. */
+ * Three things are worth holding to: what is written down (a push or a batch
+ * of reports survives a reload because the server carries on without this
+ * tab; a call in flight does not, because its request died with the page),
+ * what the island says about each kind of work at each point (and what it
+ * refuses to say - there is no progress bar for a step Oracle counts nothing
+ * in, and none for a single report BI Publisher says nothing about), and that
+ * saying it again changes nothing. The last one matters more than it looks:
+ * the island is re-asserted every two seconds for minutes on end, and a pill
+ * that redrew itself each time would be a flickering pill. */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { Load, LoadItem } from '../api/reports';
 import type { Upload } from '../api/uploads';
-import { beginWork, clearWork, endWork, liveWork, pushKey, settleWork, type Work } from '../lib/liveWork';
+import { batchKey, beginWork, clearWork, endWork, liveWork, pushKey, settleWork, type Work } from '../lib/liveWork';
 import { islandFor, pushProgress, resetIsland, syncIsland, type Watched } from './island';
 
 /** Every call made to dynaura, in order. */
@@ -92,10 +94,54 @@ const PUSH: Work = {
   detail: 'Acme DEV · Import',
   where: '/workspaces/4?bo=7#upload-to-cloud',
   startedAt: Date.parse(STARTED),
-  uploadId: IMPORTING.id,
+  follow: { kind: 'upload', id: IMPORTING.id },
 };
 
 const watching = (upload: Upload, work: Work = PUSH): Watched[] => [{ ...work, upload }];
+
+const item = (over: Partial<LoadItem> = {}): LoadItem => ({
+  id: 1,
+  reportId: 11,
+  reportName: 'Lookup Values',
+  category: 'lookup',
+  tableName: 'rpt_lookup_values',
+  status: 'Running',
+  rows: 0,
+  error: '',
+  startedAt: STARTED,
+  finishedAt: null,
+  ...over,
+});
+
+/** Nine reports on a pod, two of them through. The worker runs them one at a
+ *  time, which is the only count there is. */
+const BATCH: Load = {
+  id: 55,
+  podId: 3,
+  kind: 'load',
+  status: 'In progress',
+  error: '',
+  startedBy: 'user',
+  startedAt: STARTED,
+  finishedAt: null,
+  done: 2,
+  total: 9,
+  rows: 1204,
+  finished: false,
+  items: [item()],
+  preview: null,
+};
+
+const LOAD: Work = {
+  key: batchKey(BATCH.id),
+  title: 'Loading reference data',
+  detail: 'Acme DEV',
+  where: '/pods?find=Acme%20DEV',
+  startedAt: Date.parse(STARTED),
+  follow: { kind: 'load', id: BATCH.id, podId: BATCH.podId },
+};
+
+const loading = (load: Load, work: Work = LOAD): Watched[] => [{ ...work, load }];
 
 beforeEach(() => {
   clearWork();
@@ -111,7 +157,7 @@ afterEach(() => {
 describe('what is watched', () => {
   it('writes a push down and leaves a call in flight out', () => {
     beginWork({ ...PUSH });
-    beginWork({ key: 'validate:2', title: 'Validating Worker', detail: '', where: '/workspaces/4', uploadId: null });
+    beginWork({ key: 'validate:2', title: 'Validating Worker', detail: '', where: '/workspaces/4', follow: null });
 
     expect(liveWork().map((w) => w.key)).toEqual([pushKey(90), 'validate:2']);
     // A reload ends the request a call was waiting on, so following it after
@@ -122,7 +168,12 @@ describe('what is watched', () => {
 
   it('picks a recent push back up after a reload, and drops a stale one', async () => {
     const fresh = { ...PUSH, startedAt: Date.now() - 60_000 };
-    const stale = { ...PUSH, key: pushKey(12), uploadId: 12, startedAt: Date.now() - 20 * 60 * 60 * 1000 };
+    const stale = {
+      ...PUSH,
+      key: pushKey(12),
+      follow: { kind: 'upload', id: 12 },
+      startedAt: Date.now() - 20 * 60 * 60 * 1000,
+    };
     localStorage.setItem('charlie-live-work', JSON.stringify([fresh, stale]));
 
     vi.resetModules();
@@ -248,7 +299,7 @@ describe('what the island says about a push', () => {
       detail: 'Every check, over the records as they stand',
       where: '/workspaces/4?c=2&step=7',
       startedAt: Date.parse(STARTED),
-      uploadId: null,
+      follow: null,
     };
     const state = islandFor([call])!;
 
@@ -265,7 +316,7 @@ describe('what the island says about a push', () => {
       detail: 'Reshaping the customer workbook',
       where: '/workspaces/4?c=2&step=4',
       startedAt: Date.parse(STARTED),
-      uploadId: null,
+      follow: null,
     };
     const ok = islandFor([{ ...call, outcome: { ok: true, message: 'Transformed 6 rows' } }])!;
 
@@ -291,7 +342,7 @@ describe('what the island says about a push', () => {
       detail: 'Signing in to Oracle HCM',
       where: '/pods',
       startedAt: Date.parse(STARTED) + 30_000,
-      uploadId: null,
+      follow: null,
     };
     const state = islandFor([...watching(IMPORTING), later])!;
 
@@ -302,6 +353,122 @@ describe('what the island says about a push', () => {
 
   it('is nothing at all when nothing is running', () => {
     expect(islandFor([])).toBeNull();
+  });
+});
+
+describe('what the island says about a batch of reports', () => {
+  it('counts the reports that are through and names the one running', () => {
+    const state = islandFor(loading(BATCH))!;
+
+    expect(state.type).toBe('live');
+    expect(state.title).toBe('Loading reference data');
+    expect(state.detail).toBe('2 of 9 reports · Lookup Values');
+    expect(state.progress).toBeCloseTo(2 / 9);
+    expect(state.done).toBeNull();
+  });
+
+  it('says the worker has not picked it up yet, rather than nothing', () => {
+    const queued: Load = { ...BATCH, status: 'Queued', done: 0, items: [item({ status: 'Queued' })] };
+    expect(islandFor(loading(queued))!.detail).toBe('0 of 9 reports · Queued for the worker');
+  });
+
+  it('draws no bar for one report, because BI Publisher reports nothing', () => {
+    // A try is one report somebody asked to see. There is nothing to count
+    // until it is done, so the island carries the clock and the name.
+    const one: Load = { ...BATCH, kind: 'try', total: 1, done: 0, rows: 0 };
+    const state = islandFor(loading(one))!;
+
+    expect(state.progress).toBeNull();
+    expect(state.detail).toBe('Lookup Values');
+  });
+
+  it('reports a pod’s reference data, and stops watching the batch', () => {
+    const done: Load = {
+      ...BATCH,
+      status: 'Succeeded',
+      done: 9,
+      finished: true,
+      finishedAt: '2026-11-17T10:12:00.000Z',
+      items: [item({ status: 'Succeeded', rows: 1204, finishedAt: '2026-11-17T10:12:00.000Z' })],
+    };
+    const state = islandFor(loading(done))!;
+
+    expect(state.type).toBe('success');
+    expect(state.title).toBe('Loaded 9 reports from Acme DEV');
+    expect(state.detail).toBe('1204 rows');
+    expect(state.done).toBe(LOAD.key);
+  });
+
+  it('counts what a tried report returned, which is what was asked', () => {
+    const tried: Load = {
+      ...BATCH,
+      kind: 'try',
+      status: 'Succeeded',
+      total: 1,
+      done: 1,
+      rows: 40,
+      finished: true,
+      items: [item({ status: 'Succeeded', rows: 40 })],
+      preview: { table: 'rpt_lookup_values', columns: [], rows: [], total: 40 },
+    };
+    const state = islandFor(loading(tried))!;
+
+    expect(state.type).toBe('success');
+    expect(state.title).toBe('Lookup Values: 40 rows');
+    expect(state.detail).toBe('Acme DEV');
+  });
+
+  it('warns about the reports that did not arrive, and keeps the rows that did', () => {
+    const partial: Load = {
+      ...BATCH,
+      status: 'Completed with errors',
+      done: 9,
+      finished: true,
+      items: [item({ status: 'Succeeded', rows: 1204 }), item({ id: 2, status: 'Failed', error: 'BIP timed out' })],
+    };
+    const state = islandFor(loading(partial))!;
+
+    expect(state.type).toBe('warning');
+    expect(state.title).toBe('1 report did not arrive from Acme DEV');
+    expect(state.detail).toBe('1204 rows loaded by the rest');
+  });
+
+  it('carries the reason a batch failed, the pod’s own or the report’s', () => {
+    const failed: Load = {
+      ...BATCH,
+      status: 'Failed',
+      finished: true,
+      items: [item({ status: 'Failed', error: 'BI Publisher answered 401' })],
+    };
+    const state = islandFor(loading(failed))!;
+
+    expect(state.type).toBe('error');
+    expect(state.title).toBe('Could not load reference data from Acme DEV');
+    expect(state.detail).toBe('BI Publisher answered 401');
+  });
+
+  it('says a batch was stopped, and how far it got first', () => {
+    const stopped: Load = { ...BATCH, status: 'Cancelled', finished: true, items: [item({ status: 'Cancelled' })] };
+    const state = islandFor(loading(stopped))!;
+
+    expect(state.type).toBe('info');
+    expect(state.title).toBe('Stopped: Reference data');
+    expect(state.detail).toBe('1204 rows loaded first · Acme DEV');
+  });
+
+  it('writes a batch down, so a reload picks it back up', () => {
+    beginWork({ ...LOAD });
+    const kept = JSON.parse(localStorage.getItem('charlie-live-work') ?? '[]') as Work[];
+
+    expect(kept.map((w) => w.follow)).toEqual([{ kind: 'load', id: 55, podId: 3 }]);
+  });
+
+  it('follows a push and a batch at once, naming the older and counting the other', () => {
+    const later: Work = { ...LOAD, startedAt: Date.parse(STARTED) + 60_000 };
+    const state = islandFor([...watching(IMPORTING), { ...later, load: BATCH }])!;
+
+    expect(state.title).toBe('Pushing Worker.dat');
+    expect(state.detail).toBe('Acme DEV · Import · and 1 more');
   });
 });
 
@@ -335,7 +502,7 @@ describe('the island on screen', () => {
 
     // A second push is running, and may not take the island off the one that
     // just finished: the end of a load is what somebody was waiting for.
-    const second: Work = { ...PUSH, key: pushKey(91), uploadId: 91, startedAt: now };
+    const second: Work = { ...PUSH, key: pushKey(91), follow: { kind: 'upload', id: 91 }, startedAt: now };
     syncIsland([{ ...second, upload: { ...IMPORTING, id: 91 } }], now + 1000);
     expect(pill.calls).toHaveLength(1);
 
@@ -382,7 +549,7 @@ describe('the island on screen', () => {
   });
 
   it('takes the island away when the work is over without an outcome to report', () => {
-    const call: Work = { ...PUSH, key: 'transform:2', uploadId: null };
+    const call: Work = { ...PUSH, key: 'transform:2', follow: null };
     syncIsland([call]);
     syncIsland([]);
 
@@ -390,7 +557,7 @@ describe('the island on screen', () => {
   });
 
   it('holds a call’s success as long as a push’s, and then lets go of it', () => {
-    const call: Work = { ...PUSH, key: 'validate:2', uploadId: null, where: '/workspaces/4?c=2' };
+    const call: Work = { ...PUSH, key: 'validate:2', follow: null, where: '/workspaces/4?c=2' };
     const now = Date.now();
     beginWork(call);
 
@@ -416,7 +583,7 @@ describe('the island on screen', () => {
 
     resetIsland();
     pill.calls = [];
-    const here: Work = { ...PUSH, key: 'validate:2', uploadId: null, where: location.pathname };
+    const here: Work = { ...PUSH, key: 'validate:2', follow: null, where: location.pathname };
     syncIsland([here]);
     expect(pill.calls[0]!.options.button).toBeUndefined();
   });

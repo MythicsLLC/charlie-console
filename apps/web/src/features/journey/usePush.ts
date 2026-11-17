@@ -70,7 +70,7 @@ export function usePushState(workspaceId: number, boId: number): PushState {
       title: `${upload.fileAction === 'IMPORT_ONLY' ? 'Importing' : 'Pushing'} ${upload.fileName}`,
       detail: `${upload.podName} · ${upload.phase}`,
       where: `/workspaces/${upload.workspaceId}?bo=${upload.businessObjectId}#upload-to-cloud`,
-      uploadId: upload.id,
+      follow: { kind: 'upload', id: upload.id },
       startedAt: new Date(upload.startedAt).getTime() || Date.now(),
     });
     return upload;

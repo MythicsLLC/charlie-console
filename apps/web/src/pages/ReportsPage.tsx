@@ -24,9 +24,10 @@ import { useElapsed } from '../lib/useElapsed';
 import { PageState } from '../lib/Loading';
 import { SaveLine } from '../lib/SaveLine';
 import { useAutosave } from '../lib/useAutosave';
+import { batchKey, beginWork } from '../lib/liveWork';
 import { quietly, useRun } from '../lib/useRun';
 import { usePageShortcuts } from '../lib/shortcuts';
-import { isFound, scrollToFound, useFound } from '../lib/useFound';
+import { FIND, isFound, scrollToFound, useFound } from '../lib/useFound';
 
 const CATEGORIES: ReportCategory[] = ['lookup', 'mandatory', 'validation'];
 /** The tabs use the plural; a report's type in the table, the singular. */
@@ -329,6 +330,17 @@ function TryDialog({ report, onClose }: { report: Report; onClose: () => void })
                 run(async () => {
                   const queued = await tryOn.mutateAsync({ id: report.id, podId: chosen });
                   setWatching(queued.id);
+                  // A quarter of an hour, on the worker, for one report:
+                  // this dialog says to come back, and the island is what
+                  // makes that true from whatever page they come back on.
+                  beginWork({
+                    key: batchKey(queued.id),
+                    title: `Running ${report.name}`,
+                    detail: pods.data?.find((p) => p.id === chosen)?.name ?? 'the pod',
+                    where: `/reports?${FIND}=${encodeURIComponent(report.name)}`,
+                    follow: { kind: 'load', id: queued.id, podId: chosen },
+                    startedAt: new Date(queued.startedAt).getTime() || Date.now(),
+                  });
                 }),
               )
             }

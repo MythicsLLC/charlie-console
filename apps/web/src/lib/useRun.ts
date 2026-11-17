@@ -39,7 +39,7 @@ export function useRun() {
           title: pending.title,
           detail: pending.detail ?? '',
           where: `${location.pathname}${location.search}${location.hash}`,
-          uploadId: null,
+          follow: null,
         });
       try {
         const result = await work();
