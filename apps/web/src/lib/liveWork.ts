@@ -21,6 +21,15 @@
 
 import { useSyncExternalStore } from 'react';
 
+/** How a call ended, for the island to report. A push has no need of one:
+ *  the server's own record of it says what became of it. */
+export interface Outcome {
+  ok: boolean;
+  /** The same sentence the toast carries: one answer, said in two places,
+   *  rather than two answers. */
+  message: string;
+}
+
 export interface Work {
   /** Unique and stable for as long as the work runs: `push:14`, or whatever
    *  the caller named a one-off call. Showing the same key twice replaces
@@ -37,6 +46,9 @@ export interface Work {
   /** The push this follows, which `LiveIsland` polls. A call that is simply
    *  in flight has none: the fetch waiting on it is its own progress. */
   uploadId: number | null;
+  /** Set when it is over. The work stays here for the moment it takes the
+   *  island to say so, and the island drops it once it has. */
+  outcome?: Outcome;
 }
 
 const KEY = 'charlie-live-work';
@@ -101,6 +113,14 @@ export function beginWork(work: Omit<Work, 'startedAt'> & { startedAt?: number }
 /** Stop watching it, with nothing more said. */
 export function endWork(key: string): void {
   if (works.some((w) => w.key === key)) keep(works.filter((w) => w.key !== key));
+}
+
+/** It is over, and this is what happened. The work is kept one moment longer
+ *  so the island can say so: something that was worth watching for a minute
+ *  is worth a sentence at the end of it, in the place that was being watched
+ *  rather than only in a toast at the other end of the screen. */
+export function settleWork(key: string, outcome: Outcome): void {
+  if (works.some((w) => w.key === key)) keep(works.map((w) => (w.key === key ? { ...w, outcome } : w)));
 }
 
 /** Forget everything - for a sign-out, and for tests. */

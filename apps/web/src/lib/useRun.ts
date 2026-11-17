@@ -11,7 +11,7 @@ import { useToast } from '@charlie/ui';
 import { useCallback } from 'react';
 
 import { errorText } from './format';
-import { beginWork, endWork } from './liveWork';
+import { beginWork, endWork, settleWork } from './liveWork';
 
 export interface Pending {
   /** Unique while it runs: `validate:12`, `pod-test:3`. */
@@ -43,15 +43,22 @@ export function useRun() {
         });
       try {
         const result = await work();
-        if (success) toast(typeof success === 'function' ? success(result) : success);
+        const said = success ? (typeof success === 'function' ? success(result) : success) : '';
+        if (said) toast(said);
+        // The island said what was being waited for, so the island says how
+        // it went: the same sentence the toast carries, where the person who
+        // has been watching it for a minute is already looking. A call with
+        // nothing to announce simply stops.
+        if (pending) {
+          if (said) settleWork(pending.key, { ok: true, message: said });
+          else endWork(pending.key);
+        }
         return result;
       } catch (err) {
-        toast(errorText(err), 'error');
+        const message = errorText(err);
+        toast(message, 'error');
+        if (pending) settleWork(pending.key, { ok: false, message });
         throw err;
-      } finally {
-        // The outcome is the toast's to report, so the island simply stops:
-        // one answer in one place, wherever the person is standing.
-        if (pending) endWork(pending.key);
       }
     },
     [toast],

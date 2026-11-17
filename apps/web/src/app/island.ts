@@ -21,7 +21,7 @@ import { dynaura, type DismissReason, type ToastOptions } from 'dynaura';
 
 import { isLive, type Upload } from '../api/uploads';
 import { resultLine } from '../features/journey/pushText';
-import { endWork, type Work } from '../lib/liveWork';
+import { endWork, type Outcome, type Work } from '../lib/liveWork';
 
 /** One island, so one id: a push that ends morphs the pill it was already
  *  in rather than opening a second one beside it. */
@@ -131,6 +131,24 @@ function finishedPush(work: Watched, upload: Upload): IslandState {
   };
 }
 
+/** How a call went, in the island the call was already being watched in.
+ *
+ *  Success is the sentence itself, under a tick and nothing else: "Transformed
+ *  6 rows" needs no second line explaining that a transform was running. A
+ *  failure keeps the name of what was being done, because the server's message
+ *  on its own does not always say what it was answering. */
+function settledCall(work: Watched, outcome: Outcome): IslandState {
+  return {
+    type: outcome.ok ? 'success' : 'error',
+    title: outcome.ok ? outcome.message : work.title,
+    detail: outcome.ok ? '' : outcome.message,
+    progress: null,
+    where: work.where,
+    signature: `${work.key}:${outcome.ok ? 'ok' : 'failed'}`,
+    done: work.key,
+  };
+}
+
 /** A call that is simply in flight: what the caller said it was waiting for.
  *  It has no steps and no counts, so the island carries its own clock. */
 function liveCall(work: Watched): IslandState {
@@ -153,8 +171,9 @@ const earliest = (a: Watched, b: Watched): number => a.startedAt - b.startedAt;
  *  a load is the thing somebody is waiting to hear, and holding it behind a
  *  second push would mean never saying it. */
 export function islandFor(watched: Watched[]): IslandState | null {
-  const over = watched.filter((w) => w.upload && !isLive(w.upload)).sort(earliest);
+  const over = watched.filter((w) => w.outcome || (w.upload && !isLive(w.upload))).sort(earliest);
   const ended = over[0];
+  if (ended?.outcome) return settledCall(ended, ended.outcome);
   if (ended?.upload) return finishedPush(ended, ended.upload);
 
   const running = [...watched].sort(earliest);
@@ -211,15 +230,24 @@ const onDismiss = (reason: DismissReason): void => {
   if (reason !== 'timeout' && reason !== 'api') silenced = shown?.signature ?? null;
 };
 
+/** The page the person is on, which decides whether Open is worth offering.
+ *  Read off the browser rather than the router: this is not a component. */
+const here = (): string => `${location.pathname}${location.search}${location.hash}`;
+
 const payload = (state: IslandState): ToastOptions => ({
   id: ID,
   title: state.title,
-  description: state.detail,
+  // Undefined and not empty: a pill with nothing under its title collapses
+  // to the title, where an empty description leaves a blank line below it.
+  description: state.detail || undefined,
   // Explicit rather than omitted: undefined is how dynaura is told to take
   // the bar away again, where leaving the key out would keep the last one.
   progress: state.progress ?? undefined,
   duration: state.type === 'live' ? null : HELD[state.type],
-  button: VIEW,
+  // Open goes somewhere else by definition. Offering it for the page already
+  // on screen - which is where a validation that has just finished was
+  // started - is a button that does nothing.
+  button: state.where && state.where !== here() ? VIEW : undefined,
   onClick: open,
   onDismiss,
 });

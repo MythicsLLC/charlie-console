@@ -12,7 +12,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Upload } from '../api/uploads';
-import { beginWork, clearWork, endWork, liveWork, pushKey, type Work } from '../lib/liveWork';
+import { beginWork, clearWork, endWork, liveWork, pushKey, settleWork, type Work } from '../lib/liveWork';
 import { islandFor, pushProgress, resetIsland, syncIsland, type Watched } from './island';
 
 /** Every call made to dynaura, in order. */
@@ -258,6 +258,32 @@ describe('what the island says about a push', () => {
     expect(state.where).toBe(call.where);
   });
 
+  it('says how a call went, in the island the call was being watched in', () => {
+    const call: Work = {
+      key: 'transform:2',
+      title: 'Transforming PersonName',
+      detail: 'Reshaping the customer workbook',
+      where: '/workspaces/4?c=2&step=4',
+      startedAt: Date.parse(STARTED),
+      uploadId: null,
+    };
+    const ok = islandFor([{ ...call, outcome: { ok: true, message: 'Transformed 6 rows' } }])!;
+
+    // The sentence is the news, and it is the same one the toast carries.
+    // Nothing is gained by a second line saying a transform was running.
+    expect(ok.type).toBe('success');
+    expect(ok.title).toBe('Transformed 6 rows');
+    expect(ok.detail).toBe('');
+    expect(ok.done).toBe('transform:2');
+
+    const failed = islandFor([{ ...call, outcome: { ok: false, message: 'PersonName has no sheet' } }])!;
+    // A message on its own does not always say what it was answering, so a
+    // failure keeps the name of what was being done.
+    expect(failed.type).toBe('error');
+    expect(failed.title).toBe('Transforming PersonName');
+    expect(failed.detail).toBe('PersonName has no sheet');
+  });
+
   it('names the one that has been running longest and counts the rest', () => {
     const later: Work = {
       key: 'pod-test:3',
@@ -361,5 +387,37 @@ describe('the island on screen', () => {
     syncIsland([]);
 
     expect(pill.calls.map((c) => c.fn)).toEqual(['live', 'dismiss']);
+  });
+
+  it('holds a call’s success as long as a push’s, and then lets go of it', () => {
+    const call: Work = { ...PUSH, key: 'validate:2', uploadId: null, where: '/workspaces/4?c=2' };
+    const now = Date.now();
+    beginWork(call);
+
+    syncIsland([call], now);
+    settleWork(call.key, { ok: true, message: 'Validated PersonName: nothing flagged.' });
+    syncIsland([{ ...call, outcome: { ok: true, message: 'Validated PersonName: nothing flagged.' } }], now + 400);
+
+    expect(pill.calls.map((c) => c.fn)).toEqual(['live', 'success']);
+    expect(pill.calls[1]!.options.title).toBe('Validated PersonName: nothing flagged.');
+    expect(pill.calls[1]!.options.duration).toBe(6000);
+    // Reporting it is what ends it; nothing is left watching.
+    expect(liveWork()).toEqual([]);
+
+    // Six seconds from when it was said, not from when the call started.
+    syncIsland([], now + 400 + 6001);
+    expect(pill.calls.map((c) => c.fn)).toEqual(['live', 'success', 'dismiss']);
+  });
+
+  it('offers Open only when Open would go somewhere else', () => {
+    // jsdom is on "/", so a push on a workspace page is somewhere to go.
+    syncIsland(watching(IMPORTING));
+    expect(pill.calls[0]!.options.button).toBeTruthy();
+
+    resetIsland();
+    pill.calls = [];
+    const here: Work = { ...PUSH, key: 'validate:2', uploadId: null, where: location.pathname };
+    syncIsland([here]);
+    expect(pill.calls[0]!.options.button).toBeUndefined();
   });
 });
