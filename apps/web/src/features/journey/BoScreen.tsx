@@ -345,6 +345,14 @@ export function BoScreen({
                     run(
                       () => generate.mutateAsync(),
                       (d) => `Generated ${d.fileName}`,
+                      // The file is built from every validated component in
+                      // the business object, so this is the one click before
+                      // the push that is itself worth waiting on.
+                      {
+                        key: `dat:${bo.id}`,
+                        title: `Generating ${bo.name}.dat`,
+                        detail: `${plural(readyForFile, 'component')} going into the file`,
+                      },
                     ),
                   )
                 }

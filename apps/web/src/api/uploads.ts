@@ -1,7 +1,7 @@
 /* Pushing a business object's .dat to its pod (Phase 4.3), and the calls made
  * to pods (the Logs page). Types mirror apps/api/charlie/schemas/uploads.py. */
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api, withBase } from './client';
 
@@ -160,6 +160,21 @@ export const useUpload = (id: number | null) =>
     queryFn: () => api<Upload>(`/api/uploads/${id}`),
     enabled: id !== null,
     refetchInterval: (query) => (isLive(query.state.data) ? POLL_MS : false),
+  });
+
+/** The same question for every push the island is following (`app/island.ts`).
+ *
+ *  One query key per upload, and the same key `useUpload` uses: a push being
+ *  watched from the shell and the same push open on its business object's
+ *  screen are one request between them, and one answer, so the panel and the
+ *  island can never disagree about what Oracle last said. */
+export const useTrackedUploads = (ids: number[]) =>
+  useQueries({
+    queries: ids.map((id) => ({
+      queryKey: uploadKeys.one(id),
+      queryFn: () => api<Upload>(`/api/uploads/${id}`),
+      refetchInterval: (query: { state: { data: Upload | undefined } }) => (isLive(query.state.data) ? POLL_MS : false),
+    })),
   });
 
 /** What Oracle said about a finished load, a page at a time. Asked for only

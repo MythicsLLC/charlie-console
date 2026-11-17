@@ -7,8 +7,10 @@ import { NavLink, Outlet, useMatches, useNavigate } from 'react-router';
 
 import { useSetTheme, useSignOut, type Me } from '../api/auth';
 import { BrandLogo } from './BrandLogo';
+import { clearWork } from '../lib/liveWork';
 import { ShortcutsProvider } from '../lib/ShortcutsProvider';
 import { CrumbProvider, useCrumbOverride } from './crumbs';
+import { LiveIsland } from './LiveIsland';
 import { navSections, ROLE_NAMES, type PageDef } from './pages';
 import { Search } from './Search';
 import { applyTheme, effectiveTheme, toggled, useSystemDark } from './theme';
@@ -83,6 +85,10 @@ export function Shell({ me }: { me: Me }) {
   }
 
   function handleSignOut() {
+    // Including the record of what Oracle is doing: the push carries on, but
+    // it is not the next account's business, and the pushes it can read are
+    // its own (`api/uploads` answers nothing else).
+    clearWork();
     signOut.mutate(undefined, { onSettled: () => navigate('/login', { replace: true }) });
   }
 
@@ -182,6 +188,10 @@ export function Shell({ me }: { me: Me }) {
             <main className="content" id="content">
               <Outlet />
             </main>
+            {/* Beside the Outlet, not inside it: what Oracle is still doing
+                is followed from here, so it goes on being followed while the
+                page inside is replaced. It draws nothing itself. */}
+            <LiveIsland />
           </div>
         </div>
       </ShortcutsProvider>

@@ -14,6 +14,7 @@ import {
   type FileAction,
   type Upload,
 } from '../../api/uploads';
+import { beginWork, pushKey } from '../../lib/liveWork';
 import { quietly, useRun } from '../../lib/useRun';
 
 export interface PushState {
@@ -59,6 +60,21 @@ export function usePushState(workspaceId: number, boId: number): PushState {
   const actions = useUploadActions(workspaceId, boId);
   const run = useRun();
   const live = isLive(shown.data);
+  /* Hand the push to the island the moment the server accepts it. From here
+     on it is followed from the shell, so leaving this screen - which is what
+     anybody waiting several minutes for Oracle does - no longer loses the
+     only sign that a load is running. */
+  const follow = (upload: Upload) => {
+    beginWork({
+      key: pushKey(upload.id),
+      title: `${upload.fileAction === 'IMPORT_ONLY' ? 'Importing' : 'Pushing'} ${upload.fileName}`,
+      detail: `${upload.podName} · ${upload.phase}`,
+      where: `/workspaces/${upload.workspaceId}?bo=${upload.businessObjectId}#upload-to-cloud`,
+      uploadId: upload.id,
+      startedAt: new Date(upload.startedAt).getTime() || Date.now(),
+    });
+    return upload;
+  };
   return {
     uploads: uploads.data,
     loadingList: uploads.isPending,
@@ -80,7 +96,7 @@ export function usePushState(workspaceId: number, boId: number): PushState {
             fileAction === 'IMPORT_ONLY'
               ? `Importing ${u.fileName} into ${u.podName} without loading it`
               : `Pushing ${u.fileName} to ${u.podName}`,
-        ).then((u) => setPicked(u.id)),
+        ).then((u) => setPicked(follow(u).id)),
       ),
     cancel: () => {
       const id = shown.data?.id;
@@ -98,7 +114,7 @@ export function usePushState(workspaceId: number, boId: number): PushState {
           run(
             () => actions.load.mutateAsync(id),
             (u) => `Loading ${u.fileName} in ${u.podName}`,
-          ),
+          ).then(follow),
         );
     },
   };

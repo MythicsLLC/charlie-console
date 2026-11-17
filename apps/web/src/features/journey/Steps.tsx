@@ -671,6 +671,13 @@ export function TransformStep({ workspaceId, component, state }: StepProps) {
                     run(
                       () => actions.transform.mutateAsync(component.id),
                       (r) => `Transformed ${plural(r.rows, 'row')}`,
+                      // A workbook of any size is a wait, and the wait is
+                      // the same whichever page it is spent on.
+                      {
+                        key: `transform:${component.id}`,
+                        title: `Transforming ${component.name}`,
+                        detail: 'Reshaping the customer workbook',
+                      },
                     ).then(setResult),
                   )
                 }
@@ -1058,6 +1065,14 @@ export function ValidateStep({ blockers, goStep, state, workspaceId, component }
               ? `Validated ${component.name}: nothing flagged.`
               : `Rules passed for ${component.name}.`
             : `${plural(r.findings, 'finding')} in ${component.name}.`,
+        // Every rule runs its own query over the staged records, so a
+        // component with a library behind it is not a quick answer. The
+        // island carries it as far as the page the person goes to next.
+        {
+          key: `${kind}:${component.id}`,
+          title: `${kind === 'validate' ? 'Validating' : 'Running rules on'} ${component.name}`,
+          detail: 'Every check, over the records as they stand',
+        },
       ).then((r) => setOpen({ run: r })),
     );
 

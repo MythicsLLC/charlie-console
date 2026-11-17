@@ -475,6 +475,11 @@ function PodCard({
                   run(
                     () => test.mutateAsync(pod.id),
                     (p) => `${p.name}: ${p.checkDetail}`,
+                    // A real handshake with the customer's Oracle HCM, over
+                    // whatever network is between here and it. It is the one
+                    // call on this page that can take a while, and an
+                    // administrator testing four pods does not have to stay.
+                    { key: `pod-test:${pod.id}`, title: `Testing ${pod.name}`, detail: 'Signing in to Oracle HCM' },
                   ),
                 )
               }

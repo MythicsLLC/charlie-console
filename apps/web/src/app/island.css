@@ -1,0 +1,33 @@
+/* The island (dynaura), in the console's own tokens.
+ *
+ * dynaura ships its own dark and light palettes. These replace them, so the
+ * pill that reports a push to Oracle follows the same theme as the panel that
+ * started it - including the light or dark the account explicitly chose,
+ * because every value here is one of the app's tokens and those already flip.
+ *
+ * It is drawn as a floating surface rather than as the dark slab dynaura
+ * defaults to, and that is also what keeps the status colours legible: the
+ * island puts them on its own background, as the icon, the progress bar and
+ * the percentage, and §B2.2 of tokens.css measured these four as text on a
+ * surface in both themes. Nothing here puts text on a status fill, which is
+ * the case that needed --status-contrast.
+ *
+ * In progress is --accent-text and Cancelled is grey, which is how StatePill
+ * colours those same two words (ui/components.tsx TONES).
+ *
+ * `[data-theme]` sits on the selector only to outweigh dynaura's own
+ * light-theme rule, which is written the same way. */
+.dynaura-root[data-theme] {
+  --dynaura-font: var(--font-body);
+  --dynaura-bg: var(--surface);
+  --dynaura-fg: var(--text);
+  --dynaura-muted: var(--text-secondary);
+  --dynaura-ring: var(--border-strong);
+  --dynaura-btn: var(--surface-2);
+  --dynaura-success: var(--success);
+  --dynaura-error: var(--danger);
+  --dynaura-warning: var(--warning);
+  --dynaura-live: var(--accent-text);
+  --dynaura-info: var(--text-tertiary);
+  --dynaura-loading: var(--text-tertiary);
+}
