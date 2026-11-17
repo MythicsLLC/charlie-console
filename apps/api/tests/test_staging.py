@@ -634,7 +634,10 @@ def test_the_sandbox_holds_nothing_on_the_workspaces_schema(
     ), "the sandbox role must not reach a workspace's schema"
     assert not app_db.connection().scalar(
         text("SELECT has_table_privilege(:role, :table, 'SELECT')"),
-        {"role": "charlie_sandbox", "table": f"{table.schema}.{table.name}"},
+        # Quoted: `has_table_privilege` parses this text as an identifier, so
+        # an unquoted PersonName folds to personname and the lookup raises
+        # "relation does not exist" before the assertion is ever reached.
+        {"role": "charlie_sandbox", "table": f'"{table.schema}"."{table.name}"'},
     ), "nor the table in it"
 
     # And the run still works, over rows nothing copied.
@@ -675,13 +678,16 @@ def test_a_rule_reaching_for_another_workspace_is_refused_by_privilege(
     assert SANDBOX_ROLE == "charlie_sandbox"
 
 
-def test_a_rule_cannot_name_another_workspaces_table(app_db: Session) -> None:
+def test_a_rule_cannot_name_another_workspaces_table(ctx: Ctx, app_db: Session) -> None:
     """The gate that makes a standing grant safe, applied at run time and not
     only when a rule is saved."""
     from charlie.routers.runs import workspace_schema
 
     component = _component(app_db, "PersonName")
-    schema = workspace_schema(app_db, 1, component)
+    # The workspace this asks about has to be one that exists: building the
+    # schema writes the component's attributes down against it, and a
+    # hard-coded id 1 is whatever the run before happened to leave behind.
+    schema = workspace_schema(app_db, ctx.workspace["id"], component)
     verdict = rule_schema.verify("SELECT 1 FROM ws_999.stg_person_name", schema)
     assert not verdict.ok
     assert any("does not exist here" in error for error in verdict.errors)

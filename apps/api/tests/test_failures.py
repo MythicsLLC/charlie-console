@@ -328,12 +328,15 @@ def test_each_reason_is_on_a_line_of_its_own(login: Callable[[str], Api], ctx: C
     """
     admin = login("admin")
     flagged_run(login, ctx, reason="{LegislationCode} is not a legislation we load")
+    # The column is quoted: PostgreSQL folds an unquoted NameType to lower
+    # case and there is no such column, which is exactly what the SQL check
+    # warns about when a rule is written that way.
     for name, field in (("Name type is GLOBAL", "NameType"), ("Has a last name", "LastName")):
         second = library_rule(
             admin,
             ctx,
             name=name,
-            sql=f'SELECT line_number, {field}\nFROM "PersonName"\nWHERE "NameType" = \'GLOBAL\'',
+            sql=f'SELECT line_number, "{field}"\nFROM "PersonName"\nWHERE "NameType" = \'GLOBAL\'',
             severity="warning",
             reason=f"{name}: {{{field}}}",
         )
