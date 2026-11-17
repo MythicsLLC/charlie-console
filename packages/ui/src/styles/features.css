@@ -2141,6 +2141,44 @@ body.is-col-resizing {
   color: var(--danger);
 }
 
+/* The same steps drawn by smoui's `ToolSteps` (`journey/pushText.toolLine`).
+ * The component styles itself inline from `--smoui-*` properties with
+ * fallbacks and mixes its greys out of the inherited text colour, so matching
+ * the console is a matter of handing it the tokens. What is left is what it
+ * sizes and dims for a chat column rather than a panel the width of the page,
+ * and inline styles only give way to weight. */
+.push-tool-steps {
+  --smoui-positive: var(--success);
+  --smoui-accent: var(--accent);
+  --smoui-ink: var(--text);
+  color: var(--text);
+  /* Its own soft card, 340px wide. This list is already inside one. */
+  max-width: none !important;
+  padding: 0 !important;
+  background: none !important;
+}
+/* A step it has not reached is dimmed to 0.45, which puts --text at 2.9:1 on
+   --surface-2 - under the floor §B2.2 holds every grey in this app to. Full
+   strength instead, and the same --text-tertiary the list above gives those
+   rows, which measures 4.7:1 light and 5.8:1 dark. A row it has reached is
+   the one with a drawn mark in it, which is what the second selector asks. */
+.push-tool-steps > li > span:last-child {
+  opacity: 1 !important;
+}
+.push-tool-steps > li:not(:has(svg)) > span:last-child {
+  color: var(--text-tertiary);
+}
+/* The line under a step. Its own 0.6 on --text is 4.45:1, which is close
+   enough to the floor to be an accident rather than a decision, so it reads
+   in the token the list above uses for the same line - 6.0:1 - and in this
+   app's monospace rather than the stack the component names inline. It still
+   arrives from under the label and out of a blur; only the fade is gone. */
+.push-tool-steps span[style*='monospace'] {
+  font-family: var(--font-mono) !important;
+  color: var(--text-secondary);
+  opacity: 1 !important;
+}
+
 .push-live {
   display: inline-flex;
   align-items: center;

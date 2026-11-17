@@ -1,6 +1,8 @@
-/* How a push reads in a line: its duration and its result. */
+/* How a push reads in a line: its duration, its result, and its steps. */
 
-import { isLive, type Upload } from '../../api/uploads';
+import type { ToolStep } from '@ashutoshswamy/smoui';
+
+import { isLive, type Upload, type UploadStep } from '../../api/uploads';
 
 export function duration(seconds: number | null): string {
   if (seconds == null) return '—';
@@ -20,4 +22,58 @@ export function resultLine(upload: Upload): string {
   // from a file sitting in the pod waiting to be loaded.
   if (upload.fileAction === 'IMPORT_ONLY' && !c.loaded) return `${c.imported} imported, not loaded${errors}`;
   return `${c.loaded} loaded${errors}`;
+}
+
+/** Whose machine each step runs on. The .dat is built here; everything after
+ *  it happens inside the customer's pod, which is the difference somebody
+ *  reading a stalled push wants first. */
+export const SIDE: Record<UploadStep['key'], string> = {
+  build: 'Mythics',
+  ucm: 'Instance',
+  submit: 'Instance',
+  import: 'Instance',
+  load: 'Instance',
+  report: 'Instance',
+};
+
+/** The clock beside a step, once there is one to show. */
+export const stepTime = (iso: string | null): string => (iso ? new Date(iso).toLocaleTimeString() : '');
+
+/** The steps as a tool-call list, with the index of the one in hand. */
+export interface ToolLine {
+  steps: ToolStep[];
+  active: number;
+}
+
+/* The push's steps for smoui's `ToolSteps`, which knows three states: done,
+ * the one running, and the ones not reached. A push knows five - it can fail
+ * at a step, and it can skip one - and the two it has over the component are
+ * exactly the two somebody is reading the list to find out about.
+ *
+ * So this returns the line only when those three states are the whole truth:
+ * a run of finished steps, at most one running, and nothing but waiting after
+ * it. Anything else - a failure, a skip, a push whose first step has not
+ * started - is null, and the panel draws its own list, which has a mark for
+ * each of the five and is the denser read somebody wants when a push went
+ * wrong anyway.
+ *
+ * `active` is where the spinner goes, so a push with every step done puts it
+ * past the end: the component's own way of saying there is nothing running. */
+export function toolLine(steps: UploadStep[]): ToolLine | null {
+  if (!steps.length) return null;
+  const at = steps.findIndex((step) => step.state !== 'done');
+  if (at > -1) {
+    if (steps[at]!.state !== 'running') return null;
+    if (steps.slice(at + 1).some((step) => step.state !== 'waiting')) return null;
+  }
+  return {
+    active: at === -1 ? steps.length : at,
+    steps: steps.map((step) => ({
+      label: step.label,
+      // One dim line where the panel's own list has three columns. The
+      // component draws it only once the step has been reached, which is
+      // when there is anything in it to read.
+      detail: [SIDE[step.key], step.detail, stepTime(step.finishedAt)].filter(Boolean).join(' · '),
+    })),
+  };
 }

@@ -11,6 +11,7 @@
  * the button and pushes nothing while it has one. Calls made to the pod are
  * on the Logs page. */
 
+import { ToolSteps } from '@ashutoshswamy/smoui';
 import { Button, cx, Panel, PanelHeader, StatePill, TableWrap } from '@charlie/ui';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -27,24 +28,14 @@ import {
   type Upload,
 } from '../../api/uploads';
 import { plural, relTime } from '../../lib/format';
-import { duration, resultLine } from './pushText';
+import { duration, resultLine, SIDE, stepTime, toolLine } from './pushText';
 import type { PushState } from './usePush';
 
 const MARK: Record<StepState, string> = { done: '✓', failed: '✕', running: '', waiting: '', skipped: '–' };
-const SIDE: Record<string, string> = {
-  build: 'Mythics',
-  ucm: 'Instance',
-  submit: 'Instance',
-  import: 'Instance',
-  load: 'Instance',
-  report: 'Instance',
-};
 
 /* The panel's anchor, so a link can name the upload itself: the journey's
    last step scrolls to it, and ?bo=<id>#upload-to-cloud opens it. */
 const PUSH_ANCHOR = 'upload-to-cloud';
-
-const time = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString() : '');
 
 function Meter({ label, value, total, tone }: { label: string; value: number; total: number; tone?: string }) {
   const pct = total ? Math.round((value / total) * 100) : 0;
@@ -224,6 +215,7 @@ export function StatusPanel({
 }) {
   const live = isLive(upload);
   const c = upload.counts;
+  const line = toolLine(upload.steps);
   return (
     <div className="push-panel">
       <div className="push-summary">
@@ -262,23 +254,35 @@ export function StatusPanel({
             </span>
           )}
         </h4>
-        <ol className="push-steps">
-          {upload.steps.map((step) => (
-            <li key={step.key} className={`push-step is-${step.state}`}>
-              <span className="push-step-mark" aria-hidden="true">
-                {MARK[step.state]}
-              </span>
-              <div className="push-step-text">
-                <div className="push-step-top">
-                  <b>{step.label}</b>
-                  <span className="push-side">{SIDE[step.key]}</span>
-                  <span className="push-step-time">{time(step.finishedAt)}</span>
+        {line ? (
+          /* A push that is running, or that landed with nothing refused,
+             drawn by smoui's `ToolSteps`: the step in hand turns a spinner,
+             the connector fills behind it, and the tick is drawn on when it
+             lands. Which is the step anybody standing at this panel is
+             looking for, and the old list marked it with nothing at all.
+             `toolLine` is what decides this list can tell the truth about
+             the push; when it cannot, the panel's own list below does, and
+             `features.css` holds both to the same greys. */
+          <ToolSteps className="push-tool-steps" steps={line.steps} active={line.active} />
+        ) : (
+          <ol className="push-steps">
+            {upload.steps.map((step) => (
+              <li key={step.key} className={`push-step is-${step.state}`}>
+                <span className="push-step-mark" aria-hidden="true">
+                  {MARK[step.state]}
+                </span>
+                <div className="push-step-text">
+                  <div className="push-step-top">
+                    <b>{step.label}</b>
+                    <span className="push-side">{SIDE[step.key]}</span>
+                    <span className="push-step-time">{stepTime(step.finishedAt)}</span>
+                  </div>
+                  <div className="push-step-detail">{step.detail}</div>
                 </div>
-                <div className="push-step-detail">{step.detail}</div>
-              </div>
-            </li>
-          ))}
-        </ol>
+              </li>
+            ))}
+          </ol>
+        )}
       </section>
       {record && <WhatOracleSaid upload={upload} />}
       {record && upload.archive && <Archived uploadId={upload.id} archive={upload.archive} />}
