@@ -155,6 +155,14 @@ export function CustomerDataModal({
           const matched = components.filter((c) => stateOf(result, c.id)?.sheet).length;
           return `Uploaded ${file.name} → ${matched} of ${plural(components.length, 'component')} in ${bo.name}`;
         },
+        // Every sheet is read and every row staged before the server
+        // answers. The dialog closes on the way out of here, so without the
+        // island the wait would be spent on a page with nothing on it.
+        {
+          key: `workbook:${bo.id}`,
+          title: `Uploading ${file.name}`,
+          detail: `Every sheet in ${bo.name}`,
+        },
       ).then(onClose),
     );
   }

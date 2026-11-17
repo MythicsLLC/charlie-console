@@ -330,7 +330,20 @@ function TryDialog({ model, onClose }: { model: AiModel; onClose: () => void }) 
           <Button
             variant="primary"
             disabled={tryOn.isPending}
-            onClick={() => quietly(run(() => tryOn.mutateAsync(model.id)).then(setAnswer))}
+            onClick={() =>
+              quietly(
+                run(
+                  () => tryOn.mutateAsync(model.id),
+                  // What the model said is the dialog's to show; a failure
+                  // is shown there too, with the reason it gave.
+                  (t) => (t.ok ? `${model.name} wrote a rule` : ''),
+                  // A real call to the provider, with this model's own
+                  // effort and thinking settings - which are exactly the
+                  // settings that make one take a while.
+                  { key: `ai-try:${model.id}`, title: `Asking ${model.name}`, detail: model.modelId },
+                ).then(setAnswer),
+              )
+            }
           >
             {tryOn.isPending ? 'Asking…' : 'Ask for a rule'}
           </Button>

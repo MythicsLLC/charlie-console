@@ -635,6 +635,13 @@ export function TransformStep({ workspaceId, component, state }: StepProps) {
                       void run(
                         () => actions.uploadTransformations.mutateAsync({ componentId: component.id, file }),
                         (r) => `${plural(r.stored, 'mapping')} loaded`,
+                        // Read on the server, sheet by sheet: a mapping file
+                        // for a long component is a wait like any other.
+                        {
+                          key: `maps:${component.id}`,
+                          title: `Reading ${file.name}`,
+                          detail: `Mappings for ${component.name}`,
+                        },
                       ).then((r) => r && setLoaded(r));
                   }}
                 />

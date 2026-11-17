@@ -281,7 +281,21 @@ function RuleEditor({
     setWriting(true);
     setStartedAt(new Date().toISOString());
     quietly(
-      run(() => writeRule(componentId, description))
+      run(
+        () => writeRule(componentId, description),
+        // Nothing is said when the model did not get there: what it tried is
+        // in the box with the verdict under it, which is more than a line
+        // can carry. The island simply stops.
+        (d) => (d.ok ? `Drafted a rule, checked over ${plural(d.testRows, 'test row')}` : ''),
+        // A model writing SQL, running it and reading the error it got is
+        // several round trips of its own, and this is the one box in the
+        // console where a minute of waiting is normal.
+        {
+          key: `ai-rule:${componentId}`,
+          title: 'Writing a rule',
+          detail: 'Drafting it, running it, reading what came back',
+        },
+      )
         .then((d) => {
           setDraft(d);
           setSql(d.sql);
@@ -1706,13 +1720,22 @@ function RuleTrial({
 
   const tryIt = () =>
     quietly(
-      run(() =>
-        test.mutateAsync({
-          id: rule.id,
-          ...(workspaceId === null ? {} : { workspaceId }),
-          ...(componentId === null ? {} : { componentId }),
-          binds: values,
-        }),
+      run(
+        () =>
+          test.mutateAsync({
+            id: rule.id,
+            ...(workspaceId === null ? {} : { workspaceId }),
+            ...(componentId === null ? {} : { componentId }),
+            binds: values,
+          }),
+        // What it found, where it found it against real rows. SQL that does
+        // not fit is the dialog's to show: it is a reading of the query, not
+        // an answer about records.
+        (r) =>
+          r.ok && r.records ? `${rule.name}: ${plural(r.flagged, 'finding')} in ${plural(r.records, 'record')}` : '',
+        // Against a workspace this runs the query over every staged record,
+        // transforming the component first where nothing was staged yet.
+        { key: `rule-test:${rule.id}`, title: `Testing ${rule.name}`, detail: 'Running the query over the records' },
       ).then(setResult),
     );
 

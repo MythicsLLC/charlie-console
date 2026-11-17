@@ -68,6 +68,14 @@ export function WorkspaceWizard({ source, onClose }: { source?: Workspace; onClo
           cloning && created.copiedRules
             ? `Cloned "${created.name}" with ${plural(created.copiedRules, 'rule')}`
             : `Workspace "${created.name}" created`,
+        // A clone copies every component, every rule and every attribute
+        // setting of the workspace it came from, and even a new one is a
+        // row per component in the catalog that was picked.
+        {
+          key: 'workspace:new',
+          title: source ? `Cloning ${source.name}` : `Creating ${name.trim()}`,
+          detail: `${chosenPod.name} · ${plural(counts.components, 'component')}`,
+        },
       ).then((created) => {
         // The server has the last word on what was ready, and says what it
         // left out. Nothing here should have asked for one, so this is the

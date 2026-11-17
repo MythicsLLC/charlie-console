@@ -84,6 +84,9 @@ function TemplateModal({ component, onClose }: { component: Component; onClose: 
             changed.length ? ` (${changed.join(', ')})` : ''
           }`;
         },
+        // A template is read, diffed against what the component already had
+        // and written in one request.
+        { key: `template:${component.id}`, title: `Reading the template for ${component.name}`, detail: file.name },
       ).then(onClose),
     );
   }
