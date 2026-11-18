@@ -29,6 +29,17 @@
  * is what `serialize` reads back out, with each chip spelled `{component}`
  * or `{HireCodes}` again. Tab is left alone, so the keyboard still leaves
  * the box.
+ *
+ * Undo is the box's own (`./editHistory`). A browser keeps an undo list for
+ * a contenteditable and drops it the moment script writes into the box, and
+ * this box is written into by script on every chip, newline and paste - so
+ * Ctrl+Z, Cmd+Z, Ctrl+Y and the Edit menu's Undo and Redo all come here.
+ *
+ * And a chip put in from outside the box - the wildcard and the variables
+ * over it, the dialog's own chips - goes where the caret was, or over what
+ * was selected. Clicking a button takes the caret out of the box, so where
+ * it stood is remembered as it moves, rather than read at the moment it has
+ * already gone.
  */
 
 import {
@@ -45,6 +56,7 @@ import { cx } from '@charlie/ui';
 
 import type { RuleBind } from '../../api/core';
 import type { SchemaTable } from '../../api/runs';
+import { begin, historyKey, record, redo, undo, type Cause } from './editHistory';
 import { pieces, serialize, WILDCARD } from './sqlText';
 import { suggest, type Offer } from './suggest';
 
@@ -82,6 +94,16 @@ function render(root: HTMLElement, sql: string, binds: readonly RuleBind[]): voi
     chip.textContent = token;
     root.append(chip);
   }
+  // A query that ends in a newline has an empty last line, and a browser
+  // draws no line for a newline with nothing after it: the caret sat at the
+  // end of the line above, and the first character typed went there too,
+  // joining the two lines again. A <br> gives the last line something to be
+  // drawn around. It is the box's, not the query's: `serialize` skips it.
+  if (sql.endsWith('\n')) {
+    const tail = document.createElement('br');
+    tail.dataset.tail = 'true';
+    root.append(tail);
+  }
   // A box that ends in a chip has nowhere to put the caret after it.
   root.append(document.createTextNode(''));
   // That trailing node means the box is never `:empty`, so what the
@@ -103,6 +125,28 @@ function caretOffset(root: HTMLElement): number {
   return serialize(fragment).length;
 }
 
+/** How much text stands before a point in the box, chips as their tokens. */
+function offsetAt(root: HTMLElement, container: Node, offset: number): number {
+  const upTo = document.createRange();
+  upTo.selectNodeContents(root);
+  upTo.setEnd(container, offset);
+  const fragment = document.createElement('div');
+  fragment.append(upTo.cloneContents());
+  return serialize(fragment).length;
+}
+
+/** What is selected in the box, as text offsets, or null when the selection
+ *  is somewhere else. A caret is a selection whose ends are the same. */
+function selectionIn(root: HTMLElement): { start: number; end: number } | null {
+  const selection = window.getSelection();
+  if (!selection || selection.rangeCount === 0) return null;
+  const range = selection.getRangeAt(0);
+  if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return null;
+  const start = offsetAt(root, range.startContainer, range.startOffset);
+  const end = range.collapsed ? start : offsetAt(root, range.endContainer, range.endOffset);
+  return { start: Math.min(start, end), end: Math.max(start, end) };
+}
+
 /** Put the caret where that much text stands before it. */
 function setCaret(root: HTMLElement, offset: number): void {
   const selection = window.getSelection();
@@ -121,6 +165,7 @@ function setCaret(root: HTMLElement, offset: number): void {
         continue;
       }
       if (child instanceof HTMLElement && child.tagName === 'BR') {
+        if (child.dataset.tail) continue;
         seen += 1;
         if (seen >= offset) {
           range.setStartAfter(child);
@@ -207,6 +252,12 @@ export function SqlEditor({
   const held = useRef(value);
   // And which names were chips when it was last filled.
   const chipped = useRef('');
+  // What Ctrl+Z goes back through (`./editHistory`).
+  const history = useRef(begin(value));
+  // Where the caret last stood in the box, or what was selected there. A
+  // chip button takes the focus when it is clicked, and with it the caret,
+  // so this is what says where the chip goes.
+  const lastSel = useRef({ start: value.length, end: value.length });
 
   // Which names are chips. Declaring one in the dialog changes nothing about
   // the query's text, so the box has to be told, or `{HireCodes}` would stay
@@ -223,6 +274,12 @@ export function SqlEditor({
       return;
     }
     const here = root.contains(window.getSelection()?.anchorNode ?? null) ? caretOffset(root) : null;
+    // A value that arrived from outside - Format, Claude, a draft - is a
+    // step of its own to undo. Not a name turning into a chip: that changes
+    // nothing about the text.
+    if (value !== held.current && root.childNodes.length > 0) {
+      history.current = record(history.current, { text: value, caret: here ?? value.length }, 'outside', Date.now());
+    }
     held.current = value;
     chipped.current = names;
     render(root, value, binds);
@@ -231,6 +288,47 @@ export function SqlEditor({
     // refill the box on every keystroke of the dialog beside it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value, names]);
+
+  /* Where the caret is, kept as it moves. Read when something is put in
+   * from outside the box - by then the click has taken the selection away -
+   * and handed to the undo list, so an undo puts the caret back where it
+   * stood. Only while what the box shows is what it was last read as: a
+   * keystroke moves the caret a moment before it is read, and pairing the
+   * new caret with the old text would put an undo's caret one place out. */
+  useEffect(() => {
+    const seen = (): void => {
+      const root = box.current;
+      if (!root) return;
+      const at = selectionIn(root);
+      if (!at) return;
+      lastSel.current = at;
+      if (serialize(root) === history.current.now.text) {
+        history.current = record(history.current, { text: history.current.now.text, caret: at.end }, 'type', 0);
+      }
+    };
+    document.addEventListener('selectionchange', seen);
+    return () => document.removeEventListener('selectionchange', seen);
+  }, []);
+
+  /* The Edit menu's Undo and Redo, and the box's own right-click menu, ask
+   * by `beforeinput` rather than by key. Without this they would reach for
+   * the browser's list, which is empty or wrong here. Through a ref, so the
+   * listener is added once and always calls this render's `travel`. */
+  const steer = useRef<(move: 'undo' | 'redo') => void>(() => {});
+  useEffect(() => {
+    steer.current = travel;
+  });
+  useEffect(() => {
+    const root = box.current;
+    if (!root) return;
+    const native = (event: InputEvent): void => {
+      if (event.inputType !== 'historyUndo' && event.inputType !== 'historyRedo') return;
+      event.preventDefault();
+      steer.current(event.inputType === 'historyUndo' ? 'undo' : 'redo');
+    };
+    root.addEventListener('beforeinput', native);
+    return () => root.removeEventListener('beforeinput', native);
+  }, []);
 
   /* Escape, while a list is open, belongs to the list.
    *
@@ -275,6 +373,11 @@ export function SqlEditor({
     const root = box.current;
     if (!root) return;
     const sql = serialize(root);
+    if (sql !== held.current) {
+      const caret = caretOffset(root);
+      history.current = record(history.current, { text: sql, caret }, 'type', Date.now());
+      lastSel.current = { start: caret, end: caret };
+    }
     held.current = sql;
     root.dataset.empty = sql ? 'false' : 'true';
     if (sql !== value) onChange(sql);
@@ -283,19 +386,53 @@ export function SqlEditor({
     if (offering && menu?.kind !== 'brace') offer(root, sql);
   }
 
-  /** Put text in where the caret is, or over the word it is in. */
-  function put(text: string, from?: number, to?: number): void {
-    const root = box.current;
-    if (!root) return;
-    const at = caretOffset(root);
-    const sql = serialize(root);
-    const start = from ?? at;
-    const next = sql.slice(0, start) + text + sql.slice(to ?? at);
+  /** Where something put in goes: over what is selected in the box, or at
+   *  the caret - and when the box no longer has either, because a button
+   *  outside it was clicked, where they last were. */
+  function target(root: HTMLElement, length: number): { start: number; end: number } {
+    const at = selectionIn(root) ?? lastSel.current;
+    return { start: Math.min(at.start, length), end: Math.min(at.end, length) };
+  }
+
+  /** The box now holds this, with the caret here: drawn, told to the undo
+   *  list, and told to whoever owns the box. Every change the box makes by
+   *  script comes through here, so none of them is one Ctrl+Z cannot see. */
+  function land(root: HTMLElement, next: string, caret: number, cause: Cause): void {
     held.current = next;
     render(root, next, binds);
     root.focus();
-    setCaret(root, start + text.length);
+    setCaret(root, caret);
+    lastSel.current = { start: caret, end: caret };
+    history.current = record(history.current, { text: next, caret }, cause, Date.now());
     onChange(next);
+  }
+
+  /** Put text in where the caret is, over what is selected, or over the word
+   *  the caret is in (`from` and `to`, from the names list). */
+  function put(text: string, from?: number, to?: number): void {
+    const root = box.current;
+    if (!root) return;
+    const sql = serialize(root);
+    const at = target(root, sql.length);
+    const start = from ?? at.start;
+    const next = sql.slice(0, start) + text + sql.slice(to ?? at.end);
+    land(root, next, start + text.length, 'act');
+  }
+
+  /** One step back or forward through what the box has held. */
+  function travel(move: 'undo' | 'redo'): void {
+    const root = box.current;
+    if (!root || busy) return;
+    const moved = (move === 'undo' ? undo : redo)(history.current);
+    if (!moved) return;
+    history.current = moved;
+    shut();
+    held.current = moved.now.text;
+    render(root, moved.now.text, binds);
+    root.focus();
+    setCaret(root, moved.now.caret);
+    lastSel.current = { start: moved.now.caret, end: moved.now.caret };
+    onChange(moved.now.text);
   }
 
   /** Offer what fits where the caret is.
@@ -382,13 +519,10 @@ export function SqlEditor({
     const text = event.clipboardData.getData('text/plain');
     const root = box.current;
     if (!root) return;
-    const at = caretOffset(root);
     const sql = serialize(root);
-    const next = sql.slice(0, at) + text + sql.slice(at);
-    held.current = next;
-    render(root, next, binds);
-    setCaret(root, at + text.length);
-    onChange(next);
+    // Over what was selected, as a paste anywhere else does.
+    const at = target(root, sql.length);
+    land(root, sql.slice(0, at.start) + text + sql.slice(at.end), at.start + text.length, 'act');
   }
 
   /** The keyboard, in the order the keys matter.
@@ -415,6 +549,15 @@ export function SqlEditor({
     if (!root) return;
     // The offers, and for the brace list "declare another" after them.
     const rows = offers.length + (menu?.kind === 'brace' ? 1 : 0);
+
+    // Undo and redo come first, list open or not: the browser's own would
+    // reach for a list this box has no use for.
+    const move = historyKey(event);
+    if (move) {
+      event.preventDefault();
+      travel(move);
+      return;
+    }
 
     if (menu) {
       // The caret leaving the word takes the list with it: what it offered
@@ -457,13 +600,9 @@ export function SqlEditor({
     event.preventDefault();
     // Whatever was being typed has been left behind.
     shut();
-    const at = caretOffset(root);
     const sql = serialize(root);
-    const next = `${sql.slice(0, at)}\n${sql.slice(at)}`;
-    held.current = next;
-    render(root, next, binds);
-    setCaret(root, at + 1);
-    onChange(next);
+    const at = target(root, sql.length);
+    land(root, `${sql.slice(0, at.start)}\n${sql.slice(at.end)}`, at.start + 1, 'act');
   }
 
   return (

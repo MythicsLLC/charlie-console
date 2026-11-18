@@ -12,13 +12,34 @@
  * a key that works in one must work in the other: the arrows move the
  * highlight, Tab or Enter takes what is highlighted, Escape shuts the list
  * and leaves the brace where it was typed. Ctrl+Space asks without a brace.
+ *
+ * Undo is the browser's own, and kept that way. A textarea's undo list
+ * survives typing, and is thrown away the moment script sets its value - so
+ * a name taken from the list, or a chip from the row under the box, is put
+ * in the way a keystroke would be (`insertText`), and Ctrl+Z takes it back
+ * like one. The chips go where the caret was, or over what was selected,
+ * not on the end of the sentence.
  */
 
 import { cx } from '@charlie/ui';
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import {
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type RefObject,
+} from 'react';
 
 import type { SchemaColumn } from '../../api/runs';
 import { offersFor, typedAt, type ReasonOffer } from './reasonText';
+import { typeInto } from './typeInto';
+
+export interface ReasonBoxHandle {
+  /** Put a token in where the caret was, or over what was selected, and
+   *  answer with the sentence as it now reads. */
+  insert: (text: string) => string;
+}
 
 export function ReasonBox({
   id,
@@ -30,6 +51,7 @@ export function ReasonBox({
   table,
   placeholder,
   rows = 3,
+  handle,
 }: {
   id: string;
   value: string;
@@ -44,8 +66,35 @@ export function ReasonBox({
   table: string;
   placeholder?: string;
   rows?: number;
+  /** For the chips under the box, which put a token in from outside it. */
+  handle?: RefObject<ReasonBoxHandle | null>;
 }) {
   const box = useRef<HTMLTextAreaElement | null>(null);
+  // Where the caret last stood, or what was selected. A chip is a button,
+  // and clicking one can take the caret out of the box before it asks where
+  // to go.
+  const lastSel = useRef({ start: value.length, end: value.length });
+  const remember = (): void => {
+    const area = box.current;
+    if (area && document.activeElement === area) {
+      lastSel.current = { start: area.selectionStart, end: area.selectionEnd };
+    }
+  };
+
+  useImperativeHandle(handle, () => ({
+    insert: (text: string) => {
+      const area = box.current;
+      if (!area) return value;
+      const live = document.activeElement === area;
+      const at = live ? { start: area.selectionStart, end: area.selectionEnd } : lastSel.current;
+      const length = area.value.length;
+      const from = Math.min(at.start, length);
+      const to = Math.min(at.end, length);
+      const next = typeInto(area, text, from, to);
+      lastSel.current = { start: from + text.length, end: from + text.length };
+      return next;
+    },
+  }));
   const [open, setOpen] = useState<{ from: number; to: number; offers: ReasonOffer[] } | null>(null);
   const [picked, setPicked] = useState(0);
   // Whether the highlight was moved on purpose. The list opens by itself as
@@ -87,16 +136,9 @@ export function ReasonBox({
     const area = box.current;
     const chosen = open?.offers[at];
     if (!area || !open || !chosen) return;
-    const next = `${value.slice(0, open.from)}${chosen.token}${value.slice(open.to)}`;
-    const caret = open.from + chosen.token.length;
     shut();
-    onChange(next);
-    // After React has written the value back, or the caret lands in the old
-    // text and the browser puts it at the end.
-    requestAnimationFrame(() => {
-      area.focus();
-      area.setSelectionRange(caret, caret);
-    });
+    // As typing would put it in, so Ctrl+Z takes it back as one.
+    typeInto(area, chosen.token, open.from, open.to);
   }
 
   /* Escape belongs to the list while one is open.
@@ -156,6 +198,8 @@ export function ReasonBox({
         }}
         onKeyDown={keyDown}
         onClick={() => read()}
+        onSelect={remember}
+        onKeyUp={remember}
         onBlur={() => {
           // Not while a row is being clicked: the click lands after the blur.
           requestAnimationFrame(() => shut());

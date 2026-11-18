@@ -6,7 +6,7 @@
  * rather than putting a brace in, and what is picked goes in as a chip.
  */
 
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -70,7 +70,7 @@ function show(value = '', binds: RuleBind[] = [], tables: SchemaTable[] = []) {
       placeholder="SELECT 1"
     />,
   );
-  return { onChange, onNewBind, box: screen.getByRole('textbox', { name: 'SQL' }), view };
+  return { onChange, onNewBind, box: screen.getByRole('textbox', { name: 'SQL' }), view, handle };
 }
 
 describe('the braces a rule may write', () => {
@@ -130,6 +130,9 @@ describe('typing a brace', () => {
   it('puts the one that is picked in as a chip', async () => {
     const { box, onChange } = show('WHERE a IN ', [HIRE]);
     await userEvent.click(box);
+    // Where the brace is typed: at the end. jsdom puts a click's caret at
+    // the start, and the chip goes where the caret is.
+    select(box, 11);
     await userEvent.keyboard('{{');
     await userEvent.click(screen.getByRole('option', { name: /\{HireCodes\}/ }));
     expect(onChange).toHaveBeenCalledWith('WHERE a IN {HireCodes}');
@@ -245,5 +248,157 @@ describe('Escape, while a list is open', () => {
     } finally {
       document.removeEventListener('keydown', onKey, true);
     }
+  });
+});
+
+/* Put the caret, or a selection, at these text offsets in the box's first
+ * run of text, the way a click or a drag would. */
+function select(box: HTMLElement, start: number, end = start) {
+  const text = box.firstChild!;
+  const range = document.createRange();
+  range.setStart(text, start);
+  range.setEnd(text, end);
+  const selection = window.getSelection()!;
+  selection.removeAllRanges();
+  selection.addRange(range);
+  // jsdom does not say the selection moved; a browser does.
+  document.dispatchEvent(new Event('selectionchange'));
+}
+
+const ctrl = (box: HTMLElement, key: string, shiftKey = false) =>
+  fireEvent.keyDown(box, { key, ctrlKey: true, shiftKey });
+
+/* Undo is the box's own: a browser drops its list for a contenteditable the
+ * moment script writes into it, and this box writes into itself on every
+ * chip, newline and paste. */
+describe('Ctrl+Z', () => {
+  it('takes back a chip, and Ctrl+Y puts it back', () => {
+    const { box, onChange, handle } = show('SELECT 1 FROM ');
+    box.focus();
+    select(box, 14);
+    handle.current!.insertWildcard();
+    expect(onChange).toHaveBeenLastCalledWith(`SELECT 1 FROM ${WILDCARD}`);
+
+    ctrl(box, 'z');
+    expect(onChange).toHaveBeenLastCalledWith('SELECT 1 FROM ');
+    ctrl(box, 'y');
+    expect(onChange).toHaveBeenLastCalledWith(`SELECT 1 FROM ${WILDCARD}`);
+    ctrl(box, 'z');
+    ctrl(box, 'Z', true); // Ctrl+Shift+Z, the other way to say it
+    expect(onChange).toHaveBeenLastCalledWith(`SELECT 1 FROM ${WILDCARD}`);
+  });
+
+  it('takes back a newline, which the box writes itself', async () => {
+    const { box, onChange } = show('');
+    await userEvent.click(box);
+    await userEvent.keyboard('SELECT{Enter}');
+    expect(onChange).toHaveBeenLastCalledWith('SELECT\n');
+    ctrl(box, 'z');
+    expect(onChange).toHaveBeenLastCalledWith('SELECT');
+  });
+
+  it('takes back typing a word at a time', async () => {
+    const { box, onChange } = show('');
+    await userEvent.click(box);
+    await userEvent.keyboard('SELECT line_number');
+    ctrl(box, 'z');
+    expect(onChange).toHaveBeenLastCalledWith('SELECT');
+    ctrl(box, 'z');
+    expect(onChange).toHaveBeenLastCalledWith('');
+  });
+
+  it('takes back a paste', () => {
+    const { box, onChange } = show('SELECT ');
+    box.focus();
+    select(box, 7);
+    fireEvent.paste(box, { clipboardData: { getData: () => 'line_number' } });
+    expect(onChange).toHaveBeenLastCalledWith('SELECT line_number');
+    ctrl(box, 'z');
+    expect(onChange).toHaveBeenLastCalledWith('SELECT ');
+  });
+
+  it('answers the Edit menu as well as the keys', () => {
+    const { box, onChange, handle } = show('FROM ');
+    box.focus();
+    select(box, 5);
+    handle.current!.insertWildcard();
+    const asked = new InputEvent('beforeinput', { inputType: 'historyUndo', cancelable: true, bubbles: true });
+    box.dispatchEvent(asked);
+    expect(asked.defaultPrevented).toBe(true);
+    expect(onChange).toHaveBeenLastCalledWith('FROM ');
+  });
+
+  it('takes back what arrived from outside, Format or Claude, as one step', () => {
+    const { box, onChange, view } = show('select 1');
+    const again = (value: string) =>
+      view.rerender(<SqlEditor id="sql" value={value} onChange={onChange} handle={createRef()} placeholder="" />);
+    // Format writes its answer in a few words at a time.
+    again('SELECT');
+    again('SELECT\n  1');
+    ctrl(box, 'z');
+    expect(onChange).toHaveBeenLastCalledWith('select 1');
+  });
+});
+
+/* A chip put in from outside the box goes where the caret was - clicking the
+ * chip took the caret away, so where it stood is remembered. */
+describe('a chip from outside the box', () => {
+  it('goes in at the caret, not on the end', () => {
+    const { box, onChange, handle } = show('SELECT  FROM x');
+    box.focus();
+    select(box, 7);
+    handle.current!.insertWildcard();
+    expect(onChange).toHaveBeenLastCalledWith(`SELECT ${WILDCARD} FROM x`);
+  });
+
+  it('goes where the caret was after the box has lost it', () => {
+    const { box, onChange, handle } = show('WHERE a IN () AND b');
+    box.focus();
+    select(box, 12);
+    // The click on the chip takes the selection somewhere else entirely.
+    const elsewhere = document.createElement('button');
+    document.body.append(elsewhere);
+    window.getSelection()!.removeAllRanges();
+    elsewhere.focus();
+
+    handle.current!.insert('{HireCodes}');
+    expect(onChange).toHaveBeenLastCalledWith('WHERE a IN ({HireCodes}) AND b');
+    elsewhere.remove();
+  });
+
+  it('goes in over what was selected', () => {
+    const { box, onChange, handle } = show('FROM staging WHERE');
+    box.focus();
+    select(box, 5, 12);
+    handle.current!.insertWildcard();
+    expect(onChange).toHaveBeenLastCalledWith(`FROM ${WILDCARD} WHERE`);
+  });
+
+  it('leaves the caret after the chip, so the next one follows it', () => {
+    const { box, onChange, handle } = show('IN ()');
+    box.focus();
+    select(box, 4);
+    handle.current!.insert('{A}');
+    handle.current!.insert(', ');
+    expect(onChange).toHaveBeenLastCalledWith('IN ({A}, )');
+  });
+});
+
+/* A query that ends in a newline: a browser draws no line for a newline with
+ * nothing after it, so the first character typed after Enter at the end went
+ * onto the line above. The box holds the empty last line open itself. */
+describe('Enter at the end of the query', () => {
+  it('leaves a line to type on, which is not part of the query', async () => {
+    const { box, onChange } = show('');
+    await userEvent.click(box);
+    await userEvent.keyboard('SELECT{Enter}');
+    expect(box.querySelector('br[data-tail]')).not.toBeNull();
+    // The holder is the box's: the query is what was typed, and no more.
+    expect(onChange).toHaveBeenLastCalledWith('SELECT\n');
+  });
+
+  it('holds nothing open for a query that does not end in one', () => {
+    const { box } = show('SELECT\n1');
+    expect(box.querySelector('br[data-tail]')).toBeNull();
   });
 });

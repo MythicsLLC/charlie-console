@@ -67,7 +67,7 @@ import { SqlEditor, type SqlEditorHandle } from '../features/rules/SqlEditor';
 import { BindValues, BindVariablesDialog } from '../features/rules/BindVariables';
 import { bindsProblem, braced, declaring, nameProblem, undeclared } from '../features/rules/bindText';
 import { briefFor } from '../features/rules/prompt';
-import { ReasonBox } from '../features/rules/ReasonBox';
+import { ReasonBox, type ReasonBoxHandle } from '../features/rules/ReasonBox';
 import { offersFor, stagingOf } from '../features/rules/reasonText';
 import { WILDCARD } from '../features/rules/sqlText';
 import { reachLabel, reachOf, same, type Reach } from '../features/rules/reach';
@@ -291,6 +291,7 @@ function RuleEditor({
   const [slotsFrom, setSlotsFrom] = useState<number | null>(null);
   const [formatting, setFormatting] = useState(false);
   const sqlBox = useRef<SqlEditorHandle | null>(null);
+  const reasonBox = useRef<ReasonBoxHandle | null>(null);
   // Always fetched, not only when the tables are shown: the reason offers the
   // attribute names to insert, and refuses any other.
   const schema = useRuleSchema(reach, slotsFrom);
@@ -860,9 +861,13 @@ function RuleEditor({
                     cannot be for. It carries the name itself (aria-label). */}
                 <span className="sql-editor-title">SQL</span>
                 <div className="sql-editor-tools">
+                  {/* Pressing a chip leaves the caret where it was in the box
+                      (no mousedown, no focus taken), so the chip goes in at
+                      the caret and not wherever the click put it. */}
                   <button
                     type="button"
                     className="tag tag-btn mono"
+                    onMouseDown={(event) => event.preventDefault()}
                     onClick={insertWildcard}
                     title={`Put ${WILDCARD} in as a chip — the table holding the rows being validated`}
                   >
@@ -879,6 +884,7 @@ function RuleEditor({
                         type="button"
                         className="tag tag-btn mono"
                         title={bind.description || `Put ${braced(bind.name)} in — a value this rule compares against`}
+                        onMouseDown={(event) => event.preventDefault()}
                         onClick={() => {
                           sqlBox.current?.insert(braced(bind.name));
                           setVerdict(null);
@@ -1072,6 +1078,7 @@ function RuleEditor({
             <label htmlFor="r_reason">Reason for failure</label>
             <ReasonBox
               id="r_reason"
+              handle={reasonBox}
               value={reason}
               onChange={setReason}
               onCommit={() => keep()}
@@ -1102,10 +1109,13 @@ function RuleEditor({
                     type="button"
                     className="tag tag-btn mono"
                     title={offer.said}
+                    // Where the caret is in the sentence, or over what is
+                    // selected - not on the end of it - and the way a
+                    // keystroke goes in, so Ctrl+Z takes it back.
+                    onMouseDown={(event) => event.preventDefault()}
                     onClick={() => {
-                      const next = `${reason}${offer.token}`;
-                      setReason(next);
-                      keep({ reason: next });
+                      const next = reasonBox.current?.insert(offer.token);
+                      if (next !== undefined) keep({ reason: next });
                     }}
                   >
                     {offer.token}

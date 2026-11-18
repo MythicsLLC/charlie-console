@@ -43,7 +43,9 @@ export function serialize(root: HTMLElement): string {
         continue;
       }
       if (child.tagName === 'BR') {
-        out += '\n';
+        // Not the box's own last-line holder (`data-tail`): that one stands
+        // for nothing the author typed, only for a line to type on.
+        if (!child.dataset.tail) out += '\n';
         continue;
       }
       if (BLOCKS.has(child.tagName)) {
