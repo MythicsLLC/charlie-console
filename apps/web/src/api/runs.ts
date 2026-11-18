@@ -3,7 +3,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { api } from './client';
+import { api, ApiError } from './client';
 import { keys as coreKeys, type BindValues, type RuleBind } from './core';
 import { fileKeys, journeyKeys } from './journey';
 import type { Reach } from '../features/rules/reach';
@@ -417,7 +417,16 @@ export function useAiLibrary() {
       onSuccess: refresh,
     }),
     tryOn: useMutation({
-      mutationFn: (id: number) => api<AiTry>(`/api/ai/models/${id}/try`, { method: 'POST' }),
+      // A failed try comes back as a failed request (so the network tab and
+      // the console show it), carrying the answer the dialog draws: that is
+      // returned, not thrown, and the dialog shows the reason against it.
+      mutationFn: (id: number) =>
+        api<AiTry>(`/api/ai/models/${id}/try`, { method: 'POST' }).catch((err: unknown) => {
+          if (!(err instanceof ApiError)) throw err;
+          const body = err.body as Partial<AiTry> | undefined;
+          if (body?.ok !== false) throw err;
+          return { ...body, error: body.error || err.message } as AiTry;
+        }),
       // A try saves nothing, but it does clear or set the status panel's
       // "last problem", so the status is re-read.
       onSuccess: refresh,

@@ -564,3 +564,26 @@ def test_a_base_url_gone_bad_since_it_was_saved_is_a_400(
     with pytest.raises(llm.LlmError) as refused:
         llm.ask(model(provider, base_url="ftp://nowhere"), "k", "s", MESSAGES, SCHEMA)
     assert refused.value.status_code == 400
+
+
+def test_a_request_google_refuses_carries_googles_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ "Couldn't answer that request" gave nobody anything to fix; Google's
+    message names the model id or the setting it would not take. The key is
+    struck out of it, should it ever appear."""
+    body = {"error": {"code": 400, "message": "Model  gemini-x\nis not found for key k-123."}}
+    with_gemini(monkeypatch, _google_answered(400, body))
+    with pytest.raises(llm.LlmError) as refused:
+        llm.ask(model("gemini"), "k-123", "s", MESSAGES, SCHEMA)
+    assert refused.value.message == (
+        "Gemini couldn't answer that request. Google said: "
+        "Model gemini-x is not found for key [key]."
+    )
+
+
+def test_a_refusal_with_no_reason_reads_as_before(monkeypatch: pytest.MonkeyPatch) -> None:
+    with_gemini(monkeypatch, _google_answered(400, None))
+    with pytest.raises(llm.LlmError) as refused:
+        llm.ask(model("gemini"), "k", "s", MESSAGES, SCHEMA)
+    assert refused.value.message == "Gemini couldn't answer that request."

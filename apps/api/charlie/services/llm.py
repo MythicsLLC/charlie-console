@@ -454,7 +454,30 @@ def gemini_text(answer: Any) -> str:
     return "".join(parts)
 
 
-def from_genai(err: Exception) -> LlmError:
+def google_said(err: Exception, key: str = "") -> str:
+    """Google's own one-line reason for a refused request, or "".
+
+    A 400 is the one refusal a person can act on - a model id Google does not
+    know, a setting that model will not take - and "couldn't answer that
+    request" gives them nothing to act with. Google's message names the field;
+    it does not echo the request. The key is struck out all the same, and the
+    message cut short, since it is shown on the page.
+    """
+    body = getattr(err, "body", None)
+    if isinstance(body, list) and body:
+        body = body[0]
+    said = ""
+    if isinstance(body, dict):
+        inner = body.get("error", body)
+        if isinstance(inner, dict):
+            said = str(inner.get("message") or "")
+    said = " ".join(said.split())
+    if key:
+        said = said.replace(key, "[key]")
+    return said[:300] + ("…" if len(said) > 300 else "")
+
+
+def from_genai(err: Exception, key: str = "") -> LlmError:
     """A google-genai failure as one of ours.
 
     `code` is the HTTP status the SDK read off the response; a call that never
@@ -469,7 +492,9 @@ def from_genai(err: Exception) -> LlmError:
             # a request Gemini could not answer. Its reason says otherwise.
             if code == 400 and "API_KEY_INVALID" in f"{getattr(err, 'body', '')} {err}":
                 code = 401
-            return LlmError(*describe(code, GEMINI))
+            status, message = describe(code, GEMINI)
+            said = google_said(err, key) if code == 400 else ""
+            return LlmError(status, f"{message} Google said: {said}" if said else message)
     return LlmError(503, "Couldn't reach Gemini. Try again shortly.")
 
 
@@ -485,7 +510,7 @@ def _ask_gemini(
     except ValueError as err:  # check_base_url, on a name repointed since
         raise LlmError(400, str(err)) from err
     except (genai_errors.APIError, GeminiApiError) as err:
-        raise from_genai(err) from err
+        raise from_genai(err, key) from err
     except genai_httpx.HTTPError as err:
         raise LlmError(503, "Couldn't reach Gemini. Try again shortly.") from err
     # Read off the interaction defensively: the Interactions API is beta, and

@@ -899,16 +899,18 @@ def test_trying_a_model_sends_the_settings_a_real_request_sends(
 def test_a_model_that_claude_does_not_know_says_so_against_the_row(
     login: Callable[[str], Api], models: list[AiModel]
 ) -> None:
-    """A wrong model id is the common mistake when adding one by hand, and it
-    belongs on the row rather than as a failed request."""
+    """A wrong model id is the common mistake when adding one by hand. It
+    belongs on the row, and it is a failed request too, so the browser's
+    network tab shows it as one - with the reason as `detail`, as any other."""
     admin = login("admin")
     with_claude(admin, [request_error(anthropic.NotFoundError, 404)])
 
     tried = admin.send("POST", f"/api/ai/models/{models[0].id}/try")
 
-    assert tried.status_code == 200, tried.text
+    assert tried.status_code == 503, tried.text
     assert tried.json()["ok"] is False
     assert "doesn't recognise" in tried.json()["error"]
+    assert tried.json()["detail"] == tried.json()["error"]
     assert "doesn't recognise" in admin.get("/api/ai/status").json()["lastError"]
 
 

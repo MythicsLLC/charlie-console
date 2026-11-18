@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -328,10 +329,10 @@ def delete_model(model_id: int, db: Db, admin: AdminUser, request: Request) -> N
     db.delete(model)
 
 
-@router.post("/models/{model_id}/try")
+@router.post("/models/{model_id}/try", response_model=AiTryOut)
 def try_model(
     model_id: int, db: Db, admin: AdminUser, key_for: KeyFor, request: Request
-) -> AiTryOut:
+) -> AiTryOut | JSONResponse:
     """Asks the model for one trivial rule, with the settings the real call
     sends. Nothing is saved; this is how a newly added model id is proved."""
     global _last_error
@@ -355,10 +356,17 @@ def try_model(
             after={"model": model.model_id, "error": message},
             request=request,
         )
-        # A refusal is the answer, not a server failure: the page shows it
-        # against the row so the id can be corrected.
-        return AiTryOut(
+        # The page shows the reason against the row so the id can be
+        # corrected. It goes back with the provider's status, though, not a
+        # 200: a failed try is a failed request, and the browser's network tab
+        # should show it as one. `detail` carries the reason the way every
+        # other refusal does; the rest is the answer the dialog draws.
+        failed = AiTryOut(
             ok=False, model=model.model_id, sql="", explanation="", ms=0, usage={}, error=message
+        )
+        return JSONResponse(
+            status_code=err.status_code,
+            content={"detail": message, **failed.model_dump(by_alias=True)},
         )
     _last_error = ""
     audit.record(

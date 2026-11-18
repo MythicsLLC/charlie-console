@@ -10,6 +10,8 @@
 import { useToast } from '@charlie/ui';
 import { useCallback } from 'react';
 
+import { ApiError } from '../api/client';
+
 import { errorText } from './format';
 import { beginWork, endWork, settleWork } from './liveWork';
 
@@ -56,6 +58,10 @@ export function useRun() {
         return result;
       } catch (err) {
         const message = errorText(err);
+        // A failed call to the server is already in the console, with its
+        // path (`api/client`); anything else that went wrong is put there here.
+        if (!(err instanceof ApiError))
+          console.error(`[Charlie] ${pending?.title ?? 'Action'} failed: ${message}`, err);
         toast(message, 'error');
         if (pending) settleWork(pending.key, { ok: false, message });
         throw err;
