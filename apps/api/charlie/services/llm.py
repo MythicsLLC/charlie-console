@@ -16,6 +16,7 @@ back in its errors often enough, and the request carries the key.
 
 import ipaddress
 import json
+import logging
 import socket
 from dataclasses import dataclass, field
 from typing import Any
@@ -27,6 +28,12 @@ import httpx2 as httpx
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types as genai_types
+
+# The Interactions API is a generated client inside google-genai, and it
+# raises its own errors - not `genai_errors.APIError` and not httpx's. Caught
+# as the others are, a bad key or an unreachable Google came out as a 500.
+# Should the SDK move this, `ask`'s own net still turns it into a failed call.
+from google.genai._gaos.lib.compat_errors import GeminiNextGenAPIClientError as GeminiApiError
 
 from charlie.models import AiModel
 
@@ -43,6 +50,8 @@ DEFAULT_BASE = {
 NO_EFFORT = ("claude-haiku",)
 FALLBACK_MODELS = ("claude-opus-5", "claude-fable-5")
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+log = logging.getLogger(__name__)
 
 
 class LlmError(Exception):
@@ -377,13 +386,21 @@ def ask(
     """
     if not key:
         raise LlmError(400, f"{model.name} has no API key. Set one on the model.")
-    if model.provider == ANTHROPIC:
-        return _ask_anthropic(model, key, system, messages, schema)
-    if model.provider == GEMINI:
-        return _ask_gemini(model, key, system, messages, schema)
     if model.provider not in PROVIDERS:
         raise LlmError(400, f"{model.name} has an unknown provider, {model.provider!r}.")
-    return _ask_http(model, key, system, messages, schema)
+    asking = {ANTHROPIC: _ask_anthropic, GEMINI: _ask_gemini}.get(model.provider, _ask_http)
+    try:
+        return asking(model, key, system, messages, schema)
+    except LlmError:
+        raise
+    except Exception as err:
+        # An SDK raising something its provider's branch above does not know
+        # is still a failed call, not a broken console: the person trying the
+        # model reads that it failed instead of a bare 500. Only the type is
+        # logged - an SDK's message can carry the request, and with it the key.
+        log.warning("%s model %s failed with %s", model.provider, model.id, type(err).__name__)
+        who = provider_name(model.provider)
+        raise LlmError(502, f"{who} couldn't answer that request ({type(err).__name__}).") from err
 
 
 def anthropic_client(key: str, base: str) -> Any:
@@ -444,24 +461,30 @@ def from_genai(err: Exception) -> LlmError:
     got an answer carries none, which is a server to reach rather than one
     that said no.
     """
-    code = getattr(err, "code", None)
-    if isinstance(code, int) and code:
-        return LlmError(*describe(code, GEMINI))
+    # `code` on the SDK's own errors, `status_code` on the Interactions API's.
+    for name in ("code", "status_code"):
+        code = getattr(err, name, None)
+        if isinstance(code, int) and code:
+            # Google answers a wrong key with a 400, not a 401, so it read as
+            # a request Gemini could not answer. Its reason says otherwise.
+            if code == 400 and "API_KEY_INVALID" in f"{getattr(err, 'body', '')} {err}":
+                code = 401
+            return LlmError(*describe(code, GEMINI))
     return LlmError(503, "Couldn't reach Gemini. Try again shortly.")
 
 
 def _ask_gemini(
     model: AiModel, key: str, system: str, messages: list[Any], schema: dict[str, Any]
 ) -> Reply:
-    check_base_url(base_url(model))  # a name can be repointed after it was saved
-    client = gemini_client(key, model.base_url, model.headers or {})
     try:
+        check_base_url(base_url(model))  # a name can be repointed after it was saved
+        client = gemini_client(key, model.base_url, model.headers or {})
         answer = client.interactions.create(
             **gemini_request(model, system, messages, schema), timeout=TIMEOUT
         )
     except ValueError as err:  # check_base_url, on a name repointed since
         raise LlmError(400, str(err)) from err
-    except genai_errors.APIError as err:
+    except (genai_errors.APIError, GeminiApiError) as err:
         raise from_genai(err) from err
     except genai_httpx.HTTPError as err:
         raise LlmError(503, "Couldn't reach Gemini. Try again shortly.") from err
@@ -483,10 +506,10 @@ def _ask_gemini(
 def _ask_http(
     model: AiModel, key: str, system: str, messages: list[Any], schema: dict[str, Any]
 ) -> Reply:
-    check_base_url(base_url(model))  # a name can be repointed after it was saved
     url, headers = _endpoint(model, key)
     body = openai_body(model, system, messages, schema)
     try:
+        check_base_url(base_url(model))  # a name can be repointed after it was saved
         # No redirects: a 302 to a metadata address would walk past every
         # check above.
         with httpx.Client(timeout=TIMEOUT, follow_redirects=False) as client:

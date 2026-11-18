@@ -3,9 +3,12 @@
 import json
 from typing import Any
 
+import httpx as genai_httpx
 import httpx2 as httpx
 import pytest
 from google.genai import errors as genai_errors
+from google.genai._gaos.lib.compat_errors import APIConnectionError as GeminiConnectionError
+from google.genai._gaos.lib.compat_errors import APIError as GeminiApiError
 
 from charlie.models import AiModel
 from charlie.services import llm
@@ -475,3 +478,89 @@ def test_a_request_does_not_follow_a_redirect(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(llm.httpx, "Client", client)
     llm.ask(model("openai"), "k", "s", MESSAGES, SCHEMA)
     assert seen["follow_redirects"] is False
+
+
+# ------------------------------------------ what the Interactions API raises
+def _google_answered(status: int, body: object) -> Exception:
+    request = genai_httpx.Request("POST", "https://generativelanguage.googleapis.com/x")
+    response = genai_httpx.Response(status, request=request)
+    return GeminiApiError.generate(status, body, None, response)
+
+
+def test_a_gemini_key_google_turns_down_is_named_as_the_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Interactions API raises errors of its own, not the SDK's APIError.
+    Uncaught, a wrong key was a 500 on Try; and Google says 400 for a wrong
+    key, so it is read from the reason rather than the status."""
+    body = [
+        {
+            "error": {
+                "code": 400,
+                "status": "INVALID_ARGUMENT",
+                "details": [{"reason": "API_KEY_INVALID"}],
+            }
+        }
+    ]
+    with_gemini(monkeypatch, _google_answered(400, body))
+    with pytest.raises(llm.LlmError) as refused:
+        llm.ask(model("gemini"), "k", "s", MESSAGES, SCHEMA)
+    assert refused.value.status_code == 503
+    assert "rejected the API key" in refused.value.message
+
+
+@pytest.mark.parametrize(
+    ("code", "says"), [(400, "couldn't answer"), (429, "is busy"), (404, "doesn't recognise")]
+)
+def test_what_the_interactions_api_said_no_with_is_answered(
+    monkeypatch: pytest.MonkeyPatch, code: int, says: str
+) -> None:
+    with_gemini(monkeypatch, _google_answered(code, {"error": {"message": "no"}}))
+    with pytest.raises(llm.LlmError) as refused:
+        llm.ask(model("gemini"), "k", "s", MESSAGES, SCHEMA)
+    assert says in refused.value.message
+
+
+def test_an_interactions_call_that_never_landed_is_a_server_to_reach(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request = genai_httpx.Request("POST", "https://generativelanguage.googleapis.com/x")
+    with_gemini(monkeypatch, GeminiConnectionError(request=request))
+    with pytest.raises(llm.LlmError) as refused:
+        llm.ask(model("gemini"), "k", "s", MESSAGES, SCHEMA)
+    assert refused.value.status_code == 503
+    assert "Couldn't reach Gemini" in refused.value.message
+
+
+@pytest.mark.parametrize("provider", ["anthropic", "gemini", "openai"])
+def test_an_sdk_failing_some_other_way_is_a_failed_call_not_a_500(
+    monkeypatch: pytest.MonkeyPatch, provider: str
+) -> None:
+    """Whatever an SDK raises that its branch does not know is still the
+    provider failing, and says so - naming the kind, never the message, which
+    can carry the request."""
+
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("sk-secret-in-the-message")
+
+    monkeypatch.setattr(
+        llm,
+        {"anthropic": "_ask_anthropic", "gemini": "_ask_gemini", "openai": "_ask_http"}[provider],
+        broken,
+    )
+    with pytest.raises(llm.LlmError) as refused:
+        llm.ask(model(provider), "k", "s", MESSAGES, SCHEMA)
+    assert refused.value.status_code == 502
+    assert "RuntimeError" in refused.value.message
+    assert "sk-secret" not in refused.value.message
+
+
+@pytest.mark.parametrize("provider", ["gemini", "openai"])
+def test_a_base_url_gone_bad_since_it_was_saved_is_a_400(
+    monkeypatch: pytest.MonkeyPatch, provider: str
+) -> None:
+    """The check before each call sat outside the handler meant for it."""
+    with_gemini(monkeypatch, {})
+    with pytest.raises(llm.LlmError) as refused:
+        llm.ask(model(provider, base_url="ftp://nowhere"), "k", "s", MESSAGES, SCHEMA)
+    assert refused.value.status_code == 400
