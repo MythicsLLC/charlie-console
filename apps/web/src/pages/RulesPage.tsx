@@ -62,7 +62,6 @@ import { RuleDetails, type RuleActions, type RuleTab } from '../features/rules/R
 import { RuleList, type RuleRowActions } from '../features/rules/RuleList';
 import { useRulePane } from '../features/rules/pane';
 import { RuleOverview } from '../features/rules/RuleOverview';
-import { NLP_ENABLED } from '../features/rules/nlp';
 import { useNarrow } from '../features/rules/useNarrow';
 import { SqlEditor, type SqlEditorHandle } from '../features/rules/SqlEditor';
 import { BindValues, BindVariablesDialog } from '../features/rules/BindVariables';
@@ -94,14 +93,6 @@ function FormSection({ title, hint }: { title: string; hint?: string }) {
     </div>
   );
 }
-
-/* Copy prompt is off, and off means gone: no button in the toolbar, not a
- * disabled one. The button and its handler are kept behind this flag rather
- * than deleted, so bringing it back is this one word and nothing else - and
- * so the brief the server writes (`briefFor`, and `prompt` on the schema it
- * returns) keeps the one caller that says what it is for. Show tables has
- * the same names, spelt the same way, while this is false. */
-const COPY_PROMPT = false;
 
 /* What a rule's findings mean, as the two cards that choose it. One choice
  * and not two: an error leaves the record out of the load, a warning loads
@@ -268,15 +259,21 @@ function RuleEditor({
   const keeping = rule && confirming ? withDecisions(rule.sql, sql.trim(), rejected) : sql;
   const nothingToSave = !!rule && !!confirming && keeping === rule.sql && !moved;
   const ai = useAiStatus();
-  // Describing a new rule to Claude is offered when the assistant is on, and
-  // only for one component: it is prompted with that component's own tables,
-  // so it writes SQL that names them. A wider rule reads `staging` instead
-  // and is written by hand.
-  //
-  // Off altogether for now (`NLP_ENABLED`): with the switch off the editor
-  // asks for SQL and says nothing about Claude. A copy is not described
-  // either - it already has the query it was copied for.
-  const assistant = NLP_ENABLED && !!ai.data?.configured;
+  /* What the editor may offer besides a blank SQL box is an administrator's
+     answer, kept with the models on the AI assistant page and read from the
+     status with everything else about the assistant.
+  
+     Describing a new rule needs both: the switch thrown, and a model with a
+     key behind it to do the writing. It is offered for one component only -
+     the model is prompted with that component's own tables, so it writes SQL
+     that names them, where a wider rule reads `staging` and is written by
+     hand - and never for a copy, which already has the query it was copied
+     for.
+  
+     Copy prompt needs only the switch: the brief is the server's own, and
+     the model that reads it is the author's. */
+  const assistant = !!ai.data?.nlpEnabled && !!ai.data?.configured;
+  const copyPromptOffered = !!ai.data?.promptEnabled;
   const canDescribe = assistant && !rule && !copy && reach.scope === 'component';
   const [mode, setMode] = useState<'describe' | 'sql'>('describe');
   const describing = canDescribe && mode === 'describe';
@@ -372,9 +369,9 @@ function RuleEditor({
    * shown: it is pages of DDL, and the place it gets read is the other
    * window.
    *
-   * Nothing calls this while `COPY_PROMPT` is false: the button it belongs
-   * to is not rendered. Kept whole, so turning the flag back on needs no
-   * archaeology.
+   * The button is offered only where an administrator has turned it on
+   * (the AI assistant page); with it off, Show tables has the same names,
+   * spelt the same way, for anybody who wants to read them here instead.
    */
   async function copyPrompt() {
     const brief = briefFor(schema.data?.prompt ?? '', binds);
@@ -922,7 +919,7 @@ function RuleEditor({
                   <Button size="sm" aria-haspopup="dialog" onClick={() => setShowTables(true)}>
                     Show tables
                   </Button>
-                  {COPY_PROMPT && (
+                  {copyPromptOffered && (
                     <Button
                       size="sm"
                       onClick={copyPrompt}

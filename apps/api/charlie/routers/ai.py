@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from charlie.auth.deps import AdminUser, Db, StaffUser
 from charlie.config import Settings, get_settings
-from charlie.models import AiModel, AuditEvent, CatalogComponent
+from charlie.models import AiModel, AiSwitches, AuditEvent, CatalogComponent
 from charlie.routers.runs import SandboxLimits, catalog_schema
 from charlie.schemas.runs import (
     AiDraft,
@@ -25,6 +25,7 @@ from charlie.schemas.runs import (
     AiModelOut,
     AiModelPatch,
     AiStatus,
+    AiSwitchesIn,
     AiTryOut,
     CurlIn,
     CurlOut,
@@ -92,6 +93,15 @@ def _active(db: Session) -> AiModel | None:
     return db.scalar(select(AiModel).where(AiModel.active))
 
 
+def _switches(db: Session) -> AiSwitches | None:
+    """What the rule editor offers, or None where nobody has said yet. An
+    install that has never opened the page has no row, and no row reads as
+    both off - which is what the build these replace did. Reading does not
+    make one: every request here commits, and a GET that writes a row is a
+    GET that cannot be served from a replica."""
+    return db.get(AiSwitches, 1)
+
+
 @router.get("/status")
 def ai_status(
     db: Db, user: StaffUser, key_for: KeyFor, settings: Annotated[Settings, Depends(get_settings)]
@@ -106,6 +116,7 @@ def ai_status(
         note = f"Off: {active.name} has no API key. Set one on the model."
     else:
         note = f"On: {active.name} writes the SQL."
+    offers = _switches(db)
     return AiStatus(
         configured=keyed,
         api_key_set=keyed,
@@ -113,7 +124,54 @@ def ai_status(
         last_error=_last_error,
         active_model=active.model_id if active else "",
         requests_per_hour=settings.ai_requests_per_hour,
+        nlp_enabled=bool(offers and offers.nlp_enabled),
+        prompt_enabled=bool(offers and offers.prompt_enabled),
     )
+
+
+@router.patch("/switches")
+def set_switches(
+    body: AiSwitchesIn,
+    db: Db,
+    admin: AdminUser,
+    request: Request,
+    key_for: KeyFor,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> AiStatus:
+    """Turns the rule editor's two offers on or off.
+
+    Describing a rule spends the customer's own API key on every attempt, and
+    the brief the Copy prompt button hands over goes to an assistant this
+    server has never been told about - so both are the administrator's answer
+    to give, and neither is one the console decides for them. Only what the
+    body names is changed, and the whole status comes back, because the page
+    showing these switches is the page showing the assistant's state.
+    """
+    offers = _switches(db)
+    if offers is None:
+        # The first answer anybody has given. Written here, where somebody
+        # is answering, rather than on every read of the status.
+        offers = AiSwitches(id=1, nlp_enabled=False, prompt_enabled=False)
+        db.add(offers)
+    before = {"nlpEnabled": offers.nlp_enabled, "promptEnabled": offers.prompt_enabled}
+    changes = body.model_dump(exclude_unset=True)
+    for field, value in changes.items():
+        if value is not None:
+            setattr(offers, field, value)
+    offers.changed_by = admin.username
+    offers.changed_at = datetime.now(UTC)
+    audit.record(
+        db,
+        admin,
+        "update",
+        "ai switches",
+        offers.id,
+        before=before,
+        after={"nlpEnabled": offers.nlp_enabled, "promptEnabled": offers.prompt_enabled},
+        request=request,
+    )
+    db.flush()
+    return ai_status(db, admin, key_for, settings)
 
 
 @router.get("/models")

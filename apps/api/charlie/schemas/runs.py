@@ -300,6 +300,22 @@ class AiStatus(ApiModel):
     last_error: str
     active_model: str
     requests_per_hour: int
+    # What the rule editor offers (`AiSwitches`). Both default to off, so a
+    # console built before they existed reads an answer it understands.
+    nlp_enabled: bool = False
+    prompt_enabled: bool = False
+
+
+class AiSwitchesIn(ApiModel):
+    """Turning one of the editor's two offers on or off.
+
+    Both optional and both unset by default: the page sends the switch that
+    was pressed, and a body that says nothing about the other leaves it
+    exactly as it was.
+    """
+
+    nlp_enabled: bool | None = None
+    prompt_enabled: bool | None = None
 
 
 class AiIn(ApiModel):

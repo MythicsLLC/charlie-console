@@ -13,7 +13,19 @@
  * key is never read back to the browser: the form shows only whether one is
  * stored, and a blank key box leaves it as it is. */
 
-import { Button, ConfirmModal, cx, Modal, PageHeader, Panel, Pill, StatCard, TableWrap } from '@charlie/ui';
+import {
+  Button,
+  ConfirmModal,
+  cx,
+  Modal,
+  PageHeader,
+  Panel,
+  PanelHeader,
+  Pill,
+  StatCard,
+  Switch,
+  TableWrap,
+} from '@charlie/ui';
 import { useState, type FormEvent } from 'react';
 
 import {
@@ -22,10 +34,12 @@ import {
   useAiModelActions,
   useAiModels,
   useAiStatus,
+  useAiSwitches,
   type AiModel,
   type AiModelCategory,
   type AiModelInput,
   type AiProvider,
+  type AiStatus,
   type AiTry,
 } from '../api/runs';
 import { plural, relTime } from '../lib/format';
@@ -311,6 +325,70 @@ function ModelForm({ model, onClose }: { model?: AiModel; onClose: () => void })
   );
 }
 
+/* What the rule library may offer an author instead of a blank SQL box.
+ *
+ * Two of them, and two switches rather than one, because they are different
+ * decisions about different money. Describing a rule spends the active
+ * model's key on every attempt and sends the component's tables to whoever
+ * serves that model. The copied brief spends nothing and reaches a model
+ * this server has never been told about - it is the author's own ChatGPT
+ * tab, and what it writes comes back through the same verification as
+ * anything typed by hand.
+ *
+ * Both were constants in the build until now, and both are off until an
+ * administrator says otherwise. Neither is a question the person packaging
+ * the console should be answering on a customer's behalf. */
+function Offers({ status }: { status: AiStatus }) {
+  const offers = useAiSwitches();
+  const run = useRun();
+  const throwIt = (field: 'nlpEnabled' | 'promptEnabled', on: boolean, said: string) =>
+    quietly(run(() => offers.mutateAsync({ [field]: on }), `${said} is ${on ? 'on' : 'off'}`));
+
+  return (
+    <Panel>
+      <PanelHeader
+        title="What the rule editor offers"
+        intro="Two ways to have a rule written instead of typing the SQL. Each appears in the Rule library as soon as it is turned on here."
+      />
+      <div className="panel-pad form-grid">
+        <div className="form-field full">
+          <label htmlFor="ai_nlp">Describe it in plain English (NLP)</label>
+          <div id="ai_nlp">
+            <Switch
+              checked={status.nlpEnabled}
+              onChange={(on) => throwIt('nlpEnabled', on, 'Describing a rule')}
+              label="Describe it in plain English"
+              disabled={offers.isPending}
+            />
+          </div>
+          <span className="field-hint">
+            A tab in the rule editor: the author says what the rule has to catch, and the active model writes the SQL.
+            What comes back is checked against the component&apos;s schema, tested and approved like any other rule.
+            Every attempt spends that model&apos;s API key.
+            {!status.configured && ' The tab stays hidden until a model with a key is active.'}
+          </span>
+        </div>
+        <div className="form-field full">
+          <label htmlFor="ai_prompt">Copy prompt</label>
+          <div id="ai_prompt">
+            <Switch
+              checked={status.promptEnabled}
+              onChange={(on) => throwIt('promptEnabled', on, 'Copy prompt')}
+              label="Copy prompt"
+              disabled={offers.isPending}
+            />
+          </div>
+          <span className="field-hint">
+            A button in the rule editor that copies a brief describing the component&apos;s tables, spelt the way a rule
+            has to spell them, to paste into whichever assistant the author already has open. Nothing leaves this
+            server, no key is spent, and the SQL that comes back is pasted in and verified like any other.
+          </span>
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
 /** Asks the model for one trivial rule, with the settings the real call
  * sends, and shows what came back. Nothing is saved. */
 function TryDialog({ model, onClose }: { model: AiModel; onClose: () => void }) {
@@ -428,6 +506,8 @@ export function AiPage() {
       </div>
 
       {s.lastError && <div className="verdict err panel-inset">Last problem: {s.lastError}</div>}
+
+      <Offers status={s} />
 
       <div className="cloud-toolbar">
         <input

@@ -180,6 +180,14 @@ export interface AiStatus {
   lastError: string;
   activeModel: string;
   requestsPerHour: number;
+  /** The rule editor's NLP tab: describe the rule, and the active model
+   *  writes it. Off until an administrator turns it on, because every
+   *  attempt spends the key that model carries. */
+  nlpEnabled: boolean;
+  /** The rule editor's Copy prompt button: the brief for whichever
+   *  assistant the author already has open. Spends nothing of this
+   *  server's, and is a separate answer for that reason. */
+  promptEnabled: boolean;
 }
 
 export const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
@@ -247,6 +255,19 @@ export const useAiStatus = () =>
 
 export const useAiModels = () =>
   useQuery({ queryKey: runKeys.aiModels, queryFn: () => api<AiModel[]>('/api/ai/models') });
+
+/** What the rule editor may offer an author, set on the AI assistant page.
+ *  One switch at a time: the body names the one that was thrown, and the
+ *  other is left exactly as it was. The whole status comes back, so the page
+ *  that sets these is the page that holds the answer. */
+export function useAiSwitches() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { nlpEnabled?: boolean; promptEnabled?: boolean }) =>
+      api<AiStatus>('/api/ai/switches', { method: 'PATCH', body }),
+    onSuccess: (status) => client.setQueryData(runKeys.aiStatus, status),
+  });
+}
 
 /** Validate or Run rules: records a run, and refreshes the journey and history. */
 export function useRunActions(ws: number) {

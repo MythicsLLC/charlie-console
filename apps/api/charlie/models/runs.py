@@ -5,7 +5,17 @@ import enum
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, LargeBinary, String, Text
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Integer,
+    LargeBinary,
+    String,
+    Text,
+    false,
+)
 from sqlalchemy import true as sa_true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -158,6 +168,34 @@ class AiModel(AppBase):
     @property
     def key_set(self) -> bool:
         return self.secret is not None
+
+
+class AiSwitches(AppBase):
+    """What the rule editor offers an author, kept where the models are kept.
+
+    Two things stand between the assistant and the person writing a rule, and
+    both were a constant compiled into the web build until now: describing a
+    rule in plain English, which spends the active model's key on every
+    attempt, and copying the brief for whichever assistant the author already
+    has open, which spends nothing and reaches a model this server has never
+    been told about. Those are different decisions, so they are two switches
+    and not one, and both belong to the administrator who keeps the models
+    rather than to whoever happens to build the console.
+
+    One row, id 1: two switches are not a library, and a table that can hold
+    two answers to the same question is a table somebody has to reconcile.
+    Both start off, which is what the build they replace did.
+    """
+
+    __tablename__ = "ai_switches"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False, default=1)
+    # The editor's NLP tab: describe the rule, and the active model writes it.
+    nlp_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Copy prompt: the brief for an assistant the author brought themselves.
+    prompt_enabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    changed_by: Mapped[str] = mapped_column(String(120), default="", server_default="")
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class AiModelSecret(AppBase):

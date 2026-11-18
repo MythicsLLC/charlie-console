@@ -151,8 +151,11 @@ test("the library's Test runs the SQL, so a wrong column is caught before approv
   const name = `E2E typo ${test.info().project.name} ${Date.now().toString(36)}`;
   await page.getByRole('button', { name: '+ New rule' }).click();
   const editor = page.getByRole('dialog', { name: 'New rule' });
-  // Without an API key the assistant is off, so there is only the SQL box.
+  // Nobody has turned on what the editor may offer (the AI assistant page's
+  // two switches, both off until an administrator throws them), and without
+  // an API key the assistant is off anyway. So there is only the SQL box.
   await expect(editor.getByRole('button', { name: 'Describe it' })).toHaveCount(0);
+  await expect(editor.getByRole('button', { name: 'Copy prompt' })).toHaveCount(0);
   await editor.getByLabel('Rule name').fill(name);
   await editor.getByLabel('Component').selectOption({ label: 'Core HR › Worker › PersonName' });
   // The column is `"LastName"`, and PostgreSQL folds the unquoted `lastname`

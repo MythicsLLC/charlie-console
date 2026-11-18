@@ -11,7 +11,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from charlie.models import AiModel, AiModelSecret, AuditEvent
+from charlie.models import AiModel, AiModelSecret, AiSwitches, AuditEvent
 from tests.conftest import Api
 
 GEMINI = {
@@ -148,3 +148,72 @@ def test_parsing_a_curl_saves_nothing(login: Callable[[str], Api], app_db: Sessi
 
 def _names(rows: list[dict[str, Any]]) -> list[str]:
     return [row["modelId"] for row in rows]
+
+
+# ------------------------------------------------ what the editor offers
+
+
+def test_the_editor_offers_neither_until_an_administrator_says_so(
+    login: Callable[[str], Api],
+) -> None:
+    """Both switches start off, which is what the build they replace did: an
+    install that upgrades into this release offers no more than it did."""
+    status = login("admin").send("GET", "/api/ai/status").json()
+    assert status["nlpEnabled"] is False
+    assert status["promptEnabled"] is False
+
+
+def test_each_switch_is_turned_on_by_itself(login: Callable[[str], Api]) -> None:
+    """They are different decisions. Describing a rule spends the customer's
+    own key; the copied brief goes to an assistant the author brought."""
+    admin = login("admin")
+
+    on = admin.send("PATCH", "/api/ai/switches", {"nlpEnabled": True})
+    assert on.status_code == 200, on.text
+    assert on.json()["nlpEnabled"] is True
+    assert on.json()["promptEnabled"] is False, "the other one was not asked about"
+
+    both = admin.send("PATCH", "/api/ai/switches", {"promptEnabled": True}).json()
+    assert both["nlpEnabled"] is True, "and is left where it was"
+    assert both["promptEnabled"] is True
+    assert admin.send("GET", "/api/ai/status").json()["nlpEnabled"] is True
+
+
+def test_a_switch_is_turned_off_again(login: Callable[[str], Api]) -> None:
+    admin = login("admin")
+    admin.send("PATCH", "/api/ai/switches", {"nlpEnabled": True, "promptEnabled": True})
+    off = admin.send("PATCH", "/api/ai/switches", {"nlpEnabled": False}).json()
+    assert off["nlpEnabled"] is False
+    assert off["promptEnabled"] is True
+
+
+def test_reading_the_status_writes_nothing(login: Callable[[str], Api], app_db: Session) -> None:
+    """Every request here commits, so a status read that made its own row
+    would be a GET that writes - and one a read replica could not serve."""
+    login("admin").send("GET", "/api/ai/status")
+    app_db.expire_all()
+    assert app_db.get(AiSwitches, 1) is None
+
+
+def test_only_an_administrator_says_what_the_editor_offers(login: Callable[[str], Api]) -> None:
+    analyst = login("user")
+    assert analyst.send("PATCH", "/api/ai/switches", {"nlpEnabled": True}).status_code == 403
+    # Reading is staff's: the rule editor asks the same endpoint everybody
+    # else does to find out what it may draw.
+    assert analyst.send("GET", "/api/ai/status").status_code == 200
+
+
+def test_the_change_is_on_the_audit_trail(login: Callable[[str], Api], app_db: Session) -> None:
+    """An API key the customer pays for starts being spent on every attempt,
+    so who said so and when is a fact somebody will want back."""
+    admin = login("admin")
+    admin.send("PATCH", "/api/ai/switches", {"nlpEnabled": True})
+    app_db.expire_all()
+
+    event = app_db.scalars(
+        select(AuditEvent).where(AuditEvent.entity == "ai switches").order_by(AuditEvent.id.desc())
+    ).first()
+    assert event is not None
+    assert event.action == "update"
+    assert event.before == {"nlpEnabled": False, "promptEnabled": False}
+    assert event.after == {"nlpEnabled": True, "promptEnabled": False}

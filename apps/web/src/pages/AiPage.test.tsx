@@ -48,14 +48,18 @@ const UNKEYED = {
   headers: { 'x-tenant': 'acme' },
 };
 
-const STATUS = {
+let STATUS = {
   configured: true,
   apiKeySet: true,
   note: 'On: SQL Author writes the SQL.',
   lastError: '',
   activeModel: 'claude-opus-5',
   requestsPerHour: 20,
+  nlpEnabled: false,
+  promptEnabled: false,
 };
+
+const FRESH = { ...STATUS };
 
 /** Every write the page made, newest last, so a test can say what was sent. */
 let sent: Array<{ method: string; url: string; body: unknown }> = [];
@@ -66,8 +70,13 @@ function fakeApi(input: string | URL | Request, init?: RequestInit): Promise<Res
   if (method !== 'GET') {
     sent.push({ method, url, body: JSON.parse(String(init?.body ?? 'null')) });
   }
-  // A write answers with the whole library, as the API does.
-  const body = url.includes('/api/ai/status') ? STATUS : [KEYED, UNKEYED];
+  // A write answers with the whole library, as the API does - except the
+  // switches, which answer with the whole status, as that endpoint does.
+  const body = url.includes('/api/ai/switches')
+    ? { ...STATUS, ...(JSON.parse(String(init?.body ?? '{}')) as object) }
+    : url.includes('/api/ai/status')
+      ? STATUS
+      : [KEYED, UNKEYED];
   return Promise.resolve(
     new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } }),
   );
@@ -99,6 +108,7 @@ async function write() {
 
 beforeEach(() => {
   sent = [];
+  STATUS = { ...FRESH };
   vi.stubGlobal('fetch', vi.fn(fakeApi));
 });
 
@@ -219,5 +229,54 @@ describe('a model’s API key', () => {
     // ...and again in the form, where it is set.
     await user.click(within(screen.getByRole('row', { name: /Fast Drafter/ })).getByRole('button', { name: 'Edit' }));
     expect(screen.getByText('No key stored')).toBeInTheDocument();
+  });
+});
+
+/* What the rule editor offers an author. Two switches rather than one: one
+ * spends the active model's key on every attempt, the other spends nothing
+ * and reaches a model this server has never been told about. */
+describe('what the rule editor offers', () => {
+  const nlp = () => screen.getByRole('switch', { name: 'Describe it in plain English' });
+  const prompt = () => screen.getByRole('switch', { name: 'Copy prompt' });
+
+  it('shows both off until somebody turns one on', async () => {
+    show();
+    await screen.findByText('SQL Author');
+    expect(nlp()).toHaveAttribute('aria-checked', 'false');
+    expect(prompt()).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('throws one switch without touching the other', async () => {
+    const user = userEvent.setup();
+    show();
+    await screen.findByText('SQL Author');
+
+    await user.click(nlp());
+    const call = await write();
+    expect(call.method).toBe('PATCH');
+    expect(call.url).toContain('/api/ai/switches');
+    // The one that was thrown, and nothing about the one that was not: a
+    // body that says nothing leaves the other where it is.
+    expect(call.body).toEqual({ nlpEnabled: true });
+    await waitFor(() => expect(nlp()).toHaveAttribute('aria-checked', 'true'));
+    expect(prompt()).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('turns one off again', async () => {
+    const user = userEvent.setup();
+    STATUS = { ...STATUS, promptEnabled: true };
+    show();
+    await screen.findByText('SQL Author');
+
+    await waitFor(() => expect(prompt()).toHaveAttribute('aria-checked', 'true'));
+    await user.click(prompt());
+    expect((await write()).body).toEqual({ promptEnabled: false });
+  });
+
+  it('says that describing a rule needs a model with a key behind it', async () => {
+    STATUS = { ...STATUS, configured: false, apiKeySet: false };
+    show();
+    await screen.findByText('SQL Author');
+    expect(screen.getByText(/stays hidden until a model with a key is active/)).toBeInTheDocument();
   });
 });
