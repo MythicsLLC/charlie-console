@@ -3,8 +3,8 @@
 
 import { describe, expect, it } from 'vitest';
 
-import type { UploadStep } from '../../api/uploads';
-import { allStepsDone, stepTime, toolLine } from './pushText';
+import type { Upload, UploadStep } from '../../api/uploads';
+import { allStepsDone, stepTime, toolLine, worthWatching } from './pushText';
 
 const FINISHED = '2026-11-17T13:48:22.000Z';
 
@@ -101,5 +101,26 @@ describe('a push with every step through', () => {
 
   it('is not a push with no steps at all', () => {
     expect(allStepsDone([])).toBe(false);
+  });
+});
+
+/* Whether the meters and the step list are still worth their room under the
+ * file the workspace is preparing to send. */
+describe('a push worth watching', () => {
+  const at = (status: Upload['status']): Upload => ({ status }) as Upload;
+
+  it('is one that is still moving', () => {
+    expect(worthWatching(at('Queued'))).toBe(true);
+    expect(worthWatching(at('In progress'))).toBe(true);
+  });
+
+  it('is one that went wrong, which nobody has read yet', () => {
+    expect(worthWatching(at('Failed'))).toBe(true);
+    expect(worthWatching(at('Cancelled'))).toBe(true);
+    expect(worthWatching(at('Completed with errors'))).toBe(true);
+  });
+
+  it('is not one that landed cleanly, which has said all it has to say', () => {
+    expect(worthWatching(at('Succeeded'))).toBe(false);
   });
 });

@@ -1,4 +1,5 @@
-/* How a push reads in a line: its duration, its result, and its steps. */
+/* How a push reads in a line: its duration, its result, its steps, and
+ * whether it is still worth watching. */
 
 import type { ToolStep } from '@ashutoshswamy/smoui';
 
@@ -35,6 +36,19 @@ export const SIDE: Record<UploadStep['key'], string> = {
   load: 'Instance',
   report: 'Instance',
 };
+
+/* The running account of a push - the meters and the step list - is worth
+ * the room it takes while the push is moving. After it lands it is a
+ * photograph of something that finished: green ticks and a clock from
+ * yesterday evening, sitting above the file waiting to go, making a
+ * workspace where nothing is happening read as a workspace that is busy.
+ *
+ * Except when it landed badly. A push that failed, was cancelled, or loaded
+ * records Oracle refused has not been read yet, and taking it off the screen
+ * would leave nothing at all saying the last one went wrong. Every status a
+ * live push has is one of those, so the question is only ever whether this
+ * push succeeded. */
+export const worthWatching = (upload: Upload): boolean => upload.status !== 'Succeeded';
 
 /** Every step through. A push with one still running, one that failed and
  *  one that was skipped all have something left to happen to them, or a

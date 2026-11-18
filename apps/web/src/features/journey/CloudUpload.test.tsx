@@ -503,6 +503,38 @@ describe('what the load kept, under the push itself', () => {
     expect(screen.getByText(/and the files this load kept/)).toBeInTheDocument();
   });
 
+  it('takes the meters and the step list away with the push that is over', async () => {
+    // The thing a workspace is for is the next load. A finished push's green
+    // ticks and last night's clock, sitting above the file waiting to go,
+    // make a workspace where nothing is happening read as one that is busy.
+    history = [LANDED];
+    show();
+
+    expect(await screen.findByRole('heading', { name: 'What this load kept' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /What's happening/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('Imported')).not.toBeInTheDocument();
+    expect(screen.queryByText('Content ID')).not.toBeInTheDocument();
+  });
+
+  it('keeps them for a push that went wrong, which nobody has read yet', async () => {
+    // Taking this one off the screen would leave nothing at all saying the
+    // last push failed.
+    history = [{ ...LANDED, status: 'Failed', archive: null }];
+    show();
+
+    expect(await screen.findByRole('heading', { name: /What's happening/ })).toBeInTheDocument();
+    expect(screen.getByText('Content ID')).toBeInTheDocument();
+  });
+
+  it('keeps them for a load Oracle refused records from', async () => {
+    history = [{ ...LANDED, status: 'Completed with errors', counts: { ...LANDED.counts, loaded: 70, errors: 2 } }];
+    show();
+
+    expect(await screen.findByRole('heading', { name: /What's happening/ })).toBeInTheDocument();
+    // And the files are still underneath it: every step is through.
+    expect(screen.getByRole('heading', { name: 'What this load kept' })).toBeInTheDocument();
+  });
+
   it('brings no error table with it', async () => {
     // The whole reason the messages were moved to Audit. Showing the files
     // here does not bring back the table they were taken out with.

@@ -28,7 +28,7 @@ import {
   type Upload,
 } from '../../api/uploads';
 import { plural, relTime } from '../../lib/format';
-import { allStepsDone, duration, resultLine, SIDE, stepTime, toolLine } from './pushText';
+import { allStepsDone, duration, resultLine, SIDE, stepTime, toolLine, worthWatching } from './pushText';
 import type { PushState } from './usePush';
 
 const MARK: Record<StepState, string> = { done: '✓', failed: '✕', running: '', waiting: '', skipped: '–' };
@@ -59,9 +59,9 @@ function Meter({ label, value, total, tone }: { label: string; value: number; to
  * when a load finishes, so these three files are the only way back to what
  * was sent: the workbook that came in, the .dat that went out, and Oracle's
  * own account of what it made of it. */
-function Archived({ uploadId, archive }: { uploadId: number; archive: Archive }) {
+function Archived({ uploadId, archive, className }: { uploadId: number; archive: Archive; className?: string }) {
   return (
-    <section>
+    <section className={className}>
       <h4 className="push-h">What this load kept</h4>
       {archive.parts.map((part) => (
         <div key={part.kind} className={cx('push-ready', !part.available && 'is-empty')}>
@@ -353,6 +353,11 @@ export function PushPanel({
      Up to then the load is still writing them, and a push that failed or was
      cancelled has an account on Audit rather than a set of downloads. */
   const kept = !!push.shown?.archive && allStepsDone(push.shown.steps);
+  /* And the running account of the push comes off the screen the moment it
+     has nothing left to say (`worthWatching`), which leaves the workspace
+     showing what is happening now and the file waiting to go - not a
+     photograph of a push that finished last night. */
+  const watching = !!push.shown && worthWatching(push.shown);
   return (
     <Panel className="bo-push">
       <PanelHeader
@@ -426,15 +431,20 @@ export function PushPanel({
 
         {push.shown ? (
           <>
-            {/* Oracle's messages are never here: a table of errors from some
-                earlier day, sitting under the file a workspace is preparing
-                to send, reads as this push having gone wrong. Audit is where
-                somebody goes to read a load, and the line below carries them
-                there. What the load kept is the other half, and it does
-                belong here - when a load finishes, the workspace's copy of
-                the customer's records is cleared, and these three files are
-                then the only way back to what was sent. */}
-            <StatusPanel upload={push.shown} messages={false} archive={kept} />
+            {/* The push as it happens: the meters and the step list, while
+                there is something to watch. Oracle's messages are never
+                here - a table of errors from some earlier day, under the
+                file a workspace is preparing to send, reads as this push
+                having gone wrong - and the line below carries somebody to
+                Audit for them. */}
+            {watching && <StatusPanel upload={push.shown} messages={false} archive={false} />}
+            {/* What the load kept outlives the account of how it went: when
+                a load finishes the workspace's copy of the customer's
+                records is cleared, and these files are the only way back to
+                what was sent. So they stay when the rest of it goes. */}
+            {push.shown.archive && allStepsDone(push.shown.steps) && (
+              <Archived className="push-waiting" uploadId={push.shown.id} archive={push.shown.archive} />
+            )}
             <p className="push-note">
               What Oracle said about each record{kept ? '' : ', and the files this load kept,'} {kept ? 'is' : 'are'} on{' '}
               <Link to={`/audit?upload=${push.shown.id}`}>Audit</Link>.
