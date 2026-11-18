@@ -168,15 +168,15 @@ test('Upload to Cloud is on the business object screen, and says why a push is b
   // button carries is a real gate and not the switch: the seeded pod has no
   // service account, and nothing has generated a .dat for this workspace.
   //
-  // Both buttons carry it. A gate is about reaching the pod at all, and an
-  // import reaches it as surely as a load does.
+  // One button sends the file, and it carries the gate: an import reaches
+  // the pod as surely as a load does. Loading is a separate press, made
+  // afterwards against the data set the import left in the pod.
   const card = page.locator('.bo-card', { hasText: 'Push to cloud' });
-  for (const name of ['Import only', 'Import and load']) {
-    const start = card.getByRole('button', { name });
-    await expect(start).toBeDisabled();
-    await expect(start).toHaveAttribute('title', /service account and password|Generate the \.dat first/);
-    await expect(start).not.toHaveAttribute('title', /turned off on this server/);
-  }
+  const start = card.getByRole('button', { name: 'Import only' });
+  await expect(start).toBeDisabled();
+  await expect(start).toHaveAttribute('title', /service account and password|Generate the \.dat first/);
+  await expect(start).not.toHaveAttribute('title', /turned off on this server/);
+  await expect(card.getByRole('button', { name: 'Import and load' })).toHaveCount(0);
 });
 
 // -------------------------------------------------------------- Logs page

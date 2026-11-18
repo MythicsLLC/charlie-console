@@ -28,7 +28,7 @@ import {
   type Upload,
 } from '../../api/uploads';
 import { plural, relTime } from '../../lib/format';
-import { duration, resultLine, SIDE, stepTime, toolLine } from './pushText';
+import { allStepsDone, duration, resultLine, SIDE, stepTime, toolLine } from './pushText';
 import type { PushState } from './usePush';
 
 const MARK: Record<StepState, string> = { done: '✓', failed: '✕', running: '', waiting: '', skipped: '–' };
@@ -198,20 +198,29 @@ function WhatOracleSaid({ upload }: { upload: Upload }) {
 
 /** One upload, as both the workspace and the Audit dialog draw it.
  *
- *  `record` is what the load left behind: Oracle's messages, record by
- *  record, and the three files the load kept. That is the account of a load
- *  that has already happened, and it lives on Audit - a workspace is where
- *  the next load is prepared, and reading a past one there put a table of
- *  errors from some earlier day under the file waiting to go. The workspace
- *  keeps what is happening *now* and links across for the rest. */
+ *  The two halves of what a load leaves behind are asked for separately,
+ *  because the two screens want different halves of it.
+ *
+ *  `messages` is Oracle's account of the file, record by record. It is a
+ *  table of errors from some earlier day, and under the file a workspace is
+ *  preparing to send it reads as this push having gone wrong. Audit is where
+ *  it belongs, and the workspace links across.
+ *
+ *  `archive` is the three files the load kept - the workbook that came in,
+ *  the .dat that went out, Oracle's report - and those are worth having
+ *  wherever somebody is standing when the push finishes, because the records
+ *  themselves are cleared out of the workspace at that point and these are
+ *  all there is left to download. */
 export function StatusPanel({
   upload,
   logLink = true,
-  record = true,
+  messages = true,
+  archive = true,
 }: {
   upload: Upload;
   logLink?: boolean;
-  record?: boolean;
+  messages?: boolean;
+  archive?: boolean;
 }) {
   const live = isLive(upload);
   const c = upload.counts;
@@ -284,8 +293,8 @@ export function StatusPanel({
           </ol>
         )}
       </section>
-      {record && <WhatOracleSaid upload={upload} />}
-      {record && upload.archive && <Archived uploadId={upload.id} archive={upload.archive} />}
+      {messages && <WhatOracleSaid upload={upload} />}
+      {archive && upload.archive && <Archived uploadId={upload.id} archive={upload.archive} />}
       <div className="push-foot">
         <span className="push-note">Every call made to the pod is on the Logs page.</span>
         {logLink && (
@@ -301,27 +310,20 @@ export function StatusPanel({
 /** The Push to cloud card's buttons. The upload starts here, on the card:
  *  nothing opens first, so what the server allows is what the card offers.
  *
- *  Two ways to send the same file, because HCM Data Loader takes two. Import
- *  only puts it in the pod's staging tables and stops: Oracle says what it
- *  makes of every line and nobody's records change, which is what the first
- *  run of a new file wants. Import and load does both, which is what a file
- *  somebody has already proved wants. The second is the primary button - it
- *  is the one most pushes are - and the data set from the first can be loaded
- *  afterwards without sending the file again (`PushPanel`). */
+ *  One way to send the file, and it is the careful one. Import only puts the
+ *  .dat in the pod's staging tables and stops: Oracle says what it makes of
+ *  every line and nobody's records change. The load is then a second press,
+ *  made against the data set the pod already holds and after somebody has
+ *  read what the import said (`PushPanel`), so nothing reaches a customer's
+ *  records in the same breath as the file arriving. HDL's other file action,
+ *  import and load in one call, is still what the server takes and what
+ *  `usePush` can send - it is simply not a button on this card. */
 export function PushActions({ push }: { push: PushState }) {
   const busy = push.live || push.starting;
   return (
     <>
-      <Button blockedReason={push.blocked} disabled={busy} onClick={() => push.start('IMPORT_ONLY')}>
-        Import only
-      </Button>
-      <Button
-        variant="primary"
-        blockedReason={push.blocked}
-        disabled={busy}
-        onClick={() => push.start('IMPORT_AND_LOAD')}
-      >
-        {busy ? 'Uploading…' : 'Import and load'}
+      <Button variant="primary" blockedReason={push.blocked} disabled={busy} onClick={() => push.start('IMPORT_ONLY')}>
+        {busy ? 'Uploading…' : 'Import only'}
       </Button>
       {push.canCancel && (
         <Button variant="danger" disabled={push.cancelling} onClick={push.cancel}>
@@ -346,6 +348,11 @@ export function PushPanel({
   dat: DatFile | null;
 }) {
   const podName = pod?.name ?? 'the pod';
+  /* The files are worth offering here only once there is nothing left to
+     happen to the push: every step through, and an archive row behind it.
+     Up to then the load is still writing them, and a push that failed or was
+     cancelled has an account on Audit rather than a set of downloads. */
+  const kept = !!push.shown?.archive && allStepsDone(push.shown.steps);
   return (
     <Panel className="bo-push">
       <PanelHeader
@@ -419,9 +426,17 @@ export function PushPanel({
 
         {push.shown ? (
           <>
-            <StatusPanel upload={push.shown} record={false} />
+            {/* Oracle's messages are never here: a table of errors from some
+                earlier day, sitting under the file a workspace is preparing
+                to send, reads as this push having gone wrong. Audit is where
+                somebody goes to read a load, and the line below carries them
+                there. What the load kept is the other half, and it does
+                belong here - when a load finishes, the workspace's copy of
+                the customer's records is cleared, and these three files are
+                then the only way back to what was sent. */}
+            <StatusPanel upload={push.shown} messages={false} archive={kept} />
             <p className="push-note">
-              What Oracle said about each record, and the files this load kept, are on{' '}
+              What Oracle said about each record{kept ? '' : ', and the files this load kept,'} {kept ? 'is' : 'are'} on{' '}
               <Link to={`/audit?upload=${push.shown.id}`}>Audit</Link>.
             </p>
           </>

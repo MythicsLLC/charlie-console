@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { UploadStep } from '../../api/uploads';
-import { stepTime, toolLine } from './pushText';
+import { allStepsDone, stepTime, toolLine } from './pushText';
 
 const FINISHED = '2026-11-17T13:48:22.000Z';
 
@@ -80,5 +80,26 @@ describe('the push steps as a tool-call list', () => {
 
   it('has no clock for a step that has not finished', () => {
     expect(stepTime(null)).toBe('');
+  });
+});
+
+/* What the workspace reads to decide the push has nothing left to do, and
+ * its kept files can be offered as the whole account of it. */
+describe('a push with every step through', () => {
+  it('is the one where nothing is left to happen', () => {
+    expect(allStepsDone(line('done', 'done', 'done'))).toBe(true);
+  });
+
+  it('is not one still working', () => {
+    expect(allStepsDone(line('done', 'running', 'waiting'))).toBe(false);
+  });
+
+  it('is not one that failed or skipped a step', () => {
+    expect(allStepsDone(line('done', 'failed'))).toBe(false);
+    expect(allStepsDone(line('done', 'skipped'))).toBe(false);
+  });
+
+  it('is not a push with no steps at all', () => {
+    expect(allStepsDone([])).toBe(false);
   });
 });

@@ -36,6 +36,13 @@ export const SIDE: Record<UploadStep['key'], string> = {
   report: 'Instance',
 };
 
+/** Every step through. A push with one still running, one that failed and
+ *  one that was skipped all have something left to happen to them, or a
+ *  reason they never will; this is the push that has neither - the one whose
+ *  files are now the whole of what is left of it. */
+export const allStepsDone = (steps: UploadStep[]): boolean =>
+  steps.length > 0 && steps.every((step) => step.state === 'done');
+
 /** The clock beside a step, once there is one to show. */
 export const stepTime = (iso: string | null): string => (iso ? new Date(iso).toLocaleTimeString() : '');
 

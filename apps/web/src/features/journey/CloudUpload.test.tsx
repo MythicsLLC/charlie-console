@@ -19,7 +19,7 @@ import { PushActions, PushPanel, StatusPanel } from './CloudUpload';
 import { usePushState } from './usePush';
 import type { BusinessObject, Pod } from '../../api/core';
 import type { DatFile } from '../../api/journey';
-import { MESSAGE_PAGE, type LoadMessage, type LoadMessages, type Upload } from '../../api/uploads';
+import { MESSAGE_PAGE, type Archive, type LoadMessage, type LoadMessages, type Upload } from '../../api/uploads';
 
 const BO: BusinessObject = { id: 7, name: 'Worker', components: [] };
 
@@ -103,6 +103,71 @@ const IMPORTED: Upload = {
   durationSeconds: 31,
 };
 
+/** The three files a finished load keeps. The workspace's own copy of the
+ *  customer's records is cleared when a load finishes, so after this push
+ *  these are the only way back to what was sent - which is why the workspace
+ *  offers them rather than only pointing at Audit. */
+const KEPT: Archive = {
+  parts: [
+    {
+      kind: 'source',
+      label: 'The workbook that came in',
+      fileName: 'Worker.xlsx',
+      size: 20_480,
+      sha256: 'a'.repeat(64),
+      detail: '72 records',
+      available: true,
+    },
+    {
+      kind: 'dat',
+      label: 'The file that went out',
+      fileName: 'Worker.dat',
+      size: 18_000,
+      sha256: 'b'.repeat(64),
+      detail: '',
+      available: true,
+    },
+    {
+      kind: 'report',
+      label: "Oracle's error report",
+      fileName: '',
+      size: 0,
+      sha256: '',
+      detail: 'Oracle returned none',
+      available: false,
+    },
+  ],
+  wipedAt: new Date().toISOString(),
+  wipedRows: 72,
+};
+
+/** A push with every step through: nothing is left to happen to it, and what
+ *  it kept is now the whole of it. */
+const LANDED: Upload = {
+  ...RUNNING,
+  id: 92,
+  status: 'Succeeded',
+  phase: 'done',
+  counts: { records: 72, imported: 72, loaded: 72, errors: 0 },
+  finishedAt: new Date().toISOString(),
+  durationSeconds: 770,
+  archive: KEPT,
+};
+
+/** The same push mid-flight: the archive row exists, but the load is still
+ *  writing into it. */
+const MID: Upload = {
+  ...LANDED,
+  id: 93,
+  status: 'In progress',
+  finishedAt: null,
+  durationSeconds: null,
+  steps: [
+    { key: 'ucm', label: 'Upload to UCM', state: 'done', finishedAt: null, detail: '' },
+    { key: 'load', label: 'Load', state: 'running', finishedAt: null, detail: '' },
+  ],
+};
+
 /** What the server is answering in this test: the gate's verdict, and the
  *  pushes this business object already has. */
 let reason: string | null = null;
@@ -166,8 +231,9 @@ function Screen({ dat, boId = BO.id }: { dat: DatFile | null; boId?: number }) {
   );
 }
 
-/* The same panel as the Audit dialog draws it: `record` left at its default,
-   so the load's own account is in it. The workspace passes record={false}. */
+/* The same panel as the Audit dialog draws it: `messages` and `archive` left
+   at their defaults, so the load's own account is in it. The workspace keeps
+   the archive and passes messages={false}. */
 function showRecord(upload: Upload) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -194,11 +260,10 @@ function show(dat: DatFile | null = DAT) {
   );
 }
 
-/* The two ways to send the same file. "Import only" keeps its label while a
-   push is in flight; the loading one is the button that says what is going
-   on, because it is the one most pushes are. */
-const startButton = () => screen.getByRole('button', { name: /Import and load|Uploading/ });
-const importOnlyButton = () => screen.getByRole('button', { name: 'Import only' });
+/* The one way the card sends a file: an import the pod stages and stops at.
+   The load is a second press, made after somebody has read what the import
+   said. The button says what is going on while the file is in flight. */
+const startButton = () => screen.getByRole('button', { name: /Import only|Uploading/ });
 
 beforeEach(() => {
   reason = null;
@@ -239,19 +304,16 @@ describe('starting a push', () => {
     if (!only) throw new Error('the card sent nothing');
     expect(only.method).toBe('POST');
     expect(only.url).toContain('/api/uploads');
-    expect(only.body).toEqual({ workspaceId: 1, businessObjectId: BO.id, fileAction: 'IMPORT_AND_LOAD' });
+    // The pod stages the file and stops. Nothing of the customer's changes
+    // until somebody presses the load below, against the data set this made.
+    expect(only.body).toEqual({ workspaceId: 1, businessObjectId: BO.id, fileAction: 'IMPORT_ONLY' });
   });
 
-  it('imports the file without loading it when that is the button pressed', async () => {
-    const user = userEvent.setup();
+  it('offers no way to load a file in the same press that sends it', async () => {
     show();
-    await waitFor(() => expect(importOnlyButton()).toBeEnabled());
-    await user.click(importOnlyButton());
-
-    await waitFor(() => expect(sent).toHaveLength(1));
-    // The same file and the same route: what differs is what Oracle is asked
-    // to do with it, which is HDL's own fileAction.
-    expect(sent[0]?.body).toEqual({ workspaceId: 1, businessObjectId: BO.id, fileAction: 'IMPORT_ONLY' });
+    await waitFor(() => expect(startButton()).toBeEnabled());
+    expect(screen.queryByRole('button', { name: /Import and load/ })).not.toBeInTheDocument();
+    expect(sent).toHaveLength(0);
   });
 
   it('refuses with the gate the server named, and pushes nothing', async () => {
@@ -259,14 +321,11 @@ describe('starting a push', () => {
     reason = 'Pushing to a Production pod is turned off (HDL_PUSH_TO_PRODUCTION): Acme PROD';
     show();
 
-    // The sentence is the server's, shown as it was given - on both buttons:
-    // a gate is about reaching the pod at all, and an import reaches it.
+    // The sentence is the server's, shown as it was given: a gate is about
+    // reaching the pod at all, and an import reaches it as a load does.
     await waitFor(() => expect(startButton()).toHaveAttribute('title', reason));
     expect(startButton()).toBeDisabled();
-    expect(importOnlyButton()).toHaveAttribute('title', reason);
-    expect(importOnlyButton()).toBeDisabled();
     await user.click(startButton());
-    await user.click(importOnlyButton());
     expect(sent).toHaveLength(0);
   });
 
@@ -405,6 +464,72 @@ describe('what Oracle said, on Audit', () => {
     history = [RUNNING];
     show();
     expect(await screen.findByRole('heading', { name: /What's happening/ })).toBeInTheDocument();
+  });
+});
+
+/* The other half of what a load leaves behind. Oracle's messages stay on
+ * Audit; the files do not, because when a load finishes the workspace's copy
+ * of the customer's records is cleared and these are all that is left of
+ * what was sent. Somebody watching the push through is the person who wants
+ * them, and they are standing here when it lands. */
+describe('what the load kept, under the push itself', () => {
+  it('offers the files once every step is through', async () => {
+    history = [LANDED];
+    show();
+
+    expect(await screen.findByRole('heading', { name: 'What this load kept' })).toBeInTheDocument();
+    expect(screen.getByText('Worker.xlsx')).toBeInTheDocument();
+    const downloads = screen.getAllByRole('link', { name: 'Download' });
+    // Two of the three are there; Oracle returned no report, and a file that
+    // was never written is listed without a button rather than hidden.
+    expect(downloads).toHaveLength(2);
+    expect(downloads[0]).toHaveAttribute('href', `/api/uploads/${LANDED.id}/archive/source`);
+    expect(screen.getByText("Oracle's error report")).toBeInTheDocument();
+  });
+
+  it('says what happened to the workspace copy of the records', async () => {
+    history = [LANDED];
+    show();
+    expect(await screen.findByText(/was cleared/)).toHaveTextContent('72 rows');
+  });
+
+  it('holds them back while the push is still running', async () => {
+    // The load is still writing into the archive. Download buttons over a
+    // file half-made are worse than no buttons at all.
+    history = [MID];
+    show();
+    expect(await screen.findByRole('heading', { name: /What's happening/ })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'What this load kept' })).not.toBeInTheDocument();
+    expect(screen.getByText(/and the files this load kept/)).toBeInTheDocument();
+  });
+
+  it('brings no error table with it', async () => {
+    // The whole reason the messages were moved to Audit. Showing the files
+    // here does not bring back the table they were taken out with.
+    history = [LANDED];
+    said = [
+      {
+        id: 2,
+        line: 2,
+        datFile: 'Worker.dat',
+        businessObject: 'Worker',
+        process: 'LOAD',
+        userKey: '10002',
+        sourceSystemOwner: 'LEGACY',
+        sourceSystemId: 'P10002',
+        kind: 'ERROR',
+        severity: 'error',
+        text: 'No legal employer exists for the date supplied.',
+        details: '',
+      },
+    ];
+    show();
+
+    expect(await screen.findByRole('heading', { name: 'What this load kept' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /What Oracle said/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('No legal employer exists for the date supplied.')).not.toBeInTheDocument();
+    // And the line below says only what is still somewhere else.
+    expect(screen.getByText(/What Oracle said about each record is on/)).toBeInTheDocument();
   });
 });
 
