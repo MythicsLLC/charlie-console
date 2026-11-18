@@ -65,7 +65,7 @@ import { RuleOverview } from '../features/rules/RuleOverview';
 import { useNarrow } from '../features/rules/useNarrow';
 import { SqlEditor, type SqlEditorHandle } from '../features/rules/SqlEditor';
 import { BindValues, BindVariablesDialog } from '../features/rules/BindVariables';
-import { bindsProblem, braced, nameProblem, undeclared } from '../features/rules/bindText';
+import { bindsProblem, braced, declaring, nameProblem, undeclared } from '../features/rules/bindText';
 import { briefFor } from '../features/rules/prompt';
 import { ReasonBox } from '../features/rules/ReasonBox';
 import { offersFor, stagingOf } from '../features/rules/reasonText';
@@ -1004,7 +1004,17 @@ function RuleEditor({
               <span className="field-hint is-warn">
                 The SQL names {missing.map(braced).join(', ')}, which {missing.length === 1 ? 'is' : 'are'} not a bind
                 variable of this rule.{' '}
-                <button type="button" className="link-btn" onClick={() => setBindsOpen({ fresh: false })}>
+                {/* The names arrive in the dialog already written, spelt as
+                    the query spells them (`declaring`): what is left is what
+                    each is for and what it is set to. */}
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => {
+                    setBinds(declaring(binds, missing));
+                    setBindsOpen({ fresh: false });
+                  }}
+                >
                   Declare {missing.length === 1 ? 'it' : 'them'}
                 </button>
                 , or correct the spelling in the query.

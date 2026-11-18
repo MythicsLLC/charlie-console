@@ -58,6 +58,38 @@ export function undeclared(sql: string, binds: RuleBind[]): string[] {
   return [...new Set(named(sql).filter((name) => !held.has(name.toLowerCase())))];
 }
 
+/** How many a rule may carry, as the server holds it. */
+export const MAX_BINDS = 20;
+
+/** The variables with a row for each name the SQL writes and none of them
+ *  is - what "Declare them" opens the dialog on.
+ *
+ *  The names are already in the query, spelt the way the author spelt them,
+ *  and the dialog used to open on the rows that were there and leave them to
+ *  be typed again: the one place a name could be mistyped a second time is
+ *  the place that exists to stop that. So they arrive written, and what is
+ *  left to fill in is what only the author knows - what each is for, and
+ *  what it is set to.
+ *
+ *  Rows already there are kept exactly as they are. An empty one (nothing in
+ *  any box) takes a name before another row is added, so the `{` menu's
+ *  waiting row is not left behind under the ones this made. A name is added
+ *  once however many spellings of its case the query has - the server reads
+ *  them without case - and the set stops at what the server will hold. */
+export function declaring(binds: RuleBind[], names: string[]): RuleBind[] {
+  const out = binds.map((bind) => ({ ...bind }));
+  const held = new Set(out.map((bind) => bind.name.trim().toLowerCase()).filter(Boolean));
+  for (const name of names) {
+    if (held.has(name.toLowerCase())) continue;
+    const empty = out.findIndex((b) => !b.name.trim() && !b.description.trim() && !b.value.trim());
+    if (empty > -1) out[empty] = { ...out[empty]!, name };
+    else if (out.length < MAX_BINDS) out.push({ name, description: '', kind: 'text', value: '' });
+    else break;
+    held.add(name.toLowerCase());
+  }
+  return out;
+}
+
 /* What a variable may be called. The same rule the server holds
  * (`charlie.services.binds.NAME`), kept here so somebody is told while they
  * are typing the name rather than when a test comes back "did not pass".

@@ -24,9 +24,17 @@ import { Button, cx, Modal } from '@charlie/ui';
 import { Fragment, useEffect } from 'react';
 
 import type { BindKind, BindValues as Values, RuleBind } from '../../api/core';
-import { BIND_KINDS, braced, KIND_LABEL, nameProblem, PLACEHOLDER, undeclared, unused, usable } from './bindText';
-
-const MAX_BINDS = 20; // as the server holds it
+import {
+  BIND_KINDS,
+  braced,
+  KIND_LABEL,
+  MAX_BINDS,
+  nameProblem,
+  PLACEHOLDER,
+  undeclared,
+  unused,
+  usable,
+} from './bindText';
 
 const blank = (): RuleBind => ({ name: '', description: '', kind: 'text', value: '' });
 
