@@ -9,7 +9,7 @@
  * selection, and what a screen reader reads out is the row, not a button
  * that happens to look like one. */
 
-import { Button, ContextMenu, cx, EmptyNote, IconButton, Tag, type MenuEntry } from '@charlie/ui';
+import { Button, Checkbox, ContextMenu, cx, EmptyNote, IconButton, Tag, type MenuEntry } from '@charlie/ui';
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 
 import type { Me } from '../../api/auth';
@@ -20,12 +20,16 @@ import { plural } from '../../lib/format';
 import { type Pane } from '../../lib/usePane';
 import {
   canClone,
+  canExport,
   canManage,
   choices,
   narrowing,
   NO_FILTERS,
+  pickShown,
+  shownPicks,
   STATE,
   stepped,
+  togglePick,
   writtenFor,
   type RuleFilters,
 } from './library';
@@ -43,6 +47,8 @@ export interface RuleRowActions {
   onViewSql: (rule: Rule) => void;
   onTest: (rule: Rule) => void;
   onClone: (rule: Rule) => void;
+  /** Download this one rule as a file, without ticking anything. */
+  onExport: (rule: Rule) => void;
   onEdit: (rule: Rule) => void;
   onDelete: (rule: Rule) => void;
 }
@@ -58,6 +64,9 @@ function rowMenu(rule: Rule, me: Me, on: RuleRowActions): MenuEntry[] {
     { label: 'Run test', icon: '▷', onSelect: () => on.onTest(rule) },
   ];
   if (canClone(rule)) menu.push({ label: 'Clone', icon: '⧉', onSelect: () => on.onClone(rule) });
+  // One rule to a file, for the common case: somebody reading a rule who
+  // wants that rule, rather than a ticked set of them.
+  if (canExport(rule)) menu.push({ label: 'Export', icon: '⭳', onSelect: () => on.onExport(rule) });
   if (own) {
     menu.push({ label: 'Edit', icon: '✎', onSelect: () => on.onEdit(rule) });
     // Last, and behind a rule: it is the one of the five that cannot be
@@ -91,6 +100,9 @@ export function RuleList({
   filtersOpen,
   onFiltersOpen,
   onNew,
+  picked,
+  onPicked,
+  exportHref,
   me,
   actions,
   searchBox,
@@ -115,6 +127,17 @@ export function RuleList({
   filtersOpen: boolean;
   onFiltersOpen: (open: boolean) => void;
   onNew: () => void;
+  /* Which rules are ticked for export, and the link that takes them.
+   *
+   * A tick is not the selection: one rule is selected - the one the panel
+   * shows - and any number are picked, which means "this one goes in the
+   * file" and nothing more. Held by the page, because the page is what
+   * refetches the library and what the file is asked for from.
+   */
+  picked: ReadonlySet<number>;
+  onPicked: (next: Set<number>) => void;
+  /** Where the picked rules are downloaded from. */
+  exportHref: string;
   /** Who is reading: what a row may offer depends on it. */
   me: Me;
   /** What a row's right-click menu does. */
@@ -138,6 +161,11 @@ export function RuleList({
   const peek = folded && peeking;
   const { reaches, owners } = choices(rules, entries);
   const narrowed = narrowing(filters);
+  // How the tick above the list reads, and how many rules a file would hold.
+  // Built-in rules are not counted in either: there is no rule text to carry
+  // (`library.canExport`), so they are offered no tick at all.
+  const ticks = shownPicks(picked, shown);
+  const takeable = shown.some(canExport);
   const set = <K extends keyof RuleFilters>(key: K, value: RuleFilters[K]) => onFilters({ ...filters, [key]: value });
 
   /** The row menu without a mouse: the Menu key, or Shift+F10 on a keyboard
@@ -161,9 +189,18 @@ export function RuleList({
     );
   }
 
-  /** The arrows walk the list, Home and End jump it: a listbox's own keys. */
+  /** The arrows walk the list, Home and End jump it: a listbox's own keys.
+   *  Space ticks the row it has reached, which is the one key the ticks
+   *  need - they are deliberately not in the tab order. */
   function keyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) return menuKey(event);
+    if (event.key === ' ') {
+      const here = shown.find((r) => r.id === selected);
+      if (!here || !canExport(here)) return;
+      // Before anything else: Space in a scroll container is a page down.
+      event.preventDefault();
+      return onPicked(togglePick(picked, here.id));
+    }
     const by = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
     const to =
       by !== 0
@@ -353,10 +390,44 @@ export function RuleList({
       )}
 
       <div className="rule-count">
-        {shown.length === rules.length
-          ? plural(rules.length, 'rule')
-          : `${shown.length} of ${plural(rules.length, 'rule')}`}
+        {/* The tick that picks the lot. "The lot" is what is shown, not the
+            library: a filter is somebody narrowing to the rules they mean,
+            and a button that quietly reached past it into the other four
+            hundred would be the wrong button. */}
+        {takeable && (
+          <Checkbox
+            className="rule-pick rule-pick-all"
+            aria-label={ticks.all ? 'Clear the picked rules' : 'Pick every rule shown'}
+            title={ticks.all ? 'Clear the picked rules' : 'Pick every rule shown'}
+            checked={ticks.all}
+            indeterminate={!ticks.all && ticks.some}
+            onChange={(e) => onPicked(pickShown(picked, shown, e.target.checked))}
+          />
+        )}
+        <span>
+          {shown.length === rules.length
+            ? plural(rules.length, 'rule')
+            : `${shown.length} of ${plural(rules.length, 'rule')}`}
+        </span>
       </div>
+
+      {/* What is picked, and the two things to do with it. Only while
+          something is: a bar that is always there is a bar nobody reads,
+          and the count above already says how many rules there are. */}
+      {picked.size > 0 && (
+        <div className="rule-picked" role="status">
+          <span className="rule-picked-count">{plural(picked.size, 'rule')} picked</span>
+          <span className="rule-picked-gap" />
+          <Button size="sm" onClick={() => onPicked(new Set())}>
+            Clear
+          </Button>
+          {/* A link, so the browser downloads it with the session cookie and
+              nothing here has to hold a file. */}
+          <a className="btn btn-sm btn-primary" href={exportHref} download>
+            Export {picked.size === 1 ? 'rule' : `${picked.size} rules`}
+          </a>
+        </div>
+      )}
 
       {shown.length ? (
         <div
@@ -374,6 +445,8 @@ export function RuleList({
               rule={rule}
               where={writtenFor(rule, entries)}
               chosen={rule.id === selected}
+              picked={picked.has(rule.id)}
+              onPick={() => onPicked(togglePick(picked, rule.id))}
               onSelect={() => choose(rule.id)}
               menu={rowMenu(rule, me, actions)}
               // Back to the list, not to the row: the row is what is
@@ -427,6 +500,8 @@ function RuleListItem({
   rule,
   where,
   chosen,
+  picked,
+  onPick,
   onSelect,
   menu,
   onMenuClosed,
@@ -434,6 +509,10 @@ function RuleListItem({
   rule: Rule;
   where: string;
   chosen: boolean;
+  /** Ticked for export. Nothing to do with being selected: this row may be
+   *  ticked while another is the one being read. */
+  picked: boolean;
+  onPick: () => void;
   onSelect: () => void;
   menu: MenuEntry[];
   onMenuClosed: () => void;
@@ -457,6 +536,27 @@ function RuleListItem({
         onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onSelect())}
         tabIndex={-1}
       >
+        {/* The tick lives inside the row, which is a listbox option, and
+            stops the click there: picking a rule for a file is not reading
+            it, and a tick that also swapped the panel would make choosing
+            twelve rules twelve trips through somebody else's SQL. A
+            built-in gets the same width in nothing, so the names line up. */}
+        {canExport(rule) ? (
+          <Checkbox
+            className="rule-pick"
+            aria-label={`Pick ${rule.name} to export`}
+            checked={picked}
+            // Out of the tab order on purpose: four hundred rules would
+            // otherwise be four hundred tab stops between the search box and
+            // the rule beside them. The list is the one stop, and Space on
+            // the selected row is what ticks it.
+            tabIndex={-1}
+            onClick={(e) => e.stopPropagation()}
+            onChange={onPick}
+          />
+        ) : (
+          <span className="rule-pick-gap" aria-hidden="true" />
+        )}
         <span className={cx('rule-dot', state.tone)} aria-hidden="true" />
         <div className="rule-item-main">
           <div className="rule-item-name">{rule.name}</div>

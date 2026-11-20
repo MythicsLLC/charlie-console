@@ -62,15 +62,28 @@ reads the same value, because the rule is one check and what it compares
 against is part of what was reviewed: a workspace that needed other codes
 would be running something nobody approved. Which customer's words they are
 is a question for whoever maintains the rule.
+
+Finally, a rule can leave as a **file** and arrive as one
+(`charlie.services.rule_bundle`): the query, what its findings mean, its
+variables, and the catalog names saying what it is written for - never an id,
+which would land at the other end on whatever happened to be numbered that.
+A library of checks is work, and work that exists only inside one console
+cannot be reviewed in a pull request, kept in Git, or carried to the next
+project. What a file cannot carry is standing: an imported rule is checked
+here, against this catalog, and arrives as a draft whatever it was where it
+came from.
 """
 
+import json
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Any
+from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, Query, Request, status
+from fastapi import APIRouter, File, HTTPException, Query, Request, Response, UploadFile, status
+from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -99,13 +112,21 @@ from charlie.routers.runs import (
     workspace_schema,
 )
 from charlie.schemas.core import (
+    ImportVerdict,
     ReviewIn,
     RuleBind,
+    RuleBundle,
     RuleCheck,
     RuleEventOut,
+    RuleImportIn,
+    RuleImportItem,
+    RuleImportOut,
+    RuleImportPlanOut,
     RuleIn,
     RuleOut,
     RulePatch,
+    RulePortable,
+    RuleSkipped,
     RuleTestIn,
     RuleUsageOut,
     SqlTrialIn,
@@ -122,8 +143,10 @@ from charlie.schemas.runs import (
 from charlie.services import (
     assistant,
     audit,
+    files,
     reasons,
     reports,
+    rule_bundle,
     rule_schema,
     sandbox,
     sql_check,
@@ -1202,3 +1225,387 @@ def reject_rule(
         db, admin, "send back", "rule", rule.id, after={"note": body.note}, request=request
     )
     return _out(rule, _usage(db))
+
+
+# --------------------------------------------------------- rules as a file
+# Export and import. A library of checks is work: it is reviewed, it is
+# argued over, and - until now - it existed only inside whichever console it
+# was typed into. A bundle is that work as a file (`services.rule_bundle`):
+# JSON, no ids, no customer rows, diffable in a pull request and readable by
+# whoever has to approve it at the other end.
+#
+# The two directions are not symmetrical, and the asymmetry is the point.
+# What goes out is what a rule says. What comes in is checked against this
+# catalog and this library exactly as a rule typed into the editor is - the
+# same `_require_sql`, the same bind variables, the same reason - and
+# arrives as a **draft** whatever the file claims it was. Approval is a
+# person here reading it against the components here; a file cannot carry
+# that, and a console that let one would be running rules nobody reviewed.
+
+
+def _names_of(db: Session, rule: Rule) -> tuple[str, str, str]:
+    """A rule's reach as the names it travels under: module, business object,
+    component - each said only where its level needs it.
+
+    Empty where the catalog no longer holds what the rule points at, which
+    is a rule that cannot be exported usefully and is refused below rather
+    than written out pointing at nothing.
+    """
+    if rule.scope is RuleScope.component:
+        component = db.get(CatalogComponent, rule.component_id)
+        if component is None:
+            return "", "", ""
+        bo = component.business_object
+        return bo.module.name, bo.name, component.name
+    if rule.scope is RuleScope.business_object:
+        held = db.get(CatalogBusinessObject, rule.business_object_id)
+        return (held.module.name, held.name, "") if held else ("", "", "")
+    if rule.scope is RuleScope.module:
+        module = db.get(CatalogModule, rule.module_id)
+        return (module.name, "", "") if module else ("", "", "")
+    return "", "", ""
+
+
+def _portable(db: Session, rule: Rule) -> RulePortable:
+    """One rule as the file carries it."""
+    module, bo, component = _names_of(db, rule)
+    return RulePortable(
+        name=rule.name,
+        description=rule.description,
+        scope=rule.scope,
+        module=module,
+        business_object=bo,
+        component=component,
+        sql=rule.sql,
+        binds=[RuleBind.model_validate(b) for b in bind_vars.dumped(bind_vars.of(rule.binds))],
+        severity=rule.severity,
+        include_in_dat=rule.include_in_dat,
+        reason=rule.reason,
+        generated_by=rule.generated_by if rule.generated_by in ("manual", "claude") else "manual",
+        author=rule.author_name,
+        status=rule.status.value,
+    )
+
+
+@router.get("/export")
+def export_rules(
+    db: Db,
+    user: StaffUser,
+    request: Request,
+    ids: Annotated[list[int], Query(min_length=1, max_length=rule_bundle.MAX_RULES)],
+) -> Response:
+    """The named rules as a file, in the library's own order.
+
+    Named rather than "all of them": the library runs to hundreds, and what
+    somebody carries to the next project is the handful they wrote for it.
+    An id that is not in the library is refused rather than quietly left out
+    - a file missing the rule somebody ticked is worse than no file.
+
+    A link rather than a posted form, so the browser downloads it with the
+    session cookie and nothing in the page has to hold a blob.
+    """
+    wanted = list(dict.fromkeys(ids))
+    found = {r.id: r for r in db.scalars(select(Rule).where(Rule.id.in_(wanted)))}
+    if missing := [str(i) for i in wanted if i not in found]:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            f"No rule here has id {', '.join(missing)}. Reload the library and try again.",
+        )
+    rules = [found[i] for i in sorted(found)]
+    # A built-in has no written SQL: its checks are generated per component
+    # from that component's own shape, so there is nothing of it to carry.
+    # The console at the other end builds its own.
+    if built_in := [r.name for r in rules if r.scope is RuleScope.common]:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"{', '.join(built_in)} {_is_are(built_in)} built in: generated for each component, "
+            "so there is no rule text to export. Every console has them already.",
+        )
+    if orphaned := [
+        r.name for r in rules if r.scope is not RuleScope.anywhere and not any(_names_of(db, r))
+    ]:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"{', '.join(orphaned)} {_is_are(orphaned)} written for something no longer in the "
+            "catalog, so there is no reach to carry. Move the rule, or delete it.",
+        )
+    taken_at = datetime.now(UTC)
+    bundle = RuleBundle(
+        exported_at=taken_at,
+        exported_by=user.username,
+        rules=[_portable(db, r) for r in rules],
+    )
+    # Indented, and in the order the models declare: the file is read by
+    # people and diffed in pull requests, and one long line is neither.
+    body = json.dumps(bundle.model_dump(mode="json", by_alias=True), indent=2, ensure_ascii=False)
+    audit.record(
+        db,
+        user,
+        "export",
+        "rule",
+        ",".join(str(r.id) for r in rules),
+        after={"rules": [r.name for r in rules], "count": len(rules)},
+        request=request,
+    )
+    name = rule_bundle.filename(len(rules), taken_at)
+    return Response(
+        content=body.encode("utf-8"),
+        media_type="application/json",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"},
+    )
+
+
+def _reach_text(portable: RulePortable) -> str:
+    """What a rule in a file is written for, as a line in the dialog."""
+    if portable.scope is RuleScope.component:
+        return f"{portable.module} / {portable.business_object} / {portable.component}"
+    if portable.scope is RuleScope.business_object:
+        return f"{portable.module} / all components of {portable.business_object}"
+    if portable.scope is RuleScope.module:
+        return f"all components in {portable.module}"
+    return "all components"
+
+
+def _resolve(db: Session, portable: RulePortable) -> tuple[Reach | None, str]:
+    """Where a rule in a file is written for, here: its reach, or what this
+    catalog is missing.
+
+    Names, not ids, and exactly the names: a catalog that calls the component
+    something else holds a different component, and a rule silently refiled
+    onto it would read the wrong table under a name somebody approved.
+    """
+    if portable.scope is RuleScope.anywhere:
+        return Reach(RuleScope.anywhere), ""
+    module = db.scalar(select(CatalogModule).where(CatalogModule.name == portable.module))
+    if module is None:
+        return None, f"This catalog has no module called {portable.module or '(unnamed)'}."
+    if portable.scope is RuleScope.module:
+        return Reach(RuleScope.module, module_id=module.id), ""
+    bo = db.scalar(
+        select(CatalogBusinessObject).where(
+            CatalogBusinessObject.module_id == module.id,
+            CatalogBusinessObject.name == portable.business_object,
+        )
+    )
+    if bo is None:
+        return None, (
+            f"{module.name} has no business object called "
+            f"{portable.business_object or '(unnamed)'} here."
+        )
+    if portable.scope is RuleScope.business_object:
+        return Reach(RuleScope.business_object, business_object_id=bo.id), ""
+    component = db.scalar(
+        select(CatalogComponent).where(
+            CatalogComponent.business_object_id == bo.id,
+            CatalogComponent.name == portable.component,
+        )
+    )
+    if component is None:
+        return None, f"{bo.name} has no component called {portable.component or '(unnamed)'} here."
+    return Reach(RuleScope.component, component_id=component.id), ""
+
+
+def _already(db: Session, portable: RulePortable, reach: Reach) -> Rule | None:
+    """The rule this one already is, where the library holds it.
+
+    Everything about it the same - name, query, reach, what its findings
+    mean, the reason and the variables - which is the file coming back
+    unchanged from the console it was taken from. Importing that again should
+    do nothing at all, and does.
+
+    Anything less than all of it is a different rule that happens to share a
+    name, and it comes in marked (`rule_bundle.free_name`) rather than
+    swallowed: an import creates rules, it does not edit them, and a reason
+    somebody changed in the file is not permission to rewrite the reason on
+    an approved rule here.
+    """
+    include_in_dat = _loads_anyway(portable.severity, portable.include_in_dat)
+    carried = (
+        portable.sql.strip(),
+        portable.severity,
+        include_in_dat,
+        portable.reason,
+        bind_vars.dumped(bind_vars.of([b.model_dump(by_alias=True) for b in portable.binds])),
+    )
+    for rule in db.scalars(select(Rule).where(Rule.name == portable.name)):
+        held = (
+            rule.sql.strip(),
+            rule.severity,
+            rule.include_in_dat,
+            rule.reason,
+            bind_vars.dumped(bind_vars.of(rule.binds)),
+        )
+        if held == carried and Reach.of(rule) == reach:
+            return rule
+    return None
+
+
+@dataclass
+class Planned:
+    """What importing one rule would do: the line the dialog reads, and the
+    reach it resolved to - `None` for a rule that cannot be imported, which
+    is the one fact the import itself needs beyond the verdict."""
+
+    item: RuleImportItem
+    reach: Reach | None
+
+
+def _plan(db: Session, portable: RulePortable, index: int, taken: set[str]) -> Planned:
+    """One rule in the file, read against this catalog and this library.
+
+    Everything an import can refuse is decided here, so the preview and the
+    import cannot drift apart: it is one function, called once to show what
+    would happen and once to do it.
+    """
+
+    def said(verdict: ImportVerdict, note: str, name: str = "", reach: str = "") -> RuleImportItem:
+        return RuleImportItem(
+            index=index,
+            rule=portable,
+            verdict=verdict,
+            name=name or portable.name,
+            note=note,
+            reach=reach,
+        )
+
+    reach, missing = _resolve(db, portable)
+    if reach is None:
+        return Planned(said("unknown", missing), None)
+    where = _reach_text(portable)
+    if held := _already(db, portable, reach):
+        return Planned(
+            said(
+                "duplicate",
+                f"{held.name} is already in the library, exactly as this file has it.",
+                reach=where,
+            ),
+            None,
+        )
+    include_in_dat = _loads_anyway(portable.severity, portable.include_in_dat)
+    try:
+        _require_sql(
+            db,
+            reach,
+            portable.sql,
+            declared=_binds(portable.binds),
+            reason=portable.reason,
+            include_in_dat=include_in_dat,
+        )
+    except HTTPException as err:
+        return Planned(said("invalid", str(err.detail), reach=where), None)
+    name = rule_bundle.free_name(portable.name, taken)
+    if name == portable.name:
+        return Planned(said("new", "", reach=where), reach)
+    return Planned(
+        said(
+            "renamed",
+            f"The library already has a rule called {portable.name}, so this one comes in as "
+            f"{name}.",
+            name=name,
+            reach=where,
+        ),
+        reach,
+    )
+
+
+def _plans(db: Session, rules: Sequence[RulePortable]) -> list[Planned]:
+    """Every rule in the file, in its order, each read against the library as
+    it will be once the ones before it have landed: two rules of one file
+    sharing a name are two rules, and the second is marked as readily as it
+    would be against a name that was already here."""
+    taken = {name.casefold() for name in db.scalars(select(Rule.name))}
+    planned: list[Planned] = []
+    for index, portable in enumerate(rules):
+        step = _plan(db, portable, index, taken)
+        if step.reach is not None:
+            taken.add(step.item.name.casefold())
+        planned.append(step)
+    return planned
+
+
+@router.post("/import/preview")
+def preview_import(
+    db: Db, user: StaffUser, file: Annotated[UploadFile, File()]
+) -> RuleImportPlanOut:
+    """What this file would do, rule by rule, before anything is created.
+
+    The preview is why an import is never a surprise: a rule written for a
+    component this catalog does not have, a query this schema refuses, a
+    name the library already uses - all of it is said here, beside the rule
+    it is about, with the ones that can be imported offered and the rest
+    explained.
+    """
+    data = files.read_upload(file, rule_bundle.MAX_BYTES)
+    try:
+        parsed = rule_bundle.decode(data)
+    except rule_bundle.Wrong as err:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(err)) from err
+    try:
+        bundle = RuleBundle.model_validate(parsed)
+    except ValidationError as err:
+        first = err.errors()[0]
+        where = ".".join(str(part) for part in first.get("loc", ()) if part != "body")
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"That file holds something a rule cannot be - {where}: {first.get('msg', '')}",
+        ) from err
+    return RuleImportPlanOut(
+        file_name=files.safe_name(file.filename, "rules.json"),
+        exported_at=bundle.exported_at,
+        exported_by=bundle.exported_by,
+        rules=[step.item for step in _plans(db, bundle.rules)],
+    )
+
+
+@router.post("/import")
+def import_rules(body: RuleImportIn, db: Db, user: StaffUser, request: Request) -> RuleImportOut:
+    """Create the rules that were chosen, as drafts, authored by whoever
+    imported them.
+
+    Each one is read again rather than taken on the preview's word: the
+    catalog and the library can both have moved in between, and a preview is
+    advice. What could not be created is reported beside what was, because
+    refusing eleven good rules over the twelfth is not a kindness.
+    """
+    created: list[RuleOut] = []
+    skipped: list[RuleSkipped] = []
+    for planned in _plans(db, body.rules):
+        item, portable = planned.item, planned.item.rule
+        if planned.reach is None:
+            skipped.append(
+                RuleSkipped(name=portable.name, reason=item.note or "It cannot be imported here.")
+            )
+            continue
+        rule = Rule(
+            name=item.name,
+            description=portable.description,
+            scope=portable.scope,
+            component_id=planned.reach.component_id,
+            business_object_id=planned.reach.business_object_id,
+            module_id=planned.reach.module_id,
+            sql=portable.sql.strip(),
+            binds=bind_vars.dumped(_binds(portable.binds)),
+            generated_by=portable.generated_by,
+            # Whatever the file said it was. Being tested and being approved
+            # are things that happened in a console, against a catalog, in
+            # front of a person - none of which is in the file.
+            status=RuleStatus.draft,
+            severity=portable.severity,
+            include_in_dat=_loads_anyway(portable.severity, portable.include_in_dat),
+            reason=portable.reason,
+            author_id=user.id,
+            author_name=user.username,
+        )
+        db.add(rule)
+        db.flush()
+        audit.record(
+            db,
+            user,
+            "import",
+            "rule",
+            rule.id,
+            after={**_snapshot(rule), "cameInAs": item.verdict, "wasCalled": portable.name},
+            request=request,
+        )
+        created.append(_out(rule, Counter()))
+    return RuleImportOut(created=created, skipped=skipped)

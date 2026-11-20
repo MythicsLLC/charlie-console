@@ -17,6 +17,7 @@ import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useSignedIn } from '../api/auth';
 import {
   flattenCatalog,
+  rulesExportUrl,
   useApproveRule,
   useCatalog,
   useCreateRule,
@@ -55,10 +56,13 @@ import {
   filterRules,
   narrowing,
   NO_FILTERS,
+  pickedRules,
+  prunePicks,
   selectionFor,
   type RuleFilters,
 } from '../features/rules/library';
 import { RuleDetails, type RuleActions, type RuleTab } from '../features/rules/RuleDetails';
+import { RuleImport } from '../features/rules/RuleImport';
 import { RuleList, type RuleRowActions } from '../features/rules/RuleList';
 import { useRulePane } from '../features/rules/pane';
 import { RuleOverview } from '../features/rules/RuleOverview';
@@ -71,6 +75,7 @@ import { ReasonBox, type ReasonBoxHandle } from '../features/rules/ReasonBox';
 import { offersFor, stagingOf } from '../features/rules/reasonText';
 import { WILDCARD } from '../features/rules/sqlText';
 import { reachLabel, reachOf, same, type Reach } from '../features/rules/reach';
+import { download } from '../lib/download';
 import { duration, errorText, formatStamp, plural, relTime } from '../lib/format';
 import { useElapsed } from '../lib/useElapsed';
 import { PageState } from '../lib/Loading';
@@ -2072,7 +2077,7 @@ function SendBack({ rule, onClose }: { rule: Rule; onClose: () => void }) {
 }
 
 type Dialog =
-  | { kind: 'new' }
+  | { kind: 'new' | 'import' }
   /** A copy of `rule`, under a name the library does not already have. */
   | { kind: 'clone'; rule: Rule; name: string }
   | { kind: 'edit' | 'sendBack' | 'delete'; rule: Rule }
@@ -2097,6 +2102,11 @@ export function RulesPage() {
   const pane = useRulePane();
   const [onDetails, setOnDetails] = useState(false);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  /* Which rules are ticked for export. Ids rather than rules, because the
+   * library behind them is refetched: a tick has to survive the list
+   * arriving again. Pruned where it is read rather than in an effect, so a
+   * rule somebody deleted simply stops being picked. */
+  const [picks, setPicks] = useState<ReadonlySet<number>>(() => new Set());
   const close = () => setDialog(null);
   // Arrived from the console's search, which found a rule here: it is the
   // one in front of us until somebody chooses another, and it is dropped
@@ -2121,6 +2131,10 @@ export function RulesPage() {
   const selected = selectionFor(shown, chosen ?? foundId);
   const rule = shown.find((r) => r.id === selected) ?? null;
   const waiting = rules.data.filter((r) => r.status === 'configured').length;
+  // The ticks that still mean something, and the file they would make: in
+  // the library's own order, which is the order the file carries them in.
+  const picked = prunePicks(picks, rules.data);
+  const forFile = pickedRules(picked, rules.data);
 
   const pick = (id: number) => {
     setChosen(id);
@@ -2134,6 +2148,15 @@ export function RulesPage() {
    *  nothing to say it arrived. */
   const written = (saved?: Rule) => {
     if (saved) pick(saved.id);
+    close();
+  };
+
+  /** An import closing. The rules it created are drafts of this account's,
+   *  and the first of them is where the library lands: a dozen new rules in
+   *  a list of four hundred otherwise arrive silently. */
+  const imported = (created?: Rule[]) => {
+    const first = created?.[0];
+    if (first) pick(first.id);
     close();
   };
 
@@ -2175,6 +2198,9 @@ export function RulesPage() {
     },
     onTest: (r) => actionsFor(r).onTest(),
     onClone: (r) => actionsFor(r).onClone(),
+    // One rule, straight to a file, without ticking it first: the menu is on
+    // the row under the pointer, so that is the rule it is about.
+    onExport: (r) => download(rulesExportUrl([r.id])),
     onEdit: (r) => actionsFor(r).onEdit(),
     onDelete: (r) => actionsFor(r).onDelete(),
   };
@@ -2208,6 +2234,7 @@ export function RulesPage() {
    * be undone, and a key is a thing fingers find by accident. */
   const keys = [
     { key: 'n', label: 'New rule', run: () => setDialog({ kind: 'new' }) },
+    { key: 'i', label: 'Import rules from a file', run: () => setDialog({ kind: 'import' }) },
     { key: '/', label: 'Search the rules', run: focusSearch },
     {
       key: 't',
@@ -2245,6 +2272,9 @@ export function RulesPage() {
       filtersOpen={filtersOpen}
       onFiltersOpen={setFiltersOpen}
       onNew={() => setDialog({ kind: 'new' })}
+      picked={picked}
+      onPicked={setPicks}
+      exportHref={rulesExportUrl(forFile.map((r) => r.id))}
       me={me}
       actions={rowActions}
       searchBox={searchBox}
@@ -2300,9 +2330,16 @@ export function RulesPage() {
         // with the list when it is folded, and offering it a second time on
         // the overview put two of the same button on screen at once.
         actions={
-          <Button variant="primary" onClick={() => setDialog({ kind: 'new' })}>
-            + New rule
-          </Button>
+          <>
+            {/* Beside the one action every page keeps here, because it is
+                the same kind of thing: a rule arriving in the library. The
+                list's own toolbar would have been nearer the ticks, and
+                gone the moment somebody folded the list away. */}
+            <Button onClick={() => setDialog({ kind: 'import' })}>Import</Button>
+            <Button variant="primary" onClick={() => setDialog({ kind: 'new' })}>
+              + New rule
+            </Button>
+          </>
         }
       />
       {/* The list and the rule side by side, each scrolling on its own, so
@@ -2314,6 +2351,7 @@ export function RulesPage() {
       </div>
 
       {dialog?.kind === 'new' && <RuleEditor entries={entries} onClose={written} />}
+      {dialog?.kind === 'import' && <RuleImport onClose={imported} />}
       {dialog?.kind === 'edit' && <RuleEditor rule={dialog.rule} entries={entries} onClose={written} />}
       {dialog?.kind === 'clone' && (
         <RuleEditor copy={{ from: dialog.rule, name: dialog.name }} entries={entries} onClose={written} />

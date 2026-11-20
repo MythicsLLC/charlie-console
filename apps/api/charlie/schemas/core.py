@@ -7,7 +7,7 @@ from pydantic import BeforeValidator, Field, SecretStr, StringConstraints, model
 
 from charlie.models import PodEnv, PodStatus, Role, RuleScope, RuleSeverity, RuleStatus
 from charlie.schemas import ApiModel
-from charlie.services import binds, reasons
+from charlie.services import binds, reasons, rule_bundle
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
 
@@ -505,6 +505,134 @@ class RuleCheck(TrialOut):
 
 class ReviewIn(ApiModel):
     note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ""
+
+
+# --------------------------------------------------------- rules as a file
+# A library of checks is work, and work that only exists inside one console
+# is work that cannot be reviewed in a pull request, kept in Git, or carried
+# to the next project. These are the shapes that travel
+# (`charlie.services.rule_bundle`): a rule's own text, and the catalog names
+# that say what it is written for - never an id, because the component that
+# is 42 here is something else at the other end.
+
+
+class RulePortable(ApiModel):
+    """One rule as a file carries it.
+
+    The query, what its findings mean, and the values it compares against,
+    said exactly as the editor holds them. Where it is written for is said in
+    names: the module for a module rule, the module and the business object
+    for a business object's, all three for one component's, and nothing at
+    all for a rule written for any component.
+
+    `author` and `status` are what the rule was where it came from. They are
+    written so a file can be read by a person, and nothing is read back from
+    them: an imported rule is a draft authored by whoever imported it.
+    """
+
+    name: Name
+    description: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ""
+    scope: WRITTEN_SCOPE = RuleScope.component
+    module: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = ""
+    business_object: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = ""
+    component: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = ""
+    sql: Annotated[str, StringConstraints(max_length=20_000)] = ""
+    binds: Binds = Field(default_factory=list)
+    severity: RuleSeverity = RuleSeverity.error
+    include_in_dat: bool | None = None
+    reason: Reason = ""
+    generated_by: Literal["manual", "claude"] = "manual"
+    # Where it came from, for whoever reads the file. Not read back in.
+    author: Annotated[str, StringConstraints(max_length=120)] = ""
+    status: Annotated[str, StringConstraints(max_length=40)] = ""
+
+
+class RuleBundle(ApiModel):
+    """A file of rules: what format it is in, who took it and when, and them.
+
+    The marker is checked before any of this is read
+    (`services.rule_bundle.decode`), so what reaches here is a bundle this
+    console knows how to read.
+    """
+
+    format: str = rule_bundle.FORMAT
+    exported_at: datetime | None = None
+    exported_by: str = ""
+    rules: Annotated[list[RulePortable], Field(max_length=rule_bundle.MAX_RULES)] = Field(
+        default_factory=list
+    )
+
+
+class RuleExportIn(ApiModel):
+    """Which rules to take. Named rather than "all of them": the library runs
+    to hundreds, and what somebody wants out of it is a handful."""
+
+    rule_ids: Annotated[list[int], Field(min_length=1, max_length=rule_bundle.MAX_RULES)]
+
+
+# What importing one rule would do, and - where it would not be imported -
+# why not. A preview exists so that nothing about an import is a surprise:
+# the dialog shows this list, and the import that follows does what it said.
+#
+#   new        it is not here; it will be created as a draft
+#   renamed    the name is taken by a different rule, so the copy is marked
+#   duplicate  this rule is already in the library; nothing to do
+#   unknown    it is written for something this catalog does not have
+#   invalid    its SQL, reason or variables are refused here
+ImportVerdict = Literal["new", "renamed", "duplicate", "unknown", "invalid"]
+
+
+class RuleImportItem(ApiModel):
+    """One rule in the file, and what importing it would do."""
+
+    # Its place in the file, so a dialog can tick rules by something stable
+    # even where two of them share a name.
+    index: int
+    rule: RulePortable
+    verdict: ImportVerdict
+    # The name it would be created under: its own, or a free one.
+    name: str
+    # A sentence for the dialog - why it was renamed, what is missing, what
+    # the SQL check said. Empty for a rule with nothing to answer for.
+    note: str = ""
+    # What it is written for, as this catalog names it. Empty when that is
+    # the thing this catalog does not have.
+    reach: str = ""
+
+
+class RuleImportPlanOut(ApiModel):
+    """What one file holds, read against this catalog and this library."""
+
+    file_name: str = ""
+    exported_at: datetime | None = None
+    exported_by: str = ""
+    rules: list[RuleImportItem] = Field(default_factory=list)
+
+
+class RuleImportIn(ApiModel):
+    """The rules to create, as the preview handed them back.
+
+    The file itself is not sent again: it was read once, and what the person
+    ticked in the dialog is a list of rules. Every one of them is checked
+    again here all the same - the catalog and the library can both have moved
+    since the preview, and the preview is advice rather than permission.
+    """
+
+    rules: Annotated[list[RulePortable], Field(min_length=1, max_length=rule_bundle.MAX_RULES)]
+
+
+class RuleSkipped(ApiModel):
+    """A rule the import did not create, and why. The preview will usually
+    have said so already; this is what happened, which is not the same
+    thing - a name can be taken, or a component deleted, in between."""
+
+    name: str
+    reason: str
+
+
+class RuleImportOut(ApiModel):
+    created: list[RuleOut] = Field(default_factory=list)
+    skipped: list[RuleSkipped] = Field(default_factory=list)
 
 
 # ------------------------------------------------------------------- overview

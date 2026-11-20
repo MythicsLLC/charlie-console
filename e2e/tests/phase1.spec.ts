@@ -152,6 +152,65 @@ test.describe('rules workflow', () => {
   });
 });
 
+test.describe('rules as a file', () => {
+  /* A library of checks is work, and it used to live in one database. This
+   * is the round trip the feature exists for: tick a rule, take the file,
+   * and bring it back into a console that does not have it.
+   *
+   * Driven through the page rather than the API because the two halves it
+   * joins are the browser's own - a download link carrying the session
+   * cookie, and a file handed to a dialog - and neither is exercised by
+   * anything else. */
+  test('a rule is exported, changed, and imported again as a draft', async ({ page }) => {
+    await signIn(page, 'admin');
+    await page.goto('/rules');
+    const row = page.getByRole('option', { name: /Person Number Required/ }).first();
+    await expect(row).toBeVisible();
+
+    // Ticking a rule is not opening it: the bar says what is picked and
+    // offers the file, and the link is what the browser downloads.
+    await page.getByRole('checkbox', { name: 'Pick Person Number Required to export' }).check();
+    const link = page.getByRole('link', { name: 'Export rule' });
+    await expect(page.getByText('1 rule picked')).toBeVisible();
+    const href = (await link.getAttribute('href')) ?? '';
+    const file = await page.request.get(href);
+    expect(file.status(), await file.text()).toBe(200);
+    const bundle = (await file.json()) as {
+      format: string;
+      rules: { name: string; sql: string; module: string; component: string }[];
+    };
+    // By name, never by id: the console at the other end has its own.
+    expect(bundle.format).toBe('charlie.rules/1');
+    expect(bundle.rules[0]?.component).toBe('PersonName');
+
+    // The same rule with a different query is a different rule, so it comes
+    // in under a name of its own rather than over the top of this one.
+    const name = unique('E2E imported');
+    const changed = { ...bundle, rules: bundle.rules.map((r) => ({ ...r, name })) };
+
+    await page.getByRole('button', { name: 'Import', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Import rules' });
+    await dialog.getByLabel('Choose a rule file').setInputFiles({
+      name: 'rules.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(changed)),
+    });
+    await expect(dialog.getByText('New')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Import 1 rule' }).click();
+
+    // Approved where it came from; a draft here, because nobody here has
+    // read it and no test here has passed.
+    await expect(page.locator('.toast')).toContainText('imported as a draft');
+    const panel = page.getByRole('region', { name: `${name} — rule` });
+    await expect(panel).toContainText('Draft');
+    await expect(panel).toContainText('PersonName');
+
+    const rules = (await (await page.request.get('/api/rules')).json()) as Array<{ id: number; name: string }>;
+    const id = rules.find((r) => r.name === name)?.id;
+    await page.request.delete(`/api/rules/${id}`, { headers: { 'X-CSRF-Token': await csrfOf(page) } });
+  });
+});
+
 test.describe('analyst', () => {
   test('sees only their workspaces and loadable pods, and no admin actions', async ({ page }) => {
     await signIn(page, 'analyst');

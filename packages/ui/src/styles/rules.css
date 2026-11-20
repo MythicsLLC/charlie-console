@@ -235,6 +235,9 @@
 }
 
 .rule-count {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   padding: 9px 14px;
   font-size: 11px;
   font-weight: 600;
@@ -242,6 +245,49 @@
   text-transform: uppercase;
   color: var(--text-tertiary);
   border-bottom: 1px solid var(--border);
+}
+
+/* ------------------------------------------- ticking rules for a file
+   One rule is selected - the one the panel shows - and any number are
+   picked. The tick is the second of those, so it sits where a second
+   thing can: its own column at the head of the row, clear of the status
+   dot that says what the rule is. */
+.rule-pick {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+/* A built-in rule has no text to carry, so it is offered no tick - and
+   takes the width of one in nothing, so the names stay in one column. */
+.rule-pick-gap {
+  flex-shrink: 0;
+  width: 15px;
+}
+
+.rule-pick-all {
+  margin-top: 0;
+}
+
+/* What is picked, and the two things to do with it. Only on screen while
+   something is picked, so it reads as an answer to the ticks rather than
+   as another toolbar. */
+.rule-picked {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  background: var(--accent-soft);
+  border-bottom: 1px solid var(--border);
+}
+
+.rule-picked-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.rule-picked-gap {
+  flex: 1;
 }
 
 .rule-list {
@@ -1329,4 +1375,165 @@
   .sql-sweep {
     display: none;
   }
+}
+
+/* ================================================== rules as a file
+   The import dialog. It is drawn in a portal, outside `.rule-page`, so the
+   library's own tokens are declared again for the part of it that reads
+   rules: a verdict badge and a warning badge are the same badges the list
+   draws, and they cannot be left looking for variables that are not there. */
+.rule-import-drop {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.rule-import-drop.is-over {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.rule-import-drop-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.rule-import-drop-text b {
+  font-size: 13px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.rule-import-drop-text span {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.rule-import-problem {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--danger-soft);
+  color: var(--danger);
+  font-size: 12.5px;
+}
+
+.rule-import-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.rule-import-list {
+  --rule-approved: var(--success);
+  --rule-approved-soft: var(--success-soft);
+  --rule-waiting: var(--accent-text);
+  --rule-waiting-soft: var(--accent-soft);
+  --rule-quiet: var(--text-tertiary);
+  --rule-quiet-soft: var(--surface-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rule-import-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 2px;
+  border-bottom: 1px solid var(--border);
+}
+
+.rule-import-row:last-child {
+  border-bottom: none;
+}
+
+/* A rule that cannot be imported is still worth reading - it is the one
+   somebody has to do something about - so it is dimmed rather than hidden,
+   and its note says what. */
+.rule-import-row.is-out .rule-import-name {
+  color: var(--text-secondary);
+}
+
+.rule-import-gap {
+  flex-shrink: 0;
+  width: 15px;
+}
+
+.rule-import-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.rule-import-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.rule-import-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.rule-import-where {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  overflow-wrap: anywhere;
+}
+
+.rule-import-note {
+  margin-top: 5px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+/* What the verdicts look like. New is settled, a taken name is something to
+   know about, and the two that cannot be imported are refusals. */
+.rule-import-row .rule-badge.is-new {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.rule-import-row .rule-badge.is-renamed {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.rule-import-row .rule-badge.is-dup {
+  background: var(--surface-2);
+  color: var(--text-secondary);
+}
+
+.rule-import-row .rule-badge.is-lost {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.rule-import-left ul {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.rule-import-left li {
+  margin-bottom: 6px;
 }

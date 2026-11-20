@@ -169,3 +169,68 @@ export function canManage(me: Me, rule: Rule): boolean {
 export function canClone(rule: Rule): boolean {
   return rule.scope !== 'common';
 }
+
+/** Whether there is anything of this rule to put in a file. A built-in
+ *  rule's SQL is generated per component from that component's own shape, so
+ *  there is no rule text to carry - and every console builds its own. The
+ *  API refuses one by name; the list simply does not offer it a tick. */
+export function canExport(rule: Rule): boolean {
+  return rule.scope !== 'common';
+}
+
+/* Ticking rules to export.
+ *
+ * Two different things are selected in this library and they must not be
+ * confused. One rule is *selected*: it is the one the panel shows, the one
+ * the arrows move, and there is exactly one of it. Any number of rules can
+ * be *picked*: a tick in the row, which means "this one goes in the file"
+ * and nothing else. Reading a rule does not pick it, and picking one does
+ * not open it.
+ *
+ * Kept as ids rather than rules, because the library behind them is
+ * refetched: a tick has to survive the list arriving again.
+ */
+
+/** With `id` picked, or without it. */
+export function togglePick(picked: ReadonlySet<number>, id: number): Set<number> {
+  const next = new Set(picked);
+  if (!next.delete(id)) next.add(id);
+  return next;
+}
+
+/** Every rule the search and filters currently leave that can go in a file,
+ *  added to what is already picked - or all of them taken away again.
+ *
+ *  Only what is shown: "all" means the fifty rules in front of somebody, not
+ *  the four hundred a filter is hiding. Ticks on rules that are filtered
+ *  away are left alone either way, because narrowing the list is not
+ *  changing somebody's mind about them. */
+export function pickShown(picked: ReadonlySet<number>, shown: Rule[], on: boolean): Set<number> {
+  const next = new Set(picked);
+  for (const rule of shown.filter(canExport)) {
+    if (on) next.add(rule.id);
+    else next.delete(rule.id);
+  }
+  return next;
+}
+
+/** The ticks that still mean something: a rule deleted, or one that has
+ *  become a built-in, is not something to export. */
+export function prunePicks(picked: ReadonlySet<number>, rules: Rule[]): Set<number> {
+  const live = new Set(rules.filter(canExport).map((r) => r.id));
+  return new Set([...picked].filter((id) => live.has(id)));
+}
+
+/** How the "all shown" tick reads: on when every exportable row is picked,
+ *  part-way when some are. */
+export function shownPicks(picked: ReadonlySet<number>, shown: Rule[]): { all: boolean; some: boolean } {
+  const exportable = shown.filter(canExport);
+  const ticked = exportable.filter((r) => picked.has(r.id)).length;
+  return { all: ticked > 0 && ticked === exportable.length, some: ticked > 0 };
+}
+
+/** The picked rules in the library's own order, which is the order the file
+ *  carries them in and the order the count is about. */
+export function pickedRules(picked: ReadonlySet<number>, rules: Rule[]): Rule[] {
+  return rules.filter((rule) => picked.has(rule.id) && canExport(rule));
+}

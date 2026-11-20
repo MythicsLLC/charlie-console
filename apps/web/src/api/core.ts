@@ -4,7 +4,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 
 import type { Role } from './auth';
-import { api } from './client';
+import { api, withBase } from './client';
 
 // ------------------------------------------------------------------- types
 export type PodEnv = 'Production' | 'UAT' | 'Test' | 'Development';
@@ -363,6 +363,81 @@ export interface RuleTrial {
   binds?: BindValues;
 }
 
+/* ------------------------------------------------------- rules as a file
+ * A library of checks is work, and work that lives only in one console
+ * cannot be reviewed in a pull request, kept in Git, or carried to the next
+ * project. These are the shapes that travel: a rule's own text, and the
+ * catalog names that say what it is written for - never an id, which would
+ * land at the other end on whatever happened to be numbered that.
+ */
+
+/** One rule as a file carries it. `author` and `status` are what it was
+ *  where it came from, written so a person can read the file; nothing is
+ *  read back from them - an import is always a draft of its importer. */
+export interface RulePortable {
+  name: string;
+  description: string;
+  scope: RuleScope;
+  /** Its reach, in the catalog's own words: the module for a module rule,
+   *  the module and business object for a business object's, all three for
+   *  one component's, and none of them for a rule written for any. */
+  module: string;
+  businessObject: string;
+  component: string;
+  sql: string;
+  binds: RuleBind[];
+  severity: RuleSeverity;
+  includeInDat: boolean | null;
+  reason: string;
+  generatedBy: 'manual' | 'claude';
+  author: string;
+  status: string;
+}
+
+/** What importing one rule would do.
+ *
+ *  `new` it is not here; `renamed` the name is taken by a different rule, so
+ *  the copy is marked; `duplicate` the library already holds it exactly as
+ *  the file has it; `unknown` it is written for something this catalog does
+ *  not have; `invalid` its SQL, reason or variables are refused here. */
+export type ImportVerdict = 'new' | 'renamed' | 'duplicate' | 'unknown' | 'invalid';
+
+/** Whether a verdict is one the import can act on. The other three are
+ *  explained in the dialog and left alone. */
+export const canImport = (verdict: ImportVerdict): boolean => verdict === 'new' || verdict === 'renamed';
+
+export interface RuleImportItem {
+  /** Its place in the file: what the dialog ticks, since two rules in one
+   *  file may share a name. */
+  index: number;
+  rule: RulePortable;
+  verdict: ImportVerdict;
+  /** The name it would be created under: its own, or a free one. */
+  name: string;
+  /** Why it was renamed, what is missing, what the SQL check said. */
+  note: string;
+  /** What it is written for, as this catalog names it. */
+  reach: string;
+}
+
+/** What one file holds, read against this catalog and this library. */
+export interface RuleImportPlan {
+  fileName: string;
+  exportedAt: string | null;
+  exportedBy: string;
+  rules: RuleImportItem[];
+}
+
+export interface RuleSkipped {
+  name: string;
+  reason: string;
+}
+
+export interface RuleImportResult {
+  created: Rule[];
+  skipped: RuleSkipped[];
+}
+
 export interface Overview {
   workspaces: number;
   pods: number;
@@ -535,6 +610,32 @@ export const useRejectRule = () =>
     ({ id, note }: { id: number; note: string }) =>
       api<Rule>(`/api/rules/${id}/reject`, { method: 'POST', body: { note } }),
     [...rulesChanged, ...ruleAside],
+  );
+
+/* Rules as a file.
+ *
+ * The export is a link, not a fetch: the browser downloads it with the
+ * session cookie and nothing in the page has to hold a blob (the audit
+ * CSVs are taken the same way). The import is two calls - what the file
+ * would do, and then the rules somebody ticked - because an import that
+ * only reported itself afterwards would be one nobody could check first. */
+export const rulesExportUrl = (ids: number[]): string =>
+  withBase(`/api/rules/export?${ids.map((id) => `ids=${id}`).join('&')}`);
+
+/** Read a file against this catalog and this library, without creating
+ *  anything. */
+export function previewRuleImport(file: File): Promise<RuleImportPlan> {
+  const body = new FormData();
+  body.append('file', file);
+  return api<RuleImportPlan>('/api/rules/import/preview', { method: 'POST', body });
+}
+
+/** Create the rules that were ticked, as drafts. Each is checked again on
+ *  the way in: the preview is advice, not permission. */
+export const useImportRules = () =>
+  useChange(
+    (rules: RulePortable[]) => api<RuleImportResult>('/api/rules/import', { method: 'POST', body: { rules } }),
+    rulesChanged,
   );
 
 // ---------------------------------------------------------------- helpers

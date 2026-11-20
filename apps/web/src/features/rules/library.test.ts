@@ -11,14 +11,20 @@ import type { Me } from '../../api/auth';
 import type { ComponentPath, Module, Rule } from '../../api/core';
 import {
   canEdit,
+  canExport,
   choices,
   copyName,
   filterRules,
   keeps,
   narrowing,
   NO_FILTERS,
+  pickedRules,
+  pickShown,
+  prunePicks,
   selectionFor,
+  shownPicks,
   stepped,
+  togglePick,
 } from './library';
 
 const RULE: Rule = {
@@ -215,5 +221,55 @@ describe('naming a copy of a rule', () => {
     const named = copyName(long, []);
     expect(named.length).toBe(200);
     expect(named.endsWith(' (copy)')).toBe(true);
+  });
+});
+
+/* Ticking rules to export.
+ *
+ * Two different things are selected in this library and confusing them would
+ * be the bug worth having a test about: one rule is *selected*, which is the
+ * one the panel shows, and any number are *picked*, which means "this one
+ * goes in the file". Reading a rule does not pick it. */
+describe('picking rules for a file', () => {
+  const one = rule({ id: 1, name: 'One' });
+  const two = rule({ id: 2, name: 'Two' });
+  const builtIn = rule({ id: 3, name: 'Built in', scope: 'common' });
+  const library = [one, two, builtIn];
+
+  it('ticks and unticks one rule', () => {
+    expect([...togglePick(new Set(), 1)]).toEqual([1]);
+    expect([...togglePick(new Set([1, 2]), 1)]).toEqual([2]);
+  });
+
+  it('has nothing to tick on a built-in rule, which has no text to carry', () => {
+    expect(canExport(one)).toBe(true);
+    expect(canExport(builtIn)).toBe(false);
+    expect([...pickShown(new Set(), library, true)]).toEqual([1, 2]);
+    expect(pickedRules(new Set([1, 3]), library)).toEqual([one]);
+  });
+
+  it('picks what is shown and no further, because a filter is somebody narrowing on purpose', () => {
+    // Only "One" is in front of them; "Two" is filtered away and stays as
+    // it was, picked or not.
+    expect([...pickShown(new Set([2]), [one], true)].sort()).toEqual([1, 2]);
+    expect([...pickShown(new Set([1, 2]), [one], false)]).toEqual([2]);
+  });
+
+  it('reads the all-shown tick as on, part-way, or off', () => {
+    expect(shownPicks(new Set(), library)).toEqual({ all: false, some: false });
+    expect(shownPicks(new Set([1]), library)).toEqual({ all: false, some: true });
+    // Every rule that can be exported, which is not every row: the built-in
+    // one is never picked and must not hold the tick open.
+    expect(shownPicks(new Set([1, 2]), library)).toEqual({ all: true, some: true });
+  });
+
+  it('forgets a tick on a rule that is no longer there', () => {
+    // The library is refetched under the ticks; a rule somebody deleted is
+    // not something to export, and the file must not ask for it.
+    expect([...prunePicks(new Set([1, 2, 9]), [one, two])].sort()).toEqual([1, 2]);
+  });
+
+  it('hands the picked rules over in the order the library has them', () => {
+    expect(pickedRules(new Set([2, 1]), library).map((r) => r.name)).toEqual(['One', 'Two']);
   });
 });

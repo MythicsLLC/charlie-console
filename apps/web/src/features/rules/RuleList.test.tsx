@@ -81,6 +81,7 @@ const noActions = (): RuleRowActions => ({
   onViewSql: vi.fn(),
   onTest: vi.fn(),
   onClone: vi.fn(),
+  onExport: vi.fn(),
   onEdit: vi.fn(),
   onDelete: vi.fn(),
 });
@@ -96,6 +97,8 @@ function Harness({
   me = PRIYA,
   actions = noActions(),
   selected = null,
+  picked = new Set<number>(),
+  onPicked = () => {},
 }: {
   onSelect: (id: number) => void;
   split?: boolean;
@@ -106,6 +109,8 @@ function Harness({
   me?: Me;
   actions?: RuleRowActions;
   selected?: number | null;
+  picked?: ReadonlySet<number>;
+  onPicked?: (next: Set<number>) => void;
 }) {
   const pane = useRulePane();
   return (
@@ -122,6 +127,9 @@ function Harness({
       filtersOpen={false}
       onFiltersOpen={() => {}}
       onNew={() => {}}
+      picked={picked}
+      onPicked={onPicked}
+      exportHref={`/api/rules/export?${[...picked].map((id) => `ids=${id}`).join('&')}`}
       me={me}
       actions={actions}
     />
@@ -304,16 +312,16 @@ describe('what a row offers on a right-click', () => {
   /** Priya's own, still a draft: hers to change until somebody approves it. */
   const DRAFT: Rule = { ...BASE, id: 4, name: 'Hire date is not in the future', status: 'draft' };
 
-  it('offers all five on a rule its author may still change', async () => {
+  it('offers all six on a rule its author may still change', async () => {
     await rightClick(/Hire date/, { rules: [DRAFT], shown: [DRAFT] });
-    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Edit', 'Delete']);
+    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Export', 'Edit', 'Delete']);
   });
 
-  it('offers all five to an administrator, on a rule that is already approved', async () => {
+  it('offers all six to an administrator, on a rule that is already approved', async () => {
     // `BASE` is approved, so not even its author may change it any more.
     const admin: Me = { ...PRIYA, id: 1, username: 'admin', displayName: 'admin', role: 'admin' };
     await rightClick(/Person number required/, { me: admin });
-    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Edit', 'Delete']);
+    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Export', 'Edit', 'Delete']);
   });
 
   it('acts on the rule it was opened on, and hands it over whole', async () => {
@@ -329,10 +337,10 @@ describe('what a row offers on a right-click', () => {
     // taking a copy are still theirs to do.
     const stranger: Me = { ...PRIYA, id: 8, username: 'sam', displayName: 'Sam' };
     await rightClick(/Hire date/, { me: stranger, rules: [DRAFT], shown: [DRAFT] });
-    expect(items()).toEqual(['View SQL', 'Run test', 'Clone']);
+    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Export']);
   });
 
-  it('drops Clone as well on a built-in rule, which has no one query to take', async () => {
+  it('drops Clone and Export as well on a built-in rule, which has no text of its own', async () => {
     const built: Rule = { ...BASE, id: 3, name: 'Last name present', scope: 'common', componentId: null, sql: '' };
     await rightClick(/Last name present/, { rules: [built], shown: [built] });
     expect(items()).toEqual(['View SQL', 'Run test']);
@@ -350,5 +358,70 @@ describe('what a row offers on a right-click', () => {
     expect(actions.onTest).toHaveBeenCalledWith(expect.objectContaining({ id: 2 }));
     // And the list has the keys back, so the arrows still walk it.
     await waitFor(() => expect(rules).toHaveFocus());
+  });
+});
+
+/* Ticking rules for a file.
+ *
+ * The list already had a selection - the rule the panel shows - and a tick
+ * is a second, different thing: "this one goes in the file". The two must
+ * not be each other, because picking twelve rules would otherwise be twelve
+ * trips through somebody else's SQL.
+ */
+describe('picking rules to export', () => {
+  function picking(picked: number[] = []) {
+    const onPicked = vi.fn();
+    const onSelect = vi.fn();
+    render(<Harness onSelect={onSelect} picked={new Set(picked)} onPicked={onPicked} />);
+    return { onPicked, onSelect };
+  }
+
+  it('ticks a rule without opening it', async () => {
+    const { onPicked, onSelect } = picking();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Pick Person number required to export' }));
+    expect([...(onPicked.mock.calls[0]?.[0] as Set<number>)]).toEqual([1]);
+    // The panel beside the list is still showing whatever it was showing.
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('offers no tick on a built-in rule, which has no text to carry', () => {
+    const built: Rule = { ...BASE, id: 3, name: 'Last name present', scope: 'common', componentId: null, sql: '' };
+    render(<Harness onSelect={vi.fn()} rules={[built]} shown={[built]} />);
+    expect(screen.queryByRole('checkbox', { name: /Last name present/ })).toBeNull();
+  });
+
+  it('says what is picked and offers the file, only while something is', async () => {
+    render(<Harness onSelect={vi.fn()} />);
+    expect(screen.queryByRole('link', { name: /Export/ })).toBeNull();
+
+    render(<Harness onSelect={vi.fn()} picked={new Set([1, 2])} />);
+    expect(screen.getByText('2 rules picked')).toBeInTheDocument();
+    const link = screen.getByRole('link', { name: 'Export 2 rules' });
+    // A link, so the browser downloads it with the session cookie.
+    expect(link).toHaveAttribute('href', '/api/rules/export?ids=1&ids=2');
+  });
+
+  it('picks every rule shown from the tick above the list', async () => {
+    const onPicked = vi.fn();
+    render(<Harness onSelect={vi.fn()} picked={new Set()} onPicked={onPicked} />);
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Pick every rule shown' }));
+    expect([...(onPicked.mock.calls[0]?.[0] as Set<number>)]).toEqual([1, 2]);
+  });
+
+  it('ticks the selected rule with Space, since the ticks are not in the tab order', async () => {
+    // Four hundred rules would be four hundred tab stops otherwise. The list
+    // is the one stop, the arrows walk it, and Space ticks where they got to.
+    const onPicked = vi.fn();
+    render(<Harness onSelect={vi.fn()} selected={2} onPicked={onPicked} />);
+    screen.getByRole('listbox', { name: 'Rules' }).focus();
+    await userEvent.keyboard(' ');
+    expect([...(onPicked.mock.calls[0]?.[0] as Set<number>)]).toEqual([2]);
+  });
+
+  it('clears the lot', async () => {
+    const onPicked = vi.fn();
+    render(<Harness onSelect={vi.fn()} picked={new Set([1, 2])} onPicked={onPicked} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect([...(onPicked.mock.calls[0]?.[0] as Set<number>)]).toEqual([]);
   });
 });
