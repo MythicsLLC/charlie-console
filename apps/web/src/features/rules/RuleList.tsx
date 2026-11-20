@@ -56,6 +56,9 @@ export interface RuleRowActions {
   onClone: (rule: Rule) => void;
   /** Download this one rule as a file, without ticking anything. */
   onExport: (rule: Rule) => void;
+  /** The same rule as the text of that file, for a browser that will not
+   *  take a download. */
+  onCopyFile: (rule: Rule) => void;
   onEdit: (rule: Rule) => void;
   onDelete: (rule: Rule) => void;
 }
@@ -73,7 +76,12 @@ function rowMenu(rule: Rule, me: Me, on: RuleRowActions): MenuEntry[] {
   if (canClone(rule)) menu.push({ label: 'Clone', icon: '⧉', onSelect: () => on.onClone(rule) });
   // One rule to a file, for the common case: somebody reading a rule who
   // wants that rule, rather than a ticked set of them.
-  if (canExport(rule)) menu.push({ label: 'Export', icon: '⭳', onSelect: () => on.onExport(rule) });
+  if (canExport(rule)) {
+    menu.push({ label: 'Export', icon: '⭳', onSelect: () => on.onExport(rule) });
+    // Beside it, because a managed browser can refuse the download and the
+    // rule is then stuck here with no way out.
+    menu.push({ label: 'Copy as JSON', icon: '⧉', onSelect: () => on.onCopyFile(rule) });
+  }
   if (own) {
     menu.push({ label: 'Edit', icon: '✎', onSelect: () => on.onEdit(rule) });
     // Last, and behind a rule: it is the one of the five that cannot be
@@ -110,6 +118,7 @@ export function RuleList({
   picked,
   onPicked,
   exportHref,
+  onCopyPicked,
   me,
   actions,
   searchBox,
@@ -145,6 +154,9 @@ export function RuleList({
   onPicked: (next: Set<number>) => void;
   /** Where the picked rules are downloaded from. */
   exportHref: string;
+  /** The picked rules as the text of the file, for a browser that will not
+   *  take a download. */
+  onCopyPicked: () => void;
   /** Who is reading: what a row may offer depends on it. */
   me: Me;
   /** What a row's right-click menu does. */
@@ -427,6 +439,12 @@ export function RuleList({
           <span className="rule-picked-gap" />
           <Button size="sm" onClick={() => onPicked(new Set())}>
             Clear
+          </Button>
+          {/* The same file by the other road, for a browser whose download
+              manager refuses it: the page asks for the bytes and puts them
+              on the clipboard, which no download policy is between. */}
+          <Button size="sm" onClick={onCopyPicked} title="Copy the file's text, to paste into a .json file">
+            Copy
           </Button>
           {/* A link, so the browser downloads it with the session cookie and
               nothing here has to hold a file. */}

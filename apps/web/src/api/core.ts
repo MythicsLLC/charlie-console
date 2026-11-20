@@ -638,6 +638,22 @@ export const rulesExportName = (count: number, when: Date = new Date()): string 
 
 /** Read a file against this catalog and this library, without creating
  *  anything. */
+/** The same file the Export link downloads, fetched into the page instead.
+ *
+ *  For where the browser will not take delivery of it: a managed browser can
+ *  refuse a download outright ("contact your organization"), and a rule
+ *  library nobody can get out of the console is the thing exporting exists to
+ *  prevent. This is the same bytes by another road - the page asks for them
+ *  as it asks for anything else, and what happens to them next is the
+ *  page's business rather than a download manager's.
+ */
+export async function rulesExportText(ids: number[]): Promise<string> {
+  const bundle = await api<unknown>(`/api/rules/export?${ids.map((id) => `ids=${id}`).join('&')}`);
+  // Indented as the server indents it, so the two roads deliver the same
+  // file: this is read by people and diffed in pull requests.
+  return `${JSON.stringify(bundle, null, 2)}\n`;
+}
+
 export function previewRuleImport(file: File): Promise<RuleImportPlan> {
   const body = new FormData();
   body.append('file', file);

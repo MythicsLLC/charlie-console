@@ -82,6 +82,7 @@ const noActions = (): RuleRowActions => ({
   onTest: vi.fn(),
   onClone: vi.fn(),
   onExport: vi.fn(),
+  onCopyFile: vi.fn(),
   onEdit: vi.fn(),
   onDelete: vi.fn(),
 });
@@ -99,6 +100,7 @@ function Harness({
   selected = null,
   picked = new Set<number>(),
   onPicked = () => {},
+  onCopyPicked = () => {},
 }: {
   onSelect: (id: number) => void;
   split?: boolean;
@@ -111,6 +113,7 @@ function Harness({
   selected?: number | null;
   picked?: ReadonlySet<number>;
   onPicked?: (next: Set<number>) => void;
+  onCopyPicked?: () => void;
 }) {
   const pane = useRulePane();
   return (
@@ -130,6 +133,7 @@ function Harness({
       picked={picked}
       onPicked={onPicked}
       exportHref={`/api/rules/export?${[...picked].map((id) => `ids=${id}`).join('&')}`}
+      onCopyPicked={onCopyPicked}
       me={me}
       actions={actions}
     />
@@ -312,16 +316,16 @@ describe('what a row offers on a right-click', () => {
   /** Priya's own, still a draft: hers to change until somebody approves it. */
   const DRAFT: Rule = { ...BASE, id: 4, name: 'Hire date is not in the future', status: 'draft' };
 
-  it('offers all six on a rule its author may still change', async () => {
+  it('offers all seven on a rule its author may still change', async () => {
     await rightClick(/Hire date/, { rules: [DRAFT], shown: [DRAFT] });
-    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Export', 'Edit', 'Delete']);
+    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Export', 'Copy as JSON', 'Edit', 'Delete']);
   });
 
-  it('offers all six to an administrator, on a rule that is already approved', async () => {
+  it('offers all seven to an administrator, on a rule that is already approved', async () => {
     // `BASE` is approved, so not even its author may change it any more.
     const admin: Me = { ...PRIYA, id: 1, username: 'admin', displayName: 'admin', role: 'admin' };
     await rightClick(/Person number required/, { me: admin });
-    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Export', 'Edit', 'Delete']);
+    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Export', 'Copy as JSON', 'Edit', 'Delete']);
   });
 
   it('acts on the rule it was opened on, and hands it over whole', async () => {
@@ -337,10 +341,10 @@ describe('what a row offers on a right-click', () => {
     // taking a copy are still theirs to do.
     const stranger: Me = { ...PRIYA, id: 8, username: 'sam', displayName: 'Sam' };
     await rightClick(/Hire date/, { me: stranger, rules: [DRAFT], shown: [DRAFT] });
-    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Export']);
+    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Export', 'Copy as JSON']);
   });
 
-  it('drops Clone and Export as well on a built-in rule, which has no text of its own', async () => {
+  it('drops Clone and both ways out on a built-in rule, which has no text of its own', async () => {
     const built: Rule = { ...BASE, id: 3, name: 'Last name present', scope: 'common', componentId: null, sql: '' };
     await rightClick(/Last name present/, { rules: [built], shown: [built] });
     expect(items()).toEqual(['View SQL', 'Run test']);
@@ -399,6 +403,16 @@ describe('picking rules to export', () => {
     const link = screen.getByRole('link', { name: 'Export 2 rules' });
     // A link, so the browser downloads it with the session cookie.
     expect(link).toHaveAttribute('href', '/api/rules/export?ids=1&ids=2');
+  });
+
+  it('offers the file the other way too, for a browser that refuses downloads', async () => {
+    // A managed browser can refuse the download outright, and a library
+    // nobody can get out of the console is the thing exporting exists to
+    // prevent. The same file goes on the clipboard instead.
+    const onCopyPicked = vi.fn();
+    render(<Harness onSelect={vi.fn()} picked={new Set([1, 2])} onCopyPicked={onCopyPicked} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(onCopyPicked).toHaveBeenCalled();
   });
 
   it('picks every rule shown from the tick above the list', async () => {

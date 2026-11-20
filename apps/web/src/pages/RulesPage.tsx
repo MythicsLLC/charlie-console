@@ -18,6 +18,7 @@ import { useSignedIn } from '../api/auth';
 import {
   flattenCatalog,
   rulesExportName,
+  rulesExportText,
   rulesExportUrl,
   useApproveRule,
   useCatalog,
@@ -2090,6 +2091,7 @@ type Dialog =
 
 export function RulesPage() {
   const me = useSignedIn();
+  const toast = useToast();
   const rules = useRules();
   const catalog = useCatalog();
   const remove = useDeleteRule();
@@ -2112,6 +2114,10 @@ export function RulesPage() {
    * arriving again. Pruned where it is read rather than in an effect, so a
    * rule somebody deleted simply stops being picked. */
   const [picks, setPicks] = useState<ReadonlySet<number>>(() => new Set());
+  /* The file's own text, shown to be copied by hand where the clipboard
+   * refused it. Null the rest of the time: this is the second fallback of
+   * two, and most browsers need neither. */
+  const [fileText, setFileText] = useState<{ name: string; text: string } | null>(null);
   const close = () => setDialog(null);
   // Arrived from the console's search, which found a rule here: it is the
   // one in front of us until somebody chooses another, and it is dropped
@@ -2206,9 +2212,34 @@ export function RulesPage() {
     // One rule, straight to a file, without ticking it first: the menu is on
     // the row under the pointer, so that is the rule it is about.
     onExport: (r) => download(rulesExportUrl([r.id]), rulesExportName(1)),
+    onCopyFile: (r) => void copyFile([r.id]),
     onEdit: (r) => actionsFor(r).onEdit(),
     onDelete: (r) => actionsFor(r).onDelete(),
   };
+
+  /* The same file the Export link serves, on the clipboard instead.
+   *
+   * A managed browser can refuse a download outright - "Couldn't download -
+   * something went wrong, contact your organization" - and the rules are
+   * then stuck in a console that has a button for getting them out. This
+   * is the way out that no download policy is in the middle of: the page
+   * asks for the bytes as it asks for anything else, and they go on the
+   * clipboard to be pasted into a file. Where even that is refused, the
+   * text is put on screen to be selected by hand. */
+  async function copyFile(ids: number[]) {
+    const name = rulesExportName(ids.length);
+    try {
+      const text = await rulesExportText(ids);
+      try {
+        await navigator.clipboard.writeText(text);
+        toast(`${plural(ids.length, 'rule')} copied — paste into a file called ${name}`);
+      } catch {
+        setFileText({ name, text });
+      }
+    } catch (err) {
+      toast(errorText(err), 'error');
+    }
+  }
 
   // A number on the overview narrows the list to the rules it counted, with
   // the filter panel opened on what was applied so it is plain what changed
@@ -2281,6 +2312,7 @@ export function RulesPage() {
       picked={picked}
       onPicked={setPicks}
       exportHref={rulesExportUrl(forFile.map((r) => r.id))}
+      onCopyPicked={() => void copyFile(forFile.map((r) => r.id))}
       me={me}
       actions={rowActions}
       searchBox={searchBox}
@@ -2355,6 +2387,21 @@ export function RulesPage() {
         {(!narrow || onDetails) && details}
       </div>
 
+      {fileText && (
+        <Modal
+          open
+          onOpenChange={(open) => !open && setFileText(null)}
+          title={fileText.name}
+          size="large"
+          foot={<Button onClick={() => setFileText(null)}>Close</Button>}
+        >
+          <p className="field-hint">
+            This browser would not let the page copy it, and would not take the download either. Select all of it
+            (Ctrl+A) and paste it into a file called <b>{fileText.name}</b>.
+          </p>
+          <textarea className="rule-file-text mono" readOnly value={fileText.text} aria-label="The file's text" />
+        </Modal>
+      )}
       {dialog?.kind === 'how' && (
         <RuleStart onPick={(how) => setDialog({ kind: how === 'file' ? 'import' : 'new' })} onClose={close} />
       )}
