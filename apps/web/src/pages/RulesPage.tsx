@@ -17,6 +17,7 @@ import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useSignedIn } from '../api/auth';
 import {
   flattenCatalog,
+  rulesExportName,
   rulesExportUrl,
   useApproveRule,
   useCatalog,
@@ -63,6 +64,7 @@ import {
 } from '../features/rules/library';
 import { RuleDetails, type RuleActions, type RuleTab } from '../features/rules/RuleDetails';
 import { RuleImport } from '../features/rules/RuleImport';
+import { RuleStart } from '../features/rules/RuleStart';
 import { RuleList, type RuleRowActions } from '../features/rules/RuleList';
 import { useRulePane } from '../features/rules/pane';
 import { RuleOverview } from '../features/rules/RuleOverview';
@@ -2077,7 +2079,10 @@ function SendBack({ rule, onClose }: { rule: Rule; onClose: () => void }) {
 }
 
 type Dialog =
-  | { kind: 'new' | 'import' }
+  /* `how` is the question the header's one action asks: a rule is either
+   * written here or read in from a file, and both answers lead to one of
+   * the two below. */
+  | { kind: 'how' | 'new' | 'import' }
   /** A copy of `rule`, under a name the library does not already have. */
   | { kind: 'clone'; rule: Rule; name: string }
   | { kind: 'edit' | 'sendBack' | 'delete'; rule: Rule }
@@ -2200,7 +2205,7 @@ export function RulesPage() {
     onClone: (r) => actionsFor(r).onClone(),
     // One rule, straight to a file, without ticking it first: the menu is on
     // the row under the pointer, so that is the rule it is about.
-    onExport: (r) => download(rulesExportUrl([r.id])),
+    onExport: (r) => download(rulesExportUrl([r.id]), rulesExportName(1)),
     onEdit: (r) => actionsFor(r).onEdit(),
     onDelete: (r) => actionsFor(r).onDelete(),
   };
@@ -2233,7 +2238,8 @@ export function RulesPage() {
    * you. Delete has none on purpose - it is the one of the five that cannot
    * be undone, and a key is a thing fingers find by accident. */
   const keys = [
-    { key: 'n', label: 'New rule', run: () => setDialog({ kind: 'new' }) },
+    { key: 'n', label: 'Add a rule', run: () => setDialog({ kind: 'how' }) },
+    // Straight past the question, for somebody who already has the file.
     { key: 'i', label: 'Import rules from a file', run: () => setDialog({ kind: 'import' }) },
     { key: '/', label: 'Search the rules', run: focusSearch },
     {
@@ -2271,7 +2277,7 @@ export function RulesPage() {
       onFilters={setFilters}
       filtersOpen={filtersOpen}
       onFiltersOpen={setFiltersOpen}
-      onNew={() => setDialog({ kind: 'new' })}
+      onNew={() => setDialog({ kind: 'how' })}
       picked={picked}
       onPicked={setPicks}
       exportHref={rulesExportUrl(forFile.map((r) => r.id))}
@@ -2308,7 +2314,7 @@ export function RulesPage() {
       me={me}
       onNarrow={narrowTo}
       onSelect={pick}
-      onNew={() => setDialog({ kind: 'new' })}
+      onNew={() => setDialog({ kind: 'how' })}
     />
   );
 
@@ -2329,17 +2335,16 @@ export function RulesPage() {
         // the only place it is always reachable: the list's toolbar goes
         // with the list when it is folded, and offering it a second time on
         // the overview put two of the same button on screen at once.
+        /* One action, which asks how the rule is arriving. Writing one and
+           importing a file of them are the same event - a rule entering the
+           library - and offering both buttons here put the rarer of the two
+           permanently in front of everybody while still leaving somebody
+           with a file in their downloads folder to guess that it was
+           possible. The question answers that, in one keystroke. */
         actions={
-          <>
-            {/* Beside the one action every page keeps here, because it is
-                the same kind of thing: a rule arriving in the library. The
-                list's own toolbar would have been nearer the ticks, and
-                gone the moment somebody folded the list away. */}
-            <Button onClick={() => setDialog({ kind: 'import' })}>Import</Button>
-            <Button variant="primary" onClick={() => setDialog({ kind: 'new' })}>
-              + New rule
-            </Button>
-          </>
+          <Button variant="primary" onClick={() => setDialog({ kind: 'how' })}>
+            + New rule
+          </Button>
         }
       />
       {/* The list and the rule side by side, each scrolling on its own, so
@@ -2350,6 +2355,9 @@ export function RulesPage() {
         {(!narrow || onDetails) && details}
       </div>
 
+      {dialog?.kind === 'how' && (
+        <RuleStart onPick={(how) => setDialog({ kind: how === 'file' ? 'import' : 'new' })} onClose={close} />
+      )}
       {dialog?.kind === 'new' && <RuleEditor entries={entries} onClose={written} />}
       {dialog?.kind === 'import' && <RuleImport onClose={imported} />}
       {dialog?.kind === 'edit' && <RuleEditor rule={dialog.rule} entries={entries} onClose={written} />}

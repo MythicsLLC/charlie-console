@@ -622,6 +622,20 @@ export const useRejectRule = () =>
 export const rulesExportUrl = (ids: number[]): string =>
   withBase(`/api/rules/export?${ids.map((id) => `ids=${id}`).join('&')}`);
 
+/** What the file is called, said here as well as in the header the server
+ *  sends with it. The browser prefers a same-origin link's own `download`
+ *  name, so the one thing that cannot happen is a file arriving called
+ *  `export.txt` because something in between dropped the header. It is the
+ *  same name `charlie.services.rule_bundle.filename` builds. */
+export const rulesExportName = (count: number, when: Date = new Date()): string => {
+  const day = [
+    when.getFullYear(),
+    String(when.getMonth() + 1).padStart(2, '0'),
+    String(when.getDate()).padStart(2, '0'),
+  ].join('-');
+  return `charlie-rules-${count}-${day}.json`;
+};
+
 /** Read a file against this catalog and this library, without creating
  *  anything. */
 export function previewRuleImport(file: File): Promise<RuleImportPlan> {

@@ -150,6 +150,8 @@ test("the library's Test runs the SQL, so a wrong column is caught before approv
   await page.goto('/rules');
   const name = `E2E typo ${test.info().project.name} ${Date.now().toString(36)}`;
   await page.getByRole('button', { name: '+ New rule' }).click();
+  // The header's one action asks how the rule is arriving.
+  await page.getByRole('button', { name: 'Write it here' }).click();
   const editor = page.getByRole('dialog', { name: 'New rule' });
   // Nobody has turned on what the editor may offer (the AI assistant page's
   // two switches, both off until an administrator throws them), and without
@@ -157,7 +159,7 @@ test("the library's Test runs the SQL, so a wrong column is caught before approv
   await expect(editor.getByRole('button', { name: 'Describe it' })).toHaveCount(0);
   await expect(editor.getByRole('button', { name: 'Copy prompt' })).toHaveCount(0);
   await editor.getByLabel('Rule name').fill(name);
-  await editor.getByLabel('Component').selectOption({ label: 'Core HR › Worker › PersonName' });
+  await editor.getByLabel('Component', { exact: true }).selectOption({ label: 'Core HR › Worker › PersonName' });
   // The column is `"LastName"`, and PostgreSQL folds the unquoted `lastname`
   // to something the table has not got: the check says which spelling it is
   // rather than letting the rule through to fail in a run.
@@ -219,6 +221,8 @@ test('a rule compares against a named value, picked from the brace that holds it
   await page.goto('/rules');
   const name = `E2E bind ${test.info().project.name} ${Date.now().toString(36)}`;
   await page.getByRole('button', { name: '+ New rule' }).click();
+  // The header's one action asks how the rule is arriving.
+  await page.getByRole('button', { name: 'Write it here' }).click();
   const editor = page.getByRole('dialog', { name: 'New rule' });
   await editor.getByLabel('Rule name').fill(name);
   await editor.getByLabel('Component', { exact: true }).selectOption({ label: 'PersonName (mandatory)' });

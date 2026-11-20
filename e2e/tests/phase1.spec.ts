@@ -121,6 +121,8 @@ test.describe('rules workflow', () => {
     await signIn(page, 'analyst');
     await page.goto('/rules');
     await page.getByRole('button', { name: '+ New rule' }).click();
+    // The header's one action asks how the rule is arriving.
+    await page.getByRole('button', { name: 'Write it here' }).click();
     const editor = page.getByRole('dialog', { name: 'New rule' });
     await editor.getByLabel('Rule name').fill(name);
     await editor.getByLabel('SQL').fill('DROP TABLE users');
@@ -177,18 +179,45 @@ test.describe('rules as a file', () => {
     expect(file.status(), await file.text()).toBe(200);
     const bundle = (await file.json()) as {
       format: string;
-      rules: { name: string; sql: string; module: string; component: string }[];
+      rules: {
+        name: string;
+        description: string;
+        sql: string;
+        module: string;
+        component: string;
+        binds: unknown[];
+        severity: string;
+        reason: string;
+      }[];
     };
     // By name, never by id: the console at the other end has its own.
     expect(bundle.format).toBe('charlie.rules/1');
-    expect(bundle.rules[0]?.component).toBe('PersonName');
+    const whole = bundle.rules[0];
+    expect(whole?.component).toBe('PersonName');
+    // And whole: everything somebody typed into the editor is in the file,
+    // because a query without its bind variables, or without the reason its
+    // findings show, is not a rule that can be used at the other end.
+    expect(whole).toMatchObject({
+      name: expect.stringContaining('Person Number'),
+      scope: 'component',
+      module: 'Core HR',
+      businessObject: 'Worker',
+      sql: expect.stringContaining('SELECT'),
+      severity: expect.stringMatching(/error|warning/),
+    });
+    expect(whole).toHaveProperty('description');
+    expect(whole).toHaveProperty('binds');
+    expect(whole).toHaveProperty('reason');
+    expect(whole).toHaveProperty('includeInDat');
 
     // The same rule with a different query is a different rule, so it comes
     // in under a name of its own rather than over the top of this one.
     const name = unique('E2E imported');
     const changed = { ...bundle, rules: bundle.rules.map((r) => ({ ...r, name })) };
 
-    await page.getByRole('button', { name: 'Import', exact: true }).click();
+    // One way in, which asks: written here, or read from a file.
+    await page.getByRole('button', { name: '+ New rule' }).click();
+    await page.getByRole('button', { name: /Import from a file/ }).click();
     const dialog = page.getByRole('dialog', { name: 'Import rules' });
     await dialog.getByLabel('Choose a rule file').setInputFiles({
       name: 'rules.json',
@@ -196,6 +225,11 @@ test.describe('rules as a file', () => {
       buffer: Buffer.from(JSON.stringify(changed)),
     });
     await expect(dialog.getByText('New')).toBeVisible();
+    // The whole rule is readable before anything is created, and a file of
+    // one rule is open already.
+    await expect(dialog.getByText('Query')).toBeVisible();
+    await expect(dialog.locator('.rule-import-sql')).toContainText('SELECT');
+    await expect(dialog.getByText('Reason shown per record')).toBeVisible();
     await dialog.getByRole('button', { name: 'Import 1 rule' }).click();
 
     // Approved where it came from; a draft here, because nobody here has

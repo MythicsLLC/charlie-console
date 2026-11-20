@@ -1351,7 +1351,19 @@ def export_rules(
     return Response(
         content=body.encode("utf-8"),
         media_type="application/json",
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"},
+        # Both spellings of the name. `filename*` is the one that can carry
+        # any character and the one a browser prefers, but a proxy or a
+        # download scanner between here and the browser may pass on only
+        # what it understands - and a browser left with no name at all
+        # falls back to the last part of the URL, which is how an export
+        # arrives called `export.txt` instead of what it is. The plain
+        # `filename` is ASCII by construction (`rule_bundle.filename`), so
+        # nothing is lost by saying it twice.
+        headers={
+            "Content-Disposition": (
+                f"attachment; filename=\"{name}\"; filename*=UTF-8''{quote(name)}"
+            )
+        },
     )
 
 

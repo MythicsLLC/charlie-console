@@ -1449,23 +1449,151 @@
   list-style: none;
 }
 
+.rule-import-item {
+  border-bottom: 1px solid var(--border);
+}
+
+.rule-import-item:last-child {
+  border-bottom: none;
+}
+
 .rule-import-row {
   display: flex;
   align-items: flex-start;
   gap: 10px;
   padding: 11px 2px;
-  border-bottom: 1px solid var(--border);
-}
-
-.rule-import-row:last-child {
-  border-bottom: none;
 }
 
 /* A rule that cannot be imported is still worth reading - it is the one
    somebody has to do something about - so it is dimmed rather than hidden,
    and its note says what. */
-.rule-import-row.is-out .rule-import-name {
+.rule-import-item.is-out .rule-import-name {
   color: var(--text-secondary);
+}
+
+/* Opens the rule to the whole of itself. A link rather than a button: it
+   reveals what is already on the page and changes nothing. */
+.rule-import-more {
+  flex-shrink: 0;
+  padding: 2px 4px;
+  border: none;
+  border-radius: 6px;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.rule-import-more:hover {
+  background: var(--accent-soft);
+}
+
+.rule-import-unfold-all {
+  margin-left: auto;
+  border: none;
+  background: none;
+  color: var(--accent-text);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rule-import-unfold-all:hover {
+  text-decoration: underline;
+}
+
+/* The whole rule, in the same label-and-fact shape the rule's own panel
+   uses, so a rule read here and the same rule read after it arrives are
+   read the same way. */
+.rule-import-whole {
+  display: grid;
+  grid-template-columns: minmax(110px, auto) 1fr;
+  gap: 5px 14px;
+  margin: 0 0 12px;
+  padding: 11px 12px;
+  border-radius: 9px;
+  background: var(--surface-2);
+  font-size: 12px;
+}
+
+.rule-import-whole dt {
+  color: var(--text-tertiary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.rule-import-whole dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.rule-import-sql {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Narrow, the label column leaves the query four words wide, so the label
+   goes above what it labels instead. */
+@media (max-width: 620px) {
+  .rule-import-whole {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
+
+  .rule-import-whole dt:not(:first-child) {
+    margin-top: 9px;
+  }
+}
+
+.rule-import-binds {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rule-import-binds li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 7px;
+  padding: 3px 0;
+}
+
+.rule-import-binds code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--accent-text);
+}
+
+/* The value it carries, which is the half of a bind variable that a file
+   would be useless without. */
+.rule-import-bind-value {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.rule-import-bind-note {
+  flex-basis: 100%;
+  color: var(--text-secondary);
+  font-size: 11px;
 }
 
 .rule-import-gap {
@@ -1536,4 +1664,80 @@
 
 .rule-import-left li {
   margin-bottom: 6px;
+}
+
+/* ================================================== how a rule arrives
+   The question behind "+ New rule": written here, or read in from a file.
+   Two rows rather than two buttons in a line - each answer carries a
+   sentence, because the choice is only obvious to somebody who already
+   knows the file format exists. */
+.rule-start {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rule-start-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+  background: var(--surface);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.12s ease,
+    background 0.12s ease;
+}
+
+.rule-start-choice:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.rule-start-choice:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.rule-start-glyph {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: 15px;
+}
+
+.rule-start-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.rule-start-text b {
+  font-size: 13px;
+  color: var(--text);
+}
+
+.rule-start-text span {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.rule-start-go {
+  flex-shrink: 0;
+  align-self: center;
+  color: var(--text-tertiary);
+  font-size: 16px;
 }

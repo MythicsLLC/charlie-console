@@ -7,6 +7,11 @@
  *
  * And that what is sent is what was ticked: the dialog is the only place the
  * choice exists, so a rule somebody unticked must not travel.
+ *
+ * And that the whole rule can be read before it is created - the query with
+ * its bind variables and their values, the reason each finding shows, what
+ * happens to the flagged record - because that is what somebody is being
+ * asked to accept, and a name with a badge beside it is not it.
  */
 
 import { ToastProvider } from '@charlie/ui';
@@ -157,6 +162,54 @@ describe('importing rules from a file', () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.name).toBe('Another rule');
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it('shows the whole of a rule, which is what is about to be created', async () => {
+    plan = {
+      ...plan,
+      rules: [
+        item({
+          index: 0,
+          rule: {
+            ...PORTABLE,
+            binds: [{ name: 'wanted', description: 'The legislation this project loads', kind: 'text', value: 'US' }],
+            reason: '{PersonNumber} is loaded against {LegislationCode}',
+          },
+        }),
+      ],
+    };
+    open();
+    await chooseFile();
+
+    // A file of one rule opens unfolded: there is nothing to scan past.
+    expect(await screen.findByText(/SELECT line_number FROM "PersonName"/)).toBeInTheDocument();
+    expect(screen.getByText('Flags the records loaded against the wrong legislation')).toBeInTheDocument();
+    // The variable and the value it carries: a query arriving without its
+    // values is a query nobody can run.
+    expect(screen.getByText(':wanted')).toBeInTheDocument();
+    expect(screen.getByText('US')).toBeInTheDocument();
+    expect(screen.getByText('The legislation this project loads')).toBeInTheDocument();
+    expect(screen.getByText(/is loaded against/)).toBeInTheDocument();
+    expect(screen.getByText(/the record is left out of the load/)).toBeInTheDocument();
+  });
+
+  it('folds a longer file down to a list, and opens the rule asked for', async () => {
+    plan = {
+      ...plan,
+      rules: [
+        item({ index: 0 }),
+        item({ index: 1, rule: { ...PORTABLE, name: 'Another rule' }, name: 'Another rule' }),
+      ],
+    };
+    open();
+    await chooseFile();
+
+    // Twenty rules have to be scannable first, so nothing is open.
+    expect(await screen.findByRole('button', { name: 'Show what Another rule holds' })).toBeInTheDocument();
+    expect(screen.queryByText(/SELECT line_number/)).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Show what Another rule holds' }));
+    expect(screen.getByText(/SELECT line_number/)).toBeInTheDocument();
   });
 
   it('says it imports as drafts, which is the one thing a file cannot carry', async () => {

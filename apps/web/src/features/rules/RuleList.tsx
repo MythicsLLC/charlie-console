@@ -13,7 +13,14 @@ import { Button, Checkbox, ContextMenu, cx, EmptyNote, IconButton, Tag, type Men
 import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 
 import type { Me } from '../../api/auth';
-import type { ComponentPath, Rule, RuleScope, RuleSeverity, RuleStatus } from '../../api/core';
+import {
+  rulesExportName,
+  type ComponentPath,
+  type Rule,
+  type RuleScope,
+  type RuleSeverity,
+  type RuleStatus,
+} from '../../api/core';
 import { cssVar } from '../../lib/css';
 import { RailDock } from '../../lib/RailDock';
 import { plural } from '../../lib/format';
@@ -423,7 +430,7 @@ export function RuleList({
           </Button>
           {/* A link, so the browser downloads it with the session cookie and
               nothing here has to hold a file. */}
-          <a className="btn btn-sm btn-primary" href={exportHref} download>
+          <a className="btn btn-sm btn-primary" href={exportHref} download={rulesExportName(picked.size)}>
             Export {picked.size === 1 ? 'rule' : `${picked.size} rules`}
           </a>
         </div>

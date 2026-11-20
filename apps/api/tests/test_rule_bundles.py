@@ -166,7 +166,15 @@ def test_the_download_is_named_for_what_it_holds(login: Callable[[str], Api], ct
     made = rule(admin, ctx)
     response = export(admin, made["id"])
     assert response.status_code == 200
-    assert "charlie-rules-1-" in response.headers["content-disposition"]
+    said = response.headers["content-disposition"]
+    assert "charlie-rules-1-" in said
+    # Both spellings of it. A browser handed neither falls back to the last
+    # part of the URL and calls the file `export`, with whatever extension it
+    # guesses - which is the one way a rule file arrives unopenable.
+    assert said.startswith("attachment; ")
+    assert 'filename="charlie-rules-1-' in said
+    assert "filename*=UTF-8''charlie-rules-1-" in said
+    assert response.headers["content-type"].startswith("application/json")
 
 
 # -------------------------------------------------------------- coming back
