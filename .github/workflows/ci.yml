@@ -36,7 +36,7 @@ jobs:
       TEST_IDENTITY_DATABASE_URL: postgresql+psycopg://charlie:charlie@localhost:5432/charlie_identity_test
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.2.0
+      - uses: astral-sh/setup-uv@v10.4.0
         with:
           enable-cache: true
       - run: uv sync --frozen
