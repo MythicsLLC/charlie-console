@@ -4353,6 +4353,20 @@ button.dash-pod:hover {
   color: var(--text-tertiary);
 }
 
+/* Three boxes to a row rather than two, for a form of short answers: the
+   Action Codes dialog asks for five words, each a code or two, and two to a
+   row spent a whole row on the fifth and pushed the column it is read in
+   off the bottom of a short screen. Narrow, every form is one to a row
+   (layout.css), and this one is no exception. */
+.form-grid.three-up {
+  grid-template-columns: repeat(3, 1fr);
+}
+@media (max-width: 760px) {
+  .form-grid.three-up {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ------------------------------------------------- a long form's sections
    A dialog that asks four things reads as four things, not as a run of
    fields: a small heading rules off each group, and the first one needs no

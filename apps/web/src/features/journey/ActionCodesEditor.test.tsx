@@ -1,5 +1,5 @@
-/* The Action Codes dialog: the workspace's words for the four events, the
- * two columns this component reads them in, and what reaches the server. */
+/* The Action Codes dialog: the workspace's words for the five events, the
+ * column this component reads them in, and what reaches the server. */
 
 import { ToastProvider } from '@charlie/ui';
 import { render, screen, waitFor } from '@testing-library/react';
@@ -55,12 +55,17 @@ function open(initial: Answer = NOTHING, component = 'Worker') {
   return { onSave, onClose };
 }
 
-it('asks for the four events, and says which of them open a relationship', () => {
+it('asks for the five events, and says what each one does to the count', () => {
   open();
-  for (const label of ['Hire', 'Rehire', 'Global transfer', 'Assignment change']) {
+  for (const label of ['Hire', 'Rehire', 'Global transfer', 'Change legal employer', 'Assignment change']) {
     expect(screen.getByLabelText(new RegExp(`^${label}`))).toBeInTheDocument();
   }
-  expect(screen.getByLabelText(/^Hire/)).toHaveAccessibleName(/opens a relationship/);
+  // Only three of them move it on. A hire opens a person's first
+  // relationship, which their first row is counted as anyway.
+  expect(screen.getByLabelText(/^Hire/)).toHaveAccessibleName(/opens the first one/);
+  for (const label of ['Rehire', 'Global transfer', 'Change legal employer']) {
+    expect(screen.getByLabelText(new RegExp(`^${label}`))).toHaveAccessibleName(/opens the next one/);
+  }
   expect(screen.getByLabelText(/^Assignment change/)).toHaveAccessibleName(/happens inside one/);
 });
 
@@ -75,7 +80,13 @@ it('sends the words and the columns together as each field is left, cleaned', as
   // Trimmed, blanks dropped, a code typed twice held once - and the events
   // nobody answered sent as "this customer has none of them".
   expect(onSave).toHaveBeenCalledWith({
-    codes: { hire: ['HIRE', 'NEW HIRE'], rehire: [], globalTransfer: [], assignmentChange: [] },
+    codes: {
+      hire: ['HIRE', 'NEW HIRE'],
+      rehire: [],
+      globalTransfer: [],
+      changeLegalEmployer: [],
+      assignmentChange: [],
+    },
     columns: NO_ACTION_COLUMNS,
   });
 });

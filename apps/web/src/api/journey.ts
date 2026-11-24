@@ -49,29 +49,39 @@ export interface SourceKey {
   value: string;
 }
 
-/** What this customer calls each of the four events a worker's history is
+/** What this customer calls each of the five events a worker's history is
  *  made of. The workspace's, not one component's: one extract is written by
  *  one legacy system, so a hire is the same word on every tab of it.
  *
- *  Hire, Rehire and Global transfer each open a work relationship; an
- *  assignment change happens inside the one it is already in. That is what
- *  {Iterator} counts in a source key where any of these is named
+ *  Rehire, Global transfer and Change legal employer each open the next work
+ *  relationship; an assignment change happens inside the one it is already
+ *  in. A hire opens a person's first, which their first row is counted as
+ *  anyway, so naming it moves no count - it keeps a hire off the list of
+ *  actions nobody named. That count is what {Iterator} counts in a source
+ *  key where any of these is named
  *  (apps/api/charlie/services/actions.py); named for nothing, {Iterator}
  *  stays the row's position in the sheet. */
 export interface ActionCodes {
   hire: string[];
   rehire: string[];
   globalTransfer: string[];
+  changeLegalEmployer: string[];
   assignmentChange: string[];
 }
 
-/** The four events, in the order the dialog asks for them, and what each one
- *  does to the count. */
-export const ACTION_EVENTS: { id: keyof ActionCodes; label: string; opens: boolean; eg: string }[] = [
-  { id: 'hire', label: 'Hire', opens: true, eg: 'HIRE, NEW HIRE' },
-  { id: 'rehire', label: 'Rehire', opens: true, eg: 'REHIRE' },
-  { id: 'globalTransfer', label: 'Global transfer', opens: true, eg: 'GLB_TRANSFER' },
-  { id: 'assignmentChange', label: 'Assignment change', opens: false, eg: 'ASG_CHANGE, PROMOTION' },
+/** The five events, in the order the dialog asks for them, and what each one
+ *  does to the count, said beside its box. Only three of them move it on. */
+export const ACTION_EVENTS: { id: keyof ActionCodes; label: string; does: string; eg: string }[] = [
+  { id: 'hire', label: 'Hire', does: 'opens the first one', eg: 'HIRE, NEW HIRE' },
+  { id: 'rehire', label: 'Rehire', does: 'opens the next one', eg: 'REHIRE' },
+  { id: 'globalTransfer', label: 'Global transfer', does: 'opens the next one', eg: 'GLB_TRANSFER' },
+  {
+    id: 'changeLegalEmployer',
+    label: 'Change legal employer',
+    does: 'opens the next one',
+    eg: 'CHANGE_LEGAL_EMPLOYER',
+  },
+  { id: 'assignmentChange', label: 'Assignment change', does: 'happens inside one', eg: 'ASG_CHANGE, PROMOTION' },
 ];
 
 /** Which column one component holds the action in. Empty is the usual names
@@ -88,6 +98,7 @@ export const NO_ACTION_CODES: ActionCodes = {
   hire: [],
   rehire: [],
   globalTransfer: [],
+  changeLegalEmployer: [],
   assignmentChange: [],
 };
 
@@ -108,7 +119,7 @@ export function codesOf(text: string): string[] {
   return out;
 }
 
-/** How many codes a component has been told, over all four events. */
+/** How many codes a component has been told, over every event. */
 export const namedCodes = (codes: ActionCodes | undefined): number =>
   ACTION_EVENTS.reduce((n, e) => n + (codes?.[e.id]?.length ?? 0), 0);
 
@@ -140,7 +151,7 @@ export interface ComponentState {
 
 export interface Journey {
   workspaceId: number;
-  /** The workspace's words for the four events: every component counts by
+  /** The workspace's words for the five events: every component counts by
    *  these. */
   actionCodes: ActionCodes;
   workbooks: WorkbookInfo[];
@@ -423,7 +434,7 @@ export function useJourneyActions(ws: number) {
       }) => api<Journey>(`${base(ws)}/components/${componentId}/progress`, { method: 'PATCH', body }),
       onSuccess: (_d, v) => refresh(journeyKeys.dat(ws, v.componentId)),
     }),
-    /* The customer's words for the four events, for the whole workspace:
+    /* The customer's words for the five events, for the whole workspace:
        one extract is written by one legacy system, so a hire is the same
        word on every tab of it. Sent whole - every box emptied is "this
        customer has none of them" - and every component that counts by them

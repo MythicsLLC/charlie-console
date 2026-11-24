@@ -1,9 +1,12 @@
-"""What {Iterator} counts once a component has been told the customer's words
-for a hire, a rehire, a global transfer and an assignment change.
+"""What {Iterator} counts once a workspace has been told the customer's words
+for a hire, a rehire, a global transfer, a change of legal employer and an
+assignment change.
 
-A hire opens a work relationship, an assignment change happens inside the one
-it is already in, and a global transfer opens the next one. So one worker's
-four rows are not four relationships, which is what the row number made them.
+A rehire, a global transfer and a change of legal employer each open the next
+work relationship; an assignment change happens inside the one it is already
+in. A hire opens a person's first, which their first row is counted as
+whatever its action says, so naming one moves no count. So one worker's five
+rows are not five relationships, which is what the row number made them.
 """
 
 from typing import Any
@@ -22,6 +25,7 @@ CODES: dict[str, Any] = {
     "hire": ["HIRE"],
     "rehire": ["REHIRE"],
     "global_transfer": ["GLB_TRANSFER"],
+    "change_legal_employer": ["CHANGE_LEGAL_EMPLOYER"],
     "assignment_change": ["ASG_CHANGE"],
 }
 
@@ -34,6 +38,7 @@ HISTORY = SheetData(
         ["100023", "ASG_CHANGE"],
         ["100023", "GLB_TRANSFER"],
         ["100023", "ASG_CHANGE"],
+        ["100023", "CHANGE_LEGAL_EMPLOYER"],
         ["100045", "HIRE"],
     ],
 )
@@ -54,18 +59,25 @@ def notes(sheet: SheetData = HISTORY, codes: dict[str, Any] | None = CODES) -> l
 
 
 # ------------------------------------------------------------- what it counts
-def test_a_hire_and_a_transfer_open_one_and_a_change_happens_inside_it() -> None:
-    assert ids() == ["100023_1", "100023_1", "100023_2", "100023_2", "100045_1"]
+def test_either_transfer_opens_the_next_one_and_a_change_happens_inside_it() -> None:
+    assert ids() == [
+        "100023_1",
+        "100023_1",
+        "100023_2",
+        "100023_2",
+        "100023_3",
+        "100045_1",
+    ]
 
 
 def test_each_person_is_counted_on_their_own() -> None:
     """Two workers hired in the same file are each their own first
-    relationship. The row number made the second one's key say 5."""
+    relationship. The row number made the second one's key say 6."""
     assert ids()[-1] == "100045_1"
 
 
 def test_the_row_number_is_what_it_was_until_somebody_says_otherwise() -> None:
-    assert ids(codes=None) == [f"100023_{n}" for n in (1, 2, 3, 4)] + ["100045_5"]
+    assert ids(codes=None) == [f"100023_{n}" for n in (1, 2, 3, 4, 5)] + ["100045_6"]
     assert ids(codes={}) == ids(codes=None)
 
 
@@ -83,31 +95,68 @@ def test_a_history_that_starts_mid_career_still_counts_from_one() -> None:
 def test_codes_are_matched_without_case_or_extra_space() -> None:
     sheet = SheetData(
         headers=["PersonNumber", "ActionCode"],
-        rows=[["100023", "new  hire"], ["100023", "Asg Change"], ["100023", "NEW HIRE"]],
+        rows=[["100023", "new  hire"], ["100023", "Asg Change"], ["100023", "RE  HIRE"]],
     )
-    codes = {"hire": ["New Hire"], "assignment_change": ["ASG CHANGE"]}
+    codes = {"hire": ["New Hire"], "rehire": ["Re Hire"], "assignment_change": ["ASG CHANGE"]}
     assert ids(sheet, codes) == ["100023_1", "100023_1", "100023_2"]
 
 
 def test_a_code_named_twice_opens_a_relationship() -> None:
-    """Named under Hire and under Assignment change both: a relationship that
-    was started cannot also be a change within itself."""
+    """Named under Rehire and under Assignment change both: a relationship
+    that was started cannot also be a change within itself."""
     sheet = SheetData(
-        headers=["PersonNumber", "ActionCode"], rows=[["100023", "HIRE"], ["100023", "HIRE"]]
+        headers=["PersonNumber", "ActionCode"], rows=[["100023", "REHIRE"], ["100023", "REHIRE"]]
     )
-    assert ids(sheet, {"hire": ["HIRE"], "assignment_change": ["HIRE"]}) == [
+    assert ids(sheet, {"rehire": ["REHIRE"], "assignment_change": ["REHIRE"]}) == [
         "100023_1",
         "100023_2",
     ]
 
 
+def test_a_hire_opens_nothing_after_a_person_s_first_row_and_is_still_named() -> None:
+    """Three of the boxes move the count on, and Hire is not one of them: a
+    hire opens a person's *first* relationship, and their first row counts as
+    1 by being the first. The box is still worth filling in - it is what
+    keeps a hire off the list of actions nobody named, which is the one thing
+    that says a code was missed."""
+    sheet = SheetData(
+        headers=["PersonNumber", "ActionCode"], rows=[["100023", "HIRE"], ["100023", "HIRE"]]
+    )
+    named = {"hire": ["HIRE"]}
+    assert ids(sheet, named) == ["100023_1", "100023_1"]
+    assert not any("has not named" in note for note in notes(sheet, named))
+    # Left out of every box, the same two rows count the same way - and are
+    # reported, because one of them might have been a hire spelt a second way.
+    unnamed = {"rehire": ["REHIRE"]}
+    assert ids(sheet, unnamed) == ["100023_1", "100023_1"]
+    assert any("has not named (HIRE (2 rows))" in note for note in notes(sheet, unnamed))
+
+
+def test_a_change_of_legal_employer_opens_the_next_one_like_a_transfer() -> None:
+    """The customer's third way of writing "this history moves on to another
+    employer", beside Rehire and Global transfer."""
+    sheet = SheetData(
+        headers=["PersonNumber", "ActionCode"],
+        rows=[["100023", "HIRE"], ["100023", "LEG_EMP_CHG"], ["100023", "ASG_CHANGE"]],
+    )
+    codes = {
+        "hire": ["HIRE"],
+        "change_legal_employer": ["LEG_EMP_CHG"],
+        "assignment_change": ["ASG_CHANGE"],
+    }
+    assert ids(sheet, codes) == ["100023_1", "100023_2", "100023_2"]
+
+
 def test_two_words_for_a_hire_are_both_a_hire() -> None:
+    """Employees and contingent workers were added by different programs, so
+    a hire carries two codes. Both are named, so neither is reported."""
     sheet = SheetData(
         headers=["PersonNumber", "ActionCode"],
         rows=[["100023", "HIRE"], ["100045", "ADD_CWK"], ["100045", "ASG_CHANGE"]],
     )
     codes = {"hire": ["HIRE", "ADD_CWK"], "assignment_change": ["ASG_CHANGE"]}
     assert ids(sheet, codes) == ["100023_1", "100045_1", "100045_1"]
+    assert not any("has not named" in note for note in notes(sheet, codes))
 
 
 def test_what_the_pod_maps_the_value_to_is_what_is_counted() -> None:
@@ -264,6 +313,7 @@ def test_anything_that_is_not_codes_reads_as_none_rather_than_raising() -> None:
         "hire": ["HIRE"],
         "rehire": [],
         "global_transfer": [],
+        "change_legal_employer": [],
         "assignment_change": [],
     }
     assert not actions.named(actions.of(None))

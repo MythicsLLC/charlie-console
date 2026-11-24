@@ -295,7 +295,11 @@ def test_the_action_codes_are_the_workspace_s_and_clear_what_counted_by_them(
     )
     analyst.send("POST", f"{path}/transform")
 
-    sent = {"hire": ["HIRE", " hire ", ""], "assignmentChange": ["ASG_CHANGE"]}
+    sent = {
+        "hire": ["HIRE", " hire ", ""],
+        "changeLegalEmployer": ["LEG_EMP_CHG"],
+        "assignmentChange": ["ASG_CHANGE"],
+    }
     journey = analyst.send("PUT", f"{ctx.base}/action-codes", sent).json()
     # Trimmed, blanks dropped, one of a code named twice - and the events
     # nobody answered come back as empty lists rather than missing.
@@ -303,6 +307,7 @@ def test_the_action_codes_are_the_workspace_s_and_clear_what_counted_by_them(
         "hire": ["HIRE"],
         "rehire": [],
         "globalTransfer": [],
+        "changeLegalEmployer": ["LEG_EMP_CHG"],
         "assignmentChange": ["ASG_CHANGE"],
     }
     # The component counts by them, so what it transformed no longer stands.
@@ -319,6 +324,7 @@ def test_the_action_codes_are_the_workspace_s_and_clear_what_counted_by_them(
         "hire": [],
         "rehire": [],
         "globalTransfer": [],
+        "changeLegalEmployer": [],
         "assignmentChange": [],
     }
     assert state_of(cleared, ctx.person)["transformedAt"] is None
@@ -402,6 +408,7 @@ def test_a_workspace_nobody_has_told_reads_as_no_action_codes(
         "hire": [],
         "rehire": [],
         "globalTransfer": [],
+        "changeLegalEmployer": [],
         "assignmentChange": [],
     }
     assert state_of(journey, ctx.person)["actionColumns"] == {"action": ""}

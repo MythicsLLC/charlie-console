@@ -1,7 +1,7 @@
-"""What this customer calls each of the four events a worker's history is
+"""What this customer calls each of the five events a worker's history is
 made of, and the count a source key is built from.
 
-A person's rows are not each a thing of their own. A hire opens a work
+A person's rows are not each a thing of their own. A rehire opens a work
 relationship, an assignment change happens *inside* the one it is already in,
 and a global transfer opens the next one - so the number that tells one of a
 person's relationships from another is not the row's position in the sheet.
@@ -16,13 +16,23 @@ employees and contingent workers were added by different programs. So the
 console is told, in the Source Keys step, and the count follows from the
 answer:
 
-    Hire, Rehire, Global transfer    each opens the next one   the count goes up
-    Assignment change                happens inside one        the count stands
-    anything else                    happens inside one        the count stands
+    Rehire                   opens the next one    the count goes up
+    Global transfer          opens the next one    the count goes up
+    Change legal employer    opens the next one    the count goes up
+    Hire                     opens the first one   the count is 1 already
+    Assignment change        happens inside one    the count stands
+    anything else            happens inside one    the count stands
+
+Only three of them move the count on. A hire is where a person's history
+begins, so the row carrying it is that person's first row, and a person's
+first row counts as 1 by being the first whatever its action says
+(`Count.at`). Naming the hire is still worth a box of its own: it is what
+keeps a hire off the list of actions nobody named, and that list is the one
+thing that says a code should have been answered for.
 
 A code nobody named is counted as "inside one" rather than as a new one. A
 termination, a leave, a data correction - every action a customer's extract
-carries that is not one of these four - belongs to the relationship it is
+carries that is not one of these five - belongs to the relationship it is
 written against, and treating an unnamed code as a new relationship would
 split one person's history on a word the console was never told about. They
 are reported, so an action that *should* have been named is visible rather
@@ -56,19 +66,23 @@ from dataclasses import dataclass, field
 HIRE = "hire"
 REHIRE = "rehire"
 GLOBAL_TRANSFER = "global_transfer"
+CHANGE_LEGAL_EMPLOYER = "change_legal_employer"
 ASSIGNMENT_CHANGE = "assignment_change"
 
 # Every event, in the order the dialog asks for them.
-EVENTS = (HIRE, REHIRE, GLOBAL_TRANSFER, ASSIGNMENT_CHANGE)
-# The ones that open a work relationship, and so move the count on. A code
-# named under one of these and under Assignment change too opens one: a
-# relationship that was started cannot also be a change within itself.
-STARTS = (HIRE, REHIRE, GLOBAL_TRANSFER)
+EVENTS = (HIRE, REHIRE, GLOBAL_TRANSFER, CHANGE_LEGAL_EMPLOYER, ASSIGNMENT_CHANGE)
+# The ones that open the *next* work relationship, and so move the count on.
+# A hire is not among them: it opens a person's first, which their first row
+# is counted as anyway. A code named under one of these and under another
+# event too opens one - a relationship that was started cannot also be a
+# change within itself.
+STARTS = (REHIRE, GLOBAL_TRANSFER, CHANGE_LEGAL_EMPLOYER)
 # What each is called where somebody reads it: notes, and the dialog.
 LABELS = {
     HIRE: "Hire",
     REHIRE: "Rehire",
     GLOBAL_TRANSFER: "Global transfer",
+    CHANGE_LEGAL_EMPLOYER: "Change legal employer",
     ASSIGNMENT_CHANGE: "Assignment change",
 }
 
@@ -85,7 +99,7 @@ PERSON_ATTRIBUTES = ("PersonNumber", "PersonId")
 # What a chosen column may be called. A name, not an essay.
 MAX_COLUMN = 200
 
-# A field holds a handful of codes for one event, each a code and not an
+# A box holds a handful of codes for one event, each a code and not an
 # essay. Past this is a mistake - a pasted column, or the wrong box - and a
 # cap says so while there is still something to read.
 MAX_CODES = 50
@@ -150,7 +164,8 @@ class Count:
     carries what it could not read as well as what it counted.
     """
 
-    # The codes that open a relationship, and every code named at all, each
+    # The codes that open the next relationship, and every code named at
+    # all - a hire among them, which is named and does not open one - each
     # as `key` spells it.
     starts: frozenset[str]
     held: frozenset[str]
@@ -168,7 +183,9 @@ class Count:
         A person's first row counts as 1 whatever its action says. A sheet
         can start mid-history - an extract of this year's changes carries the
         assignment changes and not the hire that came before them - and
-        numbering that person's first relationship 0 keys it to nothing.
+        numbering that person's first relationship 0 keys it to nothing. It
+        is also why a hire is not in `STARTS`: the row that carries one is a
+        person's first, and the first is 1 by being the first.
         """
         code = key(action)
         if code and code not in self.held:
@@ -219,8 +236,8 @@ def looked_for(chosen: str, usual: tuple[str, ...]) -> tuple[str, ...]:
 def counting(held: Mapping[str, Sequence[str]]) -> Count:
     """A count over the codes this component was told, ready to read rows."""
     starts = {key(code) for event in STARTS for code in held.get(event, ())}
-    inside = {key(code) for code in held.get(ASSIGNMENT_CHANGE, ())}
-    return Count(starts=frozenset(starts), held=frozenset(starts | inside))
+    every = {key(code) for event in EVENTS for code in held.get(event, ())}
+    return Count(starts=frozenset(starts), held=frozenset(every))
 
 
 def said(held: Mapping[str, Sequence[str]]) -> str:

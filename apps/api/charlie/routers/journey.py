@@ -468,8 +468,8 @@ def _counts(row: ComponentProgress) -> bool:
 def set_action_codes(
     workspace_id: int, body: ActionCodes, db: Db, user: StaffUser, request: Request
 ) -> JourneyOut:
-    """What this customer calls a hire, a rehire, a global transfer and an
-    assignment change.
+    """What this customer calls a hire, a rehire, a global transfer, a
+    change of legal employer and an assignment change.
 
     The workspace's, because one extract is written by one legacy system: a
     hire is the same word on the Worker tab and on the Assignment tab, and
@@ -477,7 +477,7 @@ def set_action_codes(
     Where each component reads them is its own answer, kept beside its
     source keys (`ProgressPatch.action_columns`).
 
-    Sent whole: the four events are one answer, and every box emptied is
+    Sent whole: the five events are one answer, and every box emptied is
     "this customer has none of them".
     """
     workspace = require_workspace(db, user, workspace_id)

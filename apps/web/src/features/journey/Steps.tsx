@@ -578,8 +578,8 @@ export function KeysStep({ workspaceId, component, state }: StepProps) {
         </div>
       )}
       {/* What {Iterator} means here, said where the keys are read: with the
-          four events named it counts each person's work relationship, and
-          without them it is the row's position in the sheet. */}
+          customer's words named it counts each person's work relationship,
+          and without them it is the row's position in the sheet. */}
       {iterated && (
         <p className="field-hint hint-gap">
           {counting

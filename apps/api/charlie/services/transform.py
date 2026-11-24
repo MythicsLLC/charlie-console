@@ -8,9 +8,9 @@ The transform:
    SourceSystemId = "{PersonNumber}_{EffectiveStartDate}" per row, where
    {Attribute} is that row's value, {Iterator} the row number and
    {<Component>} the component's name. Where the component has been told
-   what this customer calls a hire, a rehire, a global transfer and an
-   assignment change, {Iterator} is each person's work relationship instead
-   of the row number (`services/actions`);
+   what this customer calls a hire, a rehire, a global transfer, a change of
+   legal employer and an assignment change, {Iterator} is each person's work
+   relationship instead of the row number (`services/actions`);
 4. formats DATE and TIMESTAMP attributes as YYYY/MM/DD, which is what HDL
    takes, whole numbers without a trailing ".0", and a date cell as a date
    whatever the attribute is typed - Excel gives a date and a
@@ -514,13 +514,14 @@ def transform(
     inferred; left empty, the column settles its own order as it always did.
 
     `action_codes` is what this customer calls a hire, a rehire, a global
-    transfer and an assignment change (`services/actions`). They are the
-    workspace's: one extract is written by one legacy system, so a hire is
-    the same word on every tab of it. Named, they are what `{Iterator}`
-    counts: each person's work relationship, the count moving on where an
-    action opens one. Named for nothing - which is what a workspace means
-    until somebody fills the dialog in - `{Iterator}` is the row's position
-    in the sheet, as it always was.
+    transfer, a change of legal employer and an assignment change
+    (`services/actions`). They are the workspace's: one extract is written
+    by one legacy system, so a hire is the same word on every tab of it.
+    Named, they are what `{Iterator}` counts: each person's work
+    relationship, the count moving on where an action opens the next one.
+    Named for nothing - which is what a workspace means until somebody fills
+    the dialog in - `{Iterator}` is the row's position in the sheet, as it
+    always was.
 
     `action_columns` is which column *this* component holds the action in.
     Empty, the usual names are looked for (`actions.ACTION_ATTRIBUTES`),
@@ -607,9 +608,10 @@ def transform(
         elif order == "month":
             notes.append(f"Dates in {labels.get(header, header)} were read month first.")
 
-    # What {Iterator} counts. Told what this customer calls a hire, a rehire,
-    # a global transfer and an assignment change, it counts each person's
-    # work relationship: a hire opens one and an assignment change happens
+    # What {Iterator} counts. Told what this customer calls a hire, a
+    # rehire, a global transfer, a change of legal employer and an
+    # assignment change, it counts each person's work relationship: a rehire
+    # or either transfer opens the next one and an assignment change happens
     # inside the one it is already in, so the sheet's row numbers are not
     # what tells one of a person's relationships from another
     # (`services/actions`). Told nothing - which is every component until

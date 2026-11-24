@@ -66,8 +66,8 @@ class SourceKey(ApiModel):
 # One of the customer's own action codes, as somebody typed it into the
 # dialog. Compared without case and without caring how much space is between
 # its words (`charlie.services.actions.key`), so it is stored as written.
-# A blank one is dropped rather than refused: a dialog of four free-text
-# boxes is read as the codes it holds, and a trailing comma in one of them is
+# A blank one is dropped rather than refused: a dialog of free-text boxes
+# is read as the codes it holds, and a trailing comma in one of them is
 # not a request worth turning down (`charlie.services.actions.codes`).
 ActionCode = Annotated[str, StringConstraints(strip_whitespace=True, max_length=actions.MAX_CODE)]
 Codes = Annotated[list[ActionCode], Field(default_factory=list, max_length=actions.MAX_CODES)]
@@ -77,13 +77,16 @@ ColumnName = Annotated[str, StringConstraints(strip_whitespace=True, max_length=
 
 
 class ActionCodes(ApiModel):
-    """What this customer calls each of the four events a worker's history is
+    """What this customer calls each of the five events a worker's history is
     made of. The workspace's, not one component's: one extract is written by
     one legacy system, so a hire is the same word on every tab of it.
 
-    Hire, Rehire and Global transfer each open a work relationship; an
-    assignment change happens inside the one it is already in. That is what
-    `{Iterator}` counts in a source key where any of these is named
+    Rehire, Global transfer and Change legal employer each open the next work
+    relationship; an assignment change happens inside the one it is already
+    in. A hire opens a person's first, which their first row is counted as
+    whatever its action says, so naming it moves no count - it keeps a hire
+    off the list of actions nobody named. That count is what `{Iterator}`
+    counts in a source key where any of these is named
     (`charlie.services.actions`). Named for nothing - which every workspace
     means until the dialog is filled in - `{Iterator}` stays the row's
     position in the sheet.
@@ -92,6 +95,7 @@ class ActionCodes(ApiModel):
     hire: Codes
     rehire: Codes
     global_transfer: Codes
+    change_legal_employer: Codes
     assignment_change: Codes
 
 
@@ -148,7 +152,7 @@ class ComponentState(ApiModel):
 
 class JourneyOut(ApiModel):
     workspace_id: int
-    # The workspace's words for the four events: every component of it counts
+    # The workspace's words for the five events: every component of it counts
     # by these (`charlie.services.actions`).
     action_codes: ActionCodes = Field(default_factory=ActionCodes)
     workbooks: list[WorkbookOut]

@@ -101,13 +101,14 @@ test('the action codes a source key counts by are kept and read back', async ({ 
     await page.getByRole('button', { name: 'Set action codes' }).click();
     const codes = page.getByRole('dialog', { name: /Action codes/ });
     await codes.getByLabel(/^Hire/).fill('HIRE, NEW HIRE, hire');
+    await codes.getByLabel(/^Change legal employer/).fill('LEG_EMP_CHG');
     await codes.getByLabel(/^Assignment change/).fill('ASG_CHANGE');
     // Which column holds the action is its own answer, beside the words.
     await codes.getByLabel(/^Action column/).selectOption('NameType');
     await codes.getByRole('button', { name: 'Done' }).click();
-    await expect(page.locator('.step-done-tag').last()).toContainText('3 action codes');
+    await expect(page.locator('.step-done-tag').last()).toContainText('4 action codes');
     await expect(page.getByText(/\{Iterator\} counts each person/)).toContainText(
-      'Hire (HIRE, NEW HIRE), Assignment change (ASG_CHANGE)',
+      'Hire (HIRE, NEW HIRE), Change legal employer (LEG_EMP_CHG), Assignment change (ASG_CHANGE)',
     );
 
     // Kept, and read back as typed - a code typed twice held once.
@@ -115,6 +116,7 @@ test('the action codes a source key counts by are kept and read back', async ({ 
     await page.getByRole('button', { name: 'Edit action codes' }).click();
     const again = page.getByRole('dialog', { name: /Action codes/ });
     await expect(again.getByLabel(/^Hire/)).toHaveValue('HIRE, NEW HIRE');
+    await expect(again.getByLabel(/^Change legal employer/)).toHaveValue('LEG_EMP_CHG');
     await expect(again.getByLabel(/^Action column/)).toHaveValue('NameType');
   } finally {
     await dropWorkspace(admin, ws.id);
