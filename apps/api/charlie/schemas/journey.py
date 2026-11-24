@@ -71,16 +71,20 @@ class SourceKey(ApiModel):
 # not a request worth turning down (`charlie.services.actions.codes`).
 ActionCode = Annotated[str, StringConstraints(strip_whitespace=True, max_length=actions.MAX_CODE)]
 Codes = Annotated[list[ActionCode], Field(default_factory=list, max_length=actions.MAX_CODES)]
+# An attribute or column of this component, as it is spelt there. Empty is
+# "the usual names".
+ColumnName = Annotated[str, StringConstraints(strip_whitespace=True, max_length=actions.MAX_COLUMN)]
 
 
 class ActionCodes(ApiModel):
     """What this customer calls each of the four events a worker's history is
-    made of, per component.
+    made of. The workspace's, not one component's: one extract is written by
+    one legacy system, so a hire is the same word on every tab of it.
 
     Hire, Rehire and Global transfer each open a work relationship; an
     assignment change happens inside the one it is already in. That is what
     `{Iterator}` counts in a source key where any of these is named
-    (`charlie.services.actions`). Named for nothing - which every component
+    (`charlie.services.actions`). Named for nothing - which every workspace
     means until the dialog is filled in - `{Iterator}` stays the row's
     position in the sheet.
     """
@@ -89,6 +93,22 @@ class ActionCodes(ApiModel):
     rehire: Codes
     global_transfer: Codes
     assignment_change: Codes
+
+
+class ActionColumns(ApiModel):
+    """Where one component's count is read from: the column holding the
+    action, and the column saying whose rows these are.
+
+    Empty is the usual names - ActionCode and PersonNumber and their like,
+    in the order `charlie.services.actions` gives them. Named, that name is
+    looked for and nothing else is, because a guess is what choosing
+    replaces: Worker counts per PersonNumber, Assignment per
+    AssignmentNumber, and a customer's tab can call either column something
+    else entirely.
+    """
+
+    action: ColumnName = ""
+    count_by: ColumnName = ""
 
 
 class IncludedIn(ApiModel):
@@ -109,9 +129,9 @@ class ComponentState(ApiModel):
     attributes_reviewed_by: str
     attributes_reviewed_at: datetime | None
     source_keys: list[SourceKey]
-    # The customer's words for the four events, which is what {Iterator}
-    # counts by. Nothing named is every component until somebody says.
-    action_codes: ActionCodes = Field(default_factory=ActionCodes)
+    # Where this component reads the workspace's action codes. Both empty is
+    # every component until somebody chooses: the usual names are looked for.
+    action_columns: ActionColumns = Field(default_factory=ActionColumns)
     transformed_at: datetime | None
     transformed_by: str
     transformed_rows: int
@@ -128,6 +148,9 @@ class ComponentState(ApiModel):
 
 class JourneyOut(ApiModel):
     workspace_id: int
+    # The workspace's words for the four events: every component of it counts
+    # by these (`charlie.services.actions`).
+    action_codes: ActionCodes = Field(default_factory=ActionCodes)
     workbooks: list[WorkbookOut]
     components: list[ComponentState]
 
@@ -136,10 +159,9 @@ class ProgressPatch(ApiModel):
     attributes_reviewed: bool | None = None
     dat_reviewed: bool | None = None
     source_keys: list[SourceKey] | None = Field(default=None, max_length=100)
-    # Sent whole: the four events are one answer, and a component that has
-    # had a code removed from every box has been told it has none. `None` is
-    # "unsaid" and leaves what the component already holds.
-    action_codes: ActionCodes | None = None
+    # Where this component reads the action codes. `None` is "unsaid" and
+    # leaves what it already holds; either name empty is "the usual ones".
+    action_columns: ActionColumns | None = None
 
 
 class AttributeOut(ApiModel):

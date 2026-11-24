@@ -50,11 +50,14 @@ export interface SourceKey {
 }
 
 /** What this customer calls each of the four events a worker's history is
- *  made of, per component. Hire, Rehire and Global transfer each open a work
- *  relationship; an assignment change happens inside the one it is already
- *  in. That is what {Iterator} counts in a source key where any of these is
- *  named (apps/api/charlie/services/actions.py); named for nothing,
- *  {Iterator} stays the row's position in the sheet. */
+ *  made of. The workspace's, not one component's: one extract is written by
+ *  one legacy system, so a hire is the same word on every tab of it.
+ *
+ *  Hire, Rehire and Global transfer each open a work relationship; an
+ *  assignment change happens inside the one it is already in. That is what
+ *  {Iterator} counts in a source key where any of these is named
+ *  (apps/api/charlie/services/actions.py); named for nothing, {Iterator}
+ *  stays the row's position in the sheet. */
 export interface ActionCodes {
   hire: string[];
   rehire: string[];
@@ -70,6 +73,17 @@ export const ACTION_EVENTS: { id: keyof ActionCodes; label: string; opens: boole
   { id: 'globalTransfer', label: 'Global transfer', opens: true, eg: 'GLB_TRANSFER' },
   { id: 'assignmentChange', label: 'Assignment change', opens: false, eg: 'ASG_CHANGE, PROMOTION' },
 ];
+
+/** Where one component's count is read from: the column holding the action,
+ *  and the column saying whose rows these are. Empty is the usual names -
+ *  ActionCode and PersonNumber and their like - which is what every
+ *  component means until somebody chooses. */
+export interface ActionColumns {
+  action: string;
+  countBy: string;
+}
+
+export const NO_ACTION_COLUMNS: ActionColumns = { action: '', countBy: '' };
 
 export const NO_ACTION_CODES: ActionCodes = {
   hire: [],
@@ -110,7 +124,7 @@ export interface ComponentState {
   attributesReviewedBy: string;
   attributesReviewedAt: string | null;
   sourceKeys: SourceKey[];
-  actionCodes: ActionCodes;
+  actionColumns: ActionColumns;
   transformedAt: string | null;
   transformedBy: string;
   transformedRows: number;
@@ -127,6 +141,9 @@ export interface ComponentState {
 
 export interface Journey {
   workspaceId: number;
+  /** The workspace's words for the four events: every component counts by
+   *  these. */
+  actionCodes: ActionCodes;
   workbooks: WorkbookInfo[];
   components: ComponentState[];
 }
@@ -401,11 +418,21 @@ export function useJourneyActions(ws: number) {
         attributesReviewed?: boolean;
         datReviewed?: boolean;
         sourceKeys?: SourceKey[];
-        /* Sent whole: the four events are one answer, and every box emptied
-           is "this customer has none of them". */
-        actionCodes?: ActionCodes;
+        /* Where this component reads the workspace's action codes. Either
+           name empty is "the usual ones". */
+        actionColumns?: ActionColumns;
       }) => api<Journey>(`${base(ws)}/components/${componentId}/progress`, { method: 'PATCH', body }),
       onSuccess: (_d, v) => refresh(journeyKeys.dat(ws, v.componentId)),
+    }),
+    /* The customer's words for the four events, for the whole workspace:
+       one extract is written by one legacy system, so a hire is the same
+       word on every tab of it. Sent whole - every box emptied is "this
+       customer has none of them" - and every component that counts by them
+       goes back through Transform, which is why the .dat of each goes too. */
+    setActionCodes: useMutation({
+      mutationFn: (actionCodes: ActionCodes) =>
+        api<Journey>(`${base(ws)}/action-codes`, { method: 'PUT', body: actionCodes }),
+      onSuccess: () => refresh(['dat', ws]),
     }),
     // Which of a business object's components take part in its output. One
     // call for the whole business object, holding the ones that are in.

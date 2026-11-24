@@ -500,6 +500,7 @@ def transform(
     mapping: dict[tuple[str, str], str] | None = None,
     date_format: str = "",
     action_codes: Mapping[str, Any] | None = None,
+    action_columns: Mapping[str, Any] | None = None,
 ) -> Result:
     """`mapping` is what the pod's transformation file says a value becomes,
     keyed by the attribute's name and the customer's text
@@ -513,11 +514,21 @@ def transform(
     inferred; left empty, the column settles its own order as it always did.
 
     `action_codes` is what this customer calls a hire, a rehire, a global
-    transfer and an assignment change (`services/actions`). Named, they are
-    what `{Iterator}` counts: each person's work relationship, the count
-    moving on where an action opens one. Named for nothing - which is what
-    every component means until somebody fills the dialog in - `{Iterator}`
-    is the row's position in the sheet, as it always was.
+    transfer and an assignment change (`services/actions`). They are the
+    workspace's: one extract is written by one legacy system, so a hire is
+    the same word on every tab of it. Named, they are what `{Iterator}`
+    counts: each person's work relationship, the count moving on where an
+    action opens one. Named for nothing - which is what a workspace means
+    until somebody fills the dialog in - `{Iterator}` is the row's position
+    in the sheet, as it always was.
+
+    `action_columns` is where *this* component's count is read from: the
+    column holding the action, and the column saying whose rows these are.
+    Each empty, the usual names are looked for (`actions.ACTION_ATTRIBUTES`,
+    `actions.PERSON_ATTRIBUTES`), which is what a component means until
+    somebody chooses - Worker counts per PersonNumber and Assignment per
+    AssignmentNumber, and a customer's tab can call either column something
+    else.
     """
     # Exactly as written, both sides: a column fills an attribute when it is
     # that attribute's name, not when it looks like it (`workbook.exact`).
@@ -605,31 +616,34 @@ def transform(
     # (`services/actions`). Told nothing - which is every component until
     # somebody fills the dialog in - it is the row's position, as it was.
     told = actions.of(action_codes)
+    chosen = actions.columns_of(action_columns)
+    # Where this component reads them: what it was told to read, or the
+    # usual names. A column chosen and not in the sheet is reported rather
+    # than swapped for a guess - the guess is what choosing replaced.
+    for_action = actions.looked_for(chosen.action, actions.ACTION_ATTRIBUTES)
+    for_person = actions.looked_for(chosen.count_by, actions.PERSON_ATTRIBUTES)
     counted_by = "Iterator" in {t for value in templates.values() for t in TOKEN.findall(value)}
     action_at = person_at = ""
     count: actions.Count | None = None
     if actions.named(told):
-        action_at = _read_from(attributes, fills, column, actions.ACTION_ATTRIBUTES)
-        person_at = _read_from(attributes, fills, column, actions.PERSON_ATTRIBUTES)
+        action_at = _read_from(attributes, fills, column, for_action)
+        person_at = _read_from(attributes, fills, column, for_person)
         missing = [
             " or ".join(wanted)
-            for wanted, found in (
-                (actions.ACTION_ATTRIBUTES, action_at),
-                (actions.PERSON_ATTRIBUTES, person_at),
-            )
+            for wanted, found in ((for_action, action_at), (for_person, person_at))
             if not found
         ]
         if missing:
             # The answer was given and could not be used, which is worth more
             # than a .dat quietly keyed by row number.
             notes.append(
-                f"The action codes named for {component} could not be read: the sheet has no "
+                f"The action codes could not be read for {component}: the sheet has no "
                 f"{' column and no '.join(missing)} column. {{Iterator}} is the row number."
             )
         elif not counted_by:
             notes.append(
-                f"Action codes are named for {component} — {actions.said(told)} — but no source "
-                "key uses {Iterator}, so nothing counts them."
+                f"Action codes are named for this workspace — {actions.said(told)} — but no "
+                f"source key of {component} uses {{Iterator}}, so nothing counts them."
             )
         else:
             count = actions.counting(told)

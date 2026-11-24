@@ -273,11 +273,13 @@ def test_new_workbook_or_keys_invalidate_the_transform(
     assert state_of(analyst.get(f"{ctx.base}/journey").json(), ctx.person)["transformedAt"] is None
 
 
-def test_action_codes_are_kept_per_component_and_clear_the_transform(
+def test_the_action_codes_are_the_workspace_s_and_clear_what_counted_by_them(
     login: Callable[[str], Api], ctx: Ctx
 ) -> None:
     """What this customer calls a hire is what {Iterator} counts, so changing
-    it means the transformed file was built from the old answer."""
+    it means every transformed file that counted by it was built from the old
+    answer. One set of codes for the workspace: one extract is written by one
+    legacy system, and a hire is the same word on every tab of it."""
     analyst = login("user")
     path = f"{ctx.base}/components/{ctx.person}"
     upload(
@@ -286,48 +288,125 @@ def test_action_codes_are_kept_per_component_and_clear_the_transform(
         worker_workbook(),
         "w.xlsx",
     )
+    analyst.send(
+        "PATCH",
+        f"{path}/progress",
+        {"sourceKeys": [{"key": "PersonNumber", "value": "{PersonNumber}_{Iterator}"}]},
+    )
     analyst.send("POST", f"{path}/transform")
 
     sent = {"hire": ["HIRE", " hire ", ""], "assignmentChange": ["ASG_CHANGE"]}
-    state = state_of(
-        analyst.send("PATCH", f"{path}/progress", {"actionCodes": sent}).json(), ctx.person
-    )
+    journey = analyst.send("PUT", f"{ctx.base}/action-codes", sent).json()
     # Trimmed, blanks dropped, one of a code named twice - and the events
     # nobody answered come back as empty lists rather than missing.
-    assert state["actionCodes"] == {
+    assert journey["actionCodes"] == {
         "hire": ["HIRE"],
         "rehire": [],
         "globalTransfer": [],
         "assignmentChange": ["ASG_CHANGE"],
     }
-    assert state["transformedAt"] is None
+    # The component counts by them, so what it transformed no longer stands.
+    assert state_of(journey, ctx.person)["transformedAt"] is None
 
-    # Unsaid leaves what the component holds; said empty is "it has none".
-    kept = state_of(
-        analyst.send("PATCH", f"{path}/progress", {"datReviewed": True}).json(), ctx.person
-    )
-    assert kept["actionCodes"]["hire"] == ["HIRE"]
-    cleared = state_of(
-        analyst.send("PATCH", f"{path}/progress", {"actionCodes": {}}).json(), ctx.person
-    )
+    # Sending the same answer again changes nothing, so it clears nothing.
+    analyst.send("POST", f"{path}/transform")
+    again = analyst.send("PUT", f"{ctx.base}/action-codes", sent).json()
+    assert state_of(again, ctx.person)["transformedAt"] is not None
+
+    # Every box emptied is "this customer has none of them".
+    cleared = analyst.send("PUT", f"{ctx.base}/action-codes", {}).json()
     assert cleared["actionCodes"] == {
         "hire": [],
         "rehire": [],
         "globalTransfer": [],
         "assignmentChange": [],
     }
+    assert state_of(cleared, ctx.person)["transformedAt"] is None
 
 
-def test_a_component_nobody_has_told_reads_as_no_action_codes(
+def test_a_component_whose_keys_never_count_keeps_its_transform(
     login: Callable[[str], Api], ctx: Ctx
 ) -> None:
-    state = state_of(login("user").get(f"{ctx.base}/journey").json(), ctx.person)
-    assert state["actionCodes"] == {
+    """A source key with no {Iterator} in it fills the same either way, so
+    changing the codes is not a reason to transform it again."""
+    analyst = login("user")
+    path = f"{ctx.base}/components/{ctx.person}"
+    upload(
+        analyst,
+        f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook",
+        worker_workbook(),
+        "w.xlsx",
+    )
+    analyst.send(
+        "PATCH",
+        f"{path}/progress",
+        {"sourceKeys": [{"key": "PersonNumber", "value": "P{PersonNumber}"}]},
+    )
+    analyst.send("POST", f"{path}/transform")
+    after = analyst.send("PUT", f"{ctx.base}/action-codes", {"hire": ["HIRE"]}).json()
+    assert state_of(after, ctx.person)["transformedAt"] is not None
+
+
+def test_the_transform_counts_by_the_workspace_s_codes(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """The codes reach the transform from the workspace, and the sheet that
+    carries no action column is told so rather than keyed by row number."""
+    analyst = login("user")
+    path = f"{ctx.base}/components/{ctx.person}"
+    upload(
+        analyst,
+        f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook",
+        worker_workbook(),
+        "w.xlsx",
+    )
+    analyst.send(
+        "PATCH",
+        f"{path}/progress",
+        {"sourceKeys": [{"key": "PersonNumber", "value": "{PersonNumber}_{Iterator}"}]},
+    )
+    analyst.send("PUT", f"{ctx.base}/action-codes", {"hire": ["HIRE"]})
+    notes = analyst.send("POST", f"{path}/transform").json()["notes"]
+    assert any("could not be read for PersonName" in note for note in notes)
+    assert any("{Iterator} is the row number" in note for note in notes)
+
+
+def test_a_component_says_which_columns_its_count_is_read_from(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    analyst = login("user")
+    path = f"{ctx.base}/components/{ctx.person}"
+    chosen = {"action": "ACTION_TYPE", "countBy": "AssignmentNumber"}
+    state = state_of(
+        analyst.send("PATCH", f"{path}/progress", {"actionColumns": chosen}).json(), ctx.person
+    )
+    assert state["actionColumns"] == chosen
+
+    # Unsaid leaves what the component holds; empty is "the usual names".
+    kept = state_of(
+        analyst.send("PATCH", f"{path}/progress", {"datReviewed": True}).json(), ctx.person
+    )
+    assert kept["actionColumns"] == chosen
+    back = state_of(
+        analyst.send(
+            "PATCH", f"{path}/progress", {"actionColumns": {"action": "", "countBy": ""}}
+        ).json(),
+        ctx.person,
+    )
+    assert back["actionColumns"] == {"action": "", "countBy": ""}
+
+
+def test_a_workspace_nobody_has_told_reads_as_no_action_codes(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    journey = login("user").get(f"{ctx.base}/journey").json()
+    assert journey["actionCodes"] == {
         "hire": [],
         "rehire": [],
         "globalTransfer": [],
         "assignmentChange": [],
     }
+    assert state_of(journey, ctx.person)["actionColumns"] == {"action": "", "countBy": ""}
 
 
 def test_attribute_review_is_recorded(login: Callable[[str], Api], ctx: Ctx) -> None:

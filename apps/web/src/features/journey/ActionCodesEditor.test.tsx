@@ -1,20 +1,55 @@
-/* The Action Codes dialog: four events, the customer's words for each, and
- * what reaches the server. */
+/* The Action Codes dialog: the workspace's words for the four events, the
+ * two columns this component reads them in, and what reaches the server. */
 
 import { ToastProvider } from '@charlie/ui';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 
-import { codesOf, NO_ACTION_CODES, type ActionCodes } from '../../api/journey';
-import { ActionCodesEditor } from './ActionCodesEditor';
+import { codesOf, NO_ACTION_CODES, NO_ACTION_COLUMNS, type Attribute } from '../../api/journey';
+import { ActionCodesEditor, type Answer } from './ActionCodesEditor';
 
-function open(initial: ActionCodes = NO_ACTION_CODES) {
+const attribute = (id: number, name: string): Attribute => ({
+  id,
+  name,
+  dataType: 'VARCHAR',
+  required: false,
+  key: false,
+  included: true,
+  column: '',
+  flexfield: false,
+  sourceColumn: '',
+  declaredType: '' as const,
+  removed: false,
+  lookup: '',
+  lookups: [],
+  lookupSource: 'catalog',
+  transformation: '',
+  instanceDataType: '',
+  instanceDataTypes: [],
+  dataTypeAmbiguous: false,
+  instanceRequired: null,
+  userKeyNames: [],
+  helperText: '',
+  instanceLoadedAt: null,
+  overridden: false,
+});
+
+const ATTRIBUTES = [attribute(1, 'AssignmentNumber'), attribute(2, 'ACTION_TYPE')];
+const NOTHING: Answer = { codes: NO_ACTION_CODES, columns: NO_ACTION_COLUMNS };
+
+function open(initial: Answer = NOTHING, component = 'Worker') {
   const onSave = vi.fn().mockResolvedValue(undefined);
   const onClose = vi.fn();
   render(
     <ToastProvider>
-      <ActionCodesEditor component="Worker" initial={initial} onSave={onSave} onClose={onClose} />
+      <ActionCodesEditor
+        component={component}
+        attributes={ATTRIBUTES}
+        initial={initial}
+        onSave={onSave}
+        onClose={onClose}
+      />
     </ToastProvider>,
   );
   return { onSave, onClose };
@@ -29,7 +64,7 @@ it('asks for the four events, and says which of them open a relationship', () =>
   expect(screen.getByLabelText(/^Assignment change/)).toHaveAccessibleName(/happens inside one/);
 });
 
-it('sends the four together as each field is left, cleaned', async () => {
+it('sends the words and the columns together as each field is left, cleaned', async () => {
   const user = userEvent.setup();
   const { onSave } = open();
 
@@ -40,16 +75,41 @@ it('sends the four together as each field is left, cleaned', async () => {
   // Trimmed, blanks dropped, a code typed twice held once - and the events
   // nobody answered sent as "this customer has none of them".
   expect(onSave).toHaveBeenCalledWith({
-    hire: ['HIRE', 'NEW HIRE'],
-    rehire: [],
-    globalTransfer: [],
-    assignmentChange: [],
+    codes: { hire: ['HIRE', 'NEW HIRE'], rehire: [], globalTransfer: [], assignmentChange: [] },
+    columns: NO_ACTION_COLUMNS,
   });
 });
 
-it('brings up what the component was already told, so it can be read and changed', async () => {
+it('offers the component its own attributes as the columns to count by', async () => {
   const user = userEvent.setup();
-  const { onSave, onClose } = open({ ...NO_ACTION_CODES, hire: ['HIRE', 'ADD_CWK'] });
+  const { onSave } = open(NOTHING, 'Assignment');
+  const where = screen.getByLabelText(/^Count per/);
+  expect(where).toHaveValue('');
+  expect(screen.getByRole('option', { name: /Automatic — PersonNumber/ })).toBeInTheDocument();
+
+  await user.selectOptions(where, 'AssignmentNumber');
+  await user.selectOptions(screen.getByLabelText(/^Action column/), 'ACTION_TYPE');
+
+  await waitFor(() =>
+    expect(onSave).toHaveBeenLastCalledWith({
+      codes: NO_ACTION_CODES,
+      columns: { action: 'ACTION_TYPE', countBy: 'AssignmentNumber' },
+    }),
+  );
+});
+
+it('keeps a chosen column the component no longer carries, and says so', () => {
+  open({ codes: NO_ACTION_CODES, columns: { action: 'EVENT_CODE', countBy: '' } });
+  expect(screen.getByLabelText(/^Action column/)).toHaveValue('EVENT_CODE');
+  expect(screen.getByRole('option', { name: /EVENT_CODE — not an attribute of Worker/ })).toBeInTheDocument();
+});
+
+it('brings up what the workspace was already told, so it can be read and changed', async () => {
+  const user = userEvent.setup();
+  const { onSave, onClose } = open({
+    codes: { ...NO_ACTION_CODES, hire: ['HIRE', 'ADD_CWK'] },
+    columns: NO_ACTION_COLUMNS,
+  });
   expect(screen.getByLabelText(/^Hire/)).toHaveValue('HIRE, ADD_CWK');
 
   // Nothing touched is nothing sent.
@@ -63,7 +123,12 @@ it('writes a code typed and not yet left on the way out', async () => {
   const { onSave } = open();
   await user.type(screen.getByLabelText(/^Assignment change/), 'ASG_CHANGE');
   await user.click(screen.getByRole('button', { name: 'Done' }));
-  await waitFor(() => expect(onSave).toHaveBeenCalledWith({ ...NO_ACTION_CODES, assignmentChange: ['ASG_CHANGE'] }));
+  await waitFor(() =>
+    expect(onSave).toHaveBeenCalledWith({
+      codes: { ...NO_ACTION_CODES, assignmentChange: ['ASG_CHANGE'] },
+      columns: NO_ACTION_COLUMNS,
+    }),
+  );
 });
 
 it('reads codes the way the server reads them back', () => {

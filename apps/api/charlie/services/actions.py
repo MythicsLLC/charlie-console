@@ -13,8 +13,8 @@ identifies a relationship nobody has.
 What a hire is *called* is the customer's business. One legacy system writes
 HIRE, the next NEW HIRE, the one after that two codes for it because
 employees and contingent workers were added by different programs. So the
-console is told, per component, in the Source Keys step, and the count
-follows from the answer:
+console is told, in the Source Keys step, and the count follows from the
+answer:
 
     Hire, Rehire, Global transfer    each opens the next one   the count goes up
     Assignment change                happens inside one        the count stands
@@ -32,6 +32,18 @@ The codes are the customer's words, compared without case and without
 caring how much space is between them: a cell reading `New  Hire` is the
 `NEW HIRE` somebody typed here. They are stored as typed, because what is
 read back has to be what was answered.
+
+**The words belong to the workspace; the columns belong to the component.**
+One extract is written by one legacy system, so a hire is the same word on
+the Worker tab and on the Assignment tab, and typing it four times for the
+four components of Worker is four chances to type it differently. Where
+those words are *read*, though, is each component's own business: Worker
+carries ActionCode and PersonNumber, Assignment counts per
+AssignmentNumber, and a customer's tab can name either column something
+else entirely. So each component says which column holds the action and
+which identifies whose rows these are (`Columns`), with "" meaning the
+usual names, looked for in the order `ACTION_ATTRIBUTES` and
+`PERSON_ATTRIBUTES` give them.
 """
 
 import re
@@ -57,12 +69,15 @@ LABELS = {
     ASSIGNMENT_CHANGE: "Assignment change",
 }
 
-# The HDL attributes the count is read from, by the name the template spells
-# them, matched loosely (`services/workbook.normalize`) because an instance
-# writing `Action Code` means the same attribute. The first one a component
-# carries is the one used.
-ACTION_ATTRIBUTES = ("ActionCode", "Action")
-PERSON_ATTRIBUTES = ("PersonNumber", "PersonId")
+# The HDL attributes the count is read from where a component has not said,
+# by the name the template spells them, matched loosely
+# (`services/workbook.normalize`) because an instance writing `Action Code`
+# means the same attribute. The first one a component carries is the one
+# used; a component whose columns are named otherwise says so (`Columns`).
+ACTION_ATTRIBUTES = ("ActionCode", "Action", "ActionType")
+PERSON_ATTRIBUTES = ("PersonNumber", "PersonId", "AssignmentNumber")
+# What a chosen column may be called. A name, not an essay.
+MAX_COLUMN = 200
 
 # A field holds a handful of codes for one event, each a code and not an
 # essay. Past this is a mistake - a pasted column, or the wrong box - and a
@@ -158,6 +173,43 @@ class Count:
             count += 1
         self.counts[person] = count
         return count
+
+
+@dataclass(frozen=True)
+class Columns:
+    """Where one component's count is read from: the column holding the
+    action, and the column saying whose rows these are.
+
+    Both empty is what every component means until somebody chooses: the
+    usual names are looked for instead. A name given is looked for and
+    nothing else is: a column chosen and not in the sheet is reported, not
+    quietly swapped for a guess, because the guess is what the choice was
+    made to replace.
+    """
+
+    action: str = ""
+    count_by: str = ""
+
+
+def columns_of(stored: object) -> Columns:
+    """A component's chosen columns, as the column holds them."""
+    held = stored if isinstance(stored, Mapping) else {}
+    return Columns(
+        action=str(held.get("action") or "").strip()[:MAX_COLUMN],
+        count_by=str(held.get("count_by") or "").strip()[:MAX_COLUMN],
+    )
+
+
+def columns_dumped(columns: Columns) -> dict[str, str]:
+    """The chosen columns as the column holds them, and as the browser reads
+    them."""
+    return {"action": columns.action, "count_by": columns.count_by}
+
+
+def looked_for(chosen: str, usual: tuple[str, ...]) -> tuple[str, ...]:
+    """The names a column is looked for under: the one chosen, or the usual
+    ones where nothing was."""
+    return (chosen,) if chosen else usual
 
 
 def counting(held: Mapping[str, Sequence[str]]) -> Count:

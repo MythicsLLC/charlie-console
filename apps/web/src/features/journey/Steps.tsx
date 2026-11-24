@@ -24,11 +24,13 @@ import {
   downloadUrl,
   namedCodes,
   NO_ACTION_CODES,
+  NO_ACTION_COLUMNS,
   useAttachedRules,
   useAttributeDrift,
   useAttributes,
   useAvailableRules,
   useDatPreview,
+  useJourney,
   useJourneyActions,
   type Attribute,
   type AttributeDrift,
@@ -535,24 +537,41 @@ export function AttributesStep({ workspaceId, component, me }: StepProps) {
 // ---------------------------------------------------------------- Keys
 export function KeysStep({ workspaceId, component, state }: StepProps) {
   const attrs = useAttributes(workspaceId, component.id);
+  const journey = useJourney(workspaceId);
   const actions = useJourneyActions(workspaceId);
   const [open, setOpen] = useState(false);
   /* The other half of a source key: what the customer calls a hire, which is
      what {Iterator} counts. Its own dialog beside the editor rather than a
      fifth field inside it - the editor fills one attribute at a time, and
-     these four are one answer about the whole component. */
+     this is one answer about the whole workspace, plus the two columns this
+     component reads it in. */
   const [codes, setCodes] = useState(false);
   const mapped = state?.sourceKeys ?? [];
-  const told = state?.actionCodes ?? NO_ACTION_CODES;
+  // The words are the workspace's; the columns are this component's.
+  const told = journey.data?.actionCodes ?? NO_ACTION_CODES;
+  const columns = state?.actionColumns ?? NO_ACTION_COLUMNS;
   const counting = namedCodes(told);
   const iterated = mapped.some((kv) => kv.value.includes('{Iterator}'));
+  /* What this component was told to read them in, where it was told
+     anything: the half left automatic is not worth a sentence, and what it
+     actually found is in the transform's notes. */
+  const read =
+    columns.action && columns.countBy
+      ? ` Read from ${columns.action} per ${columns.countBy}.`
+      : columns.action
+        ? ` Read from ${columns.action}.`
+        : columns.countBy
+          ? ` Counted per ${columns.countBy}.`
+          : '';
   return (
     <div className="panel-pad">
       <div className="hdl-action-row">
         <Button variant="primary" onClick={() => setOpen(true)} disabled={!attrs.data}>
           {mapped.length ? 'Edit source keys' : 'Open source keys editor'}
         </Button>
-        <Button onClick={() => setCodes(true)}>{counting ? 'Edit action codes' : 'Set action codes'}</Button>
+        <Button onClick={() => setCodes(true)} disabled={!attrs.data}>
+          {counting ? 'Edit action codes' : 'Set action codes'}
+        </Button>
         {mapped.length > 0 && <span className="step-done-tag">✓ {plural(mapped.length, 'attribute')} mapped</span>}
         {counting > 0 && <span className="step-done-tag">✓ {plural(counting, 'action code')}</span>}
       </div>
@@ -571,25 +590,31 @@ export function KeysStep({ workspaceId, component, state }: StepProps) {
       {iterated && (
         <p className="field-hint hint-gap">
           {counting
-            ? `{Iterator} counts each person's work relationship, read from ActionCode: ${ACTION_EVENTS.filter(
-                (e) => told[e.id].length,
-              )
+            ? `{Iterator} counts each person's work relationship: ${ACTION_EVENTS.filter((e) => told[e.id].length)
                 .map((e) => `${e.label} (${told[e.id].join(', ')})`)
-                .join(', ')}.`
+                .join(', ')}.${read}`
             : '{Iterator} is the row’s position in the sheet. Set the action codes to count each person’s work relationship instead.'}
         </p>
       )}
       {mapped.length > 0 && (
         <p className="field-hint hint-gap">Changing source keys clears the transformed file; transform again after.</p>
       )}
-      {codes && (
+      {codes && attrs.data && (
         <ActionCodesEditor
           component={component.name}
-          initial={told}
+          attributes={attrs.data}
+          initial={{ codes: told, columns }}
           onClose={() => setCodes(false)}
-          // Written as each field is left, the four together, and its own
-          // footer says where that stands.
-          onSave={(actionCodes) => actions.progress.mutateAsync({ componentId: component.id, actionCodes })}
+          /* Two halves of one answer, saved together: the words go to the
+             workspace, the columns to this component. Each endpoint leaves
+             what it is already holding alone, so the half nobody touched
+             costs nothing. */
+          onSave={(answer) =>
+            Promise.all([
+              actions.setActionCodes.mutateAsync(answer.codes),
+              actions.progress.mutateAsync({ componentId: component.id, actionColumns: answer.columns }),
+            ])
+          }
         />
       )}
       {open && attrs.data && (
