@@ -30,6 +30,7 @@ from charlie.models import (
 )
 from charlie.models.base import utcnow
 from charlie.schemas.journey import (
+    ActionCodes,
     AttachedRule,
     AttachRules,
     AttributeDriftOut,
@@ -56,6 +57,7 @@ from charlie.schemas.journey import (
     WorkbookPreviewOut,
 )
 from charlie.services import (
+    actions,
     audit,
     binds,
     customer_data,
@@ -363,6 +365,7 @@ def journey(workspace_id: int, db: Db, user: StaffUser) -> JourneyOut:
                 attributes_reviewed_by=p.attributes_reviewed_by if p else "",
                 attributes_reviewed_at=p.attributes_reviewed_at if p else None,
                 source_keys=[SourceKey.model_validate(k) for k in (p.source_keys if p else [])],
+                action_codes=ActionCodes.model_validate(actions.of(p.action_codes if p else None)),
                 transformed_at=p.transformed_at if p else None,
                 transformed_by=p.transformed_by if p else "",
                 transformed_rows=p.transformed_rows if p else 0,
@@ -406,6 +409,12 @@ def update_progress(
     if body.source_keys is not None:
         row.source_keys = [k.model_dump() for k in body.source_keys]
         # The transformed file was built from the old keys.
+        _clear_transform(db, row)
+    if body.action_codes is not None:
+        # Cleaned the same way wherever codes arrive from: trimmed, blanks
+        # dropped, one of a code named twice (`services/actions.codes`).
+        row.action_codes = actions.of(body.action_codes.model_dump())
+        # What {Iterator} counted in the transformed file was the old answer.
         _clear_transform(db, row)
     audit.record(
         db,
@@ -964,7 +973,13 @@ def run_transform(
     # each raw cell before it is formatted for its type (`services/value_maps`).
     maps = value_maps.lookup(db, workspace.pod_id, component.name)
     result = tx.transform(
-        component.name, attrs, content, list(row.source_keys), maps, workspace.date_format
+        component.name,
+        attrs,
+        content,
+        list(row.source_keys),
+        maps,
+        workspace.date_format,
+        row.action_codes,
     )
     # The rows into this workspace's own table, whole: its columns are the
     # attributes above, plus the segments the pod reports and the golden

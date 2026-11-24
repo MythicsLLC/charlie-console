@@ -273,6 +273,63 @@ def test_new_workbook_or_keys_invalidate_the_transform(
     assert state_of(analyst.get(f"{ctx.base}/journey").json(), ctx.person)["transformedAt"] is None
 
 
+def test_action_codes_are_kept_per_component_and_clear_the_transform(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """What this customer calls a hire is what {Iterator} counts, so changing
+    it means the transformed file was built from the old answer."""
+    analyst = login("user")
+    path = f"{ctx.base}/components/{ctx.person}"
+    upload(
+        analyst,
+        f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook",
+        worker_workbook(),
+        "w.xlsx",
+    )
+    analyst.send("POST", f"{path}/transform")
+
+    sent = {"hire": ["HIRE", " hire ", ""], "assignmentChange": ["ASG_CHANGE"]}
+    state = state_of(
+        analyst.send("PATCH", f"{path}/progress", {"actionCodes": sent}).json(), ctx.person
+    )
+    # Trimmed, blanks dropped, one of a code named twice - and the events
+    # nobody answered come back as empty lists rather than missing.
+    assert state["actionCodes"] == {
+        "hire": ["HIRE"],
+        "rehire": [],
+        "globalTransfer": [],
+        "assignmentChange": ["ASG_CHANGE"],
+    }
+    assert state["transformedAt"] is None
+
+    # Unsaid leaves what the component holds; said empty is "it has none".
+    kept = state_of(
+        analyst.send("PATCH", f"{path}/progress", {"datReviewed": True}).json(), ctx.person
+    )
+    assert kept["actionCodes"]["hire"] == ["HIRE"]
+    cleared = state_of(
+        analyst.send("PATCH", f"{path}/progress", {"actionCodes": {}}).json(), ctx.person
+    )
+    assert cleared["actionCodes"] == {
+        "hire": [],
+        "rehire": [],
+        "globalTransfer": [],
+        "assignmentChange": [],
+    }
+
+
+def test_a_component_nobody_has_told_reads_as_no_action_codes(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    state = state_of(login("user").get(f"{ctx.base}/journey").json(), ctx.person)
+    assert state["actionCodes"] == {
+        "hire": [],
+        "rehire": [],
+        "globalTransfer": [],
+        "assignmentChange": [],
+    }
+
+
 def test_attribute_review_is_recorded(login: Callable[[str], Api], ctx: Ctx) -> None:
     analyst = login("user")
     path = f"{ctx.base}/components/{ctx.person}/progress"

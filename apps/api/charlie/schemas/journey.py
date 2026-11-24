@@ -6,6 +6,7 @@ from typing import Annotated, Any, Literal
 from pydantic import ConfigDict, Field, StringConstraints
 
 from charlie.schemas import ApiModel
+from charlie.services import actions
 
 
 class SheetOut(ApiModel):
@@ -62,6 +63,34 @@ class SourceKey(ApiModel):
     value: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 
 
+# One of the customer's own action codes, as somebody typed it into the
+# dialog. Compared without case and without caring how much space is between
+# its words (`charlie.services.actions.key`), so it is stored as written.
+# A blank one is dropped rather than refused: a dialog of four free-text
+# boxes is read as the codes it holds, and a trailing comma in one of them is
+# not a request worth turning down (`charlie.services.actions.codes`).
+ActionCode = Annotated[str, StringConstraints(strip_whitespace=True, max_length=actions.MAX_CODE)]
+Codes = Annotated[list[ActionCode], Field(default_factory=list, max_length=actions.MAX_CODES)]
+
+
+class ActionCodes(ApiModel):
+    """What this customer calls each of the four events a worker's history is
+    made of, per component.
+
+    Hire, Rehire and Global transfer each open a work relationship; an
+    assignment change happens inside the one it is already in. That is what
+    `{Iterator}` counts in a source key where any of these is named
+    (`charlie.services.actions`). Named for nothing - which every component
+    means until the dialog is filled in - `{Iterator}` stays the row's
+    position in the sheet.
+    """
+
+    hire: Codes
+    rehire: Codes
+    global_transfer: Codes
+    assignment_change: Codes
+
+
 class IncludedIn(ApiModel):
     """The components of one business object that take part in its output."""
 
@@ -80,6 +109,9 @@ class ComponentState(ApiModel):
     attributes_reviewed_by: str
     attributes_reviewed_at: datetime | None
     source_keys: list[SourceKey]
+    # The customer's words for the four events, which is what {Iterator}
+    # counts by. Nothing named is every component until somebody says.
+    action_codes: ActionCodes = Field(default_factory=ActionCodes)
     transformed_at: datetime | None
     transformed_by: str
     transformed_rows: int
@@ -104,6 +136,10 @@ class ProgressPatch(ApiModel):
     attributes_reviewed: bool | None = None
     dat_reviewed: bool | None = None
     source_keys: list[SourceKey] | None = Field(default=None, max_length=100)
+    # Sent whole: the four events are one answer, and a component that has
+    # had a code removed from every box has been told it has none. `None` is
+    # "unsaid" and leaves what the component already holds.
+    action_codes: ActionCodes | None = None
 
 
 class AttributeOut(ApiModel):

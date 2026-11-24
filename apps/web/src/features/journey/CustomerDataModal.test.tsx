@@ -21,7 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CustomerDataModal } from './CustomerDataModal';
 import type { BusinessObject, Component } from '../../api/core';
-import type { ComponentState, Journey, WorkbookPreview } from '../../api/journey';
+import { NO_ACTION_CODES, type ComponentState, type Journey, type WorkbookPreview } from '../../api/journey';
 
 const component = (id: number, name: string): Component => ({
   id,
@@ -45,6 +45,7 @@ const state = (over: Partial<ComponentState> & { componentId: number }): Compone
   attributesReviewedBy: '',
   attributesReviewedAt: null,
   sourceKeys: [],
+  actionCodes: NO_ACTION_CODES,
   transformedAt: null,
   transformedBy: '',
   transformedRows: 0,

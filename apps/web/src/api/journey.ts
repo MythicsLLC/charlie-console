@@ -49,6 +49,56 @@ export interface SourceKey {
   value: string;
 }
 
+/** What this customer calls each of the four events a worker's history is
+ *  made of, per component. Hire, Rehire and Global transfer each open a work
+ *  relationship; an assignment change happens inside the one it is already
+ *  in. That is what {Iterator} counts in a source key where any of these is
+ *  named (apps/api/charlie/services/actions.py); named for nothing,
+ *  {Iterator} stays the row's position in the sheet. */
+export interface ActionCodes {
+  hire: string[];
+  rehire: string[];
+  globalTransfer: string[];
+  assignmentChange: string[];
+}
+
+/** The four events, in the order the dialog asks for them, and what each one
+ *  does to the count. */
+export const ACTION_EVENTS: { id: keyof ActionCodes; label: string; opens: boolean; eg: string }[] = [
+  { id: 'hire', label: 'Hire', opens: true, eg: 'HIRE, NEW HIRE' },
+  { id: 'rehire', label: 'Rehire', opens: true, eg: 'REHIRE' },
+  { id: 'globalTransfer', label: 'Global transfer', opens: true, eg: 'GLB_TRANSFER' },
+  { id: 'assignmentChange', label: 'Assignment change', opens: false, eg: 'ASG_CHANGE, PROMOTION' },
+];
+
+export const NO_ACTION_CODES: ActionCodes = {
+  hire: [],
+  rehire: [],
+  globalTransfer: [],
+  assignmentChange: [],
+};
+
+/** A field's codes, the way the server reads them back
+ *  (`services/actions.codes`): commas or newlines separate them, blanks go,
+ *  the order typed is kept, and a code typed twice is held once - without
+ *  case, so HIRE and hire are not two codes. */
+export function codesOf(text: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const part of text.split(/[,\n]/)) {
+    const code = part.trim().replace(/\s+/g, ' ');
+    const key = code.toLowerCase();
+    if (!code || seen.has(key)) continue;
+    seen.add(key);
+    out.push(code);
+  }
+  return out;
+}
+
+/** How many codes a component has been told, over all four events. */
+export const namedCodes = (codes: ActionCodes | undefined): number =>
+  ACTION_EVENTS.reduce((n, e) => n + (codes?.[e.id]?.length ?? 0), 0);
+
 export interface ComponentState {
   componentId: number;
   /** Whether it goes into its business object's .dat and error report. */
@@ -60,6 +110,7 @@ export interface ComponentState {
   attributesReviewedBy: string;
   attributesReviewedAt: string | null;
   sourceKeys: SourceKey[];
+  actionCodes: ActionCodes;
   transformedAt: string | null;
   transformedBy: string;
   transformedRows: number;
@@ -350,6 +401,9 @@ export function useJourneyActions(ws: number) {
         attributesReviewed?: boolean;
         datReviewed?: boolean;
         sourceKeys?: SourceKey[];
+        /* Sent whole: the four events are one answer, and every box emptied
+           is "this customer has none of them". */
+        actionCodes?: ActionCodes;
       }) => api<Journey>(`${base(ws)}/components/${componentId}/progress`, { method: 'PATCH', body }),
       onSuccess: (_d, v) => refresh(journeyKeys.dat(ws, v.componentId)),
     }),

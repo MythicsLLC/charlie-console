@@ -7,7 +7,10 @@ The transform:
 3. fills source-key attributes from their templates, e.g.
    SourceSystemId = "{PersonNumber}_{EffectiveStartDate}" per row, where
    {Attribute} is that row's value, {Iterator} the row number and
-   {<Component>} the component's name;
+   {<Component>} the component's name. Where the component has been told
+   what this customer calls a hire, a rehire, a global transfer and an
+   assignment change, {Iterator} is each person's work relationship instead
+   of the row number (`services/actions`);
 4. formats DATE and TIMESTAMP attributes as YYYY/MM/DD, which is what HDL
    takes, whole numbers without a trailing ".0", and a date cell as a date
    whatever the attribute is typed - Excel gives a date and a
@@ -19,7 +22,7 @@ The transform:
 
 import io
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from decimal import Decimal, InvalidOperation
@@ -27,7 +30,8 @@ from typing import Any
 
 from openpyxl import Workbook
 
-from charlie.services.workbook import SheetData, bad, exact
+from charlie.services import actions
+from charlie.services.workbook import SheetData, bad, exact, normalize
 
 TOKEN = re.compile(r"\{([^{}]+)\}")
 # The last three read a date that arrived carrying a time. The loader no
@@ -462,6 +466,32 @@ def _template_order(templates: dict[str, str]) -> tuple[list[str], list[str]]:
     return order, []
 
 
+def _read_from(
+    attributes: list[Attr],
+    fills: dict[str, str],
+    column: dict[str, int],
+    wanted: tuple[str, ...],
+) -> str:
+    """The header a count is read from: the first of `wanted` this sheet
+    fills, by the header that fills it, or "" where it fills none.
+
+    An attribute first, because what fills it may be a column of the
+    customer's own naming (a mapped flexfield), and the sheet's own header
+    after it, because a column can be in the file without the template
+    carrying an attribute for it. Loosely matched both ways: an instance that
+    writes `Action Code` means `ActionCode`, and this is our own name being
+    looked for rather than a customer's column being claimed.
+    """
+    for name in wanted:
+        for attr in attributes:
+            if normalize(attr.name) == normalize(name) and fills[exact(attr.name)] in column:
+                return fills[exact(attr.name)]
+        for header in column:
+            if normalize(header) == normalize(name):
+                return header
+    return ""
+
+
 def transform(
     component: str,
     attributes: list[Attr],
@@ -469,6 +499,7 @@ def transform(
     source_keys: list[dict[str, str]],
     mapping: dict[tuple[str, str], str] | None = None,
     date_format: str = "",
+    action_codes: Mapping[str, Any] | None = None,
 ) -> Result:
     """`mapping` is what the pod's transformation file says a value becomes,
     keyed by the attribute's name and the customer's text
@@ -480,6 +511,13 @@ def transform(
     `date_format` is what the analyst said this customer's dates are written
     as, one of `DATE_PATTERNS`. Given, it is read as given and nothing is
     inferred; left empty, the column settles its own order as it always did.
+
+    `action_codes` is what this customer calls a hire, a rehire, a global
+    transfer and an assignment change (`services/actions`). Named, they are
+    what `{Iterator}` counts: each person's work relationship, the count
+    moving on where an action opens one. Named for nothing - which is what
+    every component means until somebody fills the dialog in - `{Iterator}`
+    is the row's position in the sheet, as it always was.
     """
     # Exactly as written, both sides: a column fills an attribute when it is
     # that attribute's name, not when it looks like it (`workbook.exact`).
@@ -558,6 +596,48 @@ def transform(
             )
         elif order == "month":
             notes.append(f"Dates in {labels.get(header, header)} were read month first.")
+
+    # What {Iterator} counts. Told what this customer calls a hire, a rehire,
+    # a global transfer and an assignment change, it counts each person's
+    # work relationship: a hire opens one and an assignment change happens
+    # inside the one it is already in, so the sheet's row numbers are not
+    # what tells one of a person's relationships from another
+    # (`services/actions`). Told nothing - which is every component until
+    # somebody fills the dialog in - it is the row's position, as it was.
+    told = actions.of(action_codes)
+    counted_by = "Iterator" in {t for value in templates.values() for t in TOKEN.findall(value)}
+    action_at = person_at = ""
+    count: actions.Count | None = None
+    if actions.named(told):
+        action_at = _read_from(attributes, fills, column, actions.ACTION_ATTRIBUTES)
+        person_at = _read_from(attributes, fills, column, actions.PERSON_ATTRIBUTES)
+        missing = [
+            " or ".join(wanted)
+            for wanted, found in (
+                (actions.ACTION_ATTRIBUTES, action_at),
+                (actions.PERSON_ATTRIBUTES, person_at),
+            )
+            if not found
+        ]
+        if missing:
+            # The answer was given and could not be used, which is worth more
+            # than a .dat quietly keyed by row number.
+            notes.append(
+                f"The action codes named for {component} could not be read: the sheet has no "
+                f"{' column and no '.join(missing)} column. {{Iterator}} is the row number."
+            )
+        elif not counted_by:
+            notes.append(
+                f"Action codes are named for {component} — {actions.said(told)} — but no source "
+                "key uses {Iterator}, so nothing counts them."
+            )
+        else:
+            count = actions.counting(told)
+            notes.append(
+                "{Iterator} counts each person's work relationship, read from "
+                f"{labels.get(action_at, action_at)} per {labels.get(person_at, person_at)}: "
+                f"{actions.said(told)}."
+            )
     for index, raw in enumerate(sheet.rows, start=1):
         # Every value in the row by normalised header, formatted for its type.
         by_name: dict[str, str] = {}
@@ -573,6 +653,14 @@ def transform(
             if not ok:
                 unreadable[header] = unreadable.get(header, 0) + 1
             by_name[header] = text
+        # Read off the row's own columns, before a template has filled
+        # anything: what a person's relationships are numbered by cannot
+        # itself be built from the number.
+        counted = (
+            index
+            if count is None
+            else count.at(by_name.get(person_at, ""), by_name.get(action_at, ""))
+        )
         # In dependency order, and written back as each one is filled: a
         # source key that names another is reading the filled value, and so
         # is every later reference. An attribute that has both a column and a
@@ -580,7 +668,7 @@ def transform(
         # .dat carrying `P100023` while the id built from it says `100023`
         # is a key that identifies nothing.
         for key in filling:
-            by_name[key] = fill_template(templates[key], by_name, index, component)
+            by_name[key] = fill_template(templates[key], by_name, counted, component)
         for key in cycled:
             by_name[key] = ""
         out: list[str] = []
@@ -591,12 +679,27 @@ def transform(
             out.append(value)
         rows.append(out)
 
-    for header, count in unreadable.items():
+    # An action nobody named was counted inside the relationship its row
+    # belongs to, which is the right reading for a termination or a leave and
+    # the wrong one for a hire spelt a second way. Only this says which it
+    # was.
+    if count is not None and count.unnamed:
+        listed = [f"{code} ({_plural(rows, 'row')})" for code, rows in count.unnamed.items()]
+        shown = ", ".join(listed[:8])
+        if len(listed) > 8:
+            shown += f", and {len(listed) - 8} more"
+        notes.append(
+            f"{labels.get(action_at, action_at)} holds "
+            f"{_plural(len(count.unnamed), 'action')} this workspace has not named ({shown}). "
+            "Each was counted inside the relationship its row belongs to; name any that open "
+            "one in the Action Codes dialog."
+        )
+    for header, bad_dates in unreadable.items():
         label = labels.get(header, header)
-        notes.append(f"{_plural(count, 'value')} in {label} could not be read as a date.")
-    for name, count in blank_required.items():
-        verb = "has" if count == 1 else "have"
-        notes.append(f"{_plural(count, 'row')} {verb} no {name}, which is required.")
+        notes.append(f"{_plural(bad_dates, 'value')} in {label} could not be read as a date.")
+    for name, blanks in blank_required.items():
+        verb = "has" if blanks == 1 else "have"
+        notes.append(f"{_plural(blanks, 'row')} {verb} no {name}, which is required.")
     return Result(headers=[a.name for a in attributes], rows=rows, notes=notes)
 
 

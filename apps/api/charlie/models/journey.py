@@ -219,6 +219,11 @@ class ComponentProgress(AppBase):
     attributes_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # [{"key": attribute or "METADATA", "value": template with {tokens}}]
     source_keys: Mapped[list[Any]] = mapped_column(Json, default=list)
+    # What this customer calls each of the four events a worker's history is
+    # made of: {"hire": [...], "rehire": [...], "global_transfer": [...],
+    # "assignment_change": [...]}, each a list of the customer's own codes.
+    # What {Iterator} counts follows from them (`services/actions`).
+    action_codes: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
     transformed_key: Mapped[str] = mapped_column(String(255), default="")
     transformed_rows: Mapped[int] = mapped_column(Integer, default=0)
     transformed_by: Mapped[str] = mapped_column(String(120), default="")

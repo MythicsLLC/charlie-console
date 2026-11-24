@@ -80,6 +80,44 @@ test('an analyst uploads Customer Data and works PersonName through to Review', 
   }
 });
 
+test('the action codes a source key counts by are kept and read back', async ({ page, browser }) => {
+  const admin = await browser.newPage();
+  await signIn(admin, 'admin');
+  const ws = await makeWorkspace(admin);
+  try {
+    await signIn(page, 'analyst');
+    await page.goto(`/workspaces/${ws.id}?c=${ws.personName}&step=3`);
+
+    // A key that counts. On its own, {Iterator} is the row's position.
+    await page.getByRole('button', { name: 'Open source keys editor' }).click();
+    const editor = page.getByRole('dialog', { name: 'Source Keys Editor' });
+    await editor.getByLabel('Select source key attribute').selectOption('PersonNumber');
+    await editor.getByLabel('Value for PersonNumber').fill('{PersonNumber}_{Iterator}');
+    await editor.getByRole('button', { name: 'Save' }).click();
+    await editor.getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByText(/\{Iterator\} is the row/)).toBeVisible();
+
+    // Told what this customer calls each event, it counts work relationships.
+    await page.getByRole('button', { name: 'Set action codes' }).click();
+    const codes = page.getByRole('dialog', { name: /Action codes/ });
+    await codes.getByLabel(/^Hire/).fill('HIRE, NEW HIRE, hire');
+    await codes.getByLabel(/^Assignment change/).fill('ASG_CHANGE');
+    await codes.getByRole('button', { name: 'Done' }).click();
+    await expect(page.locator('.step-done-tag').last()).toContainText('3 action codes');
+    await expect(page.getByText(/\{Iterator\} counts each person/)).toContainText(
+      'Hire (HIRE, NEW HIRE), Assignment change (ASG_CHANGE)',
+    );
+
+    // Kept, and read back as typed - a code typed twice held once.
+    await page.reload();
+    await page.getByRole('button', { name: 'Edit action codes' }).click();
+    await expect(page.getByRole('dialog', { name: /Action codes/ }).getByLabel(/^Hire/)).toHaveValue('HIRE, NEW HIRE');
+  } finally {
+    await dropWorkspace(admin, ws.id);
+    await admin.close();
+  }
+});
+
 test('Validate lists what it is waiting on, with links to each step', async ({ page, browser }) => {
   const admin = await browser.newPage();
   await signIn(admin, 'admin');

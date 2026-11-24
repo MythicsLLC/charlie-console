@@ -20,7 +20,10 @@ import { useRef, useState } from 'react';
 import type { Me } from '../../api/auth';
 import { useRules, type BusinessObject, type Component, type Rule } from '../../api/core';
 import {
+  ACTION_EVENTS,
   downloadUrl,
+  namedCodes,
+  NO_ACTION_CODES,
   useAttachedRules,
   useAttributeDrift,
   useAttributes,
@@ -38,6 +41,7 @@ import { useComponentRuns, useRunActions, type Run } from '../../api/runs';
 import { plural, relTime } from '../../lib/format';
 import { quietly, useRun } from '../../lib/useRun';
 import { RunModal, RunsTable } from '../runs/RunViews';
+import { ActionCodesEditor } from './ActionCodesEditor';
 import { LookupDialog } from './LookupDialog';
 import { SubStepper } from './TransformSteps';
 import { SourceKeysEditor } from './SourceKeysEditor';
@@ -533,14 +537,24 @@ export function KeysStep({ workspaceId, component, state }: StepProps) {
   const attrs = useAttributes(workspaceId, component.id);
   const actions = useJourneyActions(workspaceId);
   const [open, setOpen] = useState(false);
+  /* The other half of a source key: what the customer calls a hire, which is
+     what {Iterator} counts. Its own dialog beside the editor rather than a
+     fifth field inside it - the editor fills one attribute at a time, and
+     these four are one answer about the whole component. */
+  const [codes, setCodes] = useState(false);
   const mapped = state?.sourceKeys ?? [];
+  const told = state?.actionCodes ?? NO_ACTION_CODES;
+  const counting = namedCodes(told);
+  const iterated = mapped.some((kv) => kv.value.includes('{Iterator}'));
   return (
     <div className="panel-pad">
       <div className="hdl-action-row">
         <Button variant="primary" onClick={() => setOpen(true)} disabled={!attrs.data}>
           {mapped.length ? 'Edit source keys' : 'Open source keys editor'}
         </Button>
+        <Button onClick={() => setCodes(true)}>{counting ? 'Edit action codes' : 'Set action codes'}</Button>
         {mapped.length > 0 && <span className="step-done-tag">✓ {plural(mapped.length, 'attribute')} mapped</span>}
+        {counting > 0 && <span className="step-done-tag">✓ {plural(counting, 'action code')}</span>}
       </div>
       {mapped.length > 0 && (
         <div className="src-key-chips stack-gap">
@@ -551,8 +565,32 @@ export function KeysStep({ workspaceId, component, state }: StepProps) {
           ))}
         </div>
       )}
+      {/* What {Iterator} means here, said where the keys are read: with the
+          four events named it counts each person's work relationship, and
+          without them it is the row's position in the sheet. */}
+      {iterated && (
+        <p className="field-hint hint-gap">
+          {counting
+            ? `{Iterator} counts each person's work relationship, read from ActionCode: ${ACTION_EVENTS.filter(
+                (e) => told[e.id].length,
+              )
+                .map((e) => `${e.label} (${told[e.id].join(', ')})`)
+                .join(', ')}.`
+            : '{Iterator} is the row’s position in the sheet. Set the action codes to count each person’s work relationship instead.'}
+        </p>
+      )}
       {mapped.length > 0 && (
         <p className="field-hint hint-gap">Changing source keys clears the transformed file; transform again after.</p>
+      )}
+      {codes && (
+        <ActionCodesEditor
+          component={component.name}
+          initial={told}
+          onClose={() => setCodes(false)}
+          // Written as each field is left, the four together, and its own
+          // footer says where that stands.
+          onSave={(actionCodes) => actions.progress.mutateAsync({ componentId: component.id, actionCodes })}
+        />
       )}
       {open && attrs.data && (
         <SourceKeysEditor

@@ -39,6 +39,7 @@ customer's data and all of it is expensive to make again:
     workspace_attributes    the workspace's columns, flexfields among them
     ws_<id>."<Component>"   the table itself, and every column in it
     source_keys             the component's own key templates
+    action_codes            what this customer calls a hire, and the rest
     attributes_reviewed_*   somebody read the attributes and signed them off
     rules                   attached rules, and the runs as history
 
