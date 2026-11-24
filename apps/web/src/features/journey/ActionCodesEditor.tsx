@@ -12,9 +12,9 @@
  * or two codes for it because employees and contingent workers were added by
  * different programs. The words are the workspace's - one extract is written
  * by one legacy system, so a hire is the same word on every tab of it - and
- * where they are read is each component's own: Worker carries ActionCode and
- * PersonNumber, Assignment counts per AssignmentNumber, and a customer's tab
- * can call either column something else
+ * which column holds the action is each component's own, because one tab
+ * writes ActionCode and the next writes ACTION_TYPE. What the count starts
+ * again for is never asked: it is the person number, on every component
  * (apps/api/charlie/services/actions.py).
  */
 
@@ -48,24 +48,6 @@ const parsed = (text: Text): ActionCodes => ({
   assignmentChange: codesOf(text.assignmentChange),
 });
 
-/* The two columns, as the dialog asks for them. The usual names are the
- * server's (`services/actions`), said here only to name what "Automatic"
- * does - what it actually found is in the transform's notes. */
-const COLUMNS: { id: keyof ActionColumns; label: string; said: string; usual: string }[] = [
-  {
-    id: 'action',
-    label: 'Action column',
-    said: 'where each row says what it is',
-    usual: 'ActionCode',
-  },
-  {
-    id: 'countBy',
-    label: 'Count per',
-    said: 'the count starts again for each of these',
-    usual: 'PersonNumber',
-  },
-];
-
 export function ActionCodesEditor({
   component,
   attributes,
@@ -88,8 +70,8 @@ export function ActionCodesEditor({
   const write = (nextText: Text, nextColumns: ActionColumns) =>
     auto.flush({ codes: parsed(nextText), columns: nextColumns });
 
-  const pick = (id: keyof ActionColumns, value: string) => {
-    const next = { ...columns, [id]: value };
+  const pick = (action: string) => {
+    const next = { ...columns, action };
     setColumns(next);
     write(text, next);
   };
@@ -141,37 +123,32 @@ export function ActionCodesEditor({
         <div className="form-section">
           <h3>Where to read them</h3>
           <p>
-            In {component} only. Left automatic, the usual names are looked for and the transform says what it used.
+            In {component} only. Left automatic, the usual names are looked for and the transform says what it used. The
+            count starts again for each PersonNumber, on every component.
           </p>
         </div>
-        {COLUMNS.map((pickable) => (
-          <div className="form-field" key={pickable.id}>
-            <label htmlFor={`column-${pickable.id}`}>
-              {pickable.label}
-              <span className="dim"> — {pickable.said}</span>
-            </label>
-            <select
-              id={`column-${pickable.id}`}
-              value={columns[pickable.id]}
-              onChange={(e) => pick(pickable.id, e.target.value)}
-            >
-              <option value="">Automatic — {pickable.usual} and the like</option>
-              {/* A column chosen before the component stopped carrying it is
-                  still the answer on file, so it stays on the list and says
-                  what it is rather than disappearing into "Automatic". */}
-              {columns[pickable.id] && !attributes.some((a) => a.name === columns[pickable.id]) && (
-                <option value={columns[pickable.id]}>
-                  {columns[pickable.id]} — not an attribute of {component}
-                </option>
-              )}
-              {attributes.map((a) => (
-                <option key={a.id} value={a.name}>
-                  {a.name}
-                </option>
-              ))}
-            </select>
-          </div>
-        ))}
+        <div className="form-field">
+          <label htmlFor="column-action">
+            Action column
+            <span className="dim"> — where each row says what it is</span>
+          </label>
+          <select id="column-action" value={columns.action} onChange={(e) => pick(e.target.value)}>
+            <option value="">Automatic — ActionCode and the like</option>
+            {/* A column chosen before the component stopped carrying it is
+                still the answer on file, so it stays on the list and says
+                what it is rather than disappearing into "Automatic". */}
+            {columns.action && !attributes.some((a) => a.name === columns.action) && (
+              <option value={columns.action}>
+                {columns.action} — not an attribute of {component}
+              </option>
+            )}
+            {attributes.map((a) => (
+              <option key={a.id} value={a.name}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
       <p className="field-hint hint-gap">
         More than one word for the same event is fine — separate them with commas; case does not matter. An action

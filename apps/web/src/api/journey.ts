@@ -74,16 +74,15 @@ export const ACTION_EVENTS: { id: keyof ActionCodes; label: string; opens: boole
   { id: 'assignmentChange', label: 'Assignment change', opens: false, eg: 'ASG_CHANGE, PROMOTION' },
 ];
 
-/** Where one component's count is read from: the column holding the action,
- *  and the column saying whose rows these are. Empty is the usual names -
- *  ActionCode and PersonNumber and their like - which is what every
- *  component means until somebody chooses. */
+/** Which column one component holds the action in. Empty is the usual names
+ *  - ActionCode and its like - which is what every component means until
+ *  somebody chooses. What the count starts again for is never asked: it is
+ *  the person number, on every component. */
 export interface ActionColumns {
   action: string;
-  countBy: string;
 }
 
-export const NO_ACTION_COLUMNS: ActionColumns = { action: '', countBy: '' };
+export const NO_ACTION_COLUMNS: ActionColumns = { action: '' };
 
 export const NO_ACTION_CODES: ActionCodes = {
   hire: [],
@@ -418,8 +417,8 @@ export function useJourneyActions(ws: number) {
         attributesReviewed?: boolean;
         datReviewed?: boolean;
         sourceKeys?: SourceKey[];
-        /* Where this component reads the workspace's action codes. Either
-           name empty is "the usual ones". */
+        /* Which column this component holds the action in. Empty is "the
+           usual names". */
         actionColumns?: ActionColumns;
       }) => api<Journey>(`${base(ws)}/components/${componentId}/progress`, { method: 'PATCH', body }),
       onSuccess: (_d, v) => refresh(journeyKeys.dat(ws, v.componentId)),

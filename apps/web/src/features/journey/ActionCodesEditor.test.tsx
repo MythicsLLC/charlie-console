@@ -80,26 +80,24 @@ it('sends the words and the columns together as each field is left, cleaned', as
   });
 });
 
-it('offers the component its own attributes as the columns to count by', async () => {
+it('offers the component its own attributes as the column holding the action', async () => {
   const user = userEvent.setup();
   const { onSave } = open(NOTHING, 'Assignment');
-  const where = screen.getByLabelText(/^Count per/);
+  const where = screen.getByLabelText(/^Action column/);
   expect(where).toHaveValue('');
-  expect(screen.getByRole('option', { name: /Automatic — PersonNumber/ })).toBeInTheDocument();
+  expect(screen.getByRole('option', { name: /Automatic — ActionCode/ })).toBeInTheDocument();
+  // Whose rows these are is not a question: it is the person number.
+  expect(screen.queryByLabelText(/^Count per/)).not.toBeInTheDocument();
 
-  await user.selectOptions(where, 'AssignmentNumber');
-  await user.selectOptions(screen.getByLabelText(/^Action column/), 'ACTION_TYPE');
+  await user.selectOptions(where, 'ACTION_TYPE');
 
   await waitFor(() =>
-    expect(onSave).toHaveBeenLastCalledWith({
-      codes: NO_ACTION_CODES,
-      columns: { action: 'ACTION_TYPE', countBy: 'AssignmentNumber' },
-    }),
+    expect(onSave).toHaveBeenLastCalledWith({ codes: NO_ACTION_CODES, columns: { action: 'ACTION_TYPE' } }),
   );
 });
 
 it('keeps a chosen column the component no longer carries, and says so', () => {
-  open({ codes: NO_ACTION_CODES, columns: { action: 'EVENT_CODE', countBy: '' } });
+  open({ codes: NO_ACTION_CODES, columns: { action: 'EVENT_CODE' } });
   expect(screen.getByLabelText(/^Action column/)).toHaveValue('EVENT_CODE');
   expect(screen.getByRole('option', { name: /EVENT_CODE — not an attribute of Worker/ })).toBeInTheDocument();
 });

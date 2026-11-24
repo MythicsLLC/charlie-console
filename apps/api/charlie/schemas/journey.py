@@ -96,19 +96,19 @@ class ActionCodes(ApiModel):
 
 
 class ActionColumns(ApiModel):
-    """Where one component's count is read from: the column holding the
-    action, and the column saying whose rows these are.
+    """Which column one component holds the action in.
 
-    Empty is the usual names - ActionCode and PersonNumber and their like,
-    in the order `charlie.services.actions` gives them. Named, that name is
-    looked for and nothing else is, because a guess is what choosing
-    replaces: Worker counts per PersonNumber, Assignment per
-    AssignmentNumber, and a customer's tab can call either column something
-    else entirely.
+    Empty is the usual names - ActionCode and its like, in the order
+    `charlie.services.actions` gives them. Named, that name is looked for
+    and nothing else is, because a guess is what choosing replaces: one
+    customer's tab writes ActionCode and the next writes ACTION_TYPE.
+
+    What the count starts again for is not here and is never asked: it is
+    the person number, on every component, because a work relationship
+    belongs to a person.
     """
 
     action: ColumnName = ""
-    count_by: ColumnName = ""
 
 
 class IncludedIn(ApiModel):
@@ -129,8 +129,8 @@ class ComponentState(ApiModel):
     attributes_reviewed_by: str
     attributes_reviewed_at: datetime | None
     source_keys: list[SourceKey]
-    # Where this component reads the workspace's action codes. Both empty is
-    # every component until somebody chooses: the usual names are looked for.
+    # Which column this component holds the action in. Empty is every
+    # component until somebody chooses: the usual names are looked for.
     action_columns: ActionColumns = Field(default_factory=ActionColumns)
     transformed_at: datetime | None
     transformed_by: str
@@ -159,8 +159,8 @@ class ProgressPatch(ApiModel):
     attributes_reviewed: bool | None = None
     dat_reviewed: bool | None = None
     source_keys: list[SourceKey] | None = Field(default=None, max_length=100)
-    # Where this component reads the action codes. `None` is "unsaid" and
-    # leaves what it already holds; either name empty is "the usual ones".
+    # Which column this component holds the action in. `None` is "unsaid"
+    # and leaves what it already holds; empty is "the usual names".
     action_columns: ActionColumns | None = None
 
 

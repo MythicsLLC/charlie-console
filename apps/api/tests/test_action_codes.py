@@ -163,6 +163,7 @@ def test_a_sheet_with_no_action_column_says_so_rather_than_counting_rows_quietly
     result = transform("Worker", attrs, sheet, KEYS, action_codes=CODES)
     assert [row[1] for row in result.rows] == ["100023_1", "100023_2"]
     assert any("has no ActionCode or Action or ActionType column" in note for note in result.notes)
+    assert any("{Iterator} is the row number" in note for note in result.notes)
 
 
 def test_codes_named_for_a_component_whose_keys_never_count_them_says_so() -> None:
@@ -179,30 +180,30 @@ def test_a_column_the_template_has_no_attribute_for_still_counts() -> None:
     assert [row[1] for row in result.rows][:3] == ["100023_1", "100023_1", "100023_2"]
 
 
-# ------------------------------------------------------- the columns to read
-# Where the count is read from is each component's own business: Worker
-# carries ActionCode and PersonNumber, Assignment counts per
-# AssignmentNumber, and a customer's tab can call either column something
-# else entirely.
+# -------------------------------------------------- the column to read it in
+# Which column holds the action is each component's own business - one tab
+# writes ActionCode and the next writes ACTION_TYPE - while what the count
+# starts again for is never asked: it is the person number, because a work
+# relationship belongs to a person.
 ASSIGNMENT = [
-    Attr("AssignmentNumber", "VARCHAR", True),
+    Attr("PersonNumber", "VARCHAR", True),
     Attr("ACTION_TYPE", "VARCHAR", False),
     Attr("SourceSystemId", "VARCHAR", False),
 ]
 ASSIGNMENTS = SheetData(
-    headers=["AssignmentNumber", "ACTION_TYPE"],
+    headers=["PersonNumber", "ACTION_TYPE"],
     rows=[
-        ["E1234", "HIRE"],
-        ["E1234", "ASG_CHANGE"],
-        ["E1234", "GLB_TRANSFER"],
-        ["E5678", "HIRE"],
+        ["100023", "HIRE"],
+        ["100023", "ASG_CHANGE"],
+        ["100023", "GLB_TRANSFER"],
+        ["100045", "HIRE"],
     ],
 )
-CHOSEN = {"action": "ACTION_TYPE", "count_by": "AssignmentNumber"}
-ASSIGNMENT_KEYS = [{"key": "SourceSystemId", "value": "{AssignmentNumber}_{Iterator}"}]
+CHOSEN = {"action": "ACTION_TYPE"}
+ASSIGNMENT_KEYS = [{"key": "SourceSystemId", "value": "{PersonNumber}_{Iterator}"}]
 
 
-def test_a_component_says_which_columns_its_count_is_read_from() -> None:
+def test_a_component_says_which_column_holds_the_action() -> None:
     result = transform(
         "Assignment",
         ASSIGNMENT,
@@ -211,20 +212,18 @@ def test_a_component_says_which_columns_its_count_is_read_from() -> None:
         action_codes=CODES,
         action_columns=CHOSEN,
     )
-    assert [row[2] for row in result.rows] == ["E1234_1", "E1234_1", "E1234_2", "E5678_1"]
-    assert any("read from ACTION_TYPE per AssignmentNumber" in note for note in result.notes)
+    assert [row[2] for row in result.rows] == ["100023_1", "100023_1", "100023_2", "100045_1"]
+    assert any("read from ACTION_TYPE per PersonNumber" in note for note in result.notes)
 
 
 def test_the_usual_names_are_looked_for_where_a_component_has_not_said() -> None:
-    """Assignment carries AssignmentNumber and no PersonNumber, so the count
-    finds it without being told - that is what the usual names are for."""
     attrs = [ASSIGNMENT[0], Attr("ActionCode", "VARCHAR", False), ASSIGNMENT[2]]
     sheet = SheetData(
-        headers=["AssignmentNumber", "ActionCode"],
-        rows=[["E1234", "HIRE"], ["E1234", "ASG_CHANGE"], ["E5678", "HIRE"]],
+        headers=["PersonNumber", "ActionCode"],
+        rows=[["100023", "HIRE"], ["100023", "ASG_CHANGE"], ["100045", "HIRE"]],
     )
     result = transform("Assignment", attrs, sheet, ASSIGNMENT_KEYS, action_codes=CODES)
-    assert [row[2] for row in result.rows] == ["E1234_1", "E1234_1", "E5678_1"]
+    assert [row[2] for row in result.rows] == ["100023_1", "100023_1", "100045_1"]
 
 
 def test_a_chosen_column_that_is_not_in_the_sheet_is_reported_not_guessed_past() -> None:
@@ -235,14 +234,16 @@ def test_a_chosen_column_that_is_not_in_the_sheet_is_reported_not_guessed_past()
         HISTORY,
         KEYS,
         action_codes=CODES,
-        action_columns={"action": "EVENT_CODE", "count_by": ""},
+        action_columns={"action": "EVENT_CODE"},
     )
     assert [row[2] for row in result.rows][:2] == ["100023_1", "100023_2"]
     assert any("the sheet has no EVENT_CODE column" in note for note in result.notes)
 
 
-def test_choosing_nothing_is_the_usual_names() -> None:
-    assert ids(columns={"action": "", "count_by": ""}) == ids()
+def test_nobody_is_asked_what_the_count_starts_again_for() -> None:
+    """It is the person number wherever the count is taken, so a column named
+    for it in the stored answer is not a second question - it is ignored."""
+    assert ids(columns={"action": "", "count_by": "AssignmentNumber"}) == ids()
     assert ids(columns={}) == ids()
 
 
@@ -268,15 +269,12 @@ def test_anything_that_is_not_codes_reads_as_none_rather_than_raising() -> None:
     assert not actions.named(actions.of(None))
 
 
-def test_the_columns_a_component_chose_are_read_back_as_typed() -> None:
-    chosen = actions.columns_of({"action": "  ACTION_TYPE ", "count_by": "AssignmentNumber"})
-    assert chosen == actions.Columns("ACTION_TYPE", "AssignmentNumber")
-    assert actions.columns_of(None) == actions.Columns("", "")
-    assert actions.columns_of("nonsense") == actions.Columns("", "")
-    assert actions.columns_dumped(chosen) == {
-        "action": "ACTION_TYPE",
-        "count_by": "AssignmentNumber",
-    }
+def test_the_column_a_component_chose_is_read_back_as_typed() -> None:
+    chosen = actions.columns_of({"action": "  ACTION_TYPE "})
+    assert chosen == actions.Columns("ACTION_TYPE")
+    assert actions.columns_of(None) == actions.Columns("")
+    assert actions.columns_of("nonsense") == actions.Columns("")
+    assert actions.columns_dumped(chosen) == {"action": "ACTION_TYPE"}
 
 
 def test_a_column_is_looked_for_under_the_name_chosen_or_the_usual_ones() -> None:

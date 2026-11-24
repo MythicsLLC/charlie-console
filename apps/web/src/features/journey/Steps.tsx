@@ -543,26 +543,19 @@ export function KeysStep({ workspaceId, component, state }: StepProps) {
   /* The other half of a source key: what the customer calls a hire, which is
      what {Iterator} counts. Its own dialog beside the editor rather than a
      fifth field inside it - the editor fills one attribute at a time, and
-     this is one answer about the whole workspace, plus the two columns this
-     component reads it in. */
+     this is one answer about the whole workspace, plus the column this
+     component holds the action in. */
   const [codes, setCodes] = useState(false);
   const mapped = state?.sourceKeys ?? [];
-  // The words are the workspace's; the columns are this component's.
+  // The words are the workspace's; the action column is this component's.
   const told = journey.data?.actionCodes ?? NO_ACTION_CODES;
   const columns = state?.actionColumns ?? NO_ACTION_COLUMNS;
   const counting = namedCodes(told);
   const iterated = mapped.some((kv) => kv.value.includes('{Iterator}'));
-  /* What this component was told to read them in, where it was told
-     anything: the half left automatic is not worth a sentence, and what it
-     actually found is in the transform's notes. */
-  const read =
-    columns.action && columns.countBy
-      ? ` Read from ${columns.action} per ${columns.countBy}.`
-      : columns.action
-        ? ` Read from ${columns.action}.`
-        : columns.countBy
-          ? ` Counted per ${columns.countBy}.`
-          : '';
+  /* The column this component was told to read them in, where it was told
+     one: automatic is not worth a sentence, and what it actually found is
+     in the transform's notes. */
+  const read = columns.action ? ` Read from ${columns.action}.` : '';
   return (
     <div className="panel-pad">
       <div className="hdl-action-row">

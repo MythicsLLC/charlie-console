@@ -371,12 +371,12 @@ def test_the_transform_counts_by_the_workspace_s_codes(
     assert any("{Iterator} is the row number" in note for note in notes)
 
 
-def test_a_component_says_which_columns_its_count_is_read_from(
+def test_a_component_says_which_column_holds_the_action(
     login: Callable[[str], Api], ctx: Ctx
 ) -> None:
     analyst = login("user")
     path = f"{ctx.base}/components/{ctx.person}"
-    chosen = {"action": "ACTION_TYPE", "countBy": "AssignmentNumber"}
+    chosen = {"action": "ACTION_TYPE"}
     state = state_of(
         analyst.send("PATCH", f"{path}/progress", {"actionColumns": chosen}).json(), ctx.person
     )
@@ -388,12 +388,10 @@ def test_a_component_says_which_columns_its_count_is_read_from(
     )
     assert kept["actionColumns"] == chosen
     back = state_of(
-        analyst.send(
-            "PATCH", f"{path}/progress", {"actionColumns": {"action": "", "countBy": ""}}
-        ).json(),
+        analyst.send("PATCH", f"{path}/progress", {"actionColumns": {"action": ""}}).json(),
         ctx.person,
     )
-    assert back["actionColumns"] == {"action": "", "countBy": ""}
+    assert back["actionColumns"] == {"action": ""}
 
 
 def test_a_workspace_nobody_has_told_reads_as_no_action_codes(
@@ -406,7 +404,7 @@ def test_a_workspace_nobody_has_told_reads_as_no_action_codes(
         "globalTransfer": [],
         "assignmentChange": [],
     }
-    assert state_of(journey, ctx.person)["actionColumns"] == {"action": "", "countBy": ""}
+    assert state_of(journey, ctx.person)["actionColumns"] == {"action": ""}
 
 
 def test_attribute_review_is_recorded(login: Callable[[str], Api], ctx: Ctx) -> None:

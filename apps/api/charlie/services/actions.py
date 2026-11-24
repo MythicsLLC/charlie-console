@@ -33,17 +33,20 @@ caring how much space is between them: a cell reading `New  Hire` is the
 `NEW HIRE` somebody typed here. They are stored as typed, because what is
 read back has to be what was answered.
 
-**The words belong to the workspace; the columns belong to the component.**
+**The words belong to the workspace; the action column to the component.**
 One extract is written by one legacy system, so a hire is the same word on
 the Worker tab and on the Assignment tab, and typing it four times for the
-four components of Worker is four chances to type it differently. Where
-those words are *read*, though, is each component's own business: Worker
-carries ActionCode and PersonNumber, Assignment counts per
-AssignmentNumber, and a customer's tab can name either column something
-else entirely. So each component says which column holds the action and
-which identifies whose rows these are (`Columns`), with "" meaning the
-usual names, looked for in the order `ACTION_ATTRIBUTES` and
-`PERSON_ATTRIBUTES` give them.
+four components of Worker is four chances to type it differently. Which
+column *holds* the action is each component's own business, though - one
+tab writes ActionCode and the next writes ACTION_TYPE - so each component
+says so (`Columns`), with "" meaning the usual names, looked for in the
+order `ACTION_ATTRIBUTES` gives them.
+
+Whose rows these are is not a question: it is the person number, on every
+component and every tab, because the count is what tells one of a
+*person's* relationships from another. So nobody is asked
+(`PERSON_ATTRIBUTES`), and a sheet carrying no person number is reported
+rather than counted by something else.
 """
 
 import re
@@ -75,7 +78,10 @@ LABELS = {
 # means the same attribute. The first one a component carries is the one
 # used; a component whose columns are named otherwise says so (`Columns`).
 ACTION_ATTRIBUTES = ("ActionCode", "Action", "ActionType")
-PERSON_ATTRIBUTES = ("PersonNumber", "PersonId", "AssignmentNumber")
+# And what the count starts again for, which is never anything else: a work
+# relationship belongs to a person, so one person's history is what is being
+# numbered. Nobody is asked, on any component.
+PERSON_ATTRIBUTES = ("PersonNumber", "PersonId")
 # What a chosen column may be called. A name, not an essay.
 MAX_COLUMN = 200
 
@@ -177,33 +183,31 @@ class Count:
 
 @dataclass(frozen=True)
 class Columns:
-    """Where one component's count is read from: the column holding the
-    action, and the column saying whose rows these are.
+    """Where one component reads the action: the column holding it.
 
-    Both empty is what every component means until somebody chooses: the
-    usual names are looked for instead. A name given is looked for and
-    nothing else is: a column chosen and not in the sheet is reported, not
-    quietly swapped for a guess, because the guess is what the choice was
-    made to replace.
+    Empty is what every component means until somebody chooses: the usual
+    names are looked for instead. A name given is looked for and nothing
+    else is - a column chosen and not in the sheet is reported, not quietly
+    swapped for a guess, because the guess is what the choice was made to
+    replace.
+
+    One field, and the dataclass stays, because what the count starts again
+    for is not the other half of this question: it is the person number
+    wherever the count is taken.
     """
 
     action: str = ""
-    count_by: str = ""
 
 
 def columns_of(stored: object) -> Columns:
-    """A component's chosen columns, as the column holds them."""
+    """A component's chosen column, as the column holds it."""
     held = stored if isinstance(stored, Mapping) else {}
-    return Columns(
-        action=str(held.get("action") or "").strip()[:MAX_COLUMN],
-        count_by=str(held.get("count_by") or "").strip()[:MAX_COLUMN],
-    )
+    return Columns(action=str(held.get("action") or "").strip()[:MAX_COLUMN])
 
 
 def columns_dumped(columns: Columns) -> dict[str, str]:
-    """The chosen columns as the column holds them, and as the browser reads
-    them."""
-    return {"action": columns.action, "count_by": columns.count_by}
+    """The chosen column as the column holds it, and as the browser reads it."""
+    return {"action": columns.action}
 
 
 def looked_for(chosen: str, usual: tuple[str, ...]) -> tuple[str, ...]:

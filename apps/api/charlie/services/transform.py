@@ -522,13 +522,12 @@ def transform(
     until somebody fills the dialog in - `{Iterator}` is the row's position
     in the sheet, as it always was.
 
-    `action_columns` is where *this* component's count is read from: the
-    column holding the action, and the column saying whose rows these are.
-    Each empty, the usual names are looked for (`actions.ACTION_ATTRIBUTES`,
-    `actions.PERSON_ATTRIBUTES`), which is what a component means until
-    somebody chooses - Worker counts per PersonNumber and Assignment per
-    AssignmentNumber, and a customer's tab can call either column something
-    else.
+    `action_columns` is which column *this* component holds the action in.
+    Empty, the usual names are looked for (`actions.ACTION_ATTRIBUTES`),
+    which is what a component means until somebody chooses - one tab writes
+    ActionCode and the next writes ACTION_TYPE. What the count starts again
+    for is not asked: it is the person number, on every component, because a
+    work relationship belongs to a person.
     """
     # Exactly as written, both sides: a column fills an attribute when it is
     # that attribute's name, not when it looks like it (`workbook.exact`).
@@ -617,11 +616,12 @@ def transform(
     # somebody fills the dialog in - it is the row's position, as it was.
     told = actions.of(action_codes)
     chosen = actions.columns_of(action_columns)
-    # Where this component reads them: what it was told to read, or the
+    # Where this component holds the action: what it was told to read, or the
     # usual names. A column chosen and not in the sheet is reported rather
-    # than swapped for a guess - the guess is what choosing replaced.
+    # than swapped for a guess - the guess is what choosing replaced. What
+    # the count starts again for is the person number wherever it is taken.
     for_action = actions.looked_for(chosen.action, actions.ACTION_ATTRIBUTES)
-    for_person = actions.looked_for(chosen.count_by, actions.PERSON_ATTRIBUTES)
+    for_person = actions.PERSON_ATTRIBUTES
     counted_by = "Iterator" in {t for value in templates.values() for t in TOKEN.findall(value)}
     action_at = person_at = ""
     count: actions.Count | None = None

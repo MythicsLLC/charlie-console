@@ -102,8 +102,8 @@ test('the action codes a source key counts by are kept and read back', async ({ 
     const codes = page.getByRole('dialog', { name: /Action codes/ });
     await codes.getByLabel(/^Hire/).fill('HIRE, NEW HIRE, hire');
     await codes.getByLabel(/^Assignment change/).fill('ASG_CHANGE');
-    // Where this component reads them is its own answer, beside the words.
-    await codes.getByLabel(/^Count per/).selectOption('PersonNumber');
+    // Which column holds the action is its own answer, beside the words.
+    await codes.getByLabel(/^Action column/).selectOption('NameType');
     await codes.getByRole('button', { name: 'Done' }).click();
     await expect(page.locator('.step-done-tag').last()).toContainText('3 action codes');
     await expect(page.getByText(/\{Iterator\} counts each person/)).toContainText(
@@ -115,7 +115,7 @@ test('the action codes a source key counts by are kept and read back', async ({ 
     await page.getByRole('button', { name: 'Edit action codes' }).click();
     const again = page.getByRole('dialog', { name: /Action codes/ });
     await expect(again.getByLabel(/^Hire/)).toHaveValue('HIRE, NEW HIRE');
-    await expect(again.getByLabel(/^Count per/)).toHaveValue('PersonNumber');
+    await expect(again.getByLabel(/^Action column/)).toHaveValue('NameType');
   } finally {
     await dropWorkspace(admin, ws.id);
     await admin.close();
