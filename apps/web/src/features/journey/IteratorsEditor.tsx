@@ -161,7 +161,7 @@ export function IteratorsEditor({
               const who = row.label.trim() || `iterator ${i + 1}`;
               return (
                 <tr key={i}>
-                  <td>
+                  <td data-label="Label">
                     <input
                       aria-label={`Label for iterator ${i + 1}`}
                       value={row.label}
@@ -170,7 +170,7 @@ export function IteratorsEditor({
                       onBlur={() => write(drafts)}
                     />
                   </td>
-                  <td>
+                  <td data-label="Counts on">
                     <select
                       aria-label={`Attribute for ${who}`}
                       value={row.attribute}
@@ -197,15 +197,17 @@ export function IteratorsEditor({
                       ))}
                     </select>
                   </td>
-                  <td>
+                  <td data-label="Moves on at these values">
                     <input
                       aria-label={`Values for ${who}`}
                       value={row.values}
-                      placeholder="REHIRE, GLB_XFER, LEG_EMP_CHG"
+                      placeholder="REHIRE, GLB_XFER"
                       onChange={(e) => set(i, 'values', e.target.value)}
                       onBlur={() => write(drafts)}
                     />
-                    {!row.values.trim() && <div className="field-hint">Empty: counts every change of the column</div>}
+                    {!row.values.trim() && (
+                      <div className="field-hint">Empty: counts every change of {row.attribute || 'the column'}</div>
+                    )}
                   </td>
                   <td>
                     <IconButton className="icon-btn-sm" label={`Remove ${who}`} onClick={() => remove(i)}>
@@ -226,7 +228,7 @@ export function IteratorsEditor({
       {named.length > 0 && (
         <>
           <div className="field-hint hint-gap">Name these in a source key:</div>
-          <div className="src-key-chips">
+          <div className="src-key-chips iter-tokens">
             {named.map((row) => (
               <span className="chip chip-success mono" key={row.label}>
                 {iteratorToken(row.label)}
@@ -235,11 +237,13 @@ export function IteratorsEditor({
           </div>
         </>
       )}
-      <p className="field-hint hint-gap">
-        More than one value for the same thing is fine — separate them with commas; case and spacing do not matter.
-        Changing the table clears the transformed file, because every key built from a count was filled by the old
-        answer. The transform says which column it read each one in, and which listed values the sheet never held.
-      </p>
+      {named.length > 0 && (
+        <p className="field-hint hint-gap">
+          More than one value for the same thing is fine — separate them with commas; case and spacing do not matter.
+          Changing the table clears the transformed file, because every key built from a count was filled by the old
+          answer. The transform says which column it read each one in, and which listed values the sheet never held.
+        </p>
+      )}
     </Modal>
   );
 }

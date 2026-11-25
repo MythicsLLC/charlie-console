@@ -4676,7 +4676,9 @@ button.dash-pod:hover {
   vertical-align: top;
 }
 .iter-table td:last-child {
-  padding-right: 0;
+  /* The remove button is shorter than the field beside it, so top-aligning it
+     leaves it floating above the row it removes. */
+  padding: 5px 0 0;
   text-align: right;
 }
 .iter-table input,
@@ -4697,4 +4699,55 @@ button.dash-pod:hover {
 .iter-add {
   display: flex;
   margin: 2px 0 14px;
+}
+/* A reference, not buttons: the chips that insert a token are in the source
+   keys editor, where clicking one does something. */
+.iter-tokens .chip {
+  cursor: default;
+}
+/* Four columns do not fit a phone - every cell becomes too narrow to read the
+   value in, let alone edit it - so each row becomes a card with its headings
+   on its own fields. */
+@media (max-width: 720px) {
+  .iter-table,
+  .iter-table tbody,
+  .iter-table tr,
+  .iter-table td {
+    display: block;
+    width: 100%;
+  }
+  .iter-table thead {
+    display: none;
+  }
+  .iter-table tr {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 12px 2px;
+    margin-bottom: 10px;
+  }
+  .iter-table td {
+    padding: 0 0 10px;
+  }
+  .iter-table td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-tertiary);
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    margin-bottom: 6px;
+  }
+  .iter-table td:last-child {
+    padding-bottom: 8px;
+  }
+  .iter-table td:last-child::before {
+    content: none;
+  }
+  /* The button is a grid box, so it fills the cell rather than sitting at the
+     end of it: on a card as wide as the screen, that puts the remove at the
+     far left of the row it removes. */
+  .iter-table td:last-child .icon-btn {
+    margin-left: auto;
+  }
 }

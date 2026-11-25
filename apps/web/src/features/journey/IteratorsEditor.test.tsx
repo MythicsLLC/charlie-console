@@ -82,12 +82,17 @@ it('shows a row per iterator, with its attribute chosen and its values written o
   expect(screen.getByText('{Iterator:Relationship}')).toBeInTheDocument();
 });
 
-it('says what an empty values box means, and stops saying it once it is filled', async () => {
+it('says what an empty values box means, naming the column it would watch', async () => {
   const user = userEvent.setup();
   open([{ label: 'Assignment', attribute: 'AssignmentNumber', values: [] }]);
-  expect(screen.getByText(/counts every change of the column/i)).toBeInTheDocument();
+  expect(screen.getByText(/counts every change of AssignmentNumber/i)).toBeInTheDocument();
   await user.type(screen.getByLabelText('Values for Assignment'), 'A1');
-  expect(screen.queryByText(/counts every change of the column/i)).not.toBeInTheDocument();
+  expect(screen.queryByText(/counts every change of/i)).not.toBeInTheDocument();
+});
+
+it('falls back to "the column" while no attribute is chosen', () => {
+  open([{ label: 'Assignment', attribute: '', values: [] }]);
+  expect(screen.getByText(/counts every change of the column/i)).toBeInTheDocument();
 });
 
 // ------------------------------------------------------------ what it writes
