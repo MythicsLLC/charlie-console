@@ -21,13 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { CustomerDataModal } from './CustomerDataModal';
 import type { BusinessObject, Component } from '../../api/core';
-import {
-  NO_ACTION_CODES,
-  NO_ACTION_COLUMNS,
-  type ComponentState,
-  type Journey,
-  type WorkbookPreview,
-} from '../../api/journey';
+import type { ComponentState, Journey, WorkbookPreview } from '../../api/journey';
 
 const component = (id: number, name: string): Component => ({
   id,
@@ -51,7 +45,6 @@ const state = (over: Partial<ComponentState> & { componentId: number }): Compone
   attributesReviewedBy: '',
   attributesReviewedAt: null,
   sourceKeys: [],
-  actionColumns: NO_ACTION_COLUMNS,
   transformedAt: null,
   transformedBy: '',
   transformedRows: 0,
@@ -70,7 +63,6 @@ const state = (over: Partial<ComponentState> & { componentId: number }): Compone
 /* What this workspace has loaded: last month's workbook, 40 rows of it. */
 const JOURNEY: Journey = {
   workspaceId: 1,
-  actionCodes: NO_ACTION_CODES,
   workbooks: [
     {
       businessObjectId: BO.id,

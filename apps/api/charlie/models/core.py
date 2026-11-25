@@ -170,15 +170,6 @@ class Workspace(Timestamped, AppBase):
     # said (`charlie.services.transform.DATE_PATTERNS`). Empty means nobody
     # has said, and each column settles its own order from its values.
     date_format: Mapped[str] = mapped_column(String(20), default="", server_default="")
-    # What this customer calls each of the five events a worker's history is
-    # made of: {"hire": [...], "rehire": [...], "global_transfer": [...],
-    # "change_legal_employer": [...], "assignment_change": [...]}, each a
-    # list of the customer's own codes.
-    # One extract is written by one legacy system, so they are the
-    # workspace's and every component counts by them; where each component
-    # reads them is its own (`component_progress.action_columns`). What
-    # {Iterator} counts follows from them (`services/actions`).
-    action_codes: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
 
     pod: Mapped[Pod] = relationship(back_populates="workspaces")
     components: Mapped[list["WorkspaceComponent"]] = relationship(

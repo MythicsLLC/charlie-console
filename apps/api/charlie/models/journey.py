@@ -219,11 +219,6 @@ class ComponentProgress(AppBase):
     attributes_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # [{"key": attribute or "METADATA", "value": template with {tokens}}]
     source_keys: Mapped[list[Any]] = mapped_column(Json, default=list)
-    # Where this component's {Iterator} count is read from:
-    # {"action": <column>, "count_by": <column>}, each empty for the usual
-    # names. The codes themselves are the workspace's, because one extract
-    # writes a hire the same way on every tab (`services/actions`).
-    action_columns: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
     transformed_key: Mapped[str] = mapped_column(String(255), default="")
     transformed_rows: Mapped[int] = mapped_column(Integer, default=0)
     transformed_by: Mapped[str] = mapped_column(String(120), default="")

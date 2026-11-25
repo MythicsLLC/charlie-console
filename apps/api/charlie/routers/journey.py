@@ -30,8 +30,6 @@ from charlie.models import (
 )
 from charlie.models.base import utcnow
 from charlie.schemas.journey import (
-    ActionCodes,
-    ActionColumns,
     AttachedRule,
     AttachRules,
     AttributeDriftOut,
@@ -58,7 +56,6 @@ from charlie.schemas.journey import (
     WorkbookPreviewOut,
 )
 from charlie.services import (
-    actions,
     audit,
     binds,
     customer_data,
@@ -366,9 +363,6 @@ def journey(workspace_id: int, db: Db, user: StaffUser) -> JourneyOut:
                 attributes_reviewed_by=p.attributes_reviewed_by if p else "",
                 attributes_reviewed_at=p.attributes_reviewed_at if p else None,
                 source_keys=[SourceKey.model_validate(k) for k in (p.source_keys if p else [])],
-                action_columns=ActionColumns.model_validate(
-                    actions.columns_dumped(actions.columns_of(p.action_columns if p else None))
-                ),
                 transformed_at=p.transformed_at if p else None,
                 transformed_by=p.transformed_by if p else "",
                 transformed_rows=p.transformed_rows if p else 0,
@@ -385,7 +379,6 @@ def journey(workspace_id: int, db: Db, user: StaffUser) -> JourneyOut:
         )
     return JourneyOut(
         workspace_id=workspace.id,
-        action_codes=ActionCodes.model_validate(actions.of(workspace.action_codes)),
         workbooks=[_workbook_out(b) for b in books.values()],
         components=states,
     )
@@ -414,17 +407,6 @@ def update_progress(
         row.source_keys = [k.model_dump() for k in body.source_keys]
         # The transformed file was built from the old keys.
         _clear_transform(db, row)
-    if body.action_columns is not None:
-        chosen = actions.columns_dumped(actions.columns_of(body.action_columns.model_dump()))
-        # Unchanged is nothing done: the dialog sends both halves of its
-        # answer whenever either is touched, and clearing a transform the
-        # column choice did not move is work for nothing.
-        if chosen != actions.columns_dumped(actions.columns_of(row.action_columns)):
-            row.action_columns = chosen
-            # What {Iterator} counted in the transformed file was read from
-            # the old column.
-            if _counts(row):
-                _clear_transform(db, row)
     audit.record(
         db,
         user,
@@ -452,59 +434,6 @@ def _clear_transform(db: Session, row: ComponentProgress) -> None:
     """
     wipe.forget_transform(db, row)
     staging.unstamp(db, row.workspace_id, row.component_id)
-
-
-def _counts(row: ComponentProgress) -> bool:
-    """Whether any source key of this component is built from {Iterator}.
-
-    What the action codes change is what {Iterator} fills, so a component
-    whose keys never name it transforms to exactly the same rows either way,
-    and sending it back through Transform would be a chore nobody asked for.
-    """
-    return any("{Iterator}" in str(k.get("value", "")) for k in row.source_keys)
-
-
-@router.put("/action-codes")
-def set_action_codes(
-    workspace_id: int, body: ActionCodes, db: Db, user: StaffUser, request: Request
-) -> JourneyOut:
-    """What this customer calls a rehire, a global transfer and a change of
-    legal employer - and a hire or an assignment change, for a workspace
-    that answered those while they were still asked for.
-
-    The workspace's, because one extract is written by one legacy system: a
-    hire is the same word on the Worker tab and on the Assignment tab, and
-    typing it once per component is four chances to type it differently.
-    Where each component reads them is its own answer, kept beside its
-    source keys (`ProgressPatch.action_columns`).
-
-    Sent whole: the five events are one answer, and every box emptied is
-    "this customer has none of them".
-    """
-    workspace = require_workspace(db, user, workspace_id)
-    # Cleaned the same way wherever codes arrive from: trimmed, blanks
-    # dropped, one of a code named twice (`services/actions.codes`).
-    codes = actions.of(body.model_dump())
-    if codes != actions.of(workspace.action_codes):
-        workspace.action_codes = codes
-        # Every component that counts by them was transformed under the old
-        # answer; one whose keys never name {Iterator} fills exactly as
-        # before and is left alone.
-        for link in workspace.components:
-            row = db.get(ComponentProgress, (workspace.id, link.component_id))
-            if row is not None and _counts(row):
-                _clear_transform(db, row)
-        audit.record(
-            db,
-            user,
-            "action-codes",
-            "workspace",
-            str(workspace.id),
-            after=codes,
-            request=request,
-        )
-    db.flush()
-    return journey(workspace.id, db, user)
 
 
 # ------------------------------------------------------------- attributes
@@ -1035,14 +964,7 @@ def run_transform(
     # each raw cell before it is formatted for its type (`services/value_maps`).
     maps = value_maps.lookup(db, workspace.pod_id, component.name)
     result = tx.transform(
-        component.name,
-        attrs,
-        content,
-        list(row.source_keys),
-        maps,
-        workspace.date_format,
-        workspace.action_codes,
-        row.action_columns,
+        component.name, attrs, content, list(row.source_keys), maps, workspace.date_format
     )
     # The rows into this workspace's own table, whole: its columns are the
     # attributes above, plus the segments the pod reports and the golden

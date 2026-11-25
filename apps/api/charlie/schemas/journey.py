@@ -6,7 +6,6 @@ from typing import Annotated, Any, Literal
 from pydantic import ConfigDict, Field, StringConstraints
 
 from charlie.schemas import ApiModel
-from charlie.services import actions
 
 
 class SheetOut(ApiModel):
@@ -63,64 +62,6 @@ class SourceKey(ApiModel):
     value: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 
 
-# One of the customer's own action codes, as somebody typed it into the
-# dialog. Compared without case and without caring how much space is between
-# its words (`charlie.services.actions.key`), so it is stored as written.
-# A blank one is dropped rather than refused: a dialog of free-text boxes
-# is read as the codes it holds, and a trailing comma in one of them is
-# not a request worth turning down (`charlie.services.actions.codes`).
-ActionCode = Annotated[str, StringConstraints(strip_whitespace=True, max_length=actions.MAX_CODE)]
-Codes = Annotated[list[ActionCode], Field(default_factory=list, max_length=actions.MAX_CODES)]
-# An attribute or column of this component, as it is spelt there. Empty is
-# "the usual names".
-ColumnName = Annotated[str, StringConstraints(strip_whitespace=True, max_length=actions.MAX_COLUMN)]
-
-
-class ActionCodes(ApiModel):
-    """What this customer calls the events a worker's history moves on at.
-    The workspace's, not one component's: one extract is written by one
-    legacy system, so a rehire is the same word on every tab of it.
-
-    Rehire, Global transfer and Change legal employer each open the next work
-    relationship, and those three are the ones the dialog asks for, because
-    they are the three that move the count on. A hire opens a person's first,
-    which their first row is counted as whatever its action says, and an
-    assignment change happens inside the one it is already in - which is also
-    what every action nobody named does. That count is what `{Iterator}`
-    counts in a source key where any of these is named
-    (`charlie.services.actions`). Named for nothing - which every workspace
-    means until the dialog is filled in - `{Iterator}` stays the row's
-    position in the sheet.
-
-    All five are carried, validated and read back: two of them are no longer
-    asked for, and a workspace that answered them while they were keeps its
-    words rather than having them dropped by a dialog that stopped showing
-    the box.
-    """
-
-    hire: Codes
-    rehire: Codes
-    global_transfer: Codes
-    change_legal_employer: Codes
-    assignment_change: Codes
-
-
-class ActionColumns(ApiModel):
-    """Which column one component holds the action in.
-
-    Empty is the usual names - ActionCode and its like, in the order
-    `charlie.services.actions` gives them. Named, that name is looked for
-    and nothing else is, because a guess is what choosing replaces: one
-    customer's tab writes ActionCode and the next writes ACTION_TYPE.
-
-    What the count starts again for is not here and is never asked: it is
-    the person number, on every component, because a work relationship
-    belongs to a person.
-    """
-
-    action: ColumnName = ""
-
-
 class IncludedIn(ApiModel):
     """The components of one business object that take part in its output."""
 
@@ -139,9 +80,6 @@ class ComponentState(ApiModel):
     attributes_reviewed_by: str
     attributes_reviewed_at: datetime | None
     source_keys: list[SourceKey]
-    # Which column this component holds the action in. Empty is every
-    # component until somebody chooses: the usual names are looked for.
-    action_columns: ActionColumns = Field(default_factory=ActionColumns)
     transformed_at: datetime | None
     transformed_by: str
     transformed_rows: int
@@ -158,9 +96,6 @@ class ComponentState(ApiModel):
 
 class JourneyOut(ApiModel):
     workspace_id: int
-    # The workspace's words for the five events: every component of it counts
-    # by these (`charlie.services.actions`).
-    action_codes: ActionCodes = Field(default_factory=ActionCodes)
     workbooks: list[WorkbookOut]
     components: list[ComponentState]
 
@@ -169,9 +104,6 @@ class ProgressPatch(ApiModel):
     attributes_reviewed: bool | None = None
     dat_reviewed: bool | None = None
     source_keys: list[SourceKey] | None = Field(default=None, max_length=100)
-    # Which column this component holds the action in. `None` is "unsaid"
-    # and leaves what it already holds; empty is "the usual names".
-    action_columns: ActionColumns | None = None
 
 
 class AttributeOut(ApiModel):

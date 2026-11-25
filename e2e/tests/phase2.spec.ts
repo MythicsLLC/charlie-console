@@ -80,54 +80,6 @@ test('an analyst uploads Customer Data and works PersonName through to Review', 
   }
 });
 
-test('the action codes a source key counts by are kept and read back', async ({ page, browser }) => {
-  const admin = await browser.newPage();
-  await signIn(admin, 'admin');
-  const ws = await makeWorkspace(admin);
-  try {
-    await signIn(page, 'analyst');
-    await page.goto(`/workspaces/${ws.id}?c=${ws.personName}&step=3`);
-
-    // A key that counts. On its own, {Iterator} is the row's position.
-    await page.getByRole('button', { name: 'Open source keys editor' }).click();
-    const editor = page.getByRole('dialog', { name: 'Source Keys Editor' });
-    await editor.getByLabel('Select source key attribute').selectOption('PersonNumber');
-    await editor.getByLabel('Value for PersonNumber').fill('{PersonNumber}_{Iterator}');
-    await editor.getByRole('button', { name: 'Save' }).click();
-    await editor.getByRole('button', { name: 'Done' }).click();
-    await expect(page.getByText(/\{Iterator\} is the row/)).toBeVisible();
-
-    // Told the three words a relationship is opened by, it counts work
-    // relationships instead of rows.
-    await page.getByRole('button', { name: 'Set action codes' }).click();
-    const codes = page.getByRole('dialog', { name: /Action codes/ });
-    await codes.getByLabel(/^Rehire/).fill('REHIRE, RE HIRE, rehire');
-    await codes.getByLabel(/^Change legal employer/).fill('LEG_EMP_CHG');
-    // Three boxes and no others: a hire and an assignment change move no
-    // count, so neither is asked for.
-    await expect(codes.getByLabel(/^Hire/)).toHaveCount(0);
-    await expect(codes.getByLabel(/^Assignment change/)).toHaveCount(0);
-    // Which column holds the action is its own answer, beside the words.
-    await codes.getByLabel(/^Action column/).selectOption('NameType');
-    await codes.getByRole('button', { name: 'Done' }).click();
-    await expect(page.locator('.step-done-tag').last()).toContainText('3 action codes');
-    await expect(page.getByText(/\{Iterator\} counts each person/)).toContainText(
-      'Rehire (REHIRE, RE HIRE), Change legal employer (LEG_EMP_CHG)',
-    );
-
-    // Kept, and read back as typed - a code typed twice held once.
-    await page.reload();
-    await page.getByRole('button', { name: 'Edit action codes' }).click();
-    const again = page.getByRole('dialog', { name: /Action codes/ });
-    await expect(again.getByLabel(/^Rehire/)).toHaveValue('REHIRE, RE HIRE');
-    await expect(again.getByLabel(/^Change legal employer/)).toHaveValue('LEG_EMP_CHG');
-    await expect(again.getByLabel(/^Action column/)).toHaveValue('NameType');
-  } finally {
-    await dropWorkspace(admin, ws.id);
-    await admin.close();
-  }
-});
-
 test('Validate lists what it is waiting on, with links to each step', async ({ page, browser }) => {
   const admin = await browser.newPage();
   await signIn(admin, 'admin');

@@ -20,17 +20,12 @@ import { useRef, useState } from 'react';
 import type { Me } from '../../api/auth';
 import { useRules, type BusinessObject, type Component, type Rule } from '../../api/core';
 import {
-  ACTION_EVENTS,
   downloadUrl,
-  namedCodes,
-  NO_ACTION_CODES,
-  NO_ACTION_COLUMNS,
   useAttachedRules,
   useAttributeDrift,
   useAttributes,
   useAvailableRules,
   useDatPreview,
-  useJourney,
   useJourneyActions,
   type Attribute,
   type AttributeDrift,
@@ -43,7 +38,6 @@ import { useComponentRuns, useRunActions, type Run } from '../../api/runs';
 import { plural, relTime } from '../../lib/format';
 import { quietly, useRun } from '../../lib/useRun';
 import { RunModal, RunsTable } from '../runs/RunViews';
-import { ActionCodesEditor } from './ActionCodesEditor';
 import { LookupDialog } from './LookupDialog';
 import { SubStepper } from './TransformSteps';
 import { SourceKeysEditor } from './SourceKeysEditor';
@@ -537,36 +531,16 @@ export function AttributesStep({ workspaceId, component, me }: StepProps) {
 // ---------------------------------------------------------------- Keys
 export function KeysStep({ workspaceId, component, state }: StepProps) {
   const attrs = useAttributes(workspaceId, component.id);
-  const journey = useJourney(workspaceId);
   const actions = useJourneyActions(workspaceId);
   const [open, setOpen] = useState(false);
-  /* The other half of a source key: what the customer calls a hire, which is
-     what {Iterator} counts. Its own dialog beside the editor rather than a
-     fifth field inside it - the editor fills one attribute at a time, and
-     this is one answer about the whole workspace, plus the column this
-     component holds the action in. */
-  const [codes, setCodes] = useState(false);
   const mapped = state?.sourceKeys ?? [];
-  // The words are the workspace's; the action column is this component's.
-  const told = journey.data?.actionCodes ?? NO_ACTION_CODES;
-  const columns = state?.actionColumns ?? NO_ACTION_COLUMNS;
-  const counting = namedCodes(told);
-  const iterated = mapped.some((kv) => kv.value.includes('{Iterator}'));
-  /* The column this component was told to read them in, where it was told
-     one: automatic is not worth a sentence, and what it actually found is
-     in the transform's notes. */
-  const read = columns.action ? ` Read from ${columns.action}.` : '';
   return (
     <div className="panel-pad">
       <div className="hdl-action-row">
         <Button variant="primary" onClick={() => setOpen(true)} disabled={!attrs.data}>
           {mapped.length ? 'Edit source keys' : 'Open source keys editor'}
         </Button>
-        <Button onClick={() => setCodes(true)} disabled={!attrs.data}>
-          {counting ? 'Edit action codes' : 'Set action codes'}
-        </Button>
         {mapped.length > 0 && <span className="step-done-tag">✓ {plural(mapped.length, 'attribute')} mapped</span>}
-        {counting > 0 && <span className="step-done-tag">✓ {plural(counting, 'action code')}</span>}
       </div>
       {mapped.length > 0 && (
         <div className="src-key-chips stack-gap">
@@ -577,38 +551,8 @@ export function KeysStep({ workspaceId, component, state }: StepProps) {
           ))}
         </div>
       )}
-      {/* What {Iterator} means here, said where the keys are read: with the
-          customer's words named it counts each person's work relationship,
-          and without them it is the row's position in the sheet. */}
-      {iterated && (
-        <p className="field-hint hint-gap">
-          {counting
-            ? `{Iterator} counts each person's work relationship: ${ACTION_EVENTS.filter((e) => told[e.id].length)
-                .map((e) => `${e.label} (${told[e.id].join(', ')})`)
-                .join(', ')}.${read}`
-            : '{Iterator} is the row’s position in the sheet. Set the action codes to count each person’s work relationship instead.'}
-        </p>
-      )}
       {mapped.length > 0 && (
         <p className="field-hint hint-gap">Changing source keys clears the transformed file; transform again after.</p>
-      )}
-      {codes && attrs.data && (
-        <ActionCodesEditor
-          component={component.name}
-          attributes={attrs.data}
-          initial={{ codes: told, columns }}
-          onClose={() => setCodes(false)}
-          /* Two halves of one answer, saved together: the words go to the
-             workspace, the columns to this component. Each endpoint leaves
-             what it is already holding alone, so the half nobody touched
-             costs nothing. */
-          onSave={(answer) =>
-            Promise.all([
-              actions.setActionCodes.mutateAsync(answer.codes),
-              actions.progress.mutateAsync({ componentId: component.id, actionColumns: answer.columns }),
-            ])
-          }
-        />
       )}
       {open && attrs.data && (
         <SourceKeysEditor
