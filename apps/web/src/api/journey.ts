@@ -49,18 +49,21 @@ export interface SourceKey {
   value: string;
 }
 
-/** What this customer calls each of the five events a worker's history is
- *  made of. The workspace's, not one component's: one extract is written by
- *  one legacy system, so a hire is the same word on every tab of it.
+/** What this customer calls the events a worker's history moves on at. The
+ *  workspace's, not one component's: one extract is written by one legacy
+ *  system, so a rehire is the same word on every tab of it.
  *
  *  Rehire, Global transfer and Change legal employer each open the next work
- *  relationship; an assignment change happens inside the one it is already
- *  in. A hire opens a person's first, which their first row is counted as
- *  anyway, so naming it moves no count - it keeps a hire off the list of
- *  actions nobody named. That count is what {Iterator} counts in a source
- *  key where any of these is named
- *  (apps/api/charlie/services/actions.py); named for nothing, {Iterator}
- *  stays the row's position in the sheet. */
+ *  relationship, and those three are what the dialog asks for
+ *  (`OPENING_EVENTS`). A hire opens a person's first, which their first row
+ *  is counted as anyway, and an assignment change happens inside the one it
+ *  is already in - which is also what every action the dialog was never told
+ *  about does. That count is what {Iterator} counts in a source key where
+ *  any of these is named (apps/api/charlie/services/actions.py); named for
+ *  nothing, {Iterator} stays the row's position in the sheet.
+ *
+ *  All five are still held and read back: a workspace answered before the
+ *  dialog stopped asking for two of them keeps its words. */
 export interface ActionCodes {
   hire: string[];
   rehire: string[];
@@ -69,20 +72,49 @@ export interface ActionCodes {
   assignmentChange: string[];
 }
 
-/** The five events, in the order the dialog asks for them, and what each one
- *  does to the count, said beside its box. Only three of them move it on. */
-export const ACTION_EVENTS: { id: keyof ActionCodes; label: string; does: string; eg: string }[] = [
-  { id: 'hire', label: 'Hire', does: 'opens the first one', eg: 'HIRE, NEW HIRE' },
-  { id: 'rehire', label: 'Rehire', does: 'opens the next one', eg: 'REHIRE' },
-  { id: 'globalTransfer', label: 'Global transfer', does: 'opens the next one', eg: 'GLB_TRANSFER' },
+/** The five events a history is made of, in the order they are spoken of,
+ *  and what each one does to the count. `opens` is the whole of it: three of
+ *  them open the next work relationship and move {Iterator} on, and the
+ *  other two change nothing about any count. */
+export const ACTION_EVENTS: {
+  id: keyof ActionCodes;
+  label: string;
+  does: string;
+  eg: string;
+  opens: boolean;
+}[] = [
+  { id: 'hire', label: 'Hire', does: 'opens the first one', eg: 'HIRE, NEW HIRE', opens: false },
+  { id: 'rehire', label: 'Rehire', does: 'opens the next one', eg: 'REHIRE', opens: true },
+  { id: 'globalTransfer', label: 'Global transfer', does: 'opens the next one', eg: 'GLB_TRANSFER', opens: true },
   {
     id: 'changeLegalEmployer',
     label: 'Change legal employer',
     does: 'opens the next one',
     eg: 'CHANGE_LEGAL_EMPLOYER',
+    opens: true,
   },
-  { id: 'assignmentChange', label: 'Assignment change', does: 'happens inside one', eg: 'ASG_CHANGE, PROMOTION' },
+  {
+    id: 'assignmentChange',
+    label: 'Assignment change',
+    does: 'happens inside one',
+    eg: 'ASG_CHANGE, PROMOTION',
+    opens: false,
+  },
 ];
+
+/** The ones the dialog asks for: Rehire, Global transfer and Change legal
+ *  employer, which are the three that move the count on and so the three
+ *  there is anything to answer about.
+ *
+ *  A hire and an assignment change are not asked. A person's first row
+ *  counts as 1 by being the first, whatever its action says, and everything
+ *  the dialog is not told happens inside the relationship its row is written
+ *  against - so typing either word moved no number, and the only thing it
+ *  changed was whether the transform listed that word among the actions it
+ *  counted inside one. Words already on file for them are kept and still
+ *  shown, because an answer nobody can see is an answer nobody can take
+ *  back (`ActionCodesEditor`). */
+export const OPENING_EVENTS = ACTION_EVENTS.filter((e) => e.opens);
 
 /** Which column one component holds the action in. Empty is the usual names
  *  - ActionCode and its like - which is what every component means until

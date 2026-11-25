@@ -468,8 +468,9 @@ def _counts(row: ComponentProgress) -> bool:
 def set_action_codes(
     workspace_id: int, body: ActionCodes, db: Db, user: StaffUser, request: Request
 ) -> JourneyOut:
-    """What this customer calls a hire, a rehire, a global transfer, a
-    change of legal employer and an assignment change.
+    """What this customer calls a rehire, a global transfer and a change of
+    legal employer - and a hire or an assignment change, for a workspace
+    that answered those while they were still asked for.
 
     The workspace's, because one extract is written by one legacy system: a
     hire is the same word on the Worker tab and on the Assignment tab, and

@@ -520,10 +520,13 @@ def _count_notes(
     action = labels.get(action_at, action_at)
     person = labels.get(person_at, person_at)
     said: list[str] = []
-    # An action nobody named was counted inside the relationship its row
-    # belongs to, which is the right reading for a termination or a leave and
-    # the wrong one for a hire spelt a second way. Only this says which it
-    # was.
+    # Every action the three boxes do not name, counted inside the
+    # relationship its row belongs to - which is the right reading for a
+    # hire, a termination or a leave, and the wrong one for a rehire or a
+    # transfer spelt a way nobody typed. Only this says which it was, and
+    # since a hire and an assignment change are no longer asked for
+    # (`services/actions`), their words belong on this list rather than
+    # being somewhere to go and fix.
     if count.unnamed:
         shown = _listed(f"{code} ({_plural(rows, 'row')})" for code, rows in count.unnamed.items())
         more = (
@@ -534,9 +537,10 @@ def _count_notes(
             else ""
         )
         said.append(
-            f"{action} holds {_plural(len(count.unnamed), 'action')} this workspace has not "
-            f"named ({shown}). Each was counted inside the relationship its row belongs to; "
-            f"name any that open one in the Action Codes dialog.{more}"
+            f"{action} holds {_plural(len(count.unnamed), 'action')} none of the action codes "
+            f"names ({shown}). Each was counted inside the relationship its row belongs to, "
+            "which is right for a hire, a termination or a leave; name any that open the next "
+            f"one - a rehire, a global transfer, a change of legal employer.{more}"
         )
     # An empty cell is not an unnamed code: there is no word to go and name,
     # so the dialog cannot fix it and nothing else would ever mention it.

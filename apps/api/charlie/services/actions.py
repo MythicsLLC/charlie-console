@@ -1,5 +1,7 @@
-"""What this customer calls each of the five events a worker's history is
-made of, and the count a source key is built from.
+"""What this customer calls the events a worker's history moves on at, and
+the count a source key is built from.
+
+Five events are held; three are asked for, because three move the count on.
 
 A person's rows are not each a thing of their own. A rehire opens a work
 relationship, an assignment change happens *inside* the one it is already in,
@@ -10,11 +12,11 @@ person's relationships from another is not the row's position in the sheet.
 were four people or one person's whole career, and a key built that way
 identifies a relationship nobody has.
 
-What a hire is *called* is the customer's business. One legacy system writes
-HIRE, the next NEW HIRE, the one after that two codes for it because
-employees and contingent workers were added by different programs. So the
-console is told, in the Source Keys step, and the count follows from the
-answer:
+What a rehire is *called* is the customer's business. One legacy system
+writes REHIRE, the next RE-HIRE, the one after that HIRE again, and the one
+after that two codes for it because employees and contingent workers were
+added by different programs. So the console is told, in the Source Keys
+step, and the count follows from the answer:
 
     Rehire                   opens the next one    the count goes up
     Global transfer          opens the next one    the count goes up
@@ -23,20 +25,31 @@ answer:
     Assignment change        happens inside one    the count stands
     anything else            happens inside one    the count stands
 
-Only three of them move the count on. A hire is where a person's history
-begins, so the row carrying it is that person's first row, and a person's
-first row counts as 1 by being the first whatever its action says
-(`Count.at`). Naming the hire is still worth a box of its own: it is what
-keeps a hire off the list of actions nobody named, and that list is the one
-thing that says a code should have been answered for.
+Only three of them move the count on, **and only those three are asked
+for** (`STARTS`, and the dialog that fills them in). A hire is where a
+person's history begins, so the row carrying it is that person's first row,
+and a person's first row counts as 1 by being the first whatever its action
+says (`Count.at`); an assignment
+change happens inside the relationship its row is written against, which is
+also what every action nobody named does. So neither word ever moved a
+number, and the only thing either of them changed was whether the transform
+listed that action among the ones it had counted inside a relationship -
+which is not a question worth putting to an analyst as a box to fill in.
+The transform lists them regardless, so a rehire spelt a second way is
+still there to be seen.
+
+Both are still read, held and reported, because a workspace answered while
+the dialog asked for five keeps its words: nothing drops an answer somebody
+gave, and the dialog goes on showing those two wherever they hold anything
+(`ActionCodesEditor`).
 
 A code nobody named is counted as "inside one" rather than as a new one. A
-termination, a leave, a data correction - every action a customer's extract
-carries that is not one of these five - belongs to the relationship it is
-written against, and treating an unnamed code as a new relationship would
-split one person's history on a word the console was never told about. They
-are reported, so an action that *should* have been named is visible rather
-than silently folded in (`services/transform`).
+hire, a termination, a leave, a data correction - every action a customer's
+extract carries that none of the three names - belongs to the relationship
+it is written against, and treating an unnamed code as a new relationship
+would split one person's history on a word the console was never told
+about. They are reported, so a rehire or a transfer spelt a way nobody
+typed is visible rather than silently folded in (`services/transform`).
 
 The codes are the customer's words, compared without case and without
 caring how much space is between them: a cell reading `New  Hire` is the
@@ -88,13 +101,16 @@ GLOBAL_TRANSFER = "global_transfer"
 CHANGE_LEGAL_EMPLOYER = "change_legal_employer"
 ASSIGNMENT_CHANGE = "assignment_change"
 
-# Every event, in the order the dialog asks for them.
+# Every event a history is made of, in the order they are spoken of. All
+# five are read back and held; two of them are no longer asked for, and the
+# module docstring says why.
 EVENTS = (HIRE, REHIRE, GLOBAL_TRANSFER, CHANGE_LEGAL_EMPLOYER, ASSIGNMENT_CHANGE)
-# The ones that open the *next* work relationship, and so move the count on.
-# A hire is not among them: it opens a person's first, which their first row
-# is counted as anyway. A code named under one of these and under another
-# event too opens one - a relationship that was started cannot also be a
-# change within itself.
+# The ones that open the *next* work relationship, and so move the count on -
+# which is also the three the dialog asks for, because moving the count on is
+# the only thing an answer here does. A hire is not among them: it opens a
+# person's first, which their first row is counted as anyway. A code named
+# under one of these and under another event too opens one - a relationship
+# that was started cannot also be a change within itself.
 STARTS = (REHIRE, GLOBAL_TRANSFER, CHANGE_LEGAL_EMPLOYER)
 # What each is called where somebody reads it: notes, and the dialog.
 LABELS = {

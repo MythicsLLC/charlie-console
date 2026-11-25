@@ -1,12 +1,17 @@
 """What {Iterator} counts once a workspace has been told the customer's words
-for a hire, a rehire, a global transfer, a change of legal employer and an
-assignment change.
+for a rehire, a global transfer and a change of legal employer.
 
-A rehire, a global transfer and a change of legal employer each open the next
-work relationship; an assignment change happens inside the one it is already
-in. A hire opens a person's first, which their first row is counted as
-whatever its action says, so naming one moves no count. So one worker's five
-rows are not five relationships, which is what the row number made them.
+Each of those three opens the next work relationship, and they are the three
+the dialog asks for, because they are the three that move the count on. A
+hire opens a person's first, which their first row is counted as whatever its
+action says; an assignment change, a promotion, a termination, a leave - every
+action none of the three names - happens inside the relationship its row is
+written against. So one worker's five rows are not five relationships, which
+is what the row number made them.
+
+A hire and an assignment change are no longer asked for, and both are still
+read and honoured where a workspace answered them while they were
+(`services/actions`).
 """
 
 from typing import Any
@@ -113,23 +118,24 @@ def test_a_code_named_twice_opens_a_relationship() -> None:
     ]
 
 
-def test_a_hire_opens_nothing_after_a_person_s_first_row_and_is_still_named() -> None:
-    """Three of the boxes move the count on, and Hire is not one of them: a
-    hire opens a person's *first* relationship, and their first row counts as
-    1 by being the first. The box is still worth filling in - it is what
-    keeps a hire off the list of actions nobody named, which is the one thing
-    that says a code was missed."""
+def test_a_hire_opens_nothing_after_a_person_s_first_row_and_is_still_held() -> None:
+    """The three the dialog asks for move the count on, and a hire is not one
+    of them: a hire opens a person's *first* relationship, and their first row
+    counts as 1 by being the first. A workspace that named one while it was
+    still asked keeps the word, and the only thing it does is keep that word
+    off the list of actions counted inside a relationship."""
     sheet = SheetData(
         headers=["PersonNumber", "ActionCode"], rows=[["100023", "HIRE"], ["100023", "HIRE"]]
     )
     named = {"hire": ["HIRE"]}
     assert ids(sheet, named) == ["100023_1", "100023_1"]
-    assert not any("has not named" in note for note in notes(sheet, named))
+    assert not any("none of the action codes names" in note for note in notes(sheet, named))
     # Left out of every box, the same two rows count the same way - and are
     # reported, because one of them might have been a hire spelt a second way.
     unnamed = {"rehire": ["REHIRE"]}
     assert ids(sheet, unnamed) == ["100023_1", "100023_1"]
-    assert any("has not named (HIRE (2 rows))" in note for note in notes(sheet, unnamed))
+    said = notes(sheet, unnamed)
+    assert any("none of the action codes names (HIRE (2 rows))" in note for note in said)
 
 
 def test_a_change_of_legal_employer_opens_the_next_one_like_a_transfer() -> None:
@@ -156,7 +162,7 @@ def test_two_words_for_a_hire_are_both_a_hire() -> None:
     )
     codes = {"hire": ["HIRE", "ADD_CWK"], "assignment_change": ["ASG_CHANGE"]}
     assert ids(sheet, codes) == ["100023_1", "100045_1", "100045_1"]
-    assert not any("has not named" in note for note in notes(sheet, codes))
+    assert not any("none of the action codes names" in note for note in notes(sheet, codes))
 
 
 def test_what_the_pod_maps_the_value_to_is_what_is_counted() -> None:
@@ -203,7 +209,7 @@ def test_an_action_nobody_named_is_counted_inside_the_one_it_is_in_and_reported(
     )
     assert ids(sheet) == ["100023_1", "100023_1", "100023_1"]
     said = notes(sheet)
-    assert any("has not named (TERMINATION (1 row))" in note for note in said)
+    assert any("none of the action codes names (TERMINATION (1 row))" in note for note in said)
 
 
 def test_a_sheet_with_no_action_column_says_so_rather_than_counting_rows_quietly() -> None:
@@ -372,7 +378,7 @@ def test_an_empty_action_cell_is_counted_inside_the_one_it_is_in_and_said() -> N
     assert any("ActionCode is empty in 2 rows" in note for note in said)
     # An empty cell is not reported as an action nobody named, because it is
     # not one.
-    assert not any("has not named" in note for note in said)
+    assert not any("none of the action codes names" in note for note in said)
 
 
 def test_a_row_with_no_person_is_reported_rather_than_keyed_to_nobody() -> None:
@@ -476,7 +482,7 @@ def test_an_extract_that_writes_hire_for_a_rehire_names_it_under_both() -> None:
     )
     codes = {"hire": ["HIRE"], "rehire": ["HIRE"], "assignment_change": ["ASG_CHANGE"]}
     assert ids(sheet, codes) == ["100023_1", "100023_1", "100023_2"]
-    assert not any("has not named" in note for note in notes(sheet, codes))
+    assert not any("none of the action codes names" in note for note in notes(sheet, codes))
 
 
 def test_more_different_unnamed_actions_than_a_note_can_hold_are_capped() -> None:
@@ -485,8 +491,8 @@ def test_more_different_unnamed_actions_than_a_note_can_hold_are_capped() -> Non
     rows = [["100023", f"REASON {n}"] for n in range(actions.MAX_UNNAMED + 20)]
     sheet = SheetData(headers=["PersonNumber", "ActionCode"], rows=rows)
     said = notes(sheet)
-    held = [note for note in said if "has not named" in note]
-    assert held and f"{actions.MAX_UNNAMED} actions this workspace has not named" in held[0]
+    held = [note for note in said if "none of the action codes names" in note]
+    assert held and f"{actions.MAX_UNNAMED} actions none of the action codes names" in held[0]
     assert "A further 20 rows hold actions past the first 200" in held[0]
     # Every row still counted: none of them opens a relationship.
     assert ids(sheet) == ["100023_1"] * len(rows)

@@ -97,25 +97,29 @@ test('the action codes a source key counts by are kept and read back', async ({ 
     await editor.getByRole('button', { name: 'Done' }).click();
     await expect(page.getByText(/\{Iterator\} is the row/)).toBeVisible();
 
-    // Told what this customer calls each event, it counts work relationships.
+    // Told the three words a relationship is opened by, it counts work
+    // relationships instead of rows.
     await page.getByRole('button', { name: 'Set action codes' }).click();
     const codes = page.getByRole('dialog', { name: /Action codes/ });
-    await codes.getByLabel(/^Hire/).fill('HIRE, NEW HIRE, hire');
+    await codes.getByLabel(/^Rehire/).fill('REHIRE, RE HIRE, rehire');
     await codes.getByLabel(/^Change legal employer/).fill('LEG_EMP_CHG');
-    await codes.getByLabel(/^Assignment change/).fill('ASG_CHANGE');
+    // Three boxes and no others: a hire and an assignment change move no
+    // count, so neither is asked for.
+    await expect(codes.getByLabel(/^Hire/)).toHaveCount(0);
+    await expect(codes.getByLabel(/^Assignment change/)).toHaveCount(0);
     // Which column holds the action is its own answer, beside the words.
     await codes.getByLabel(/^Action column/).selectOption('NameType');
     await codes.getByRole('button', { name: 'Done' }).click();
-    await expect(page.locator('.step-done-tag').last()).toContainText('4 action codes');
+    await expect(page.locator('.step-done-tag').last()).toContainText('3 action codes');
     await expect(page.getByText(/\{Iterator\} counts each person/)).toContainText(
-      'Hire (HIRE, NEW HIRE), Change legal employer (LEG_EMP_CHG), Assignment change (ASG_CHANGE)',
+      'Rehire (REHIRE, RE HIRE), Change legal employer (LEG_EMP_CHG)',
     );
 
     // Kept, and read back as typed - a code typed twice held once.
     await page.reload();
     await page.getByRole('button', { name: 'Edit action codes' }).click();
     const again = page.getByRole('dialog', { name: /Action codes/ });
-    await expect(again.getByLabel(/^Hire/)).toHaveValue('HIRE, NEW HIRE');
+    await expect(again.getByLabel(/^Rehire/)).toHaveValue('REHIRE, RE HIRE');
     await expect(again.getByLabel(/^Change legal employer/)).toHaveValue('LEG_EMP_CHG');
     await expect(again.getByLabel(/^Action column/)).toHaveValue('NameType');
   } finally {

@@ -77,19 +77,25 @@ ColumnName = Annotated[str, StringConstraints(strip_whitespace=True, max_length=
 
 
 class ActionCodes(ApiModel):
-    """What this customer calls each of the five events a worker's history is
-    made of. The workspace's, not one component's: one extract is written by
-    one legacy system, so a hire is the same word on every tab of it.
+    """What this customer calls the events a worker's history moves on at.
+    The workspace's, not one component's: one extract is written by one
+    legacy system, so a rehire is the same word on every tab of it.
 
     Rehire, Global transfer and Change legal employer each open the next work
-    relationship; an assignment change happens inside the one it is already
-    in. A hire opens a person's first, which their first row is counted as
-    whatever its action says, so naming it moves no count - it keeps a hire
-    off the list of actions nobody named. That count is what `{Iterator}`
+    relationship, and those three are the ones the dialog asks for, because
+    they are the three that move the count on. A hire opens a person's first,
+    which their first row is counted as whatever its action says, and an
+    assignment change happens inside the one it is already in - which is also
+    what every action nobody named does. That count is what `{Iterator}`
     counts in a source key where any of these is named
     (`charlie.services.actions`). Named for nothing - which every workspace
     means until the dialog is filled in - `{Iterator}` stays the row's
     position in the sheet.
+
+    All five are carried, validated and read back: two of them are no longer
+    asked for, and a workspace that answered them while they were keeps its
+    words rather than having them dropped by a dialog that stopped showing
+    the box.
     """
 
     hire: Codes
