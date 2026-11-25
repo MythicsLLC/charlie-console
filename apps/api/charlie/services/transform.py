@@ -19,7 +19,7 @@ The transform:
 
 import io
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from decimal import Decimal, InvalidOperation
@@ -27,6 +27,7 @@ from typing import Any
 
 from openpyxl import Workbook
 
+from charlie.services import iterators as counting
 from charlie.services.workbook import SheetData, bad, exact
 
 TOKEN = re.compile(r"\{([^{}]+)\}")
@@ -377,11 +378,29 @@ def describe(data_type: str) -> str:
     return DESCRIPTIONS.get((data_type or "").strip().upper(), "")
 
 
-def fill_template(template: str, row: dict[str, str], index: int, component: str) -> str:
+def fill_template(
+    template: str,
+    row: dict[str, str],
+    index: int,
+    component: str,
+    standing: Mapping[str, str] | None = None,
+) -> str:
+    """`standing` is where this row's named iterators stand, by label
+    (`services/iterators`): what `{Iterator:Relationship}` fills with.
+
+    Bare `{Iterator}` is the row's position in the sheet, which is what it
+    has always been. A token naming an iterator the component does not have
+    fills as blank, like any other token naming nothing, and `transform` says
+    so once before a row is read rather than leaving it in the keys.
+    """
+    held = {counting.label_key(k): v for k, v in (standing or {}).items()}
+
     def swap(match: re.Match[str]) -> str:
         name = match.group(1)
         if name == "Iterator":
             return str(index)
+        if label := counting.named(name):
+            return held.get(counting.label_key(label), "")
         if exact(name) == exact(component):
             return component
         if name == "MERGE":
@@ -389,6 +408,64 @@ def fill_template(template: str, row: dict[str, str], index: int, component: str
         return row.get(exact(name), "")
 
     return TOKEN.sub(swap, template)
+
+
+def _listed(items: Iterable[str], most: int = 8) -> str:
+    """A handful of names in a note, and a count for the rest: a sheet can
+    hold more of anything than a sentence can carry."""
+    shown = list(items)
+    said = ", ".join(shown[:most])
+    return said if len(shown) <= most else f"{said}, and {len(shown) - most} more"
+
+
+def _iterator_notes(
+    counter: counting.Count,
+    labels: dict[str, str],
+    person_at: str,
+) -> list[str]:
+    """What the iterators could not know, in words.
+
+    None of it stops a transform. A count that is quietly wrong is the thing
+    worth saying out loud: the keys built from it look perfectly ordinary,
+    and the .dat loads one work relationship where the career had three.
+    """
+    notes: list[str] = []
+    for spec in counter.specs:
+        column = counter.where.get(counting.label_key(spec.label), "")
+        if not column:
+            where = f"counts on {spec.attribute}, which is in no column of this sheet"
+            if not spec.attribute:
+                where = "has no attribute chosen"
+            notes.append(
+                f"The iterator {spec.label} {where}, so nothing can move it on: it stands "
+                f"at 1 on every row, and {{Iterator:{spec.label}}} is the same number in "
+                "every key built from it."
+            )
+            continue
+        if spec.counts_changes:
+            continue
+        held = labels.get(column, column)
+        if unmet := counter.unmet(spec):
+            verb = "is" if len(unmet) == 1 else "are"
+            notes.append(
+                f"{spec.label} counts on {_listed(unmet)}, which {verb} nowhere in {held}. "
+                "A value spelt a way this extract does not spell it moves nothing on, so "
+                "every row of a person keeps the same key."
+            )
+    if counter.specs and not person_at:
+        notes.append(
+            f"This sheet has no {counting.looked_for()} column, so there is nobody for the "
+            "iterators to start counting again for: each one counts once down the whole "
+            "tab. Load the person number with this component, or count on a key that is "
+            "already the person's."
+        )
+    elif counter.personless:
+        held = labels.get(person_at, person_at)
+        notes.append(
+            f"{_plural(counter.personless, 'row')} have no {held}: with no person to belong "
+            "to they share one nameless history, and every iterator counts them together."
+        )
+    return notes
 
 
 def _date_orders(
@@ -469,6 +546,7 @@ def transform(
     source_keys: list[dict[str, str]],
     mapping: dict[tuple[str, str], str] | None = None,
     date_format: str = "",
+    iterators: list[Any] | None = None,
 ) -> Result:
     """`mapping` is what the pod's transformation file says a value becomes,
     keyed by the attribute's name and the customer's text
@@ -480,6 +558,13 @@ def transform(
     `date_format` is what the analyst said this customer's dates are written
     as, one of `DATE_PATTERNS`. Given, it is read as given and nothing is
     inferred; left empty, the column settles its own order as it always did.
+
+    `iterators` is the component's iterators table as it is stored
+    (`services/iterators`): a label, the attribute that decides it, and the
+    values that move it on. Each one fills `{Iterator:<label>}` in a source
+    key with where it stands on that row. None given - which is every
+    component until somebody adds one - and only bare `{Iterator}` is
+    filled, with the row's position in the sheet.
     """
     # Exactly as written, both sides: a column fills an attribute when it is
     # that attribute's name, not when it looks like it (`workbook.exact`).
@@ -508,6 +593,36 @@ def transform(
     filled_by = {fills[exact(a.name)]: a for a in attributes}
     labels = {header: a.name for header, a in filled_by.items()}
 
+    # The iterators, and where each one reads its answer. Settled before a
+    # row is touched: the attribute is this component's, the column filling
+    # it is the sheet's, and neither changes row by row.
+    specs = counting.read(iterators)
+
+    def _column_for(name: str) -> str:
+        """The sheet column an attribute is filled from - the one it was
+        mapped to, or the one sharing its name - and "" where the sheet
+        holds neither."""
+        if not name:
+            return ""
+        header = fills.get(exact(name), exact(name))
+        return header if header in column else ""
+
+    counter: counting.Count | None = None
+    person_at = ""
+    if specs:
+        for name in counting.PERSON_ATTRIBUTES:
+            if person_at := _column_for(name):
+                break
+        counter = counting.Count(
+            specs=specs,
+            where={
+                counting.label_key(s.label): found
+                for s in specs
+                if (found := _column_for(s.attribute))
+            },
+            person=person_at,
+        )
+
     for attr in attributes:
         key = exact(attr.name)
         if attr.required and fills[key] not in column and key not in templates:
@@ -525,6 +640,7 @@ def transform(
     # not in this sheet - fills as blank, which is the one way a source key
     # goes wrong without saying anything. So it says something.
     known = {"Iterator", "MERGE", component}
+    mine = {counting.label_key(s.label) for s in specs}
     for key in sorted(templates):
         unknown = sorted(
             token
@@ -533,9 +649,20 @@ def transform(
             and exact(token) != exact(component)
             and exact(token) not in column
             and exact(token) not in templates
+            and counting.label_key(counting.named(token)) not in mine
         )
-        if unknown:
-            named = ", ".join(f"{{{token}}}" for token in unknown)
+        # An {Iterator:...} naming an iterator this component has not got is
+        # said about on its own: the answer to it is a row in the Iterators
+        # table, not a column in the sheet.
+        if theirs := [t for t in unknown if counting.named(t)]:
+            named = ", ".join(f"{{{token}}}" for token in theirs)
+            notes.append(
+                f"The source key for {names.get(key, key)} names {named}, and this "
+                "component has no iterator by that name, so it fills as blank. Add it in "
+                "the Iterators table, or correct the label."
+            )
+        if rest := [t for t in unknown if not counting.named(t)]:
+            named = ", ".join(f"{{{token}}}" for token in rest)
             notes.append(
                 f"The source key for {names.get(key, key)} names {named}, which is neither "
                 "a column in the sheet nor another source key, so it fills as blank."
@@ -579,8 +706,11 @@ def transform(
         # template must not be two different values in the same row - the
         # .dat carrying `P100023` while the id built from it says `100023`
         # is a key that identifies nothing.
+        # Where each iterator stands on this row, counted before a source
+        # key is filled, because a key is built from the answer.
+        standing = counter.at(by_name) if counter is not None else {}
         for key in filling:
-            by_name[key] = fill_template(templates[key], by_name, index, component)
+            by_name[key] = fill_template(templates[key], by_name, index, component, standing)
         for key in cycled:
             by_name[key] = ""
         out: list[str] = []
@@ -591,6 +721,8 @@ def transform(
             out.append(value)
         rows.append(out)
 
+    if counter is not None:
+        notes.extend(_iterator_notes(counter, labels, person_at))
     for header, count in unreadable.items():
         label = labels.get(header, header)
         notes.append(f"{_plural(count, 'value')} in {label} could not be read as a date.")

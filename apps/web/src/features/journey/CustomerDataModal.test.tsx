@@ -45,6 +45,7 @@ const state = (over: Partial<ComponentState> & { componentId: number }): Compone
   attributesReviewedBy: '',
   attributesReviewedAt: null,
   sourceKeys: [],
+  iterators: [],
   transformedAt: null,
   transformedBy: '',
   transformedRows: 0,

@@ -6,6 +6,7 @@ from typing import Annotated, Any, Literal
 from pydantic import ConfigDict, Field, StringConstraints
 
 from charlie.schemas import ApiModel
+from charlie.services import iterators as iterate
 
 
 class SheetOut(ApiModel):
@@ -62,6 +63,40 @@ class SourceKey(ApiModel):
     value: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 
 
+class IteratorRow(ApiModel):
+    """One row of a component's Iterators table.
+
+    `label` is what a source key names it by - `{Iterator:Relationship}` -
+    so it cannot hold what the token grammar is made of, and two rows of one
+    component cannot be called the same thing (the router checks, because a
+    schema cannot see the other rows).
+
+    `attribute` is the attribute whose value decides, chosen from the ones
+    this component loads. It is kept as text rather than an id: the sheet is
+    read by name, a column can arrive and leave between one transform and
+    the next, and an answer must outlive the attribute row it was given
+    against.
+
+    `values` are the customer's own codes, as their extract spells them, and
+    an empty list means something of its own - every change of the
+    attribute's value moves the count on. So an iterator is never invalid for
+    being unanswered; the transform says what it could not do with it.
+    """
+
+    label: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=iterate.MAX_LABEL)
+    ]
+    attribute: Annotated[
+        str, StringConstraints(strip_whitespace=True, max_length=iterate.MAX_COLUMN)
+    ] = ""
+    values: list[
+        Annotated[
+            str,
+            StringConstraints(strip_whitespace=True, min_length=1, max_length=iterate.MAX_VALUE),
+        ]
+    ] = Field(default_factory=list, max_length=iterate.MAX_VALUES)
+
+
 class IncludedIn(ApiModel):
     """The components of one business object that take part in its output."""
 
@@ -80,6 +115,8 @@ class ComponentState(ApiModel):
     attributes_reviewed_by: str
     attributes_reviewed_at: datetime | None
     source_keys: list[SourceKey]
+    # The component's iterators, in the order its table holds them.
+    iterators: list[IteratorRow] = Field(default_factory=list)
     transformed_at: datetime | None
     transformed_by: str
     transformed_rows: int
@@ -104,6 +141,10 @@ class ProgressPatch(ApiModel):
     attributes_reviewed: bool | None = None
     dat_reviewed: bool | None = None
     source_keys: list[SourceKey] | None = Field(default=None, max_length=100)
+    # The whole table as it now stands, or absent to leave it alone. Whole,
+    # because a row removed from a table is a row that has to be able to go:
+    # there is no patch to a list that can say so.
+    iterators: list[IteratorRow] | None = Field(default=None, max_length=iterate.MAX_ITERATORS)
 
 
 class AttributeOut(ApiModel):

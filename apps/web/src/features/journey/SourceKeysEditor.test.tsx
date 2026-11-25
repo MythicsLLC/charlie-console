@@ -147,3 +147,24 @@ it('opens a filled value for editing when it is clicked', async () => {
   await user.click(screen.getByRole('button', { name: 'Edit SourceSystemOwner' }));
   expect(screen.getByLabelText('Value for SourceSystemOwner')).toHaveValue('LEGACY');
 });
+
+it('offers a chip per iterator, so a count goes into a key without being remembered', async () => {
+  const user = userEvent.setup();
+  render(
+    <ToastProvider>
+      <SourceKeysEditor
+        component="Worker"
+        attributes={ATTRIBUTES}
+        initial={[]}
+        iterators={[{ label: 'Relationship', attribute: 'ActionCode', values: ['REHIRE'] }]}
+        onSave={vi.fn()}
+        onClose={vi.fn()}
+      />
+    </ToastProvider>,
+  );
+  await user.selectOptions(screen.getByLabelText('Select source key attribute'), 'SourceSystemId');
+  // Bare Iterator is still there: it is the row's position in the sheet.
+  await user.click(screen.getByRole('button', { name: 'Iterator' }));
+  await user.click(screen.getByRole('button', { name: '{Iterator:Relationship}' }));
+  expect(screen.getByLabelText('Value for SourceSystemId')).toHaveValue('{Iterator}{Iterator:Relationship}');
+});

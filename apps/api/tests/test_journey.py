@@ -273,6 +273,107 @@ def test_new_workbook_or_keys_invalidate_the_transform(
     assert state_of(analyst.get(f"{ctx.base}/journey").json(), ctx.person)["transformedAt"] is None
 
 
+# ---------------------------------------------------------------- iterators
+ITERATORS = [
+    {"label": "Relationship", "attribute": "EffectiveStartDate", "values": ["REHIRE"]},
+    {"label": "Assignment", "attribute": "PersonNumber", "values": []},
+]
+
+
+def test_a_components_iterators_are_kept_and_read_back(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    analyst = login("user")
+    path = f"{ctx.base}/components/{ctx.person}/progress"
+    assert state_of(analyst.get(f"{ctx.base}/journey").json(), ctx.person)["iterators"] == []
+
+    kept = analyst.send("PATCH", path, {"iterators": ITERATORS}).json()
+    assert state_of(kept, ctx.person)["iterators"] == ITERATORS
+
+    # The whole table every time, so a row taken out of it can go: there is
+    # no patch to a list that says "this one is gone".
+    fewer = analyst.send("PATCH", path, {"iterators": ITERATORS[:1]}).json()
+    assert state_of(fewer, ctx.person)["iterators"] == ITERATORS[:1]
+    emptied = analyst.send("PATCH", path, {"iterators": []}).json()
+    assert state_of(emptied, ctx.person)["iterators"] == []
+
+    # And a patch that says nothing about them leaves them standing.
+    analyst.send("PATCH", path, {"iterators": ITERATORS})
+    other = analyst.send("PATCH", path, {"attributesReviewed": True}).json()
+    assert state_of(other, ctx.person)["iterators"] == ITERATORS
+
+
+def test_two_iterators_cannot_be_called_the_same_thing(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """A source key names one by its label, so a label has to name one."""
+    analyst = login("user")
+    path = f"{ctx.base}/components/{ctx.person}/progress"
+    same = [ITERATORS[0], {**ITERATORS[0], "label": "relationship"}]
+    refused = analyst.send("PATCH", path, {"iterators": same})
+    assert refused.status_code == 400
+    assert "both called" in refused.json()["detail"]
+    assert state_of(analyst.get(f"{ctx.base}/journey").json(), ctx.person)["iterators"] == []
+
+
+def test_a_label_cannot_hold_what_the_token_is_made_of(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    analyst = login("user")
+    path = f"{ctx.base}/components/{ctx.person}/progress"
+    for label in ("Rel:ationship", "Rel{ationship}", "Rel|ationship"):
+        refused = analyst.send("PATCH", path, {"iterators": [{**ITERATORS[0], "label": label}]})
+        assert refused.status_code == 400, label
+        assert "cannot be called" in refused.json()["detail"]
+
+
+def test_changing_the_iterators_clears_the_transformed_file(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """Every key built from one was filled by the old answer."""
+    analyst = login("user")
+    path = f"{ctx.base}/components/{ctx.person}"
+    upload(
+        analyst,
+        f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook",
+        worker_workbook(),
+        "w.xlsx",
+    )
+    analyst.send("POST", f"{path}/transform")
+    assert state_of(analyst.get(f"{ctx.base}/journey").json(), ctx.person)["transformedAt"]
+    analyst.send("PATCH", f"{path}/progress", {"iterators": ITERATORS})
+    assert state_of(analyst.get(f"{ctx.base}/journey").json(), ctx.person)["transformedAt"] is None
+
+
+def test_a_transform_counts_the_iterators_the_component_was_given(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """End to end: the table on the row, the count in the .dat's own column."""
+    analyst = login("user")
+    path = f"{ctx.base}/components/{ctx.person}"
+    upload(
+        analyst,
+        f"{ctx.base}/business-objects/{ctx.worker['id']}/workbook",
+        worker_workbook(),
+        "w.xlsx",
+    )
+    analyst.send(
+        "PATCH",
+        f"{path}/progress",
+        {
+            "iterators": [
+                {"label": "Name", "attribute": "LastName", "values": []},
+            ],
+            "sourceKeys": [{"key": "PersonNumber", "value": "P{PersonNumber}_{Iterator:Name}"}],
+        },
+    )
+    assert analyst.send("POST", f"{path}/transform").json()["rows"] == 2
+    # Two rows, two people, each the first of their own: the row number made
+    # the second one say 2, which named a second name of the first person.
+    lines = analyst.get(f"{path}/dat").json()["lines"]
+    assert "|P100023_1|" in lines[1] and "|P100024_1|" in lines[2]
+
+
 def test_attribute_review_is_recorded(login: Callable[[str], Api], ctx: Ctx) -> None:
     analyst = login("user")
     path = f"{ctx.base}/components/{ctx.person}/progress"

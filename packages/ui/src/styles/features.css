@@ -4640,3 +4640,61 @@ button.dash-pod:hover {
   align-items: center;
   gap: 10px;
 }
+
+/* The Iterators table: as many counts as a component's extract needs, each a
+   label, the attribute that decides it and the values that move it on. A
+   table rather than a stack of field groups because the rows are read down a
+   column - which of these counts on ActionCode? - as much as across one. */
+.iter-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.iter-table th {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+  text-align: left;
+  padding: 0 8px 8px 0;
+}
+/* The label names the row, the values hold a list, and the attribute sits
+   between them; the last column is the remove button and takes what it
+   needs. */
+.iter-table th:nth-child(1) {
+  width: 23%;
+}
+.iter-table th:nth-child(2) {
+  width: 27%;
+}
+.iter-table th:last-child {
+  width: 36px;
+}
+.iter-table td {
+  padding: 0 8px 10px 0;
+  vertical-align: top;
+}
+.iter-table td:last-child {
+  padding-right: 0;
+  text-align: right;
+}
+.iter-table input,
+.iter-table select {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+}
+/* The hint under an empty values box says what empty means, so it has to sit
+   with the box rather than a line's worth of air away from it. */
+.iter-table .field-hint {
+  margin-top: 4px;
+}
+.iter-add {
+  display: flex;
+  margin: 2px 0 14px;
+}

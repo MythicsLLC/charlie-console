@@ -80,6 +80,55 @@ test('an analyst uploads Customer Data and works PersonName through to Review', 
   }
 });
 
+test('a component counts the iterators it is given, and they are read back', async ({ page, browser }) => {
+  const admin = await browser.newPage();
+  await signIn(admin, 'admin');
+  const ws = await makeWorkspace(admin);
+  try {
+    await signIn(page, 'analyst');
+    await page.goto(`/workspaces/${ws.id}?c=${ws.personName}&step=3`);
+
+    // A table of counts: a label, the attribute that decides, the values
+    // that move it on - and one that lists none, which counts every change.
+    await page.getByRole('button', { name: 'Add an iterator' }).click();
+    const table = page.getByRole('dialog', { name: /Iterators/ });
+    await table.getByRole('button', { name: /Add an iterator/ }).click();
+    await table.getByLabel('Label for iterator 1').fill('Relationship');
+    await table.getByLabel('Attribute for Relationship').selectOption('NameType');
+    await table.getByLabel('Values for Relationship').fill('REHIRE, GLB_XFER');
+    await table.getByRole('button', { name: /Add an iterator/ }).click();
+    await table.getByLabel('Label for iterator 2').fill('Name');
+    await table.getByLabel('Attribute for Name').selectOption('LastName');
+    await expect(table.getByText('{Iterator:Relationship}')).toBeVisible();
+    await table.getByRole('button', { name: 'Done' }).click();
+    await expect(page.getByRole('button', { name: 'Edit iterators (2)' })).toBeVisible();
+    await expect(page.locator('.chip', { hasText: '{Iterator:Name}' })).toContainText('LastName, on every change');
+
+    // And a source key names one with a chip rather than a remembered token.
+    await page.getByRole('button', { name: 'Open source keys editor' }).click();
+    const editor = page.getByRole('dialog', { name: 'Source Keys Editor' });
+    await editor.getByLabel('Select source key attribute').selectOption('PersonNumber');
+    await editor.getByLabel('Value for PersonNumber').fill('{PersonNumber}_');
+    await editor.getByRole('button', { name: '{Iterator:Relationship}' }).click();
+    await editor.getByRole('button', { name: 'Save' }).click();
+    await editor.getByRole('button', { name: 'Done' }).click();
+    await expect(page.locator('.chip', { hasText: '{Iterator:Relationship}' }).last()).toContainText(
+      '{PersonNumber}_{Iterator:Relationship}',
+    );
+
+    // Kept, and read back as typed.
+    await page.reload();
+    await page.getByRole('button', { name: 'Edit iterators (2)' }).click();
+    const again = page.getByRole('dialog', { name: /Iterators/ });
+    await expect(again.getByLabel('Values for Relationship')).toHaveValue('REHIRE, GLB_XFER');
+    await expect(again.getByLabel('Attribute for Name')).toHaveValue('LastName');
+    await expect(again.getByLabel('Values for Name')).toHaveValue('');
+  } finally {
+    await dropWorkspace(admin, ws.id);
+    await admin.close();
+  }
+});
+
 test('Validate lists what it is waiting on, with links to each step', async ({ page, browser }) => {
   const admin = await browser.newPage();
   await signIn(admin, 'admin');

@@ -49,6 +49,50 @@ export interface SourceKey {
   value: string;
 }
 
+/** One row of a component's Iterators table: a name, the attribute whose
+ *  value decides, and the values that move the count on.
+ *
+ *  `{Iterator:<label>}` in a source key fills with where that count stands on
+ *  the row, starting again at 1 for each person. An empty `values` means
+ *  something of its own - every change of the attribute's value moves it on -
+ *  which is the only answer anybody can give for a column of assignment
+ *  numbers (apps/api/charlie/services/iterators.py). */
+export interface IteratorRow {
+  label: string;
+  attribute: string;
+  values: string[];
+}
+
+/** The token a source key names this iterator by. Bare `{Iterator}` is left
+ *  alone: it is the row's position in the sheet, which is what every key
+ *  written before this was built from. */
+export const iteratorToken = (label: string) => `{Iterator:${label.trim()}}`;
+
+/** The values typed into one box: split on commas, trimmed, inner runs of
+ *  space flattened, blanks dropped, and one spelling kept where the same
+ *  value was typed twice. The server matches a value with its case and inner
+ *  spacing flattened, so `REHIRE, rehire` is one value said twice and goes in
+ *  as the first way it was written. */
+export function valuesOf(text: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const part of text.split(',')) {
+    const value = part.trim().replace(/\s+/g, ' ');
+    const held = value.toLowerCase();
+    if (!value || seen.has(held)) continue;
+    seen.add(held);
+    out.push(value);
+  }
+  return out;
+}
+
+/** Loosely, the way the server finds a label a source key names
+ *  (services/iterators.label_key): spaces, underscores and hyphens count for
+ *  nothing, so `{Iterator:work relationship}` names `Work_Relationship` - and
+ *  two rows that differ only that way are one label naming two counts. */
+export const sameLabel = (a: string, b: string) =>
+  a.replace(/[\s_-]+/g, '').toLowerCase() === b.replace(/[\s_-]+/g, '').toLowerCase();
+
 export interface ComponentState {
   componentId: number;
   /** Whether it goes into its business object's .dat and error report. */
@@ -60,6 +104,8 @@ export interface ComponentState {
   attributesReviewedBy: string;
   attributesReviewedAt: string | null;
   sourceKeys: SourceKey[];
+  /** The component's iterators, in the order its table holds them. */
+  iterators: IteratorRow[];
   transformedAt: string | null;
   transformedBy: string;
   transformedRows: number;
@@ -350,6 +396,9 @@ export function useJourneyActions(ws: number) {
         attributesReviewed?: boolean;
         datReviewed?: boolean;
         sourceKeys?: SourceKey[];
+        /** The whole table, because a row taken out of one has to be able to
+         *  go: there is no patch to a list that says "this one is gone". */
+        iterators?: IteratorRow[];
       }) => api<Journey>(`${base(ws)}/components/${componentId}/progress`, { method: 'PATCH', body }),
       onSuccess: (_d, v) => refresh(journeyKeys.dat(ws, v.componentId)),
     }),

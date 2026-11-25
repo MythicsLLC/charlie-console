@@ -42,6 +42,7 @@ from charlie.schemas.journey import (
     FlexfieldsIn,
     FlexfieldsOut,
     IncludedIn,
+    IteratorRow,
     JourneyOut,
     LookupValue,
     LookupValuesOut,
@@ -71,6 +72,7 @@ from charlie.services import (
     wipe,
     workbook,
 )
+from charlie.services import iterators as iterate
 from charlie.services import transform as tx
 from charlie.services.access import require_workspace
 
@@ -363,6 +365,10 @@ def journey(workspace_id: int, db: Db, user: StaffUser) -> JourneyOut:
                 attributes_reviewed_by=p.attributes_reviewed_by if p else "",
                 attributes_reviewed_at=p.attributes_reviewed_at if p else None,
                 source_keys=[SourceKey.model_validate(k) for k in (p.source_keys if p else [])],
+                iterators=[
+                    IteratorRow(label=s.label, attribute=s.attribute, values=list(s.values))
+                    for s in iterate.read(p.iterators if p else [])
+                ],
                 transformed_at=p.transformed_at if p else None,
                 transformed_by=p.transformed_by if p else "",
                 transformed_rows=p.transformed_rows if p else 0,
@@ -406,6 +412,28 @@ def update_progress(
     if body.source_keys is not None:
         row.source_keys = [k.model_dump() for k in body.source_keys]
         # The transformed file was built from the old keys.
+        _clear_transform(db, row)
+    if body.iterators is not None:
+        # Two rows called the same thing is one label meaning two counts, and
+        # `{Iterator:Relationship}` could then be either of them. Refused
+        # here rather than in the schema, which sees one row at a time.
+        seen: set[str] = set()
+        for spec in body.iterators:
+            if iterate.BAD_LABEL.search(spec.label):
+                raise HTTPException(
+                    status.HTTP_400_BAD_REQUEST,
+                    f"An iterator cannot be called {spec.label!r}: a label is read inside "
+                    "{Iterator:...}, so it cannot hold a brace, a colon or a pipe.",
+                )
+            if (held := iterate.label_key(spec.label)) in seen:
+                raise HTTPException(
+                    status.HTTP_400_BAD_REQUEST,
+                    f"Two iterators are both called {spec.label!r}. A source key names one "
+                    "by its label, so each has to be its own.",
+                )
+            seen.add(held)
+        row.iterators = [s.model_dump() for s in body.iterators]
+        # Every key built from an iterator was filled by the old answer.
         _clear_transform(db, row)
     audit.record(
         db,
@@ -964,7 +992,13 @@ def run_transform(
     # each raw cell before it is formatted for its type (`services/value_maps`).
     maps = value_maps.lookup(db, workspace.pod_id, component.name)
     result = tx.transform(
-        component.name, attrs, content, list(row.source_keys), maps, workspace.date_format
+        component.name,
+        attrs,
+        content,
+        list(row.source_keys),
+        maps,
+        workspace.date_format,
+        list(row.iterators),
     )
     # The rows into this workspace's own table, whole: its columns are the
     # attributes above, plus the segments the pod reports and the golden

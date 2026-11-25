@@ -5,7 +5,7 @@
 import { Button, EmptyNote, IconButton, Modal, useToast } from '@charlie/ui';
 import { useMemo, useRef, useState } from 'react';
 
-import type { Attribute, SourceKey } from '../../api/journey';
+import { type Attribute, type IteratorRow, iteratorToken, type SourceKey } from '../../api/journey';
 import { plural } from '../../lib/format';
 import { SaveLine } from '../../lib/SaveLine';
 import { useAutosave } from '../../lib/useAutosave';
@@ -25,12 +25,17 @@ export function SourceKeysEditor({
   component,
   attributes,
   initial,
+  iterators = [],
   onSave,
   onClose,
 }: {
   component: string;
   attributes: Attribute[];
   initial: SourceKey[];
+  /** The component's iterators, offered as chips: a count is answered in the
+   *  Iterators table and named here, and nobody should have to remember the
+   *  shape of the token to use one. */
+  iterators?: IteratorRow[];
   onSave: (keys: SourceKey[]) => Promise<unknown>;
   onClose: () => void;
 }) {
@@ -199,6 +204,16 @@ export function SourceKeysEditor({
             <button type="button" className="chip chip-success" onClick={() => insert('Iterator')}>
               Iterator
             </button>
+            {iterators.map((it) => (
+              <button
+                type="button"
+                key={it.label}
+                className="chip chip-success"
+                onClick={() => insert(`Iterator:${it.label}`)}
+              >
+                {iteratorToken(it.label)}
+              </button>
+            ))}
           </div>
           <div className="field-hint hint-gap">Attributes ({attributes.length})</div>
           <input

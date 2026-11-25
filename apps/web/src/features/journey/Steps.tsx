@@ -27,6 +27,7 @@ import {
   useAvailableRules,
   useDatPreview,
   useJourneyActions,
+  iteratorToken,
   type Attribute,
   type AttributeDrift,
   type AttributeSync,
@@ -40,6 +41,7 @@ import { quietly, useRun } from '../../lib/useRun';
 import { RunModal, RunsTable } from '../runs/RunViews';
 import { LookupDialog } from './LookupDialog';
 import { SubStepper } from './TransformSteps';
+import { IteratorsEditor } from './IteratorsEditor';
 import { SourceKeysEditor } from './SourceKeysEditor';
 import { oracleApplies, type Blocker } from './status';
 
@@ -533,15 +535,36 @@ export function KeysStep({ workspaceId, component, state }: StepProps) {
   const attrs = useAttributes(workspaceId, component.id);
   const actions = useJourneyActions(workspaceId);
   const [open, setOpen] = useState(false);
+  /* The iterators are their own dialog rather than a panel inside the source
+     keys editor: a count is answered once for the component and then named by
+     every key that wants it, so it is not a property of the key being
+     written. */
+  const [counting, setCounting] = useState(false);
   const mapped = state?.sourceKeys ?? [];
+  const iterators = state?.iterators ?? [];
   return (
     <div className="panel-pad">
       <div className="hdl-action-row">
         <Button variant="primary" onClick={() => setOpen(true)} disabled={!attrs.data}>
           {mapped.length ? 'Edit source keys' : 'Open source keys editor'}
         </Button>
+        <Button onClick={() => setCounting(true)} disabled={!attrs.data}>
+          {iterators.length ? `Edit iterators (${iterators.length})` : 'Add an iterator'}
+        </Button>
         {mapped.length > 0 && <span className="step-done-tag">✓ {plural(mapped.length, 'attribute')} mapped</span>}
       </div>
+      {iterators.length > 0 && (
+        <div className="src-key-chips stack-gap">
+          {iterators.map((it) => (
+            <span className="chip chip-success" key={it.label}>
+              {iteratorToken(it.label)} ={' '}
+              {it.attribute
+                ? `${it.attribute}${it.values.length ? ` at ${it.values.join(', ')}` : ', on every change'}`
+                : 'no attribute yet'}
+            </span>
+          ))}
+        </div>
+      )}
       {mapped.length > 0 && (
         <div className="src-key-chips stack-gap">
           {mapped.map((kv) => (
@@ -554,10 +577,20 @@ export function KeysStep({ workspaceId, component, state }: StepProps) {
       {mapped.length > 0 && (
         <p className="field-hint hint-gap">Changing source keys clears the transformed file; transform again after.</p>
       )}
+      {counting && attrs.data && (
+        <IteratorsEditor
+          component={component.name}
+          attributes={attrs.data}
+          initial={iterators}
+          onClose={() => setCounting(false)}
+          onSave={(rows) => actions.progress.mutateAsync({ componentId: component.id, iterators: rows })}
+        />
+      )}
       {open && attrs.data && (
         <SourceKeysEditor
           component={component.name}
           attributes={attrs.data}
+          iterators={iterators}
           initial={mapped}
           onClose={() => setOpen(false)}
           // The editor writes each one as it is filled in and says so in its

@@ -219,6 +219,18 @@ class ComponentProgress(AppBase):
     attributes_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # [{"key": attribute or "METADATA", "value": template with {tokens}}]
     source_keys: Mapped[list[Any]] = mapped_column(Json, default=list)
+    # The iterators this component counts, in the order the table holds them
+    # (`charlie.services.iterators`):
+    #
+    #   [{"label": "Relationship",     the name a source key uses:
+    #                                  {Iterator:Relationship}
+    #     "attribute": "ActionCode",   whose value decides
+    #     "values": ["REHIRE", ...]}]  the values that move it on; none
+    #                                  listed counts every change instead
+    #
+    # An empty list is what every component means until somebody adds one:
+    # bare {Iterator} is the row's position in the sheet, exactly as before.
+    iterators: Mapped[list[Any]] = mapped_column(Json, default=list, server_default="[]")
     transformed_key: Mapped[str] = mapped_column(String(255), default="")
     transformed_rows: Mapped[int] = mapped_column(Integer, default=0)
     transformed_by: Mapped[str] = mapped_column(String(120), default="")
