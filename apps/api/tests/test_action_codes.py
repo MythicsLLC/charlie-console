@@ -335,3 +335,158 @@ def test_a_column_is_looked_for_under_the_name_chosen_or_the_usual_ones() -> Non
 def test_the_codes_are_said_the_way_a_note_spells_them() -> None:
     said = actions.said(actions.of({"hire": ["HIRE", "ADD_CWK"], "rehire": []}))
     assert said == "Hire (HIRE, ADD_CWK)"
+
+
+# ------------------------------------------- what the count cannot know, said
+# Three things make a count wrong without making it look wrong: a row whose
+# action cell is empty, a row carrying no person, and a sheet holding one
+# person's rows in the wrong order. Each loads as a whole .dat and keys
+# nothing, so each is a sentence (`services/actions`).
+DATED = [
+    Attr("PersonNumber", "VARCHAR", False),
+    Attr("ActionCode", "VARCHAR", False),
+    Attr("EffectiveStartDate", "DATE", False),
+    Attr("SourceSystemId", "VARCHAR", False),
+]
+DATED_HEADERS = ["PersonNumber", "ActionCode", "EffectiveStartDate"]
+
+
+def dated(rows: list[list[Any]], attrs: list[Attr] = DATED) -> tuple[list[str], list[str]]:
+    sheet = SheetData(headers=DATED_HEADERS[: len(rows[0])], rows=rows)
+    result = transform("Worker", attrs, sheet, KEYS, action_codes=CODES)
+    return [row[-1] for row in result.rows], result.notes
+
+
+def test_an_empty_action_cell_is_counted_inside_the_one_it_is_in_and_said() -> None:
+    """Not an unnamed code: there is no word to go and name, so the dialog
+    cannot fix it and nothing else would ever mention it."""
+    keys, said = dated(
+        [
+            ["100023", "HIRE", "2020-01-01"],
+            ["100023", "", "2021-01-01"],
+            ["100023", None, "2022-01-01"],
+            ["100023", "REHIRE", "2023-01-01"],
+        ]
+    )
+    assert keys == ["100023_1", "100023_1", "100023_1", "100023_2"]
+    assert any("ActionCode is empty in 2 rows" in note for note in said)
+    # An empty cell is not reported as an action nobody named, because it is
+    # not one.
+    assert not any("has not named" in note for note in said)
+
+
+def test_a_row_with_no_person_is_reported_rather_than_keyed_to_nobody() -> None:
+    """A work relationship belongs to a person. With none there is no history
+    to count a row in, and the rows carrying none are not known to be one
+    person's - so the key built from them identifies nobody."""
+    keys, said = dated(
+        [
+            ["100023", "HIRE", "2020-01-01"],
+            ["", "REHIRE", "2021-01-01"],
+            [None, "GLB_TRANSFER", "2022-01-01"],
+        ]
+    )
+    assert keys[0] == "100023_1"
+    assert any("No PersonNumber in 2 rows" in note for note in said)
+
+
+def test_a_history_the_sheet_holds_newest_first_is_reported() -> None:
+    """The count follows the sheet, because a row is numbered as it is read
+    and it is read where the sheet put it. A sheet sorted newest first
+    numbers a career backwards, and the effective dates are the only thing
+    that says so."""
+    keys, said = dated(
+        [
+            ["100023", "REHIRE", "2022-01-01"],
+            ["100023", "ASG_CHANGE", "2021-01-01"],
+            ["100023", "HIRE", "2020-01-01"],
+        ]
+    )
+    # Counted as the sheet holds them, which is the wrong answer for this
+    # sheet: the rehire's row is the person's first and counts as 1.
+    assert keys == ["100023_1", "100023_1", "100023_1"]
+    order = [note for note in said if "out of date order" in note]
+    assert order and "1 person has rows out of date order by EffectiveStartDate" in order[0]
+    assert "2 rows in all" in order[0] and "Sort the sheet by PersonNumber" in order[0]
+
+
+def test_a_sheet_in_order_says_nothing_about_its_order() -> None:
+    keys, said = dated(
+        [
+            ["100023", "HIRE", "2020-01-01"],
+            ["100023", "ASG_CHANGE", "2021-01-01"],
+            ["100023", "GLB_TRANSFER", "2021-01-01"],
+            ["100045", "HIRE", "2019-01-01"],
+        ]
+    )
+    # Two rows on the same day are in order, and a second person starting
+    # earlier than the first is not one person's history going backwards.
+    assert keys == ["100023_1", "100023_1", "100023_2", "100045_1"]
+    assert not any("out of date order" in note for note in said)
+
+
+def test_each_person_s_order_is_their_own_and_every_row_back_is_counted() -> None:
+    keys, said = dated(
+        [
+            ["100023", "HIRE", "2020-01-01"],
+            ["100045", "HIRE", "2024-01-01"],
+            ["100023", "REHIRE", "2022-01-01"],
+            ["100045", "REHIRE", "2021-01-01"],
+            ["100045", "ASG_CHANGE", "2020-01-01"],
+        ]
+    )
+    assert keys == ["100023_1", "100045_1", "100023_2", "100045_2", "100045_2"]
+    order = [note for note in said if "out of date order" in note]
+    # 100023's rows run forwards; 100045's go back twice from 2024.
+    assert order and "1 person has rows out of date order" in order[0]
+    assert "(100045)" in order[0] and "2 rows in all" in order[0]
+
+
+def test_a_date_that_could_not_be_read_settles_nothing_about_the_order() -> None:
+    """Only a date this console wrote can be compared, and a cell it could
+    not read is not one. The value is reported as unreadable where it always
+    was; the order says nothing, because nothing is known about it."""
+    keys, said = dated(
+        [
+            ["100023", "HIRE", "whenever"],
+            ["100023", "REHIRE", "also whenever"],
+        ]
+    )
+    assert keys == ["100023_1", "100023_2"]
+    assert not any("out of date order" in note for note in said)
+    assert any("could not be read as a date" in note for note in said)
+
+
+def test_a_sheet_with_no_effective_date_counts_as_it_always_did() -> None:
+    """The date is never asked for and nothing is read from it: a component
+    that carries none is counted exactly as before."""
+    keys, said = dated([["100023", "HIRE"], ["100023", "REHIRE"]], [DATED[0], DATED[1], DATED[3]])
+    assert keys == ["100023_1", "100023_2"]
+    assert not any("out of date order" in note for note in said)
+
+
+def test_an_extract_that_writes_hire_for_a_rehire_names_it_under_both() -> None:
+    """One legacy system writes HIRE for the rehire as well. Naming the code
+    under Rehire too is what makes it open the next relationship, and the
+    person's first row is still 1 - a relationship that is opened cannot
+    also be the second thing to happen in itself."""
+    sheet = SheetData(
+        headers=["PersonNumber", "ActionCode"],
+        rows=[["100023", "HIRE"], ["100023", "ASG_CHANGE"], ["100023", "HIRE"]],
+    )
+    codes = {"hire": ["HIRE"], "rehire": ["HIRE"], "assignment_change": ["ASG_CHANGE"]}
+    assert ids(sheet, codes) == ["100023_1", "100023_1", "100023_2"]
+    assert not any("has not named" in note for note in notes(sheet, codes))
+
+
+def test_more_different_unnamed_actions_than_a_note_can_hold_are_capped() -> None:
+    """A column of free text where an action code was expected is not held a
+    million strings deep to say one sentence. The rows are still counted."""
+    rows = [["100023", f"REASON {n}"] for n in range(actions.MAX_UNNAMED + 20)]
+    sheet = SheetData(headers=["PersonNumber", "ActionCode"], rows=rows)
+    said = notes(sheet)
+    held = [note for note in said if "has not named" in note]
+    assert held and f"{actions.MAX_UNNAMED} actions this workspace has not named" in held[0]
+    assert "A further 20 rows hold actions past the first 200" in held[0]
+    # Every row still counted: none of them opens a relationship.
+    assert ids(sheet) == ["100023_1"] * len(rows)

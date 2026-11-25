@@ -57,6 +57,25 @@ component and every tab, because the count is what tells one of a
 *person's* relationships from another. So nobody is asked
 (`PERSON_ATTRIBUTES`), and a sheet carrying no person number is reported
 rather than counted by something else.
+
+**What the count cannot know, it says.** Three things make a count wrong
+without making it look wrong, so each of them is reported rather than left
+in the .dat to be found in Fusion:
+
+- a row whose action cell is *empty*. An unnamed code is a word somebody can
+  go and name; a blank cell is the extract saying nothing at all, and folding
+  it into the relationship its row sits in is a guess (`Count.blank`);
+- a row carrying *no person*. There is no history to count it in, and the
+  rows that carry none are not known to be one person's, so a key built
+  from them identifies nobody (`Count.personless`);
+- a person's rows arriving *out of date order*. The count follows the order
+  the sheet holds, because that is the order the .dat is written in and the
+  only order a row can be given a number in while it is read. A sheet
+  sorted newest first therefore numbers a career backwards, and only the
+  effective dates say so (`Count.backwards`).
+
+Nothing here changes a count. Each is a sentence in the transform's notes,
+where the analyst can fix the extract and run it again.
 """
 
 import re
@@ -96,6 +115,12 @@ ACTION_ATTRIBUTES = ("ActionCode", "Action", "ActionType")
 # relationship belongs to a person, so one person's history is what is being
 # numbered. Nobody is asked, on any component.
 PERSON_ATTRIBUTES = ("PersonNumber", "PersonId")
+# The attribute a person's rows are expected to run in the order of, where
+# the sheet carries one of them. Nothing is read from it and no count is
+# taken from it: it is only how the count can tell that the sheet it is
+# reading runs the other way (`Count.saw`). Most specific first, because a
+# component carrying both EffectiveStartDate and StartDate means the first.
+EFFECTIVE_ATTRIBUTES = ("EffectiveStartDate", "EffectiveDate", "ActionDate", "StartDate")
 # What a chosen column may be called. A name, not an essay.
 MAX_COLUMN = 200
 
@@ -105,7 +130,20 @@ MAX_COLUMN = 200
 MAX_CODES = 50
 MAX_CODE = 120
 
+# How many *different* unnamed actions one sheet is remembered by. The note
+# shows a handful of them, and a column of free text - a reason typed per
+# row, where an action code was expected - would otherwise be held a
+# million strings deep to say the same sentence. Rows past this are counted
+# rather than named (`Count.unnamed_over`).
+MAX_UNNAMED = 200
+
 SEPARATORS = re.compile(r"[,\n]")
+# A date as this console writes one, which is the only shape a date can be
+# compared in here: `services/transform.hdl_date` pads every part, so
+# YYYY/MM/DD sorts as text exactly as it sorts as a day. A value in any
+# other shape - a date the column could not read, a blank, a number -
+# settles nothing about the order and is passed over rather than guessed at.
+WHEN = re.compile(r"\d{4}/\d{2}/\d{2}")
 
 
 def key(code: str) -> str:
@@ -175,8 +213,25 @@ class Count:
     # spelling and in the order they were first met, with how many rows hold
     # each.
     unnamed: dict[str, int] = field(default_factory=dict)
+    # Rows holding an unnamed action past the first `MAX_UNNAMED` different
+    # ones: counted, because they are still rows nobody named, and not
+    # named, because the sheet has stopped carrying action codes.
+    unnamed_over: int = 0
+    # Rows whose action cell is empty. Not an unnamed code - there is no
+    # word to go and name - and not nothing either: an empty cell is the
+    # extract declining to say whether a relationship was opened.
+    blank: int = 0
+    # Rows carrying no person. Counted together, because that is the only
+    # thing left to do with them, and reported, because a key built from
+    # one of them identifies nobody.
+    personless: int = 0
+    # The furthest date each person's rows have reached, and how many of
+    # their rows arrived before it. A sheet sorted newest first numbers a
+    # career backwards and nothing else notices.
+    saw: dict[str, str] = field(default_factory=dict)
+    backwards: dict[str, int] = field(default_factory=dict)
 
-    def at(self, person: str, action: str) -> int:
+    def at(self, person: str, action: str, when: str = "") -> int:
         """The count for this row: the person's next relationship where the
         action opens one, the one they are in where it does not.
 
@@ -186,15 +241,43 @@ class Count:
         numbering that person's first relationship 0 keys it to nothing. It
         is also why a hire is not in `STARTS`: the row that carries one is a
         person's first, and the first is 1 by being the first.
+
+        `when` is the row's effective date as the .dat spells it, where the
+        sheet carries one. It moves no count and never can - a row is
+        numbered as it is read, and it is read where the sheet put it - but
+        it is what lets the count say that the sheet runs the other way
+        round from the history it is counting.
         """
         code = key(action)
-        if code and code not in self.held:
+        if not code:
+            self.blank += 1
+        elif code not in self.held:
             written = " ".join(action.split())
-            self.unnamed[written] = self.unnamed.get(written, 0) + 1
+            if written in self.unnamed or len(self.unnamed) < MAX_UNNAMED:
+                self.unnamed[written] = self.unnamed.get(written, 0) + 1
+            else:
+                self.unnamed_over += 1
+        if not person:
+            self.personless += 1
         count = self.counts.get(person, 0)
+        # Both at once on a person's first row - a rehire with no hire before
+        # it in the file - opens one relationship and not two.
         if code in self.starts or count == 0:
             count += 1
         self.counts[person] = count
+        # Whose history this is has to be known before its order can mean
+        # anything: the rows carrying no person are not one person's rows,
+        # and comparing their dates to each other would report an order
+        # that was never claimed.
+        if person and WHEN.fullmatch(when):
+            # The furthest reached, not the last read, so a sheet that runs
+            # backwards reports every row that goes back rather than only
+            # the first.
+            furthest = self.saw.get(person, "")
+            if furthest and when < furthest:
+                self.backwards[person] = self.backwards.get(person, 0) + 1
+            else:
+                self.saw[person] = when
         return count
 
 

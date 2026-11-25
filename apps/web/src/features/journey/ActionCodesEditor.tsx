@@ -22,6 +22,11 @@
  * writes ActionCode and the next writes ACTION_TYPE. What the count starts
  * again for is never asked: it is the person number, on every component
  * (apps/api/charlie/services/actions.py).
+ *
+ * What the count cannot know, the transform says rather than leaving in the
+ * keys: a row whose action cell is empty, a row with no person number, and a
+ * person's rows held newest first - a sheet the count reads backwards,
+ * because a row is numbered where the sheet put it.
  */
 
 import { Button, Modal } from '@charlie/ui';
@@ -162,6 +167,15 @@ export function ActionCodesEditor({
         More than one word for the same event is fine — separate them with commas; case does not matter. A person&apos;s
         first row counts as 1 whatever it says, so naming the hire moves no count — it keeps a hire off the list of
         actions nobody named, which the transform reports along with where it read them.
+      </p>
+      {/* The one thing about the count that is the sheet's business rather
+          than this dialog's, said here because here is where somebody is
+          thinking about it. The transform reports it per person by effective
+          date rather than letting the keys stand. */}
+      <p className="field-hint">
+        The count follows the sheet: each person&apos;s rows are counted in the order their tab holds them, oldest
+        first. A tab sorted newest first numbers a career backwards, and the transform says so by effective date — as it
+        says which rows carried no action and which carried no person number.
       </p>
     </Modal>
   );

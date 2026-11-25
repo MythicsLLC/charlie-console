@@ -492,6 +492,85 @@ def _read_from(
     return ""
 
 
+def _listed(items: Iterable[str], most: int = 8) -> str:
+    """A handful of things a note names, and how many it did not.
+
+    A sheet can hold a thousand of anything, and a note that names them all
+    is a note nobody reads to the end of.
+    """
+    shown = list(items)
+    said = ", ".join(shown[:most])
+    return said if len(shown) <= most else f"{said}, and {len(shown) - most} more"
+
+
+def _count_notes(
+    count: actions.Count,
+    labels: dict[str, str],
+    action_at: str,
+    person_at: str,
+    when_at: str,
+) -> list[str]:
+    """What the count could not know, in the order it matters.
+
+    Every one of these is a .dat that loads: the keys are built, the file is
+    whole, and the relationships it names are not the customer's. So each is
+    a sentence, and the sentence says what to do about it
+    (`services/actions`).
+    """
+    action = labels.get(action_at, action_at)
+    person = labels.get(person_at, person_at)
+    said: list[str] = []
+    # An action nobody named was counted inside the relationship its row
+    # belongs to, which is the right reading for a termination or a leave and
+    # the wrong one for a hire spelt a second way. Only this says which it
+    # was.
+    if count.unnamed:
+        shown = _listed(f"{code} ({_plural(rows, 'row')})" for code, rows in count.unnamed.items())
+        more = (
+            f" A further {_plural(count.unnamed_over, 'row')} hold actions past the first "
+            f"{actions.MAX_UNNAMED} different ones, which were not kept: a column of free text "
+            "is not a column of action codes."
+            if count.unnamed_over
+            else ""
+        )
+        said.append(
+            f"{action} holds {_plural(len(count.unnamed), 'action')} this workspace has not "
+            f"named ({shown}). Each was counted inside the relationship its row belongs to; "
+            f"name any that open one in the Action Codes dialog.{more}"
+        )
+    # An empty cell is not an unnamed code: there is no word to go and name,
+    # so the dialog cannot fix it and nothing else would ever mention it.
+    if count.blank:
+        said.append(
+            f"{action} is empty in {_plural(count.blank, 'row')}, so nothing there said whether "
+            "a relationship was opened. Each was counted inside the one its row belongs to; a "
+            "rehire or a transfer written as a blank cell is counted as neither."
+        )
+    if count.personless:
+        said.append(
+            f"No {person} in {_plural(count.personless, 'row')}: with no person there is no "
+            "history to count a row in, so every one of them was counted in the same nameless "
+            "history and the keys built from them identify nobody. Fill the person number in "
+            "and transform again."
+        )
+    # The count follows the sheet, because a row is numbered as it is read
+    # and it is read where the sheet put it. A sheet sorted newest first
+    # therefore numbers a career backwards, and the dates are the only thing
+    # that says so.
+    if count.backwards:
+        total = sum(count.backwards.values())
+        verb = "has" if len(count.backwards) == 1 else "have"
+        said.append(
+            f"{_plural(len(count.backwards), 'person')} {verb} rows out of date order by "
+            f"{labels.get(when_at, when_at)} ({_listed(count.backwards)}), "
+            f"{_plural(total, 'row')} in all. {{Iterator}} counts each person's rows in the "
+            "order the sheet holds them, so the relationships those rows were numbered into "
+            f"are not the ones their history gives. Sort the sheet by {person} and "
+            f"{labels.get(when_at, when_at)}, then transform again."
+        )
+    return said
+
+
 def transform(
     component: str,
     attributes: list[Attr],
@@ -625,11 +704,17 @@ def transform(
     for_action = actions.looked_for(chosen.action, actions.ACTION_ATTRIBUTES)
     for_person = actions.PERSON_ATTRIBUTES
     counted_by = "Iterator" in {t for value in templates.values() for t in TOKEN.findall(value)}
-    action_at = person_at = ""
+    action_at = person_at = when_at = ""
     count: actions.Count | None = None
     if actions.named(told):
         action_at = _read_from(attributes, fills, column, for_action)
         person_at = _read_from(attributes, fills, column, for_person)
+        # Not asked for and not required: where the sheet happens to carry
+        # an effective date, it is read alongside the action to check that
+        # the rows run the way the history does. A sheet that carries none
+        # is counted exactly as before and says nothing about its order,
+        # because nothing in it says anything about its order.
+        when_at = _read_from(attributes, fills, column, actions.EFFECTIVE_ATTRIBUTES)
         missing = [
             " or ".join(wanted)
             for wanted, found in ((for_action, action_at), (for_person, person_at))
@@ -675,7 +760,11 @@ def transform(
         counted = (
             index
             if count is None
-            else count.at(by_name.get(person_at, ""), by_name.get(action_at, ""))
+            else count.at(
+                by_name.get(person_at, ""),
+                by_name.get(action_at, ""),
+                by_name.get(when_at, ""),
+            )
         )
         # In dependency order, and written back as each one is filled: a
         # source key that names another is reading the filled value, and so
@@ -695,21 +784,11 @@ def transform(
             out.append(value)
         rows.append(out)
 
-    # An action nobody named was counted inside the relationship its row
-    # belongs to, which is the right reading for a termination or a leave and
-    # the wrong one for a hire spelt a second way. Only this says which it
-    # was.
-    if count is not None and count.unnamed:
-        listed = [f"{code} ({_plural(rows, 'row')})" for code, rows in count.unnamed.items()]
-        shown = ", ".join(listed[:8])
-        if len(listed) > 8:
-            shown += f", and {len(listed) - 8} more"
-        notes.append(
-            f"{labels.get(action_at, action_at)} holds "
-            f"{_plural(len(count.unnamed), 'action')} this workspace has not named ({shown}). "
-            "Each was counted inside the relationship its row belongs to; name any that open "
-            "one in the Action Codes dialog."
-        )
+    # What the count read and could not be sure of: an action nobody named,
+    # an empty one, a row with no person, a history the sheet holds the wrong
+    # way round. Every one of them is a .dat that loads and keys nothing.
+    if count is not None:
+        notes.extend(_count_notes(count, labels, action_at, person_at, when_at))
     for header, bad_dates in unreadable.items():
         label = labels.get(header, header)
         notes.append(f"{_plural(bad_dates, 'value')} in {label} could not be read as a date.")
