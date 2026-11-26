@@ -1,23 +1,18 @@
 /* Overview (admin): where things stand across every pod and workspace. */
 
-import { Button, PageHeader, Panel, PanelHeader, StatCard } from '@charlie/ui';
+import { PageHeader, Panel, PanelHeader, StatCard } from '@charlie/ui';
 import { useState } from 'react';
 import { Link } from 'react-router';
 
 import { useOverview } from '../api/core';
 import { useRuns } from '../api/runs';
 import { RunModal, RunsTable } from '../features/runs/RunViews';
-import { WorkspaceWizard } from '../features/workspaces/WorkspaceWizard';
 import { plural } from '../lib/format';
 import { PageState } from '../lib/Loading';
-import { usePageShortcuts } from '../lib/shortcuts';
 
 export function OverviewPage() {
   const overview = useOverview();
   const runs = useRuns();
-  const [creating, setCreating] = useState(false);
-  // The page's own key: the one button in its header.
-  usePageShortcuts([{ key: 'n', label: 'New workspace', run: () => setCreating(true) }]);
   const [open, setOpen] = useState<number | null>(null);
 
   if (!overview.data) return <PageState error={overview.error} />;
@@ -25,15 +20,9 @@ export function OverviewPage() {
 
   return (
     <div className="page">
-      <PageHeader
-        title="Overview"
-        intro="Where things stand across every pod and workspace."
-        actions={
-          <Button variant="primary" onClick={() => setCreating(true)}>
-            + New workspace
-          </Button>
-        }
-      />
+      {/* No action in the header: a workspace is made on the Workspaces page,
+          where the ones that already exist are in front of you. */}
+      <PageHeader title="Overview" intro="Where things stand across every pod and workspace." />
 
       <div className="stat-grid">
         <StatCard title="Workspaces" value={o.workspaces} />
@@ -77,7 +66,6 @@ export function OverviewPage() {
         />
       </Panel>
 
-      {creating && <WorkspaceWizard onClose={() => setCreating(false)} />}
       {open !== null && <RunModal runId={open} onClose={() => setOpen(null)} />}
     </div>
   );
