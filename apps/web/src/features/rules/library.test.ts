@@ -10,10 +10,15 @@ import { describe, expect, it } from 'vitest';
 import type { Me } from '../../api/auth';
 import type { ComponentPath, Module, Rule } from '../../api/core';
 import {
+  bulkSaid,
+  canApprove,
   canEdit,
   canExport,
+  canManage,
   choices,
   copyName,
+  named,
+  pickedFor,
   filterRules,
   keeps,
   narrowing,
@@ -271,5 +276,85 @@ describe('picking rules for a file', () => {
 
   it('hands the picked rules over in the order the library has them', () => {
     expect(pickedRules(new Set([2, 1]), library).map((r) => r.name)).toEqual(['One', 'Two']);
+  });
+});
+
+/* Doing something to a tickful of rules.
+ *
+ * The ticks are one set, and the three things they are for do not apply to
+ * the same rules: the library's own built-ins are nobody's to delete, a
+ * draft is nothing to approve, and a stranger's approved rule is neither.
+ * Each button counts what it would really do, which is what these are
+ * about - a button that said "Approve 12" and approved 9 would be lying. */
+describe('approving and deleting what is ticked', () => {
+  const me = (over: Partial<Me>): Me => ({
+    id: 7,
+    username: 'priya',
+    displayName: 'Priya',
+    role: 'analyst',
+    theme: null,
+    csrfToken: '',
+    ...over,
+  });
+  const admin = me({ role: 'admin', id: 1, username: 'admin' });
+  const waiting = rule({ id: 1, name: 'Waiting', status: 'configured' });
+  const draft = rule({ id: 2, name: 'Draft', status: 'draft' });
+  const settled = rule({ id: 3, name: 'Settled', status: 'approved' });
+  const builtIn = rule({ id: 4, name: 'Built in', scope: 'common', status: 'configured' });
+  const library = [waiting, draft, settled, builtIn];
+
+  it('approves what is waiting for it, and only for an administrator', () => {
+    expect(canApprove(admin, waiting)).toBe(true);
+    // A draft has never passed a test and nothing runs one on its behalf;
+    // an approved rule is already there.
+    expect(canApprove(admin, draft)).toBe(false);
+    expect(canApprove(admin, settled)).toBe(false);
+    // Approval is an administrator's, as the API says again.
+    expect(canApprove(me({}), waiting)).toBe(false);
+  });
+
+  it('counts the ticked rules each button would really act on', () => {
+    const ticked = new Set([1, 2, 3, 4]);
+    expect(pickedFor(ticked, library, (r) => canApprove(admin, r)).map((r) => r.name)).toEqual([
+      'Waiting',
+      // `canApprove` asks exactly what the API asks - an administrator, and
+      // a rule waiting for it - so a built-in that was waiting would be in
+      // here too. No list ever offers it a tick (`canExport`), which is
+      // where built-ins are kept out of all of this.
+      'Built in',
+    ]);
+    // Priya wrote them all, so her own unapproved ones are hers to delete -
+    // but not the approved one, and never the built-in.
+    expect(pickedFor(ticked, library, (r) => canManage(me({}), r)).map((r) => r.name)).toEqual(['Waiting', 'Draft']);
+    expect(pickedFor(ticked, library, (r) => canManage(admin, r)).map((r) => r.name)).toEqual([
+      'Waiting',
+      'Draft',
+      'Settled',
+    ]);
+  });
+
+  it('names a few rules, and counts the rest', () => {
+    expect(named([waiting, draft])).toBe('Waiting, Draft');
+    expect(named(library, 2)).toBe('Waiting, Draft and 2 more');
+  });
+
+  it('says what was done, and what the library had moved on without', () => {
+    expect(bulkSaid({ done: ['Waiting', 'Draft'], skipped: [] }, 'deleted')).toBe('2 rules deleted');
+    expect(bulkSaid({ done: ['Waiting'], skipped: [] }, 'approved')).toBe('1 rule approved');
+    expect(bulkSaid({ done: ['Waiting'], skipped: [{ name: 'Draft', reason: 'It is a draft.' }] }, 'approved')).toBe(
+      '1 rule approved; 1 left alone — Draft: It is a draft.',
+    );
+    expect(
+      bulkSaid(
+        {
+          done: [],
+          skipped: [
+            { name: 'Draft', reason: 'It is a draft.' },
+            { name: 'Settled', reason: 'It is already approved.' },
+          ],
+        },
+        'approved',
+      ),
+    ).toBe('Nothing was approved. Draft: It is a draft. (and 1 more)');
   });
 });

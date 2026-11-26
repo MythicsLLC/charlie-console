@@ -438,6 +438,15 @@ export interface RuleImportResult {
   skipped: RuleSkipped[];
 }
 
+/** What approving or deleting a tickful of rules did, and what it left
+ *  alone. The same shape as an import's answer, for the same reason: a
+ *  refusal over one rule tells nobody what happened to the other eleven. */
+export interface RuleBulkResult {
+  /** The names, in the order they were sent. */
+  done: string[];
+  skipped: RuleSkipped[];
+}
+
 export interface Overview {
   workspaces: number;
   pods: number;
@@ -603,6 +612,23 @@ export const useApproveRule = () =>
   useChange(
     ({ id, note = '' }: { id: number; note?: string }) =>
       api<Rule>(`/api/rules/${id}/approve`, { method: 'POST', body: { note } }),
+    [...rulesChanged, ...ruleAside],
+  );
+
+/* Several at once, from the ticks in the library. One call rather than one
+ * per rule: the server does them in a transaction, records each in the audit
+ * on its own, and answers with what it could not do - which is the part the
+ * console has to repeat back. */
+export const useApproveRules = () =>
+  useChange(
+    ({ ids, note = '' }: { ids: number[]; note?: string }) =>
+      api<RuleBulkResult>('/api/rules/approve', { method: 'POST', body: { ids, note } }),
+    [...rulesChanged, ...ruleAside],
+  );
+export const useDeleteRules = () =>
+  useChange(
+    (ids: number[]) =>
+      api<RuleBulkResult>(`/api/rules?${ids.map((id) => `ids=${id}`).join('&')}`, { method: 'DELETE' }),
     [...rulesChanged, ...ruleAside],
   );
 export const useRejectRule = () =>

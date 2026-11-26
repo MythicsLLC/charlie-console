@@ -635,6 +635,31 @@ class RuleImportOut(ApiModel):
     skipped: list[RuleSkipped] = Field(default_factory=list)
 
 
+# ------------------------------------------------ a tickful of rules at once
+# Approving and deleting are one rule at a time everywhere else, because each
+# is a decision about that rule. Ticks in the library are the other case: a
+# reviewer saying yes to the eleven rules an import brought in, an author
+# clearing out the drafts of a project that ended. What these share with the
+# import is the answer - what was done, beside what was not and why, because
+# refusing eleven good rules over the twelfth is not a kindness.
+
+
+class RuleBulkIn(ApiModel):
+    ids: Annotated[list[int], Field(min_length=1, max_length=rule_bundle.MAX_RULES)]
+    note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] = ""
+
+
+class RuleBulkOut(ApiModel):
+    """What the action did, in the words the console repeats back.
+
+    `done` carries names rather than rules: the library is refetched after
+    any of this, and a name is what a sentence about it needs.
+    """
+
+    done: list[str] = Field(default_factory=list)
+    skipped: list[RuleSkipped] = Field(default_factory=list)
+
+
 # ------------------------------------------------------------------- overview
 class OverviewOut(ApiModel):
     workspaces: int

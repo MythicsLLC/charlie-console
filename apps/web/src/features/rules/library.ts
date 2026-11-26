@@ -10,7 +10,8 @@
  */
 
 import type { Me } from '../../api/auth';
-import type { ComponentPath, Rule, RuleScope, RuleSeverity, RuleStatus } from '../../api/core';
+import type { ComponentPath, Rule, RuleBulkResult, RuleScope, RuleSeverity, RuleStatus } from '../../api/core';
+import { plural } from '../../lib/format';
 import { reachLabel, reachOf } from './reach';
 
 /** What a rule's status looks like at a glance: approved is settled,
@@ -233,4 +234,54 @@ export function shownPicks(picked: ReadonlySet<number>, shown: Rule[]): { all: b
  *  carries them in and the order the count is about. */
 export function pickedRules(picked: ReadonlySet<number>, rules: Rule[]): Rule[] {
   return rules.filter((rule) => picked.has(rule.id) && canExport(rule));
+}
+
+/* Doing something to the ticked rules.
+ *
+ * A tick means "this one", and three things can now be done with a set of
+ * them: put them in a file, approve them, delete them. Which of the three a
+ * particular rule is up for is not the same question - a draft cannot be
+ * approved, somebody else's rule cannot be deleted - so each button counts
+ * the rules it would actually act on and says that number. A button that
+ * said "Approve 12" and approved 9 would be a button that lied.
+ */
+
+/** Whether this account could approve this rule from a tick. Only an
+ *  administrator, and only a rule that is waiting for it: a draft has never
+ *  passed a test, and nothing here runs one on its behalf. The API says the
+ *  same thing again, and names back anything it would not do. */
+export function canApprove(me: Me, rule: Rule): boolean {
+  return me.role === 'admin' && rule.status === 'configured';
+}
+
+/** The ticked rules a bulk action would really touch, in the library's own
+ *  order - which is the order the console lists them back in. */
+export function pickedFor(picked: ReadonlySet<number>, rules: Rule[], can: (rule: Rule) => boolean): Rule[] {
+  return rules.filter((rule) => picked.has(rule.id) && can(rule));
+}
+
+/** A few names, for a sentence about a set of rules: all of them while they
+ *  can be read, and a count for the rest. Eleven names in a toast is not a
+ *  list, it is a wall. */
+export function named(rules: Rule[], most = 4): string {
+  const names = rules.map((rule) => rule.name);
+  if (names.length <= most) return names.join(', ');
+  return `${names.slice(0, most).join(', ')} and ${names.length - most} more`;
+}
+
+/** What to say when the server has done what it could.
+ *
+ *  The buttons only offer rules this account can act on, so a skip here is
+ *  the library having moved while the ticks sat on screen - somebody else
+ *  approved it, or deleted it. Rare, and exactly the case worth a sentence:
+ *  the first one by name and reason, because that is the one somebody would
+ *  otherwise go looking for. */
+export function bulkSaid(result: RuleBulkResult, verb: 'approved' | 'deleted'): string {
+  const { done, skipped } = result;
+  const first = skipped[0];
+  if (!first) return `${plural(done.length, 'rule')} ${verb}`;
+  const rest = skipped.length > 1 ? ` (and ${skipped.length - 1} more)` : '';
+  const left = `${first.name}: ${first.reason}${rest}`;
+  if (!done.length) return `Nothing was ${verb}. ${left}`;
+  return `${plural(done.length, 'rule')} ${verb}; ${skipped.length} left alone — ${left}`;
 }

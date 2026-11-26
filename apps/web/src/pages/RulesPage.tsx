@@ -21,9 +21,11 @@ import {
   rulesExportText,
   rulesExportUrl,
   useApproveRule,
+  useApproveRules,
   useCatalog,
   useCreateRule,
   useDeleteRule,
+  useDeleteRules,
   useRejectRule,
   useRules,
   useTestRule,
@@ -52,9 +54,11 @@ import {
 } from '../api/runs';
 import { ComponentPicker } from '../features/rules/ComponentPicker';
 import {
+  bulkSaid,
   canClone,
   canManage,
   copyName,
+  named,
   filterRules,
   narrowing,
   NO_FILTERS,
@@ -2087,7 +2091,10 @@ type Dialog =
   /** A copy of `rule`, under a name the library does not already have. */
   | { kind: 'clone'; rule: Rule; name: string }
   | { kind: 'edit' | 'sendBack' | 'delete'; rule: Rule }
-  | { kind: 'trial'; rule: Rule; mode: 'test' | 'approve' };
+  | { kind: 'trial'; rule: Rule; mode: 'test' | 'approve' }
+  /** The ticked rules, already narrowed to the ones this account can do
+   *  this to (`RuleList`), so the dialog can name them and mean it. */
+  | { kind: 'approveMany' | 'deleteMany'; rules: Rule[] };
 
 export function RulesPage() {
   const me = useSignedIn();
@@ -2095,6 +2102,8 @@ export function RulesPage() {
   const rules = useRules();
   const catalog = useCatalog();
   const remove = useDeleteRule();
+  const approveMany = useApproveRules();
+  const removeMany = useDeleteRules();
   const run = useRun();
   const [filters, setFilters] = useState<RuleFilters>(NO_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -2313,6 +2322,8 @@ export function RulesPage() {
       onPicked={setPicks}
       exportHref={rulesExportUrl(forFile.map((r) => r.id))}
       onCopyPicked={() => void copyFile(forFile.map((r) => r.id))}
+      onApprovePicked={(picks) => setDialog({ kind: 'approveMany', rules: picks })}
+      onDeletePicked={(picks) => setDialog({ kind: 'deleteMany', rules: picks })}
       me={me}
       actions={rowActions}
       searchBox={searchBox}
@@ -2427,6 +2438,57 @@ export function RulesPage() {
           Delete <b>{dialog.rule.name}</b>?
           {dialog.rule.usage > 0 &&
             ` It is used in ${plural(dialog.rule.usage, 'workspace')} and will stop applying there.`}
+        </ConfirmModal>
+      )}
+      {/* The ticked rules, approved or deleted in one call. Each is still a
+          decision about each rule - the audit records them one by one, and
+          the server names back anything it would not do - so the dialog
+          says which rules, by name, before any of it happens. */}
+      {dialog?.kind === 'approveMany' && (
+        <ConfirmModal
+          open
+          onOpenChange={(open) => !open && close()}
+          title={`Approve ${plural(dialog.rules.length, 'rule')}`}
+          confirmLabel={`Approve ${dialog.rules.length}`}
+          onConfirm={() =>
+            run(
+              () => approveMany.mutateAsync({ ids: dialog.rules.map((r) => r.id) }),
+              (result) => bulkSaid(result, 'approved'),
+            ).then(close)
+          }
+        >
+          Approve <b>{named(dialog.rules)}</b>?{' '}
+          {dialog.rules.length === 1
+            ? 'It has passed a test and is waiting for approval, and every workspace that uses it starts running it.'
+            : 'Each has passed a test and is waiting for approval, and every workspace that uses one starts running it.'}
+        </ConfirmModal>
+      )}
+      {dialog?.kind === 'deleteMany' && (
+        <ConfirmModal
+          open
+          onOpenChange={(open) => !open && close()}
+          title={`Delete ${plural(dialog.rules.length, 'rule')}`}
+          confirmLabel={`Delete ${dialog.rules.length}`}
+          danger
+          onConfirm={() =>
+            run(
+              () => removeMany.mutateAsync(dialog.rules.map((r) => r.id)),
+              (result) => bulkSaid(result, 'deleted'),
+            ).then(close)
+          }
+        >
+          Delete <b>{named(dialog.rules)}</b>?
+          {(() => {
+            // What this costs somewhere else: a rule in use stops checking
+            // the workspaces that use it, and there is no undo for any of it.
+            const used = dialog.rules.filter((rule) => rule.usage > 0);
+            if (!used.length) return '';
+            // "1 of them" is not a sentence about one rule.
+            const only = dialog.rules.length === 1 ? used[0] : undefined;
+            return only
+              ? ` It is used in ${plural(only.usage, 'workspace')} and will stop applying there.`
+              : ` ${plural(used.length, 'of them is', 'of them are')} used in workspaces and will stop applying there.`;
+          })()}
         </ConfirmModal>
       )}
     </div>

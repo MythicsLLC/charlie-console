@@ -101,6 +101,8 @@ function Harness({
   picked = new Set<number>(),
   onPicked = () => {},
   onCopyPicked = () => {},
+  onApprovePicked = () => {},
+  onDeletePicked = () => {},
 }: {
   onSelect: (id: number) => void;
   split?: boolean;
@@ -114,6 +116,8 @@ function Harness({
   picked?: ReadonlySet<number>;
   onPicked?: (next: Set<number>) => void;
   onCopyPicked?: () => void;
+  onApprovePicked?: (rules: Rule[]) => void;
+  onDeletePicked?: (rules: Rule[]) => void;
 }) {
   const pane = useRulePane();
   return (
@@ -132,6 +136,8 @@ function Harness({
       onNew={() => {}}
       picked={picked}
       onPicked={onPicked}
+      onApprovePicked={onApprovePicked}
+      onDeletePicked={onDeletePicked}
       exportHref={`/api/rules/export?${[...picked].map((id) => `ids=${id}`).join('&')}`}
       onCopyPicked={onCopyPicked}
       me={me}
@@ -437,5 +443,56 @@ describe('picking rules to export', () => {
     render(<Harness onSelect={vi.fn()} picked={new Set([1, 2])} onPicked={onPicked} />);
     await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
     expect([...(onPicked.mock.calls[0]?.[0] as Set<number>)]).toEqual([]);
+  });
+});
+
+/* Approving and deleting a tickful at once.
+ *
+ * The bar counts each button's own rules, because no rule is up for all
+ * three things the ticks are for. What must never happen is a button that
+ * offers more than it will do - the count is the promise. */
+describe('the picked bar’s other two buttons', () => {
+  const ADMIN: Me = { id: 1, username: 'admin', displayName: 'admin', role: 'admin', theme: null, csrfToken: '' };
+  // One waiting for approval, one approved, and a built-in that is neither
+  // this account's nor anybody's to delete.
+  const waiting: Rule = { ...BASE, id: 1, name: 'Waiting on review', status: 'configured' };
+  const settled: Rule = { ...BASE, id: 2, name: 'Nationality is a known country' };
+  const builtIn: Rule = { ...BASE, id: 3, name: 'Required Values', scope: 'common' };
+  const library = [waiting, settled, builtIn];
+
+  it('offers neither until something ticked can have it done to it', () => {
+    // Priya may delete neither: one is approved and the built-in is
+    // generated. And an analyst approves nothing at all.
+    render(<Harness onSelect={vi.fn()} rules={library} shown={library} picked={new Set([2, 3])} me={PRIYA} />);
+    expect(screen.queryByRole('button', { name: /Approve/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument();
+  });
+
+  it('counts what it would really do, not what is ticked', async () => {
+    const onApprovePicked = vi.fn();
+    const onDeletePicked = vi.fn();
+    render(
+      <Harness
+        onSelect={vi.fn()}
+        rules={library}
+        shown={library}
+        picked={new Set([1, 2, 3])}
+        me={ADMIN}
+        onApprovePicked={onApprovePicked}
+        onDeletePicked={onDeletePicked}
+      />,
+    );
+    // Three ticked; one of them is waiting for approval, and two of them
+    // are an administrator's to delete - the built-in is nobody's.
+    const approve = screen.getByRole('button', { name: 'Approve 1' });
+    expect(approve).toHaveAttribute('title', 'Of the 3 picked, 1 is waiting for approval');
+    await userEvent.click(approve);
+    expect((onApprovePicked.mock.calls[0]?.[0] as Rule[]).map((r) => r.name)).toEqual(['Waiting on review']);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Delete 2' }));
+    expect((onDeletePicked.mock.calls[0]?.[0] as Rule[]).map((r) => r.name)).toEqual([
+      'Waiting on review',
+      'Nationality is a known country',
+    ]);
   });
 });

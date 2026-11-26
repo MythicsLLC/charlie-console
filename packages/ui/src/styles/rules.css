@@ -271,13 +271,24 @@
 /* What is picked, and the two things to do with it. Only on screen while
    something is picked, so it reads as an answer to the ticks rather than
    as another toolbar. */
+/* The bar over the list while something is ticked. Five controls in a pane
+   somebody can drag down to a third of the window, so it wraps rather than
+   squeezing the count into a column of single words. */
 .rule-picked {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   padding: 9px 14px;
   background: var(--accent-soft);
   border-bottom: 1px solid var(--border);
+}
+
+/* Last, and held off from the rest: it is the one thing here that cannot be
+   undone, and the one a slipped click must not land on - the same reason the
+   row menu keeps Delete behind a separator. */
+.rule-picked .rule-picked-danger {
+  margin-left: 10px;
 }
 
 .rule-picked-count {

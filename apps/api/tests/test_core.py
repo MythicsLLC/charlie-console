@@ -713,6 +713,60 @@ def test_rule_workflow_draft_configured_approved(login: Callable[[str], Api]) ->
     assert wording["status"] == "draft" and wording["description"] == "Clearer"
 
 
+def test_a_tickful_of_rules_is_approved_and_deleted_at_once(login: Callable[[str], Api]) -> None:
+    """Both bulk actions report rather than refuse.
+
+    The point of each is the rules it could not touch: a reviewer ticking
+    twelve and getting a 409 about the one draft among them learns nothing
+    about the other eleven, and has no way to tell which is which.
+    """
+    analyst, admin = login("user"), login("admin")
+    waiting = rule_named(admin, "Assignment number format")  # tested, awaiting approval
+    draft = rule_named(admin, "Contact email looks valid")  # never tested, Priya's
+    settled = rule_named(admin, "Person Number Required")  # approved already
+    builtin = rule_named(admin, "Required Values")  # generated per component
+
+    # Approving is an administrator's, here as in the single approval.
+    refused = analyst.send("POST", "/api/rules/approve", {"ids": [waiting["id"]]})
+    assert refused.status_code == 403
+
+    out = admin.send(
+        "POST",
+        "/api/rules/approve",
+        {"ids": [waiting["id"], draft["id"], settled["id"], 9999], "note": "Read together"},
+    )
+    assert out.status_code == 200, out.text
+    report = out.json()
+    assert report["done"] == ["Assignment number format"]
+    assert [(s["name"], s["reason"]) for s in report["skipped"]] == [
+        (
+            "Contact email looks valid",
+            "It is a draft: it has to pass a test before it can be approved.",
+        ),
+        ("Person Number Required", "It is already approved."),
+        ("Rule #9999", "It is not in the library any more. Reload and look again."),
+    ]
+    after = rule_named(admin, "Assignment number format")
+    assert after["status"] == "approved"
+    assert after["reviewedBy"] == "admin" and after["reviewNote"] == "Read together"
+
+    # Deleting takes what this account may delete and names back the rest.
+    ids = f"ids={builtin['id']}&ids={draft['id']}"
+    mine = analyst.send("DELETE", f"/api/rules?{ids}")
+    assert mine.status_code == 200, mine.text
+    assert mine.json()["done"] == []
+    assert [s["reason"] for s in mine.json()["skipped"]] == [
+        "It is built in and cannot be deleted.",
+        "Only Priya or an administrator can change that rule.",
+    ]
+
+    gone = admin.send("DELETE", f"/api/rules?{ids}").json()
+    assert gone["done"] == ["Contact email looks valid"]
+    assert [s["name"] for s in gone["skipped"]] == ["Required Values"]
+    names = [r["name"] for r in admin.get("/api/rules").json()]
+    assert "Contact email looks valid" not in names and "Required Values" in names
+
+
 @pytest.mark.parametrize(
     "sql", ['DELETE FROM "PersonName"', "SELECT 1; DROP TABLE users", "", "not sql at all"]
 )

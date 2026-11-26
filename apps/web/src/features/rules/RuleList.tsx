@@ -26,10 +26,12 @@ import { RailDock } from '../../lib/RailDock';
 import { plural } from '../../lib/format';
 import { type Pane } from '../../lib/usePane';
 import {
+  canApprove,
   canClone,
   canExport,
   canManage,
   choices,
+  pickedFor,
   narrowing,
   NO_FILTERS,
   pickShown,
@@ -119,6 +121,8 @@ export function RuleList({
   onPicked,
   exportHref,
   onCopyPicked,
+  onApprovePicked,
+  onDeletePicked,
   me,
   actions,
   searchBox,
@@ -157,6 +161,12 @@ export function RuleList({
   /** The picked rules as the text of the file, for a browser that will not
    *  take a download. */
   onCopyPicked: () => void;
+  /* The other two things a tickful of rules is for. Each is handed the
+   * rules it would really act on, worked out here so the button and what
+   * happens next cannot disagree about which ones they are - and so a button
+   * that would act on none of them is not there at all. */
+  onApprovePicked: (rules: Rule[]) => void;
+  onDeletePicked: (rules: Rule[]) => void;
   /** Who is reading: what a row may offer depends on it. */
   me: Me;
   /** What a row's right-click menu does. */
@@ -185,6 +195,12 @@ export function RuleList({
   // (`library.canExport`), so they are offered no tick at all.
   const ticks = shownPicks(picked, shown);
   const takeable = shown.some(canExport);
+  // Of the ticked rules, the ones this account could really approve or
+  // delete. Counted over the whole library and not over `shown`: narrowing
+  // the list afterwards does not untick anything, and the bar says how many
+  // are ticked, not how many are in front of you.
+  const approvable = pickedFor(picked, rules, (rule) => canApprove(me, rule));
+  const removable = pickedFor(picked, rules, (rule) => canManage(me, rule));
   const set = <K extends keyof RuleFilters>(key: K, value: RuleFilters[K]) => onFilters({ ...filters, [key]: value });
 
   /** The row menu without a mouse: the Menu key, or Shift+F10 on a keyboard
@@ -446,11 +462,49 @@ export function RuleList({
           <Button size="sm" onClick={onCopyPicked} title="Copy the file's text, to paste into a .json file">
             Copy
           </Button>
+          {/* Only while there is something for them to do. A tick is for
+              three different things and no rule is up for all three: a
+              built-in has no file in it, a draft has nothing to approve,
+              somebody else's approved rule is not yours to delete. Each
+              button counts its own, so none of them can promise more than
+              it will do. */}
+          {approvable.length > 0 && (
+            <Button
+              size="sm"
+              onClick={() => onApprovePicked(approvable)}
+              title={
+                approvable.length === picked.size
+                  ? 'Approve the picked rules'
+                  : `Of the ${picked.size} picked, ${approvable.length} ${
+                      approvable.length === 1 ? 'is' : 'are'
+                    } waiting for approval`
+              }
+            >
+              Approve {approvable.length}
+            </Button>
+          )}
           {/* A link, so the browser downloads it with the session cookie and
               nothing here has to hold a file. */}
           <a className="btn btn-sm btn-primary" href={exportHref} download={rulesExportName(picked.size)}>
             Export {picked.size === 1 ? 'rule' : `${picked.size} rules`}
           </a>
+          {removable.length > 0 && (
+            <Button
+              size="sm"
+              variant="danger"
+              className="rule-picked-danger"
+              onClick={() => onDeletePicked(removable)}
+              title={
+                removable.length === picked.size
+                  ? 'Delete the picked rules'
+                  : `Of the ${picked.size} picked, ${removable.length} ${
+                      removable.length === 1 ? 'is' : 'are'
+                    } yours to delete`
+              }
+            >
+              Delete {removable.length}
+            </Button>
+          )}
         </div>
       )}
 

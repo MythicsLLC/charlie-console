@@ -115,6 +115,8 @@ from charlie.schemas.core import (
     ImportVerdict,
     ReviewIn,
     RuleBind,
+    RuleBulkIn,
+    RuleBulkOut,
     RuleBundle,
     RuleCheck,
     RuleEventOut,
@@ -169,6 +171,11 @@ def _out(rule: Rule, usage: Counter[int]) -> RuleOut:
     out = RuleOut.model_validate(rule)
     out.usage = usage[rule.id]
     return out
+
+
+# What a tick means when the library has moved under it. Said once, because
+# both bulk actions say it and it is the only one they invent.
+GONE = "It is not in the library any more. Reload and look again."
 
 
 def _get(db: Session, rule_id: int) -> Rule:
@@ -1199,6 +1206,88 @@ def approve_rule(
     rule.review_note = body.note
     audit.record(db, admin, "approve", "rule", rule.id, after=_snapshot(rule), request=request)
     return _out(rule, _usage(db))
+
+
+@router.post("/approve")
+def approve_rules(body: RuleBulkIn, db: Db, admin: AdminUser, request: Request) -> RuleBulkOut:
+    """Approve every one of these that is waiting for it, and say what it left.
+
+    One at a time is the shape of a review: somebody reads the rule, runs the
+    test against a pod, approves what passed. This is the other shape - a
+    reviewer who has read the twelve rules an import brought in saying yes to
+    the eleven that are ready - and it approves nothing the single approval
+    would refuse. A draft has never passed a test and no test is run on its
+    behalf here, so a draft is skipped and said so; so is a rule somebody
+    else approved while this list was on screen.
+
+    Each one is recorded in the audit on its own, because what was approved
+    is each rule and not the click.
+    """
+    wanted = list(dict.fromkeys(body.ids))
+    found = {r.id: r for r in db.scalars(select(Rule).where(Rule.id.in_(wanted)))}
+    out = RuleBulkOut()
+    for rule_id in wanted:
+        rule = found.get(rule_id)
+        if rule is None:
+            out.skipped.append(RuleSkipped(name=f"Rule #{rule_id}", reason=GONE))
+            continue
+        if rule.status is RuleStatus.approved:
+            out.skipped.append(RuleSkipped(name=rule.name, reason="It is already approved."))
+            continue
+        if rule.status is RuleStatus.draft:
+            out.skipped.append(
+                RuleSkipped(
+                    name=rule.name,
+                    reason="It is a draft: it has to pass a test before it can be approved.",
+                )
+            )
+            continue
+        rule.status = RuleStatus.approved
+        rule.reviewed_by = admin.username
+        rule.review_note = body.note
+        audit.record(db, admin, "approve", "rule", rule.id, after=_snapshot(rule), request=request)
+        out.done.append(rule.name)
+    return out
+
+
+@router.delete("")
+def delete_rules(
+    db: Db,
+    user: StaffUser,
+    request: Request,
+    ids: Annotated[list[int], Query(min_length=1, max_length=rule_bundle.MAX_RULES)],
+) -> RuleBulkOut:
+    """Delete every one of these this account may delete, and say what it left.
+
+    Query parameters rather than a body, as the export link takes them: a
+    list of ids is a list of ids. What it will not do is refuse the lot over
+    one rule that is built in or somebody else's - those are named back
+    instead, which is the only way the person can tell which of the twenty
+    they ticked is still there.
+    """
+    wanted = list(dict.fromkeys(ids))
+    found = {r.id: r for r in db.scalars(select(Rule).where(Rule.id.in_(wanted)))}
+    out = RuleBulkOut()
+    for rule_id in wanted:
+        rule = found.get(rule_id)
+        if rule is None:
+            out.skipped.append(RuleSkipped(name=f"Rule #{rule_id}", reason=GONE))
+            continue
+        if rule.scope is RuleScope.common:
+            out.skipped.append(
+                RuleSkipped(name=rule.name, reason="It is built in and cannot be deleted.")
+            )
+            continue
+        try:
+            # The same sentence the single delete refuses with, said once.
+            _require_edit(user, rule)
+        except HTTPException as refused:
+            out.skipped.append(RuleSkipped(name=rule.name, reason=str(refused.detail)))
+            continue
+        audit.record(db, user, "delete", "rule", rule.id, before=_snapshot(rule), request=request)
+        db.delete(rule)
+        out.done.append(rule.name)
+    return out
 
 
 @router.post("/{rule_id}/reject")
