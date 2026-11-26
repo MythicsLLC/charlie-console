@@ -3,7 +3,7 @@
  * exportable; for administrators, the append-only activity trail too. */
 
 import { cx, PageHeader, Panel, PanelHeader, StatCard, StatePill, TableWrap } from '@charlie/ui';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
 import { eventsCsvUrl, uploadsCsvUrl, useAllUploads, useAuditEvents, type EventFilter } from '../api/audit';
@@ -13,6 +13,7 @@ import { duration, resultLine } from '../features/journey/pushText';
 import { UploadModal } from '../features/pushes/UploadModal';
 import { formatStamp, relTime } from '../lib/format';
 import { PageState } from '../lib/Loading';
+import { usePageShortcuts } from '../lib/shortcuts';
 
 const STATUSES: Array<[UploadStatus | null, string]> = [
   [null, 'All'],
@@ -199,6 +200,18 @@ export function AuditPage() {
       setParams(next, { replace: true });
     }
   };
+  // The box `/` puts the caret in, and the link `x` follows: the download
+  // is the anchor's, so the key presses the anchor rather than building the
+  // same URL a second time.
+  const filterBox = useRef<HTMLInputElement | null>(null);
+  const csv = useRef<HTMLAnchorElement | null>(null);
+  /* The page's own keys: the box that narrows the list, and the one button
+   * in the header. */
+  usePageShortcuts([
+    { key: '/', label: 'Filter the pushes', run: () => filterBox.current?.focus() },
+    { key: 'x', label: 'Export CSV', run: () => csv.current?.click() },
+  ]);
+
   const all = useMemo(() => uploads.data ?? [], [uploads.data]);
   const needle = text.trim().toLowerCase();
   const shown = useMemo(
@@ -219,7 +232,7 @@ export function AuditPage() {
         title="Audit"
         intro="Every push to a pod, and how it went."
         actions={
-          <a className="btn" href={uploadsCsvUrl(status, null)} download>
+          <a className="btn" ref={csv} href={uploadsCsvUrl(status, null)} download>
             Export CSV
           </a>
         }
@@ -232,6 +245,7 @@ export function AuditPage() {
       </div>
       <div className="cloud-toolbar">
         <input
+          ref={filterBox}
           aria-label="Filter the pushes"
           placeholder="Filter by file, business object, pod, person or request ID…"
           value={text}

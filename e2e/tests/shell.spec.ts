@@ -156,3 +156,43 @@ test('the page never scrolls sideways', async ({ page }) => {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
+
+/* The keyboard, in a browser that has one: the three layers and the line
+   between them. The unit tests pin down what fires and what must not; this
+   is the console answering a real key press. */
+test('the keyboard: ? says what there is, g says where to go, and the case says whose', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'one keyboard is enough');
+  await signIn(page, 'admin');
+  await page.goto('/overview');
+  await expect(page.getByRole('heading', { name: 'Overview', level: 1 })).toBeVisible();
+
+  const sheet = page.getByRole('note', { name: 'Keyboard shortcuts' });
+  await page.keyboard.press('?');
+  await expect(sheet).toContainText('Go to a page');
+  await expect(sheet).toContainText('Rule library');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+
+  // g on its own is a question. The card answers it; the letter after it goes.
+  await page.keyboard.press('g');
+  await expect(page.getByRole('note', { name: 'Go to a page' })).toBeVisible();
+  await page.keyboard.press('r');
+  await expect(page).toHaveURL(/\/runs$/);
+
+  // On the Logs page, lowercase is the page's and the capital is the shell's.
+  await page.goto('/logs');
+  await expect(page.getByRole('heading', { name: 'Logs', level: 1 })).toBeVisible();
+  await page.keyboard.press('e');
+  await expect(page.getByRole('button', { name: /Errors only/ })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Shift+N');
+  await expect(page.locator('.shell')).toHaveClass(/nav-collapsed/);
+  await page.keyboard.press('Shift+N');
+  await expect(page.locator('.shell')).not.toHaveClass(/nav-collapsed/);
+
+  // And from the filter box, the page's keys are letters again.
+  await page.keyboard.press('/');
+  const filter = page.getByLabel('Filter the calls');
+  await expect(filter).toBeFocused();
+  await page.keyboard.type('worker');
+  await expect(filter).toHaveValue('worker');
+});

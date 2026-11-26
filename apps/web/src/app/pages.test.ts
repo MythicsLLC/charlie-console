@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import { homeFor, navSections, pagesFor } from './pages';
+import { RESERVED } from '../lib/shortcuts';
+import { goKeys, homeFor, navSections, pagesFor } from './pages';
 
 const labels = (role: 'admin' | 'analyst' | 'customer') => pagesFor(role).map((p) => p.label(role));
 
@@ -63,5 +64,42 @@ describe('crumbs', () => {
     const logs = pagesFor('admin').find((p) => p.id === 'logs');
     expect(logs?.crumb('admin', { uploadId: '12' })).toEqual(['Logs', 'Upload #12']);
     expect(logs?.crumb('admin', {})).toEqual(['Logs']);
+  });
+});
+
+describe('the letters g goes by', () => {
+  it('gives each of an administrator’s pages its own, by its label', () => {
+    expect(goKeys('admin').map((p) => `${p.key} ${p.label}`)).toEqual([
+      'o Overview',
+      'w Workspaces',
+      'r Run history',
+      'a Audit',
+      'l Logs',
+      // Its initials are both taken by the pages above it, so it falls back
+      // to the next free letter of its own name.
+      'u Rule library',
+      'e Report Library',
+      'h HDL Library',
+      'p Pods',
+      's Users',
+      'i AI assistant',
+    ]);
+  });
+
+  it('reads the label this role actually sees', () => {
+    // The analyst's workspaces page is called "My workspaces", so m is what
+    // the card offers - the letter is never a guess, it is on the card.
+    expect(goKeys('analyst').find((p) => p.path === '/workspaces')?.key).toBe('m');
+    expect(goKeys('customer')).toEqual([{ key: 'd', label: 'Dashboard', path: '/dashboard' }]);
+  });
+
+  it('never hands out a letter twice, nor one the shell keeps', () => {
+    for (const role of ['admin', 'analyst', 'customer'] as const) {
+      const keys = goKeys(role).map((p) => p.key);
+      expect(new Set(keys).size).toBe(keys.length);
+      expect(keys.filter((k) => RESERVED.has(k))).toEqual([]);
+      // Every page this role has in the sidebar is reachable.
+      expect(keys).toHaveLength(pagesFor(role).length);
+    }
   });
 });

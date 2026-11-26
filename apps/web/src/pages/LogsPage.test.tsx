@@ -13,6 +13,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router';
 
+import { ShortcutsProvider } from '../lib/ShortcutsProvider';
 import { LogsPage } from './LogsPage';
 
 const DATASETS = '/hcmRestApi/resources/11.13.18.05/dataLoadDataSets';
@@ -68,7 +69,10 @@ function show() {
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <LogsPage />
+        {/* As the shell mounts it, so the page's own keys are live. */}
+        <ShortcutsProvider>
+          <LogsPage />
+        </ShortcutsProvider>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -111,5 +115,29 @@ describe('what the pod answered', () => {
     show();
     await screen.findByText('Could not connect');
     expect(screen.getByRole('button', { name: /no body/ })).toBeInTheDocument();
+  });
+});
+
+describe('the page’s own keys', () => {
+  it('narrows to the errors on e, and puts the caret in the filter on /', async () => {
+    const user = userEvent.setup();
+    show();
+    await screen.findByText('ContentId UCMFA04447998');
+
+    await user.keyboard('e');
+    // The one call that went through is out; the refusal and the silence stay.
+    await waitFor(() => expect(screen.queryByText('ContentId UCMFA04447998')).not.toBeInTheDocument());
+    expect(screen.getByText('404 from the pod: No such data set')).toBeInTheDocument();
+
+    await user.keyboard('e');
+    expect(await screen.findByText('ContentId UCMFA04447998')).toBeInTheDocument();
+
+    await user.keyboard('/');
+    expect(screen.getByLabelText('Filter the calls')).toHaveFocus();
+    // And from there it is a filter box again: the keys are the page's only
+    // while nobody is typing into it.
+    await user.keyboard('e');
+    expect(screen.getByLabelText('Filter the calls')).toHaveValue('e');
+    expect(screen.getByText('ContentId UCMFA04447998')).toBeInTheDocument();
   });
 });

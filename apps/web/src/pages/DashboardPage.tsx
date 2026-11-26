@@ -10,7 +10,7 @@
  * outcome also has an icon and words. */
 
 import { Badge, cx, EmptyNote } from '@charlie/ui';
-import { Fragment, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 
 import { uploadsCsvUrl, useDashboard, type DashboardPod } from '../api/audit';
 import { useSignedIn } from '../api/auth';
@@ -37,6 +37,7 @@ import { resultLine } from '../features/journey/pushText';
 import { UploadModal } from '../features/pushes/UploadModal';
 import { plural, relTime } from '../lib/format';
 import { PageState } from '../lib/Loading';
+import { usePageShortcuts } from '../lib/shortcuts';
 
 const RING_R = 52;
 const RING_C = 2 * Math.PI * RING_R;
@@ -156,6 +157,24 @@ export function DashboardPage() {
   const [range, setRange] = useState<Range>(14);
   const [open, setOpen] = useState<number | null>(null);
   const ease = useIntro(`${podId}|${range}`);
+  // The link `x` follows: the download belongs to the anchor, so the key
+  // presses it rather than building the same URL again.
+  const csv = useRef<HTMLAnchorElement | null>(null);
+
+  /* The page's own keys. Read-only page, so they are the three things on it
+   * that change what is being shown. The range turns rather than taking a
+   * key each: three lengths, one key. */
+  const turn = RANGES[(RANGES.indexOf(range) + 1) % RANGES.length]!;
+  usePageShortcuts([
+    { key: 'x', label: 'Export CSV', run: () => csv.current?.click() },
+    { key: 'r', label: `Loads per day: show ${turn} days`, run: () => setRange(turn) },
+    {
+      key: 'a',
+      label: podId === null ? 'Show every pod — already showing them all' : 'Show every pod',
+      disabled: podId === null,
+      run: () => setPodId(null),
+    },
+  ]);
 
   if (!board.data) return <PageState error={board.error} />;
 
@@ -195,7 +214,7 @@ export function DashboardPage() {
                 )}
               </span>
               {last && <span>Last load {relTime(last.startedAt)}</span>}
-              <a href={uploadsCsvUrl(null, focus?.id ?? null)} download>
+              <a ref={csv} href={uploadsCsvUrl(null, focus?.id ?? null)} download>
                 Export CSV
               </a>
             </div>

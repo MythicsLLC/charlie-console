@@ -8,12 +8,25 @@ import { useSignedIn } from '../api/auth';
 import { useRuns } from '../api/runs';
 import { RunModal, RunsTable } from '../features/runs/RunViews';
 import { PageState } from '../lib/Loading';
+import { usePageShortcuts } from '../lib/shortcuts';
 
 export function RunsPage() {
   const me = useSignedIn();
   const admin = me.role === 'admin';
   const runs = useRuns();
   const [open, setOpen] = useState<number | null>(null);
+
+  /* The page's own key. The runs arrive newest first, so the one at the top
+   * of the recent five is the one `r` opens. */
+  const newest = runs.data?.[0] ?? null;
+  usePageShortcuts([
+    {
+      key: 'r',
+      label: newest ? `Open the newest run (${newest.componentName})` : 'Open the newest run — nothing has run yet',
+      disabled: !newest,
+      run: () => newest && setOpen(newest.id),
+    },
+  ]);
 
   return (
     <div className="page">

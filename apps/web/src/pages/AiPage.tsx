@@ -26,7 +26,7 @@ import {
   Switch,
   TableWrap,
 } from '@charlie/ui';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 
 import {
   EFFORTS,
@@ -458,8 +458,14 @@ export function AiPage() {
   const [text, setText] = useState('');
   const [category, setCategory] = useState<AiModelCategory | null>(null);
   const [editing, setEditing] = useState<AiModel | 'new' | null>(null);
-  // The page's own key: the one button in its header.
-  usePageShortcuts([{ key: 'n', label: 'Add model', run: () => setEditing('new') }]);
+  // The box the page's `/` puts the caret in.
+  const filterBox = useRef<HTMLInputElement | null>(null);
+  /* The page's own keys: the button in its header, and the box that narrows
+   * the list. */
+  usePageShortcuts([
+    { key: 'n', label: 'Add model', run: () => setEditing('new') },
+    { key: '/', label: 'Filter the models', run: () => filterBox.current?.focus() },
+  ]);
   const [trying, setTrying] = useState<AiModel | null>(null);
   const [deleting, setDeleting] = useState<AiModel | null>(null);
 
@@ -511,6 +517,7 @@ export function AiPage() {
 
       <div className="cloud-toolbar">
         <input
+          ref={filterBox}
           aria-label="Filter the models"
           placeholder="Filter by name, model id or what it’s good for…"
           value={text}

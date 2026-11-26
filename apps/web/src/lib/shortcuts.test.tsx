@@ -12,19 +12,34 @@ import React from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import { PageKeys, ShortcutsProvider } from './ShortcutsProvider';
-import { usePageShortcuts, type Shortcut } from './shortcuts';
+import { usePageShortcuts, type ShellKeys, type Shortcut } from './shortcuts';
 
 function Page({ shortcuts, children }: { shortcuts: Shortcut[]; children?: React.ReactNode }) {
   usePageShortcuts(shortcuts);
   return <>{children}</>;
 }
 
-function show(shortcuts: Shortcut[], children?: React.ReactNode) {
+function show(shortcuts: Shortcut[], children?: React.ReactNode, shell?: ShellKeys) {
   render(
-    <ShortcutsProvider>
+    <ShortcutsProvider shell={shell}>
       <Page shortcuts={shortcuts}>{children}</Page>
     </ShortcutsProvider>,
   );
+}
+
+/** A shell to press keys against: two places to go, and its own two keys. */
+function aShell(go = vi.fn(), theme = vi.fn(), nav = vi.fn()): ShellKeys {
+  return {
+    places: [
+      { key: 'w', label: 'Workspaces', path: '/workspaces' },
+      { key: 'r', label: 'Run history', path: '/runs' },
+    ],
+    go,
+    actions: [
+      { key: 'T', label: 'Switch to dark theme', run: theme },
+      { key: 'N', label: 'Hide navigation', run: nav },
+    ],
+  };
 }
 
 describe('a page’s keys', () => {
@@ -149,5 +164,78 @@ describe('a page that loads before it has keys', () => {
     );
     await userEvent.keyboard('n');
     expect(New).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the shell’s own keys', () => {
+  it('are capitals, so a page’s letter and the shell’s never collide', async () => {
+    const theme = vi.fn();
+    const test = vi.fn();
+    show([{ key: 't', label: 'Run test', run: test }], undefined, aShell(vi.fn(), theme));
+
+    await userEvent.keyboard('t');
+    expect(test).toHaveBeenCalledOnce();
+    expect(theme).not.toHaveBeenCalled();
+
+    await userEvent.keyboard('T');
+    expect(theme).toHaveBeenCalledOnce();
+    expect(test).toHaveBeenCalledOnce();
+  });
+
+  it('are listed on the sheet as Shift and the letter', async () => {
+    show([], undefined, aShell());
+    await userEvent.keyboard('?');
+    const sheet = screen.getByRole('note', { name: 'Keyboard shortcuts' });
+    expect(sheet).toHaveTextContent('Switch to dark theme');
+    expect(sheet).toHaveTextContent('⇧T');
+    // And where g can go, so ? is the whole keyboard and not part of it.
+    expect(sheet).toHaveTextContent('Go to a page');
+    expect(sheet).toHaveTextContent('Run history');
+  });
+});
+
+describe('g, and then a letter', () => {
+  it('asks first: the card says where it can go, and the letter goes there', async () => {
+    const go = vi.fn();
+    show([], undefined, aShell(go));
+    await userEvent.keyboard('g');
+    const card = screen.getByRole('note', { name: 'Go to a page' });
+    expect(card).toHaveTextContent('Workspaces');
+    await userEvent.keyboard('w');
+    expect(go).toHaveBeenCalledWith('/workspaces');
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+  });
+
+  it('goes nowhere on a letter that is not on it, and nowhere on Escape', async () => {
+    const go = vi.fn();
+    const New = vi.fn();
+    show([{ key: 'n', label: 'New rule', run: New }], undefined, aShell(go));
+
+    await userEvent.keyboard('g');
+    await userEvent.keyboard('n');
+    expect(go).not.toHaveBeenCalled();
+    // The letter after g belongs to g, even when the page has it too.
+    expect(New).not.toHaveBeenCalled();
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+
+    await userEvent.keyboard('g');
+    await userEvent.keyboard('{Escape}');
+    expect(go).not.toHaveBeenCalled();
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+  });
+
+  it('is the shell’s: a page that registered g never sees it', async () => {
+    const go = vi.fn();
+    const mine = vi.fn();
+    show([{ key: 'g', label: 'Something of my own', run: mine }], undefined, aShell(go));
+    await userEvent.keyboard('g');
+    expect(mine).not.toHaveBeenCalled();
+    expect(screen.getByRole('note', { name: 'Go to a page' })).toBeInTheDocument();
+  });
+
+  it('does nothing in a console with nowhere to go', async () => {
+    show([]);
+    await userEvent.keyboard('g');
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
   });
 });

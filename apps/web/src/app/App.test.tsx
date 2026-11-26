@@ -383,6 +383,35 @@ describe('the shell', () => {
     expect(screen.getByRole('button', { name: 'Show navigation' })).toBeInTheDocument();
   });
 
+  it('goes where g says, and only after the letter that says where', async () => {
+    signInAs('admin');
+    const router = renderAt('/overview');
+    await screen.findByRole('heading', { name: 'Overview' });
+
+    // g on its own is a question, not a move.
+    await userEvent.keyboard('g');
+    expect(router.state.location.pathname).toBe('/overview');
+    expect(screen.getByRole('note', { name: 'Go to a page' })).toHaveTextContent('Workspaces');
+
+    await userEvent.keyboard('w');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/workspaces'));
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+  });
+
+  it('keeps its own keys in capitals, where no page can mean them', async () => {
+    signInAs('admin');
+    renderAt('/overview');
+    await screen.findByRole('heading', { name: 'Overview' });
+
+    await userEvent.keyboard('N');
+    expect(document.querySelector('.shell')).toHaveClass('nav-collapsed');
+    await userEvent.keyboard('N');
+    expect(document.querySelector('.shell')).not.toHaveClass('nav-collapsed');
+
+    await userEvent.keyboard('T');
+    await waitFor(() => expect(document.documentElement.getAttribute('data-theme')).toBe('dark'));
+  });
+
   it('signs out', async () => {
     signInAs('admin');
     const router = renderAt('/overview');

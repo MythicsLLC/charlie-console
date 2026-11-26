@@ -2,7 +2,7 @@
  * scrolling underneath. Rendered only for a signed-in account. */
 
 import { cx, IconButton, useToast } from '@charlie/ui';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { NavLink, Outlet, useMatches, useNavigate } from 'react-router';
 
 import { useSetTheme, useSignOut, type Me } from '../api/auth';
@@ -11,7 +11,7 @@ import { clearWork } from '../lib/liveWork';
 import { ShortcutsProvider } from '../lib/ShortcutsProvider';
 import { CrumbProvider, useCrumbOverride } from './crumbs';
 import { LiveIsland } from './LiveIsland';
-import { navSections, ROLE_NAMES, type PageDef } from './pages';
+import { goKeys, navSections, ROLE_NAMES, type PageDef } from './pages';
 import { Search } from './Search';
 import { applyTheme, effectiveTheme, toggled, useSystemDark } from './theme';
 
@@ -65,6 +65,8 @@ export function Shell({ me }: { me: Me }) {
   const toast = useToast();
   const { sections, showLabels } = navSections(me.role);
   const dark = effectiveTheme(me.theme, systemDark) === 'dark';
+  // Where `g` can go: this role's sidebar, with a letter each.
+  const places = useMemo(() => goKeys(me.role), [me.role]);
 
   useEffect(() => applyTheme(me.theme), [me.theme]);
 
@@ -95,8 +97,18 @@ export function Shell({ me }: { me: Me }) {
   return (
     <CrumbProvider>
       {/* The page's own keys, listened for once here rather than once per
-          page (`lib/shortcuts`). */}
-      <ShortcutsProvider>
+          page (`lib/shortcuts`). The shell's own two are capitals, so that
+          neither can ever be what a page meant by `t` or `n`. */}
+      <ShortcutsProvider
+        shell={{
+          places,
+          go: (path) => navigate(path),
+          actions: [
+            { key: 'T', label: dark ? 'Switch to light theme' : 'Switch to dark theme', run: toggleTheme },
+            { key: 'N', label: collapsed ? 'Show navigation' : 'Hide navigation', run: toggleNav },
+          ],
+        }}
+      >
         <div className={cx('shell', collapsed && 'nav-collapsed')}>
           <aside className="sidebar" aria-hidden={collapsed || undefined}>
             <div className="brand">

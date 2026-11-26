@@ -14,10 +14,12 @@ import { BoScreen } from '../features/journey/BoScreen';
 import { CustomerDataModal } from '../features/journey/CustomerDataModal';
 import { Journey } from '../features/journey/Journey';
 import { factsFor, stateOf, workbookOf, workspaceTree } from '../features/journey/model';
-import { openingStep } from '../features/journey/status';
+import { openingStep, STEPS } from '../features/journey/status';
 import { TreePane } from '../features/journey/TreePane';
 import { StructureEditor } from '../features/workspaces/StructureEditor';
 import { PageState } from '../lib/Loading';
+import { PageKeys } from '../lib/ShortcutsProvider';
+import type { Shortcut } from '../lib/shortcuts';
 
 export function WorkspaceDetailPage() {
   const me = useSignedIn();
@@ -85,8 +87,62 @@ export function WorkspaceDetailPage() {
   const pickComponent = (c: number) => setParams({ c: String(c) });
   const goStep = (n: number) => picked && setParams({ c: String(picked.component.id), step: String(n) });
 
+  /* The page's keys. This is the page somebody spends an afternoon in, so it
+   * is the one that earns a full set: the journey's own footer (back, next),
+   * a digit per step so a known step is one press rather than eight, the
+   * workbook the first step wants, the next and previous component in the
+   * tree, and - for an administrator - the structure behind the tree.
+   *
+   * Everything but the last needs a component open: on a business object's
+   * screen there is no journey to step through, so they are offered and
+   * greyed rather than quietly doing nothing. */
+  const at = picked ? flat.findIndex((f) => f.component.id === picked.component.id) : -1;
+  const sibling = (to: number): (typeof flat)[number] | null => (at < 0 ? null : (flat[to] ?? null));
+  const after = sibling(at + 1);
+  const before = sibling(at - 1);
+  const keys: Shortcut[] = [
+    {
+      key: 'b',
+      label: step > 1 && picked ? `Back to ${STEPS[step - 2]!.label}` : 'Back a step — this is the first',
+      disabled: !picked || step <= 1,
+      run: () => goStep(step - 1),
+    },
+    {
+      key: 'n',
+      label: picked && step < STEPS.length ? `Next: ${STEPS[step]!.label}` : 'Next step — this is the last',
+      disabled: !picked || step >= STEPS.length,
+      run: () => goStep(step + 1),
+    },
+    {
+      key: 'u',
+      label: boEntry ? `Upload the ${boEntry.bo.name} workbook` : 'Upload a workbook — open a business object first',
+      disabled: !boEntry,
+      run: () => boEntry && setUploadFor(boEntry.bo.id),
+    },
+    {
+      key: 'j',
+      label: after ? `Next component: ${after.component.name}` : 'Next component — this is the last',
+      disabled: !after,
+      run: () => after && pickComponent(after.component.id),
+    },
+    {
+      key: 'k',
+      label: before ? `Previous component: ${before.component.name}` : 'Previous component — this is the first',
+      disabled: !before,
+      run: () => before && pickComponent(before.component.id),
+    },
+    ...STEPS.map((s, i) => ({
+      key: String(i + 1),
+      label: `${picked ? 'Go to' : 'Step'} ${i + 1}: ${s.label}`,
+      disabled: !picked,
+      run: () => goStep(i + 1),
+    })),
+    ...(admin ? [{ key: 'e', label: `Edit what ${workspace.name} loads`, run: () => setEditing(true) }] : []),
+  ];
+
   return (
     <div className="page fill">
+      <PageKeys shortcuts={keys} />
       <div className="workspace-grid">
         <TreePane
           workspace={workspace}

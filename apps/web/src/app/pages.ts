@@ -20,6 +20,7 @@ import {
 import type { ComponentType } from 'react';
 
 import type { Role } from '../api/auth';
+import { RESERVED, type Place } from '../lib/shortcuts';
 
 export type NavGroup = 'Workspace' | 'Libraries' | 'Administration';
 
@@ -192,6 +193,32 @@ export function homeFor(role: Role): string {
   const first = pagesFor(role)[0];
   if (!first) throw new Error(`No pages for role ${role}`);
   return first.path;
+}
+
+/** The letter each page answers to after `g`, worked out from the labels
+ *  this role actually sees rather than written down a second time: the first
+ *  letter of a word in the label that nothing above it has taken, then any
+ *  letter of it, and if even that is gone the page keeps its sidebar row and
+ *  no key. Deterministic, so the letter for a page is the same every visit,
+ *  and `g` lists them anyway (`lib/ShortcutsProvider`). */
+export function goKeys(role: Role): Place[] {
+  const taken = new Set(RESERVED);
+  const places: Place[] = [];
+  for (const page of pagesFor(role)) {
+    const label = page.label(role);
+    const letters = [
+      // Initials first: `Run history` is r, and `HDL Library` is h.
+      ...label.split(/\s+/).map((word) => word.charAt(0)),
+      ...label,
+    ]
+      .map((letter) => letter.toLowerCase())
+      .filter((letter) => letter >= 'a' && letter <= 'z');
+    const key = letters.find((letter) => !taken.has(letter));
+    if (!key) continue;
+    taken.add(key);
+    places.push({ key, label, path: page.path });
+  }
+  return places;
 }
 
 export interface NavSection {

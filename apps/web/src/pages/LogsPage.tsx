@@ -11,13 +11,14 @@
  * the list. */
 
 import { Button, cx, PageHeader, Panel, TableWrap } from '@charlie/ui';
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 
 import { useLogResponse, useLogs, type ApiCall } from '../api/uploads';
 import { UploadModal } from '../features/pushes/UploadModal';
 import { plural } from '../lib/format';
 import { PageState } from '../lib/Loading';
+import { usePageShortcuts } from '../lib/shortcuts';
 
 const HCM_PREFIX = '/hcmRestApi/resources/11.13.18.05';
 const METHODS = ['all', 'POST', 'GET'] as const;
@@ -110,8 +111,21 @@ export function LogsPage() {
       return next;
     });
 
+  // The box the page's `/` puts the caret in.
+  const filterBox = useRef<HTMLInputElement | null>(null);
+
   const all = logs.data;
   const errors = all?.filter(isError).length ?? 0;
+  /* The page's own keys: the box that narrows the list, and the toggle that
+   * is the whole reason most people open this page. */
+  usePageShortcuts([
+    { key: '/', label: 'Filter the calls', run: () => filterBox.current?.focus() },
+    {
+      key: 'e',
+      label: errorsOnly ? 'Show every call again' : `Errors only${errors ? ` (${errors})` : ''}`,
+      run: () => setErrorsOnly(!errorsOnly),
+    },
+  ]);
   const shown = useMemo(() => {
     const needle = text.trim().toLowerCase();
     return (all ?? []).filter(
@@ -131,6 +145,7 @@ export function LogsPage() {
       <PageHeader title="Logs" intro="Every call made to your pods' instances." />
       <div className="cloud-toolbar">
         <input
+          ref={filterBox}
           aria-label="Filter the calls"
           placeholder="Filter by file, pod, endpoint or response…"
           value={text}

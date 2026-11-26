@@ -183,9 +183,14 @@ tr.is-found > td {
 }
 
 /* --------------------------------------------------- the ? shortcut sheet
- * What this page's keys are. A card over the page rather than a dialog: it
- * is explaining the keys, so it must not take the focus they are pressed
- * against, and it goes on the next one.
+ * What this page's keys are, and the `g` card that says where it can go. A
+ * card over the page rather than a dialog: it is explaining the keys, so it
+ * must not take the focus they are pressed against, and it goes on the next
+ * one.
+ *
+ * Which is also why it has to fit: any key closes it, so a card that had to
+ * be scrolled could only be scrolled with the mouse. Past a phone it runs
+ * in two columns and the whole keyboard is on screen at once.
  */
 .keysheet-backdrop {
   position: fixed;
@@ -217,6 +222,28 @@ tr.is-found > td {
   flex-direction: column;
   gap: 2px;
 }
+/* One list under the next on a phone; side by side past that, the console's
+   own keys beside the page's. Columns of whole sections rather than one list
+   poured into two, so no heading is ever left behind in the other column. */
+@media (min-width: 620px) {
+  .keysheet {
+    width: min(680px, 100%);
+  }
+  /* The go card is one list, so it stays the width of one. */
+  .keysheet.is-narrow {
+    width: min(420px, 100%);
+  }
+  .keysheet-cols {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 30px;
+    align-items: start;
+  }
+  /* The first heading of a column has the top of the card for a margin. */
+  .keysheet-cols dl + dl .keysheet-sep:first-child {
+    margin-top: 0;
+  }
+}
 .keysheet-row {
   display: grid;
   grid-template-columns: 76px minmax(0, 1fr);
@@ -239,6 +266,10 @@ tr.is-found > td {
 }
 .keysheet-sep {
   margin: 12px 0 4px;
+  /* It names the key its rows follow, so it carries one: `After G`. */
+  display: flex;
+  align-items: center;
+  gap: 5px;
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;

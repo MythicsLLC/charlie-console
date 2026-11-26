@@ -44,6 +44,8 @@ import { Inspector } from '../features/catalog/Inspector';
 import { nodeId } from '../features/catalog/layout';
 import { plural } from '../lib/format';
 import { PageState } from '../lib/Loading';
+import { PageKeys } from '../lib/ShortcutsProvider';
+import type { Shortcut } from '../lib/shortcuts';
 import { SaveLine } from '../lib/SaveLine';
 import { useAutosave } from '../lib/useAutosave';
 import { quietly, useRun } from '../lib/useRun';
@@ -373,8 +375,56 @@ export function HdlLibraryPage() {
     choose(nodeId('component', moving.id));
   }
 
+  /* The page's keys. Everything here is about whatever is open on the left,
+   * so each one says what it would act on: `b` adds an object to the module
+   * in front of you, `n` a component to the object. What the catalog cannot
+   * act on yet is offered and greyed rather than quietly doing nothing.
+   *
+   * `/` reaches the search box behind the rail when the rail is folded, so
+   * it unfolds it first and then puts the caret in - by the id the label
+   * already points at, rather than threading a ref through the sidebar. */
+  const keys: Shortcut[] = [
+    {
+      key: '/',
+      label: 'Search the catalog',
+      run: () => {
+        setCollapsed(false);
+        requestAnimationFrame(() => document.getElementById('cat_find')?.focus());
+      },
+    },
+    { key: 'm', label: 'New module', run: () => setEdit({ kind: 'module' }) },
+    {
+      key: 'b',
+      label: module ? `New business object in ${module.name}` : 'New business object — no module yet',
+      disabled: !module,
+      run: () => module && setEdit({ kind: 'bo', module }),
+    },
+    {
+      key: 'n',
+      label: bo ? `New component in ${bo.name}` : 'New component — open a business object first',
+      disabled: !bo,
+      run: () => bo && setEdit({ kind: 'component', bo, parentId: component?.id ?? null }),
+    },
+    {
+      key: 'e',
+      label: component ? `Rename ${component.name}` : bo ? `Rename ${bo.name}` : 'Rename — nothing is open',
+      disabled: !bo,
+      run: () =>
+        bo &&
+        (component ? setEdit({ kind: 'component', bo, component }) : module && setEdit({ kind: 'bo', module, bo })),
+    },
+    {
+      key: 't',
+      label: component ? `Golden template for ${component.name}` : 'Golden template — select a component first',
+      disabled: !component,
+      run: () => component && setTemplate(component),
+    },
+    { key: 's', label: collapsed ? 'Show the catalog' : 'Hide the catalog', run: toggleSide },
+  ];
+
   return (
     <div className="page cat-page">
+      <PageKeys shortcuts={keys} />
       <PageHeader
         title="HDL Library"
         intro={

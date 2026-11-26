@@ -3,7 +3,7 @@
 
 import { Button, ConfirmModal, EmptyNote, PageHeader, Panel, PodChip } from '@charlie/ui';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 
 import { useSignedIn } from '../api/auth';
 import { usePods, useDeleteWorkspace, useWorkspaces, type Workspace } from '../api/core';
@@ -27,10 +27,23 @@ export function WorkspacesPage() {
   const pods = usePods();
   const remove = useDeleteWorkspace();
   const run = useRun();
+  const navigate = useNavigate();
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  // The page's own key: the one button in its header, where this account
-  // has it - an analyst is given workspaces rather than making them.
-  usePageShortcuts(admin ? [{ key: 'n', label: 'New workspace', run: () => setDialog({ kind: 'new' }) }] : []);
+  /* The page's own keys: the button in its header, where this account has it
+   * - an analyst is given workspaces rather than making them - and the row
+   * at the top of the list, which is what most people came here to open.
+   * The other row buttons have none: which workspace they would act on is
+   * the question, and a key cannot point at a row. */
+  const first = workspaces.data?.[0] ?? null;
+  usePageShortcuts([
+    ...(admin ? [{ key: 'n', label: 'New workspace', run: () => setDialog({ kind: 'new' }) }] : []),
+    {
+      key: 'o',
+      label: first ? `Open ${first.name}` : 'Open the first workspace — there are none yet',
+      disabled: !first,
+      run: () => first && navigate(`/workspaces/${first.id}`),
+    },
+  ]);
   const close = () => setDialog(null);
 
   if (!workspaces.data) return <PageState error={workspaces.error} />;

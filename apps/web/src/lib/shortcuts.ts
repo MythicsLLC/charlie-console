@@ -1,14 +1,21 @@
-/* A page's own keys.
+/* The keyboard, in three layers.
  *
- * Not navigation: the sidebar is one click and is always on screen, and a
- * console that swallowed single letters to move between pages would be one
- * where typing in the wrong place changed the subject. These are the things
- * a page already has a button for - add one, test this, search the list -
- * under the key somebody would guess for them.
+ * A page's own keys are lowercase letters, digits and `/`: the things the
+ * page already has a button for - add one, test this, filter the list -
+ * under the key somebody would guess for them. A page declares them with
+ * `usePageShortcuts` and forgets about them. The shell listens once, because
+ * a listener per page is a listener to remove and a key that fires twice
+ * where two pages overlap.
  *
- * A page declares them with `usePageShortcuts` and forgets about them. The
- * shell listens once, because a listener per page is a listener to remove
- * and a key that fires twice where two pages overlap.
+ * The shell's own keys are capitals: Shift and a letter, so that no page key
+ * can ever mean the theme or the sidebar and no sidebar key can ever eat a
+ * page's `n`. The case carries the layer.
+ *
+ * Moving between pages is `g` and then a letter - never a letter on its own.
+ * A console where single letters changed the subject would be one where
+ * typing in the wrong place navigated away; `g` is a question first, and the
+ * card it opens answers it, so the letters are read and not remembered.
+ * `g` and `?` are the shell's, and a page may not take them (RESERVED).
  *
  * Nothing fires while somebody is typing, and nothing fires while a dialog,
  * a menu or the search palette is over the page: that is what the keyboard
@@ -18,8 +25,9 @@
 import { createContext, useContext, useEffect, useRef } from 'react';
 
 export interface Shortcut {
-  /** The key as the keyboard reports it, lowercase: a single letter or
-   *  digit. No modifiers - a page's keys are one press. */
+  /** The key as the keyboard reports it. A page's are lowercase - a single
+   *  letter, a digit or `/` - and the shell's own are capitals, which is to
+   *  say Shift and that letter. No other modifiers: one press. */
   key: string;
   /** What it does, in the words of the button it stands for. */
   label: string;
@@ -28,6 +36,27 @@ export interface Shortcut {
    *  may not edit it. Listed on the sheet, greyed, and ignored when
    *  pressed - a key that silently did nothing would read as broken. */
   disabled?: boolean;
+}
+
+/** The two the shell answers for itself, on every page. A page that
+ *  registered one of them would be a page where `?` stopped explaining the
+ *  keyboard, so the shell reads these first and the page never sees them. */
+export const RESERVED: ReadonlySet<string> = new Set(['g', '?']);
+
+/** A page `g` can go to, and the letter it answers to. Worked out from the
+ *  sidebar rather than written down twice (`app/pages.ts`). */
+export interface Place {
+  key: string;
+  label: string;
+  path: string;
+}
+
+/** What the shell hands the provider: where `g` can go, how to go there, and
+ *  the shell's own capitals. */
+export interface ShellKeys {
+  places: readonly Place[];
+  go: (path: string) => void;
+  actions: readonly Shortcut[];
 }
 
 export interface Registry {
