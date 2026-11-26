@@ -38,6 +38,12 @@ export interface Shortcut {
   disabled?: boolean;
 }
 
+/** What the key that opens the search is called on this keyboard - the one
+ *  key in the console that is a modifier and a letter, because it is the
+ *  browser's shape for a search and not the console's for an action. */
+const APPLE = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
+export const MOD = APPLE ? '⌘' : 'Ctrl';
+
 /** The two the shell answers for itself, on every page. A page that
  *  registered one of them would be a page where `?` stopped explaining the
  *  keyboard, so the shell reads these first and the page never sees them. */

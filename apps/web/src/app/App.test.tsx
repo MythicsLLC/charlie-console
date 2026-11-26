@@ -412,6 +412,30 @@ describe('the shell', () => {
     await waitFor(() => expect(document.documentElement.getAttribute('data-theme')).toBe('dark'));
   });
 
+  it('offers the whole keyboard from the sidebar, for anyone who never pressed ?', async () => {
+    signInAs('admin');
+    renderAt('/overview');
+    await screen.findByRole('heading', { name: 'Overview' });
+
+    await userEvent.click(screen.getByRole('button', { name: /Keyboard shortcuts/ }));
+    const sheet = await screen.findByRole('dialog', { name: 'Keyboard shortcuts' });
+
+    // What this page answers to right now, from the page itself.
+    expect(sheet).toHaveTextContent('Open the newest run');
+    // And what every other page answers to, for a page nobody is on.
+    expect(sheet).toHaveTextContent('Search the rules');
+    expect(sheet).toHaveTextContent('Upload the business object’s workbook');
+    // With the two ways in that are not this button.
+    expect(sheet).toHaveTextContent('Search the console');
+    expect(sheet).toHaveTextContent('Go to a page');
+
+    // It stays until it is closed - it is the one that can be read.
+    await userEvent.keyboard('n');
+    expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
   it('signs out', async () => {
     signInAs('admin');
     const router = renderAt('/overview');

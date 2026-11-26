@@ -4,7 +4,7 @@
  * left (`footLeft`), then Cancel/Close, then the primary action last. */
 
 import * as Dialog from '@radix-ui/react-dialog';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 import { Button, cx } from './components';
 import { CloseIcon } from './icons';
@@ -29,11 +29,18 @@ export interface ModalProps {
  * the foot can cast a shadow over it and a row cut in half by the footer
  * reads as a list that continues rather than a list that stops. CSS alone
  * cannot ask a scroll container where it is: the background scroll-shadow
- * trick paints under the text, which is exactly where it is not needed. */
-function useScrollEdges(ref: React.RefObject<HTMLDivElement | null>): { above: boolean; below: boolean } {
+ * trick paints under the text, which is exactly where it is not needed.
+ *
+ * It takes the element and not a ref to it. Radix mounts the dialog's
+ * content in a render of its own, after the one where `open` became true -
+ * so a ref object handed to the body was still empty every time this ran,
+ * and nothing re-rendered Modal afterwards to look again. The shadows never
+ * appeared, which is a thing nobody misses; what showed it up was that the
+ * body of a dialog with no control in it (the keyboard reference) could not
+ * be reached by keyboard at all, and knowing it scrolls is what says so. */
+function useScrollEdges(el: HTMLDivElement | null): { above: boolean; below: boolean } {
   const [edges, setEdges] = useState({ above: false, below: false });
   useEffect(() => {
-    const el = ref.current;
     if (!el) return;
     const read = () => {
       const room = el.scrollHeight - el.clientHeight;
@@ -79,7 +86,9 @@ export function Modal({
   size = 'default',
   description,
 }: ModalProps) {
-  const body = useRef<HTMLDivElement>(null);
+  // State, not a ref: the body arrives later than this render (above), and
+  // a ref would not say so.
+  const [body, setBody] = useState<HTMLDivElement | null>(null);
   const edges = useScrollEdges(body);
 
   return (
@@ -101,7 +110,19 @@ export function Modal({
               </Dialog.Close>
             </div>
             {description && <Dialog.Description className="visually-hidden">{description}</Dialog.Description>}
-            <div className="modal-body" ref={body}>
+            {/* A body with more in it than fits is a scrolling region, and a
+                dialog that is all text - the keyboard reference, a long
+                explanation - has nothing in it to tab to, so there is no way
+                to reach the scroll from the keyboard at all (axe:
+                scrollable-region-focusable). Focusable only while it
+                actually scrolls, so dialogs that fit are not given a stop in
+                the tab order that does nothing. */}
+            <div
+              className="modal-body"
+              ref={setBody}
+              tabIndex={edges.above || edges.below ? 0 : undefined}
+              role={edges.above || edges.below ? 'group' : undefined}
+            >
               {children}
             </div>
             {(foot || footLeft) && (

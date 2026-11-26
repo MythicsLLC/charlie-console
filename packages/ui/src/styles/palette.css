@@ -276,7 +276,72 @@ tr.is-found > td {
   text-transform: uppercase;
   color: var(--text-tertiary);
 }
-.keysheet kbd {
+.keysheet-foot {
+  margin: 16px 0 0;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+/* ------------------------------------------- the keyboard reference
+ * The same keys, in a dialog opened from the sidebar: the card above goes
+ * on the next key, which is no way to look one up for a page you are not
+ * on. Sections in columns, each kept whole.
+ */
+/* Columns rather than a grid: the sections are wildly different lengths, and
+   grid rows would hold each one open to the height of whatever sat beside
+   it. Poured into columns they pack, and `break-inside` keeps each whole. */
+.keymap {
+  column-gap: 32px;
+}
+@media (min-width: 680px) {
+  .keymap {
+    column-count: 2;
+  }
+}
+.keymap section {
+  break-inside: avoid;
+  margin-bottom: 20px;
+}
+.keymap h3 {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+.keymap dl {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.keymap-row {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+  padding: 3px 0;
+}
+.keymap-row dt,
+.keymap-row dd {
+  margin: 0;
+}
+.keymap-row dd {
+  font-size: 13px;
+}
+/* Real, but with nothing to work on from here: see `.keysheet-row.is-off`. */
+.keymap-row.is-off {
+  opacity: 0.45;
+}
+.keymap-foot {
+  margin: 22px 0 0;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+.keysheet kbd,
+.keymap kbd,
+.keyboard-row kbd {
   font-family: var(--font-body);
   font-size: 11px;
   padding: 2px 7px;
@@ -286,8 +351,19 @@ tr.is-found > td {
   border: 1px solid var(--border);
   color: var(--text-secondary);
 }
-.keysheet-foot {
-  margin: 16px 0 0;
-  font-size: 12px;
-  color: var(--text-tertiary);
+.keymap kbd {
+  white-space: nowrap;
+}
+/* The sidebar's row: a button that reads as the quiet one it is, with the
+   key that does the same thing held to its right. */
+.keyboard-row {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.keyboard-row kbd {
+  margin-right: 0;
+  background: var(--surface);
 }

@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   covered,
   Keys,
+  MOD,
   RESERVED,
   typing,
   usePageShortcuts,
@@ -123,12 +124,9 @@ export function PageKeys({ shortcuts }: { shortcuts: Shortcut[] }) {
   return null;
 }
 
-/** What the key that opens the search is called on this keyboard. */
-const APPLE = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
-
 /** A capital is Shift and that letter, and is shown as such: `T` on its own
  *  would read as a key somebody could press. */
-function Press({ shortcut }: { shortcut: Shortcut }) {
+export function Press({ shortcut }: { shortcut: Shortcut }) {
   const shifted = shortcut.key.length === 1 && shortcut.key !== shortcut.key.toLowerCase();
   return (
     <>
@@ -196,7 +194,7 @@ function ShortcutSheet({
           <Row
             keys={
               <>
-                <kbd>{APPLE ? '⌘' : 'Ctrl'}</kbd>
+                <kbd>{MOD}</kbd>
                 <kbd>K</kbd>
               </>
             }

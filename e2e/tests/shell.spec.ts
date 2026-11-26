@@ -196,3 +196,34 @@ test('the keyboard: ? says what there is, g says where to go, and the case says 
   await page.keyboard.type('worker');
   await expect(filter).toHaveValue('worker');
 });
+
+test('the sidebar opens the whole keyboard, for anyone who has not pressed ?', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'desktop', 'one keyboard is enough');
+  await signIn(page, 'admin');
+  await page.goto('/rules');
+  await expect(page.getByRole('heading', { name: 'Rule library', level: 1 })).toBeVisible();
+
+  await page.getByRole('button', { name: /Keyboard shortcuts/ }).click();
+  const sheet = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  // This page, from the page itself, named as the page you are on.
+  await expect(sheet).toContainText('On Rule library, right now');
+  await expect(sheet).toContainText('Search the rules');
+  // And the pages you are not on, which the card you press ? for cannot say.
+  await expect(sheet).toContainText('Upload the business object’s workbook');
+  await expect(sheet).toContainText('Filter the calls');
+
+  // It is a dialog, so it stays to be read and read against.
+  await page.keyboard.press('n');
+  await expect(sheet).toBeVisible();
+
+  const axe = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']);
+  const { violations } = await axe.analyze();
+  expect(
+    violations
+      .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+      .map((v) => `${v.id} — ${v.help} — ${v.nodes.map((n) => n.target.join(' ')).join('; ')}`),
+  ).toEqual([]);
+
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+});
