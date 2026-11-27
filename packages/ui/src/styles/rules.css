@@ -284,6 +284,12 @@
   border-bottom: 1px solid var(--border);
 }
 
+/* The wrapper a greyed action's reason hangs on: a disabled button shows no
+   tooltip of its own, and the reason is the point of the greyed state. */
+.rule-picked-why {
+  display: inline-flex;
+}
+
 /* Last, and held off from the rest: it is the one thing here that cannot be
    undone, and the one a slipped click must not land on - the same reason the
    row menu keeps Delete behind a separator. */

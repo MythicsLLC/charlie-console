@@ -101,6 +101,34 @@ const SCOPES: { id: RuleScope; label: string }[] = [
   { id: 'common', label: 'Built in' },
 ];
 
+/** One of the two things a tickful of rules can have done to it.
+ *
+ *  The count is the promise: "Approve 1" of three picked approves one. With
+ *  none of them up for it the button stays, greyed, with its `why` - the
+ *  title sits on the wrapper because a disabled button shows no tooltip of
+ *  its own, and the reason is the whole point of the greyed state. */
+function PickedAction({
+  label,
+  count,
+  why,
+  danger,
+  onRun,
+}: {
+  label: string;
+  count: number;
+  why: string;
+  danger?: boolean;
+  onRun: () => void;
+}) {
+  return (
+    <span className={cx('rule-picked-why', danger && 'rule-picked-danger')} title={why}>
+      <Button size="sm" variant={danger ? 'danger' : 'default'} disabled={count === 0} onClick={onRun}>
+        {count ? `${label} ${count}` : label}
+      </Button>
+    </span>
+  );
+}
+
 const STATUSES: RuleStatus[] = ['draft', 'configured', 'approved'];
 const SEVERITIES: RuleSeverity[] = ['error', 'warning'];
 
@@ -462,49 +490,48 @@ export function RuleList({
           <Button size="sm" onClick={onCopyPicked} title="Copy the file's text, to paste into a .json file">
             Copy
           </Button>
-          {/* Only while there is something for them to do. A tick is for
-              three different things and no rule is up for all three: a
-              built-in has no file in it, a draft has nothing to approve,
-              somebody else's approved rule is not yours to delete. Each
-              button counts its own, so none of them can promise more than
-              it will do. */}
-          {approvable.length > 0 && (
-            <Button
-              size="sm"
-              onClick={() => onApprovePicked(approvable)}
-              title={
-                approvable.length === picked.size
-                  ? 'Approve the picked rules'
-                  : `Of the ${picked.size} picked, ${approvable.length} ${
-                      approvable.length === 1 ? 'is' : 'are'
-                    } waiting for approval`
-              }
-            >
-              Approve {approvable.length}
-            </Button>
-          )}
+          {/* Always here while anything is ticked, and greyed when this
+              account cannot do it to any of them: a button that disappeared
+              would read as a console that cannot approve rules at all,
+              which is what somebody with three approved rules ticked would
+              conclude. The title says which of the picked it would act on,
+              and why the rest are out. */}
+          <PickedAction
+            label="Approve"
+            count={approvable.length}
+            why={
+              me.role !== 'admin'
+                ? 'Only an administrator can approve rules'
+                : approvable.length === 0
+                  ? 'None of the picked rules is waiting for approval'
+                  : approvable.length === picked.size
+                    ? 'Approve the picked rules'
+                    : `Of the ${picked.size} picked, ${approvable.length} ${
+                        approvable.length === 1 ? 'is' : 'are'
+                      } waiting for approval`
+            }
+            onRun={() => onApprovePicked(approvable)}
+          />
           {/* A link, so the browser downloads it with the session cookie and
               nothing here has to hold a file. */}
           <a className="btn btn-sm btn-primary" href={exportHref} download={rulesExportName(picked.size)}>
             Export {picked.size === 1 ? 'rule' : `${picked.size} rules`}
           </a>
-          {removable.length > 0 && (
-            <Button
-              size="sm"
-              variant="danger"
-              className="rule-picked-danger"
-              onClick={() => onDeletePicked(removable)}
-              title={
-                removable.length === picked.size
+          <PickedAction
+            label="Delete"
+            count={removable.length}
+            danger
+            why={
+              removable.length === 0
+                ? 'None of the picked rules is yours to delete'
+                : removable.length === picked.size
                   ? 'Delete the picked rules'
                   : `Of the ${picked.size} picked, ${removable.length} ${
                       removable.length === 1 ? 'is' : 'are'
                     } yours to delete`
-              }
-            >
-              Delete {removable.length}
-            </Button>
-          )}
+            }
+            onRun={() => onDeletePicked(removable)}
+          />
         </div>
       )}
 

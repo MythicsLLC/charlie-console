@@ -460,12 +460,30 @@ describe('the picked bar’s other two buttons', () => {
   const builtIn: Rule = { ...BASE, id: 3, name: 'Required Values', scope: 'common' };
   const library = [waiting, settled, builtIn];
 
-  it('offers neither until something ticked can have it done to it', () => {
-    // Priya may delete neither: one is approved and the built-in is
-    // generated. And an analyst approves nothing at all.
-    render(<Harness onSelect={vi.fn()} rules={library} shown={library} picked={new Set([2, 3])} me={PRIYA} />);
-    expect(screen.queryByRole('button', { name: /Approve/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Delete/ })).not.toBeInTheDocument();
+  it('greys each one it cannot do, and says why, rather than hiding it', async () => {
+    // Priya may delete neither of these: one is approved and the other is
+    // built in. And an analyst approves nothing at all. A button that was
+    // simply absent would read as a console that cannot do this.
+    const onDeletePicked = vi.fn();
+    render(
+      <Harness
+        onSelect={vi.fn()}
+        rules={library}
+        shown={library}
+        picked={new Set([2, 3])}
+        me={PRIYA}
+        onDeletePicked={onDeletePicked}
+      />,
+    );
+    const approve = screen.getByRole('button', { name: 'Approve' });
+    expect(approve).toBeDisabled();
+    expect(approve.parentElement).toHaveAttribute('title', 'Only an administrator can approve rules');
+
+    const remove = screen.getByRole('button', { name: 'Delete' });
+    expect(remove).toBeDisabled();
+    expect(remove.parentElement).toHaveAttribute('title', 'None of the picked rules is yours to delete');
+    await userEvent.click(remove);
+    expect(onDeletePicked).not.toHaveBeenCalled();
   });
 
   it('counts what it would really do, not what is ticked', async () => {
@@ -485,7 +503,7 @@ describe('the picked bar’s other two buttons', () => {
     // Three ticked; one of them is waiting for approval, and two of them
     // are an administrator's to delete - the built-in is nobody's.
     const approve = screen.getByRole('button', { name: 'Approve 1' });
-    expect(approve).toHaveAttribute('title', 'Of the 3 picked, 1 is waiting for approval');
+    expect(approve.parentElement).toHaveAttribute('title', 'Of the 3 picked, 1 is waiting for approval');
     await userEvent.click(approve);
     expect((onApprovePicked.mock.calls[0]?.[0] as Rule[]).map((r) => r.name)).toEqual(['Waiting on review']);
 
