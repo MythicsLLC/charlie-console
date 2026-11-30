@@ -34,11 +34,15 @@
 
 import { useGSAP } from '@gsap/react';
 import gsap from 'gsap';
+import { CustomBounce } from 'gsap/CustomBounce';
+import { CustomEase } from 'gsap/CustomEase';
+import { CustomWiggle } from 'gsap/CustomWiggle';
 import { Draggable } from 'gsap/Draggable';
 import { DrawSVGPlugin } from 'gsap/DrawSVGPlugin';
 import { Flip } from 'gsap/Flip';
 import { InertiaPlugin } from 'gsap/InertiaPlugin';
 import { MorphSVGPlugin } from 'gsap/MorphSVGPlugin';
+import { Observer } from 'gsap/Observer';
 import { MotionPathHelper } from 'gsap/MotionPathHelper';
 import { MotionPathPlugin } from 'gsap/MotionPathPlugin';
 import { Physics2DPlugin } from 'gsap/Physics2DPlugin';
@@ -76,7 +80,17 @@ function register() {
     Draggable,
     InertiaPlugin,
     Flip,
+    Observer,
+    CustomEase,
+    CustomWiggle,
+    CustomBounce,
   );
+  /* The page's own curves. One ease for anything that arrives, a wiggle for
+     a line drawn by a hand that is not a plotter, and a bounce for the one
+     thing on the page you actually throw. */
+  CustomEase.create('charlie', '0.16, 1, 0.3, 1');
+  CustomWiggle.create('scribble', { wiggles: 5, type: 'anticipate' });
+  CustomBounce.create('chipDrop', { strength: 0.55, squash: 1.4 });
 }
 
 /** The four stations, in the order a row meets them. */
@@ -168,9 +182,137 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
           });
         });
 
+        /* -------------------------------------------------------- the weather
+           A light that takes the colour of the scene you are in, moved and
+           tinted by each scene's own trigger. It is the only thing on the
+           page that crosses a scene boundary, which is the whole job: eight
+           screens that feel like one place rather than eight pages. */
+        const glow = q('[data-glow]')[0]!;
+        const atmos = q('[data-atmos]')[0]!;
+        const WEATHER: Record<string, { tint: string; x: string; y: string; scale: number }> = {
+          hero: { tint: 'var(--accent)', x: '0%', y: '-4%', scale: 1 },
+          journey: { tint: 'var(--accent-text)', x: '-18%', y: '6%', scale: 1.15 },
+          sheets: { tint: 'var(--accent)', x: '22%', y: '-8%', scale: 1.1 },
+          workbook: { tint: 'var(--danger)', x: '18%', y: '4%', scale: 0.9 },
+          keys: { tint: 'var(--accent)', x: '-10%', y: '0%', scale: 1 },
+          rules: { tint: 'var(--warning)', x: '14%', y: '-6%', scale: 1.2 },
+          load: { tint: 'var(--success)', x: '-6%', y: '8%', scale: 1.25 },
+          kept: { tint: 'var(--accent)', x: '0%', y: '-2%', scale: 1 },
+          end: { tint: 'var(--accent-text)', x: '0%', y: '10%', scale: 1.35 },
+        };
+        q('.scene').forEach((scene) => {
+          const w = WEATHER[scene.id];
+          if (!w) return;
+          ScrollTrigger.create({
+            trigger: scene,
+            start: 'top 70%',
+            end: 'bottom 30%',
+            onToggle: (self) => {
+              if (!self.isActive) return;
+              atmos.classList.toggle('is-dark', scene.classList.contains('is-dark'));
+              gsap.to(glow, {
+                color: w.tint,
+                xPercent: parseFloat(w.x),
+                yPercent: parseFloat(w.y),
+                scale: w.scale,
+                duration: 1.4,
+                ease: 'charlie',
+                overwrite: 'auto',
+              });
+            },
+          });
+        });
+
+        /* The page under the hand. Everything that moves here moves a little
+           after the pointer rather than with it, which is what makes it read
+           as a thing on the page and not a cursor. */
+        if (window.matchMedia('(hover: hover)').matches) {
+          const ring = q('[data-cursor]')[0]!;
+          const toX = gsap.quickTo(ring, 'x', { duration: 0.35, ease: 'power3' });
+          const toY = gsap.quickTo(ring, 'y', { duration: 0.35, ease: 'power3' });
+          const move = (e: PointerEvent) => {
+            ring.classList.add('is-on');
+            toX(e.clientX);
+            toY(e.clientY);
+            const over = (e.target as Element)?.closest?.('a, button, .key-chip, [data-goto]');
+            gsap.to(ring, { scale: over ? 2.1 : 1, duration: 0.3, ease: 'charlie', overwrite: 'auto' });
+          };
+          window.addEventListener('pointermove', move, { passive: true });
+          cleanups.push(() => window.removeEventListener('pointermove', move));
+        }
+
+        /* How fast the page is going, written into the things on it. A plate
+           leans with the scroll and straightens when it stops - the amount is
+           clamped hard, because this is the difference between "alive" and
+           "broken". */
+        const leaning = q('.plate, .wall-card, .kept-grid li, .held');
+        const skew = gsap.quickSetter(leaning, 'skewY', 'deg');
+        const clamp = gsap.utils.clamp(-5, 5);
+        ScrollTrigger.create({
+          onUpdate: (self) => skew(clamp(self.getVelocity() / -260)),
+          onRefresh: () => skew(0),
+        });
+        ScrollTrigger.addEventListener('scrollEnd', () =>
+          gsap.to(leaning, { skewY: 0, duration: 0.5, ease: 'charlie' }),
+        );
+
         /* ---------------------------------------------------------- 1. hero */
         const name = SplitText.create(q('[data-split-chars]'), { type: 'chars,words', aria: 'auto' });
-        const hero = gsap.timeline({ defaults: { ease: 'power3.out' } });
+
+        /* The curtain. Once a session, on a pointer, never with reduced
+           motion: the console's own near-black, the wordmark, and a METADATA
+           line coming out of noise while the fonts land - which is a real
+           wait, not a staged one, because SplitText measures lines and a
+           font that arrives late measures them twice. Any input at all skips
+           it, and it is taken out of the DOM when it has gone. */
+        const curtain = q('[data-curtain]')[0]!;
+        const opening = !sessionStorage.getItem('ap-opened');
+        const hero = gsap.timeline({ defaults: { ease: 'charlie' }, paused: opening });
+
+        if (!opening) curtain.classList.remove('is-on');
+        if (opening) {
+          sessionStorage.setItem('ap-opened', '1');
+          const lift = gsap.timeline({
+            onComplete: () => {
+              curtain.classList.remove('is-on');
+              hero.play();
+            },
+          });
+          lift
+            .from(q('[data-curtain-mark]'), { opacity: 0, y: 14, duration: 0.6 })
+            .to(
+              q('[data-curtain-line]'),
+              {
+                duration: 1.1,
+                scrambleText: {
+                  text: 'METADATA|Worker|PersonNumber|EffectiveStartDate|ActionCode',
+                  chars: 'XO10|_ABCDEFMERG',
+                  speed: 0.6,
+                },
+              },
+              0.15,
+            )
+            .fromTo(q('[data-curtain-bar] i'), { scaleX: 0 }, { scaleX: 1, duration: 1.1, ease: 'power1.inOut' }, 0.15)
+            .to(q('.curtain-in'), { opacity: 0, y: -18, duration: 0.45 }, '+=0.15')
+            .to(curtain, { yPercent: -100, duration: 0.9, ease: 'charlie' }, '-=0.2');
+
+          // Anything at all skips it: a wheel, a key, a finger. Nobody should
+          // have to watch a door open twice.
+          const skip = Observer.create({
+            type: 'wheel,touch,pointer,key',
+            onChange: (self) => {
+              lift.progress(0.82);
+              self.kill();
+            },
+          });
+          cleanups.push(() => skip.kill());
+          // A font that never arrives must not hold the page shut.
+          void Promise.race([
+            document.fonts?.ready ?? Promise.resolve(),
+            new Promise((done) => setTimeout(done, 1800)),
+          ]);
+        }
+
         hero
           .from(name.chars, {
             yPercent: 115,
@@ -305,6 +447,7 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
           .from(q('.sheet-plate'), { y: 70, rotate: -1.6, opacity: 0, duration: 0.9, ease: 'power3.out' })
           .from(q('.sheet-grid tbody tr'), { opacity: 0, x: -14, stagger: 0.07, duration: 0.4 }, '-=0.5')
           .from(q('.sheet-ring .mark-stroke'), { drawSVG: '0% 0%', duration: 0.8, ease: 'power1.inOut' }, '-=0.1')
+          .fromTo(q('.sheet-ring'), { rotate: -2.5 }, { rotate: 0, duration: 0.8, ease: 'scribble' }, '<')
           .from(q('.sheet-note'), { opacity: 0, y: 10, rotate: -6, duration: 0.5 }, '-=0.4');
 
         // The tabs do not fit either, so that rail is a thing you push.
@@ -360,6 +503,7 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
           chip.classList.add('is-placed');
           gsap.set(chip, { x: 0, y: 0 });
           Flip.from(state, { duration: 0.55, ease: 'power2.inOut', absolute: true });
+          gsap.fromTo(chip, { scaleY: 1.18 }, { scaleY: 1, duration: 0.7, ease: 'chipDrop' });
           slot.classList.add('has-chip');
           gsap.set(q('.keys-tick'), { opacity: 1 });
           gsap.fromTo(

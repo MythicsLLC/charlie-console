@@ -27,6 +27,10 @@ test('reads in full with reduced motion, and never pins', async ({ page }) => {
   );
   expect(faded).toBe(0);
 
+  // The curtain is an opening, not a gate: with no opening to play it is
+  // never in the document at all.
+  await expect(page.locator('[data-curtain]')).toHaveCount(0);
+
   // And no smoother, so the page is as long as its content and no longer.
   await expect(page.locator('#smooth-wrapper')).not.toHaveAttribute('style', /position: fixed/);
 });
@@ -102,4 +106,13 @@ test('a signed-in person can look at the page on purpose', async ({ page }) => {
   // And without asking, `/` still means their own home page.
   await page.goto('/');
   await expect(page).toHaveURL(/\/workspaces$/);
+});
+
+test('opens with the curtain, and lifts it', async ({ page }) => {
+  await page.goto('/');
+  // It is the loading state as well as the opening, so it is on screen
+  // before the page behind it exists.
+  await expect(page.locator('[data-curtain]')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Charlie');
+  await expect(page.locator('[data-curtain]')).toBeHidden({ timeout: 8000 });
 });

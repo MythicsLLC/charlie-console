@@ -15,7 +15,6 @@
  * script gone, this is a long, plain, readable page and nothing is missing.
  */
 
-import { Loading } from '@charlie/ui';
 import { useLayoutEffect, useRef } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router';
 
@@ -47,6 +46,28 @@ const STATIONS = [
   { name: 'Pod', said: 'Loaded, and Oracle says so in its own words.' },
 ];
 
+/** What the page is doing before it can be read: the console's own
+ *  near-black, the wordmark, and a METADATA line that resolves out of noise.
+ *  It is the loading state and the opening of the page, which is one thing
+ *  and should look like one thing. */
+function Curtain() {
+  return (
+    <div className="ap-curtain is-on" data-curtain aria-hidden="true">
+      <div className="curtain-in">
+        <span className="curtain-mark" data-curtain-mark>
+          <BrandLogo />
+        </span>
+        <p className="curtain-line mono" data-curtain-line>
+          METADATA|Worker|PersonNumber|EffectiveStartDate|ActionCode
+        </p>
+        <span className="curtain-bar" data-curtain-bar>
+          <i />
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export function HomePage() {
   const me = useMe();
   const root = useRef<HTMLDivElement>(null);
@@ -68,13 +89,33 @@ export function HomePage() {
 
   useHomeMotion(root, shown);
 
-  if (me.isPending) return <Loading />;
+  /* With reduced motion nothing in `motion.ts` runs, so the curtain would
+     stand there over the page for ever. It is an opening, not a gate: when
+     there is no opening to play, it is simply not there. */
+  const still = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // The curtain *is* the wait. Rendering a spinner first and the curtain
+  // after would open the page twice, the first time on a white screen.
+  if (me.isPending) return <Curtain />;
   if (me.data && !looking) return <Navigate to={homeFor(me.data.role)} replace />;
 
   return (
     <div ref={root}>
       {/* Fixed chrome lives outside the smooth wrapper, which is where
-          ScrollSmoother needs it to be. */}
+          ScrollSmoother needs it to be.
+
+          The three layers below are the weather: a light that takes the
+          colour of whatever scene you are in, the grain that keeps a flat
+          screen from looking like one, and - on a pointer, once a session -
+          the curtain the page opens with. None of them are content, so none
+          of them are in the document twice: `aria-hidden` throughout. */}
+      <div className="ap-atmos" data-atmos aria-hidden="true">
+        <i data-glow />
+      </div>
+      <div className="ap-grain" aria-hidden="true" />
+      {!still && <Curtain />}
+      <span className="ap-cursor" data-cursor aria-hidden="true" />
+
       <header className="ap-bar" data-bar>
         <span className="ap-bar-brand">
           <BrandLogo />
