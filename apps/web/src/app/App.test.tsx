@@ -258,9 +258,12 @@ beforeEach(() => {
   calls = [];
   localStorage.clear();
   vi.stubGlobal('fetch', vi.fn(fakeApi));
-  // The OS asks for light, and for no motion: the dashboard's count-up holds still.
+  // The OS asks for light, and for no motion: the dashboard's count-up holds
+  // still. A query for `no-preference` is the same question asked the other
+  // way round, so it has to come back false, or anything built inside a
+  // `gsap.matchMedia` would run here with no layout to run against.
   vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: query.includes('reduced-motion'),
+    matches: query.includes('reduced-motion') && !query.includes('no-preference'),
     media: query,
     addEventListener: () => {},
     removeEventListener: () => {},

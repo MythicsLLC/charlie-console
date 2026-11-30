@@ -5,6 +5,8 @@ import '@fontsource/ibm-plex-sans/700.css';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
 import '@fontsource/ibm-plex-mono/600.css';
+// The one hand on the product page's margin notes (pages/home).
+import '@fontsource/caveat/500.css';
 import '@charlie/ui/styles.css';
 /* The island's own stylesheet, and then ours over the top of it. Without the
  * font we host, dynaura's fetches one from Google - which a console deployed

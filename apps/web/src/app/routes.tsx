@@ -11,7 +11,7 @@ import { AiPage } from '../pages/AiPage';
 import { AuditPage } from '../pages/AuditPage';
 import { DashboardPage } from '../pages/DashboardPage';
 import { HdlLibraryPage } from '../pages/HdlLibraryPage';
-import { HomePage } from '../pages/HomePage';
+import { HomePage } from '../pages/home/HomePage';
 import { LoginPage } from '../pages/LoginPage';
 import { LogsPage } from '../pages/LogsPage';
 import { OverviewPage } from '../pages/OverviewPage';

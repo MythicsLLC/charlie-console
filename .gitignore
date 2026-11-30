@@ -46,3 +46,6 @@ Thumbs.db
 # Server state written by infra/prod/deploy.sh
 infra/prod/.deployed-tag
 infra/prod/backups/
+
+# Machine-local symlinks into .agents/skills, written by `npx skills add`
+.claude/skills/
