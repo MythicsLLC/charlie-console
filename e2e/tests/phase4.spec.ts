@@ -147,6 +147,16 @@ test('an analyst generates Worker.dat and downloads exactly what was stored', as
     expect(download.suggestedFilename()).toBe('Worker.dat');
     const bytes = readFileSync((await download.path())!);
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(stored.sha256);
+
+    // And the workbook that was uploaded comes back off the card it was
+    // uploaded from, as the file it went up as.
+    const data = page.locator('.bo-card', { hasText: 'Upload Customer Data' });
+    const [book] = await Promise.all([
+      page.waitForEvent('download'),
+      data.getByRole('link', { name: 'Download' }).click(),
+    ]);
+    expect(book.suggestedFilename()).toBe('Worker_customer_data.xlsx');
+    expect(readFileSync((await book.path())!).equals(readFileSync(WORKBOOK))).toBe(true);
   } finally {
     await admin.request.delete(`/api/workspaces/${ws}`, { headers: { 'X-CSRF-Token': await csrf(admin.request) } });
     await admin.close();

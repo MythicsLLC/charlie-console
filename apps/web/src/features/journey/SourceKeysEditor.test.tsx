@@ -163,8 +163,9 @@ it('offers a chip per iterator, so a count goes into a key without being remembe
     </ToastProvider>,
   );
   await user.selectOptions(screen.getByLabelText('Select source key attribute'), 'SourceSystemId');
-  // Bare Iterator is still there: it is the row's position in the sheet.
-  await user.click(screen.getByRole('button', { name: 'Iterator' }));
+  // Only the named count is offered: bare {Iterator} is the row's position in
+  // the sheet, which is not a count of anything, so it is not a chip.
+  expect(screen.queryByRole('button', { name: 'Iterator' })).toBeNull();
   await user.click(screen.getByRole('button', { name: '{Iterator:Relationship}' }));
-  expect(screen.getByLabelText('Value for SourceSystemId')).toHaveValue('{Iterator}{Iterator:Relationship}');
+  expect(screen.getByLabelText('Value for SourceSystemId')).toHaveValue('{Iterator:Relationship}');
 });

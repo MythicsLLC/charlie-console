@@ -1,6 +1,9 @@
 /* The Source Keys editor: fill attributes from templates such as
- * "{PersonNumber}_{Iterator}". {Attribute} takes that row's value,
- * {Iterator} the row number, {<Component>} the component's name. */
+ * "{PersonNumber}_{Iterator:Relationship}". {Attribute} takes that row's
+ * value, {Iterator:<Label>} where the component's named count stands,
+ * {<Component>} the component's name. Only the named counts are offered as
+ * chips - bare {Iterator}, the row's position in the sheet, is still read
+ * where a key already holds it. */
 
 import { Button, EmptyNote, IconButton, Modal, useToast } from '@charlie/ui';
 import { useMemo, useRef, useState } from 'react';
@@ -201,9 +204,12 @@ export function SourceKeysEditor({
             <button type="button" className="chip chip-warning" onClick={() => insert('MERGE')}>
               MERGE
             </button>
-            <button type="button" className="chip chip-success" onClick={() => insert('Iterator')}>
-              Iterator
-            </button>
+            {/* One chip per iterator the component's table names, and no
+                chip for bare {Iterator}: the row's position in the sheet is
+                not a count of anything a person has more than one of, and
+                offering it here was offering the wrong answer first. A key
+                that already holds it still works and still reads back; the
+                Iterators table is where a count is defined now. */}
             {iterators.map((it) => (
               <button
                 type="button"
@@ -215,6 +221,11 @@ export function SourceKeysEditor({
               </button>
             ))}
           </div>
+          {iterators.length === 0 && (
+            <div className="field-hint">
+              No iterators yet — name one in the Iterators table and it appears here as a chip.
+            </div>
+          )}
           <div className="field-hint hint-gap">Attributes ({attributes.length})</div>
           <input
             className="src-key-filter"

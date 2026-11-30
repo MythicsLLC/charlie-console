@@ -286,6 +286,20 @@ describe('signing in', () => {
     expect(router.state.location.pathname).toBe('/workspaces');
   });
 
+  it('shows a visitor at / what the console is, rather than the sign-in form', async () => {
+    const router = renderAt('/');
+    expect(await screen.findByRole('heading', { level: 1, name: /Oracle HCM data/ })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/');
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+  });
+
+  it('sends a signed-in person at / to their own home page', async () => {
+    signInAs('analyst');
+    const router = renderAt('/');
+    await screen.findByRole('heading', { name: 'My workspaces' });
+    expect(router.state.location.pathname).toBe('/workspaces');
+  });
+
   it('explains when SSO found no provisioned account', async () => {
     renderAt('/login?error=not_provisioned');
     expect(await screen.findByRole('alert')).toHaveTextContent('has not been given access');

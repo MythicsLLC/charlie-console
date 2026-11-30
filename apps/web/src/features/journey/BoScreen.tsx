@@ -265,6 +265,21 @@ export function BoScreen({
         <Card
           icon="▦"
           tone="is-green"
+          /* The workbook that was uploaded, back out as it went in: the
+             person reading this card is often not the person who uploaded
+             it, and "which file is on here?" is answered by the file. Only
+             when there is one - there is nothing to download otherwise. */
+          corner={
+            book ? (
+              <a
+                className="btn btn-sm"
+                href={downloadUrl(workspaceId, `/business-objects/${bo.id}/workbook`)}
+                download={book.fileName}
+              >
+                Download
+              </a>
+            ) : undefined
+          }
           title="Upload Customer Data"
           body={`One workbook for all of ${bo.name}, with a sheet per component.`}
           status={

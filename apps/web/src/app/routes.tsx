@@ -11,6 +11,7 @@ import { AiPage } from '../pages/AiPage';
 import { AuditPage } from '../pages/AuditPage';
 import { DashboardPage } from '../pages/DashboardPage';
 import { HdlLibraryPage } from '../pages/HdlLibraryPage';
+import { HomePage } from '../pages/HomePage';
 import { LoginPage } from '../pages/LoginPage';
 import { LogsPage } from '../pages/LogsPage';
 import { OverviewPage } from '../pages/OverviewPage';
@@ -76,10 +77,6 @@ function Guarded({ page, detail }: { page: PageDef; detail?: boolean }) {
   return Built ? <Built /> : <PlaceholderPage page={page} me={me} />;
 }
 
-function Home() {
-  return <Navigate to={homeFor(useSignedIn().role)} replace />;
-}
-
 function NotFound() {
   const params = useParams();
   return (
@@ -94,11 +91,15 @@ function NotFound() {
 }
 
 export const routes: RouteObject[] = [
+  /* Both outside the session: `/` says what the console is for and sends
+     people to sign in, and signed in it means the role's home page as it
+     always has (pages/HomePage). A page that has to explain itself to
+     somebody who is not signed in cannot sit behind the session. */
+  { index: true, element: <HomePage /> },
   { path: '/login', element: <LoginPage /> },
   {
     element: <RequireSession />,
     children: [
-      { index: true, element: <Home /> },
       ...PAGES.map((page): RouteObject => {
         const handle: RouteHandle = { page };
         const detail = DETAIL_ROUTES[page.id];
