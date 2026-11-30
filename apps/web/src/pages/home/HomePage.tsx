@@ -17,7 +17,7 @@
 
 import { Loading } from '@charlie/ui';
 import { useLayoutEffect, useRef } from 'react';
-import { Link, Navigate } from 'react-router';
+import { Link, Navigate, useSearchParams } from 'react-router';
 
 import { useMe } from '../../api/auth';
 import { BrandLogo } from '../../app/BrandLogo';
@@ -33,6 +33,7 @@ import {
   RingMark,
   RulesStage,
   SheetPlate,
+  SheetWall,
   StrikeMark,
   TickMark,
 } from './scenes';
@@ -49,20 +50,26 @@ const STATIONS = [
 export function HomePage() {
   const me = useMe();
   const root = useRef<HTMLDivElement>(null);
-  const signedOut = !me.isPending && !me.data;
+  const [params] = useSearchParams();
+  /* Signed in, `/` means the role's home page and always has. But the people
+     who own this page are signed in all day, and a front door nobody who
+     works here can look at is a front door nobody fixes: `/?look` opens it
+     anyway, and says so in the bar rather than pretending. */
+  const looking = params.has('look');
+  const shown = !me.isPending && (!me.data || looking);
 
   /* The document scrolls again while this page is up, and only while it is:
      the shell goes back to owning the scroll the moment somebody signs in. */
   useLayoutEffect(() => {
-    if (!signedOut) return;
+    if (!shown) return;
     document.body.classList.add('ap-free');
     return () => document.body.classList.remove('ap-free');
-  }, [signedOut]);
+  }, [shown]);
 
-  useHomeMotion(root, signedOut);
+  useHomeMotion(root, shown);
 
   if (me.isPending) return <Loading />;
-  if (me.data) return <Navigate to={homeFor(me.data.role)} replace />;
+  if (me.data && !looking) return <Navigate to={homeFor(me.data.role)} replace />;
 
   return (
     <div ref={root}>
@@ -73,9 +80,15 @@ export function HomePage() {
           <BrandLogo />
           <span className="ap-bar-name">Charlie</span>
         </span>
-        <Link className="ap-signin" to="/login">
-          Sign in
-        </Link>
+        {me.data ? (
+          <Link className="ap-signin" to={homeFor(me.data.role)}>
+            You are signed in — back to the console
+          </Link>
+        ) : (
+          <Link className="ap-signin" to="/login">
+            Sign in
+          </Link>
+        )}
       </header>
       <div className="ap-rail" aria-hidden="true">
         <i data-rail />
@@ -162,8 +175,22 @@ export function HomePage() {
               </ol>
             </section>
 
-            {/* ------------------------------------------- 3. the workbook */}
-            <section className="scene is-sheet" id="workbook">
+            {/* ------------------------------------------- 3. the wall */}
+            <section className="scene is-wall" id="sheets">
+              <div className="wall-head">
+                <h2 className="scene-h" data-split-lines>
+                  Thirty-one sheets. One workbook.
+                </h2>
+                <p className="scene-body">
+                  A Worker load is not one list of people. Keep going — this is what the customer sends, and every one
+                  of them has to line up with a component before anything is built.
+                </p>
+              </div>
+              <SheetWall />
+            </section>
+
+            {/* ------------------------------------------- 4. the workbook */}
+            <section className="scene is-sheet is-split" id="workbook">
               <div className="scene-text">
                 <h2 className="scene-h" data-split-lines>
                   It starts as somebody’s spreadsheet.
@@ -223,7 +250,7 @@ export function HomePage() {
             </section>
 
             {/* ------------------------------------------------ 6. the load */}
-            <section className="scene is-load is-dark" id="load">
+            <section className="scene is-load is-dark is-split" id="load">
               <div className="scene-text">
                 <h2 className="scene-h" data-split-lines>
                   Loaded, in Oracle’s own words.

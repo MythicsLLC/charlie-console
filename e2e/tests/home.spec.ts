@@ -5,6 +5,8 @@
 
 import { expect, test, type Page } from '@playwright/test';
 
+import { signIn } from './helpers';
+
 /** The page is behind `/api/me`: until that answers, `/` is a spinner, and a
  *  test that goes looking for a scene before then finds nothing. */
 async function landed(page: Page) {
@@ -64,4 +66,40 @@ test('the journey pins, and the row arrives at the pod', async ({ page }) => {
   await page.evaluate(() => window.scrollTo({ top: 3600, behavior: 'instant' as ScrollBehavior }));
   await page.waitForTimeout(1200);
   await expect(stations.last()).toHaveClass(/is-on/);
+});
+
+test('the wall of sheets is walked along sideways', async ({ page }) => {
+  await landed(page);
+  const rail = page.locator('[data-wall]');
+  const where = () => rail.evaluate((el) => el.getBoundingClientRect().left);
+
+  await page.evaluate(() => {
+    const spacer = (document.querySelector('#sheets')!.closest('.pin-spacer') ??
+      document.querySelector('#sheets')) as HTMLElement;
+    window.scrollTo({ top: spacer.offsetTop + 40, behavior: 'instant' as ScrollBehavior });
+  });
+  await page.waitForTimeout(900);
+  const start = await where();
+
+  await page.evaluate(() => {
+    const spacer = (document.querySelector('#sheets')!.closest('.pin-spacer') ??
+      document.querySelector('#sheets')) as HTMLElement;
+    window.scrollTo({
+      top: spacer.offsetTop + spacer.offsetHeight * 0.8,
+      behavior: 'instant' as ScrollBehavior,
+    });
+  });
+  await page.waitForTimeout(1400);
+  expect(await where()).toBeLessThan(start - 200);
+});
+
+test('a signed-in person can look at the page on purpose', async ({ page }) => {
+  await signIn(page, 'analyst');
+  await page.goto('/?look');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Charlie');
+  await expect(page.getByRole('link', { name: /back to the console/i })).toBeVisible();
+
+  // And without asking, `/` still means their own home page.
+  await page.goto('/');
+  await expect(page).toHaveURL(/\/workspaces$/);
 });

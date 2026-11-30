@@ -111,6 +111,8 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
       const mm = gsap.matchMedia();
 
       mm.add('(prefers-reduced-motion: no-preference)', () => {
+        // Listeners GSAP does not own, taken off again when the context goes.
+        const cleanups: Array<() => void> = [];
         /* ----------------------------------------------- the scroll itself */
         const smoother = ScrollSmoother.create({
           wrapper: '#smooth-wrapper',
@@ -196,6 +198,22 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
 
         gsap.fromTo(q('[data-cue]'), { y: -4 }, { y: 4, duration: 0.9, ease: 'sine.inOut', repeat: -1, yoyo: true });
 
+        /* The paper behind the name leans a little toward the pointer. It is
+           the smallest amount of parallax that still reads as depth, and
+           `quickTo` reuses one tween per axis instead of making a new one on
+           every move. */
+        const field = q('.hero-field')[0];
+        if (field) {
+          const leanX = gsap.quickTo(field, 'x', { duration: 0.7, ease: 'power3' });
+          const leanY = gsap.quickTo(field, 'y', { duration: 0.7, ease: 'power3' });
+          const lean = (e: PointerEvent) => {
+            leanX((e.clientX / window.innerWidth - 0.5) * -26);
+            leanY((e.clientY / window.innerHeight - 0.5) * -18);
+          };
+          window.addEventListener('pointermove', lean, { passive: true });
+          cleanups.push(() => window.removeEventListener('pointermove', lean));
+        }
+
         // The name goes with the scroll rather than sitting under the next
         // scene: what leaves the top of the page should look like it left.
         gsap.to(q('.is-hero .hero-name, .is-hero .hero-tagline'), {
@@ -246,7 +264,42 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
           MotionPathHelper.create('#trip-traveller', { path: '#trip-path' });
         }
 
-        /* ------------------------------------------------------ 3. workbook */
+        /* ---------------------------------------------------------- 3. wall
+           Thirty-one sheets, walked along rather than counted. The rail is
+           dragged by the scroll while the scene is pinned, and each card is
+           triggered against that tween rather than against the page - which
+           is what `containerAnimation` is for. */
+        const wall = q('[data-wall]')[0] as HTMLElement;
+        const walk = gsap.to(wall, {
+          x: () => -(wall.scrollWidth - window.innerWidth + 40),
+          ease: 'none',
+          scrollTrigger: {
+            trigger: '#sheets',
+            start: 'top top',
+            end: () => `+=${wall.scrollWidth}`,
+            pin: true,
+            anticipatePin: 1,
+            scrub: 1,
+            invalidateOnRefresh: true,
+          },
+        });
+        q('[data-wall-card]').forEach((card) =>
+          gsap.from(card, {
+            y: 56,
+            rotate: -1.5,
+            opacity: 0,
+            ease: 'power2.out',
+            scrollTrigger: {
+              trigger: card,
+              containerAnimation: walk,
+              start: 'left 96%',
+              end: 'left 62%',
+              scrub: true,
+            },
+          }),
+        );
+
+        /* ------------------------------------------------------ 4. workbook */
         const sheet = gsap.timeline({ scrollTrigger: { trigger: '#workbook', start: 'top 62%' } });
         sheet
           .from(q('.sheet-plate'), { y: 70, rotate: -1.6, opacity: 0, duration: 0.9, ease: 'power3.out' })
@@ -254,15 +307,15 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
           .from(q('.sheet-ring .mark-stroke'), { drawSVG: '0% 0%', duration: 0.8, ease: 'power1.inOut' }, '-=0.1')
           .from(q('.sheet-note'), { opacity: 0, y: 10, rotate: -6, duration: 0.5 }, '-=0.4');
 
-        // Thirty-one sheets do not fit, so the rail is a thing you push.
-        const rail2 = q('.sheet-tabs')[0]!;
-        Draggable.create(rail2, {
+        // The tabs do not fit either, so that rail is a thing you push.
+        const tabs = q('.sheet-tabs')[0]!;
+        Draggable.create(tabs, {
           type: 'x',
           inertia: true,
           cursor: 'grab',
           activeCursor: 'grabbing',
           edgeResistance: 0.8,
-          bounds: { minX: Math.min(0, (rail2.parentElement!.clientWidth - rail2.scrollWidth) | 0), maxX: 0 },
+          bounds: { minX: Math.min(0, (tabs.parentElement!.clientWidth - tabs.scrollWidth) | 0), maxX: 0 },
         });
 
         /* ---------------------------------------------------------- 4. keys */
@@ -455,6 +508,7 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
         ScrollTrigger.refresh();
 
         return () => {
+          cleanups.forEach((off) => off());
           progress.kill();
           smoother?.kill();
           name.revert();

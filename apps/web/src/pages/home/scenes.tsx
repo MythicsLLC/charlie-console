@@ -236,3 +236,43 @@ export function DatPlate() {
     </div>
   );
 }
+
+/* ------------------------------------------------------------- the wall
+ *
+ * Thirty-one sheets is not a number anybody feels. It is a wall you have to
+ * walk along, so the page makes you walk along it: the rail below is dragged
+ * sideways by the scroll (`motion.ts`), and the components on it are the ones
+ * a Worker load actually carries. */
+
+const WALL = [
+  { name: 'Worker', rows: '1,284', done: true },
+  { name: 'PersonName', rows: '1,284', done: true },
+  { name: 'PersonAddress', rows: '1,190', done: true },
+  { name: 'PersonEmail', rows: '1,284', done: true },
+  { name: 'PersonPhone', rows: '968', done: false },
+  { name: 'PersonLegislativeData', rows: '1,284', done: true },
+  { name: 'PersonNationalIdentifier', rows: '1,284', done: false },
+  { name: 'WorkRelationship', rows: '1,611', done: true },
+  { name: 'WorkTerms', rows: '1,611', done: true },
+  { name: 'Assignment', rows: '1,842', done: false },
+  { name: 'ContractDetails', rows: '402', done: false },
+  { name: 'PersonCitizenship', rows: '771', done: false },
+];
+
+export function SheetWall() {
+  return (
+    <div className="wall-rail" data-wall>
+      {WALL.map((c) => (
+        <article className={c.done ? 'wall-card is-done' : 'wall-card'} data-wall-card key={c.name}>
+          <b>{c.name}</b>
+          <span className="wall-rows">{c.rows} rows</span>
+          <span className="wall-state">{c.done ? 'mapped' : 'waiting on you'}</span>
+        </article>
+      ))}
+      <article className="wall-card is-more" data-wall-card>
+        <b>+19 more</b>
+        <span className="wall-rows">in this one workbook</span>
+      </article>
+    </div>
+  );
+}
