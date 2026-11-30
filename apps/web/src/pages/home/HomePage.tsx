@@ -113,6 +113,9 @@ export function HomePage() {
         <i data-glow />
       </div>
       <div className="ap-grain" aria-hidden="true" />
+      {/* Fan-fold: the sprocket holes down both edges of the paper. */}
+      <div className="ap-edge is-left" aria-hidden="true" />
+      <div className="ap-edge is-right" aria-hidden="true" />
       {!still && <Curtain />}
       <span className="ap-cursor" data-cursor aria-hidden="true" />
 
@@ -173,6 +176,7 @@ export function HomePage() {
             {/* ------------------------------------------- 2. the journey */}
             <section className="scene is-journey is-dark" id="journey">
               <div className="trip-head">
+                <span className="stage-label">Stage one — the route</span>
                 <h2 className="scene-h" data-split-lines>
                   One row, all the way through.
                 </h2>
@@ -219,6 +223,7 @@ export function HomePage() {
             {/* ------------------------------------------- 3. the wall */}
             <section className="scene is-wall" id="sheets">
               <div className="wall-head">
+                <span className="stage-label">Stage two — the workbook</span>
                 <h2 className="scene-h" data-split-lines>
                   Thirty-one sheets. One workbook.
                 </h2>
@@ -233,6 +238,7 @@ export function HomePage() {
             {/* ------------------------------------------- 4. the workbook */}
             <section className="scene is-sheet is-split" id="workbook">
               <div className="scene-text">
+                <span className="stage-label">Stage three — the sheet</span>
                 <h2 className="scene-h" data-split-lines>
                   It starts as somebody’s spreadsheet.
                 </h2>
@@ -255,6 +261,7 @@ export function HomePage() {
             {/* ------------------------------------------------ 4. the keys */}
             <section className="scene is-keys" id="keys">
               <div className="scene-text">
+                <span className="stage-label">Stage four — the keys</span>
                 <h2 className="scene-h" data-split-lines>
                   Mapped once. Kept for good.
                 </h2>
@@ -273,6 +280,7 @@ export function HomePage() {
             {/* ----------------------------------------------- 5. the rules */}
             <section className="scene is-rules is-dark" id="rules">
               <div className="scene-text">
+                <span className="stage-label">Stage five — the rules</span>
                 <h2 className="scene-h" data-split-lines>
                   Nothing leaves until your rules say so.
                 </h2>
@@ -293,6 +301,7 @@ export function HomePage() {
             {/* ------------------------------------------------ 6. the load */}
             <section className="scene is-load is-dark is-split" id="load">
               <div className="scene-text">
+                <span className="stage-label">Stage six — the load</span>
                 <h2 className="scene-h" data-split-lines>
                   Loaded, in Oracle’s own words.
                 </h2>
@@ -307,6 +316,7 @@ export function HomePage() {
             {/* ------------------------------------------------ 7. what stays */}
             <section className="scene is-kept" id="kept">
               <div className="scene-text">
+                <span className="stage-label">Afterwards</span>
                 <h2 className="scene-h" data-split-lines>
                   Somebody will ask in March.
                 </h2>

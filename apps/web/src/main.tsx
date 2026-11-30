@@ -5,7 +5,12 @@ import '@fontsource/ibm-plex-sans/700.css';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
 import '@fontsource/ibm-plex-mono/600.css';
-// The one hand on the product page's margin notes (pages/home).
+/* The product page is set as a document rather than as an app (pages/home):
+ * the serif of the same superfamily for its headings, the mono the console
+ * already speaks in for its data, and one hand for the notes in the margin. */
+import '@fontsource/ibm-plex-serif/400.css';
+import '@fontsource/ibm-plex-serif/600.css';
+import '@fontsource/ibm-plex-serif/700.css';
 import '@fontsource/caveat/500.css';
 import '@charlie/ui/styles.css';
 /* The island's own stylesheet, and then ours over the top of it. Without the
