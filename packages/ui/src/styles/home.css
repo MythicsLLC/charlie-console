@@ -1,1133 +1,755 @@
-/* The product page at `/` (pages/home), built on one grid.
+/* The product page at `/` (pages/home). It runs sideways.
  *
- * The page this replaces had nine different left edges on one screen - 56 for
- * the bar, 72 for the sections, and 233, 300, 468, 490, 531, 565 and 584
- * wherever something happened to be centred. Two of those were three pixels
- * apart, which reads worse than being plainly different. Nothing was wrong
- * with any one of them; there was simply no grid, so there was nothing for
- * anything to be aligned to.
+ * Three versions of this page in a row were the same page underneath: nine
+ * full screens stacked down, light ones alternating with near-black ones, a
+ * bar across the top, a column of words beside a panel, and the console's
+ * blue on an off-white. Changing the typeface and the corner radius did not
+ * change any of that. So none of it is here.
  *
- * So: twelve columns, one page margin, and everything on the page starts on a
- * column line. Nothing is centred - not the hero, not a heading, not a number
- * - because centring is what produces an edge that belongs to nothing. The
- * grid is drawn on the page at a hairline, so the alignment is not something
- * you have to take on trust.
+ * What this is instead:
  *
- * The rules this file keeps:
+ *   - One track, read left to right, the way the data goes. There are no
+ *     sections stacked down the page; there is one band and eleven stops on
+ *     it, and the wheel drives it sideways (`motion.ts`). With no script, or
+ *     with reduced motion, the same band stacks and reads downward - the
+ *     markup is identical, only `.band.is-across` is not applied.
+ *   - One field colour for the whole page. Nothing alternates, nothing is a
+ *     card, nothing sits on a panel: things are drawn *on* the field with
+ *     rules and type, and the only solid shape on the page is the mark that
+ *     says something went wrong.
+ *   - One face, one monospace, from 11px to 150px. A page about a
+ *     pipe-delimited file does not need a second voice.
+ *   - No status colours. Green for passed and red for failed is how the
+ *     console says it, and the console is right to - but here a record that
+ *     is going nowhere is struck through and marked, and a record that
+ *     cleared is simply still there. Vermilion is one accent, used for marks
+ *     and rules and never for text, because at 2.6:1 on the field it is not
+ *     text.
+ *   - The chrome is a strip along the bottom: where you are on the track,
+ *     what stop you are at, and the way in. Nothing is pinned across the top.
  *
- *   1. One margin (`--gm`), twelve columns, one gutter (`--gx`). Every scene
- *      is the same grid. A thing spans columns; it never sets its own left.
- *   2. Text sits on the baseline rhythm `--gr`; space between blocks is
- *      always a multiple of it.
- *   3. The page's own palette and faces are `--u-*`, declared once at the
- *      root. Anything that carries meaning rather than texture - accent,
- *      success, warning, danger - stays on the console's global tokens, so
- *      the page says "held back" in the colour the console says it in.
- *   4. What is written here is the resting state. Everything in `motion.ts`
- *      animates *from* somewhere else to this, so with reduced motion, or
- *      with no script at all, this page is whole.
+ * `--k-*` is the page's own palette, declared once at the root. The console's
+ * tokens are not used here at all, including the accent: this page is not the
+ * application and should not be mistaken for a screen of it.
  */
 
 :root {
-  /* The grid. Everything else is derived from these four numbers. */
-  --gm: clamp(20px, 4.2vw, 88px);
-  --gx: clamp(12px, 1.4vw, 28px);
-  --gc: 12;
-  --gr: 8px;
+  /* A field, not a background: one mid-tone the whole page is drawn on, so
+     nothing has to be a panel to be legible. */
+  --k-field: #5f6456;
+  --k-field-2: #565b4d;
+  --k-bone: #ece7db;
+  --k-bone-2: rgba(236, 231, 219, 0.62);
+  --k-bone-3: rgba(236, 231, 219, 0.34);
+  --k-ink: #15180f;
+  --k-mark: #e2512c;
+  --k-rule: rgba(21, 24, 15, 0.26);
+  --k-rule-2: rgba(236, 231, 219, 0.2);
 
-  /* Canvas, panel, ink. Cool and flat: depth comes from the step between
-     the canvas and the panels on it, never from a shadow. */
-  --u-canvas: #e8eaec;
-  --u-panel: #fdfdfe;
-  --u-panel-2: #f1f3f4;
-  --u-ink: #0a0b0d;
-  --u-ink-2: #565c65;
-  --u-ink-3: #868d96;
-  --u-line: #d0d4d8;
-  --u-line-2: #b9bec4;
-  /* The dark half of the page: the same room with the lights off. */
-  --u-dark: #0b0c0e;
-  --u-dark-2: #131519;
-  --u-dark-ink: #f1f2f4;
-  --u-dark-ink-2: #969da6;
-  --u-dark-line: #23272c;
-
-  --u-sans: 'Space Grotesk', 'Helvetica Neue', Arial, sans-serif;
-  --u-mono: 'Space Mono', 'SFMono-Regular', Consolas, monospace;
+  --k-mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
+  --k-gap: clamp(28px, 4vw, 72px);
+  --k-pad: clamp(20px, 3.4vw, 64px);
+  --k-strip: 46px;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --u-canvas: #0d0f12;
-    --u-panel: #16181c;
-    --u-panel-2: #1b1e23;
-    --u-ink: #f1f2f4;
-    --u-ink-2: #9aa1a9;
-    --u-ink-3: #7b828b;
-    --u-line: #262a30;
-    --u-line-2: #343941;
-    --u-dark: #060708;
-    --u-dark-2: #101216;
-    --u-dark-ink: #f1f2f4;
-    --u-dark-ink-2: #969da6;
-    --u-dark-line: #1d2126;
+    --k-field: #2b2e27;
+    --k-field-2: #24271f;
+    --k-ink: #0b0d08;
+    --k-rule: rgba(236, 231, 219, 0.16);
   }
 }
 :root[data-theme='dark'] {
-  --u-canvas: #0d0f12;
-  --u-panel: #16181c;
-  --u-panel-2: #1b1e23;
-  --u-ink: #f1f2f4;
-  --u-ink-2: #9aa1a9;
-  --u-ink-3: #7b828b;
-  --u-line: #262a30;
-  --u-line-2: #343941;
-  --u-dark: #060708;
-  --u-dark-2: #101216;
-  --u-dark-ink: #f1f2f4;
-  --u-dark-ink-2: #969da6;
-  --u-dark-line: #1d2126;
+  --k-field: #2b2e27;
+  --k-field-2: #24271f;
+  --k-ink: #0b0d08;
+  --k-rule: rgba(236, 231, 219, 0.16);
 }
 
-/* The document scrolls again while the page is up. Everywhere else the shell
-   owns the scroll area and `body` is clamped. */
 body.ap-free {
   overflow: visible;
   height: auto;
-  background: var(--u-canvas);
+  background: var(--k-field);
 }
 body.ap-free #root {
   height: auto;
 }
 
 .ap {
-  background: var(--u-canvas);
-  color: var(--u-ink);
-  font-family: var(--u-sans);
+  background: var(--k-field);
+  color: var(--k-bone);
+  font-family: var(--k-mono);
+  font-size: 13px;
+  line-height: 1.5;
   overflow-x: clip;
 }
 
-/* ------------------------------------------------------------------ the grid
+/* ------------------------------------------------------------------ the track
  *
- * One class. A scene is a grid, a block inside it spans columns, and no
- * element on this page is allowed to set a left edge of its own.
- */
-.gr {
-  display: grid;
-  grid-template-columns: repeat(var(--gc), minmax(0, 1fr));
-  column-gap: var(--gx);
-  width: 100%;
-  max-width: 1760px;
-  margin: 0 auto;
-  padding: 0 var(--gm);
-}
-.c1-6 {
-  grid-column: 1 / 7;
-}
-.c1-7 {
-  grid-column: 1 / 8;
-}
-.c1-5 {
-  grid-column: 1 / 6;
-}
-.c1-12 {
-  grid-column: 1 / -1;
-}
-.c7-12 {
-  grid-column: 7 / -1;
-}
-.c6-12 {
-  grid-column: 6 / -1;
-}
-@media (max-width: 1000px) {
-  .c1-6,
-  .c1-7,
-  .c1-5,
-  .c7-12,
-  .c6-12 {
-    grid-column: 1 / -1;
-  }
-}
-
-/* The grid, drawn. Twelve hairlines in the same places the columns are, so
-   that what everything is aligned to is visible rather than asserted. */
-.ap-rules {
-  position: fixed;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-  opacity: 0.55;
-}
-.ap-rules .gr {
-  height: 100%;
-}
-.ap-rules span {
-  border-left: 1px solid var(--u-line);
-  height: 100%;
-}
-.ap-rules span:last-child {
-  border-right: 1px solid var(--u-line);
-}
-.scene.is-dark ~ .ap-rules span {
-  border-color: var(--u-dark-line);
-}
-@media (max-width: 1000px) {
-  .ap-rules span:nth-child(n + 4) {
-    display: none;
-  }
-}
-
-/* ------------------------------------------------------------------ chrome */
-
-.ap-bar {
-  position: fixed;
-  inset: 0 0 auto;
-  z-index: 20;
-  background: color-mix(in srgb, var(--u-canvas) 86%, transparent);
-  backdrop-filter: blur(16px);
-  border-bottom: 1px solid var(--u-line);
-  transition:
-    background 240ms ease-out,
-    color 240ms ease-out,
-    border-color 240ms ease-out;
-}
-.ap-bar .gr {
-  align-items: center;
-  min-height: 52px;
-}
-.ap-bar.is-dark {
-  background: color-mix(in srgb, var(--u-dark) 88%, transparent);
-  border-bottom-color: var(--u-dark-line);
-  color: var(--u-dark-ink);
-}
-.ap-bar.is-dark .ap-signin {
-  color: var(--u-dark-ink);
-}
-.ap-bar.is-dark .brand-logo-light {
-  display: none;
-}
-.ap-bar.is-dark .brand-logo-dark {
-  display: block;
-}
-@media (prefers-reduced-transparency: reduce) {
-  .ap-bar {
-    background: var(--u-canvas);
-    backdrop-filter: none;
-  }
-  .ap-bar.is-dark {
-    background: var(--u-dark);
-  }
-}
-.ap-bar-brand {
-  grid-column: 1 / 7;
-  display: inline-flex;
-  align-items: center;
-  gap: 14px;
-}
-/* Height only: `display` on the img would override layout.css's rule that
-   hides whichever of the two wordmarks the theme is not using, and both
-   would show. */
-.ap-bar-brand .brand-logo img {
-  height: 16px;
-}
-.ap-bar-brand .brand-logo {
-  display: flex;
-}
-.ap-bar-name {
-  font-family: var(--u-mono);
-  font-size: 11px;
-  letter-spacing: 0.1em;
-}
-.ap-signin {
-  grid-column: 10 / -1;
-  justify-self: end;
-  font-family: var(--u-mono);
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  color: var(--u-ink);
-  text-decoration: none;
-  border-bottom: 1px solid var(--accent);
-  padding-bottom: 2px;
-}
-.ap-signin:hover {
-  color: var(--accent-text);
-}
-
-/* How far down you are, on the line the grid already has. */
-.ap-rail {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 2px;
-  z-index: 21;
-  pointer-events: none;
-}
-.ap-rail i {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-  transform: scaleX(0);
-  transform-origin: left;
-}
-
-/* -------------------------------------------------------------- the scenes */
-
-.scene {
+ * The band is one row of stops as wide as it needs to be; the scroll drags it
+ * past. Without the script it is a column, and the page reads downward with
+ * nothing missing. */
+.rail {
   position: relative;
-  z-index: 2;
-  min-height: 100svh;
+}
+.band {
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  padding: calc(var(--gr) * 14) 0;
-  text-align: left;
+  gap: var(--k-gap);
+  padding: calc(var(--k-strip) + var(--k-pad)) var(--k-pad);
 }
-.scene.is-dark {
-  background: var(--u-dark);
-  color: var(--u-dark-ink);
-}
-.scene.is-dark + .scene:not(.is-dark),
-.scene:not(.is-dark) + .scene.is-dark {
-  border-top: 1px solid var(--u-line-2);
-}
-
-/* Every scene is headed the same way: the stage number and its name on one
-   line, a rule under it the full width of the grid, then the heading. The
-   number is the only ornament on this page and it is not ornament - it is a
-   sequence, and this is what a sequence looks like. */
-.scene-head {
-  margin-bottom: calc(var(--gr) * 4);
-  padding-bottom: calc(var(--gr) * 1.5);
-  border-bottom: 1px solid var(--u-line-2);
-  display: flex;
-  align-items: baseline;
-  gap: 16px;
-  font-family: var(--u-mono);
-  font-size: 11px;
-  letter-spacing: 0.14em;
-  color: var(--u-ink-3);
-}
-.scene.is-dark .scene-head {
-  border-bottom-color: var(--u-dark-line);
-  color: var(--u-dark-ink-2);
-}
-.scene-head b {
-  font-weight: 400;
-  color: var(--u-ink);
-}
-.scene.is-dark .scene-head b {
-  color: var(--u-dark-ink);
-}
-.scene-head .fill {
-  margin-left: auto;
-}
-
-.scene-h {
-  font-size: clamp(30px, 4.6vw, 62px);
-  font-weight: 500;
-  line-height: 1.02;
-  letter-spacing: -0.03em;
-  text-wrap: balance;
-}
-.scene-body {
-  margin: calc(var(--gr) * 3) 0 0;
-  font-size: clamp(14.5px, 1.25vw, 17px);
-  line-height: 1.6;
-  color: var(--u-ink-2);
-}
-.scene.is-dark .scene-body {
-  color: var(--u-dark-ink-2);
-}
-.scene-stage {
-  margin-top: calc(var(--gr) * 5);
-}
-
-/* ------------------------------------------------------------------ 1. hero */
-
-.is-hero {
-  justify-content: flex-end;
-  padding-bottom: calc(var(--gr) * 8);
-}
-.hero-field {
-  position: absolute;
-  inset: 0;
-  background-image: linear-gradient(to bottom, color-mix(in srgb, var(--u-line) 60%, transparent) 1px, transparent 1px);
-  background-size: 100% calc(var(--gr) * 6);
-  mask-image: linear-gradient(to bottom, transparent, #000 30%, #000 70%, transparent);
-  pointer-events: none;
-}
-.hero-top {
-  margin-bottom: auto;
-  padding-top: calc(var(--gr) * 10);
-  display: flex;
-  gap: 16px;
-  font-family: var(--u-mono);
-  font-size: 11px;
-  letter-spacing: 0.14em;
-  color: var(--u-ink-3);
-}
-.hero-name {
-  font-size: min(21vw, 300px);
-  font-weight: 500;
-  line-height: 0.82;
-  letter-spacing: -0.045em;
-  margin: 0;
-}
-.hero-under {
-  height: 2px;
-  background: var(--accent);
-  margin: calc(var(--gr) * 2) 0 0;
-  transform-origin: left;
-}
-.hero-tagline {
-  margin: calc(var(--gr) * 3) 0 0;
-  font-size: clamp(18px, 2.4vw, 30px);
-  font-weight: 400;
-  line-height: 1.16;
-  letter-spacing: -0.02em;
-  color: var(--u-ink-2);
-}
-.hero-lede {
-  margin: calc(var(--gr) * 3) 0 0;
-  font-size: clamp(14px, 1.2vw, 16.5px);
-  line-height: 1.6;
-  color: var(--u-ink-2);
-}
-.hero-dat {
-  margin: calc(var(--gr) * 2) 0 0;
-  font-family: var(--u-mono);
-  font-size: clamp(9.5px, 1vw, 12px);
-  letter-spacing: 0.02em;
-  color: var(--u-ink-3);
-  overflow-wrap: anywhere;
-}
-.hero-actions {
-  margin: calc(var(--gr) * 4) 0 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px 28px;
-  align-items: center;
-}
-.hero-cue {
-  position: absolute;
-  right: var(--gm);
-  bottom: calc(var(--gr) * 4);
-  font-family: var(--u-mono);
-  font-size: 10px;
-  letter-spacing: 0.3em;
-  color: var(--u-ink-3);
-}
-
-/* The two controls. A filled block and a ruled word: no radius, no shadow,
-   and the fill moves rather than glows when it is pressed. */
-.ap-cta {
-  display: inline-flex;
-  align-items: center;
-  font-family: var(--u-mono);
-  font-size: 12px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  text-decoration: none;
-  padding: 14px 28px;
-  color: var(--u-canvas);
-  background: var(--u-ink);
-  transition:
-    background 160ms ease-out,
-    transform 100ms ease-out;
-}
-.ap-cta:hover {
-  background: var(--accent);
-}
-.ap-cta:active {
-  transform: translateY(2px);
-}
-.scene.is-dark .ap-cta {
-  color: var(--u-dark);
-  background: var(--u-dark-ink);
-}
-.ap-quiet {
-  font-family: var(--u-mono);
-  font-size: 12px;
-  letter-spacing: 0.06em;
-  color: var(--u-ink);
-  padding-bottom: 3px;
-  border-bottom: 1px solid var(--u-line-2);
-  transition: border-color 160ms ease-out;
-}
-.ap-quiet:hover {
-  border-bottom-color: var(--accent);
-}
-.scene.is-dark .ap-quiet {
-  color: var(--u-dark-ink);
-  border-bottom-color: var(--u-dark-line);
-}
-
-/* --------------------------------------------------------------- 2. journey */
-
-.trip-band {
-  position: relative;
-  margin-top: calc(var(--gr) * 5);
-}
-.trip-svg {
-  display: block;
-  width: 100%;
-  height: auto;
-  overflow: visible;
-}
-.trip-track {
-  fill: none;
-  stroke: var(--u-dark-line);
-  stroke-width: 1;
-}
-.trip-track.is-live {
-  stroke: var(--accent);
-  stroke-width: 2;
-}
-.trip-stops line {
-  stroke: var(--u-dark-ink-2);
-  stroke-width: 1;
-}
-.trip-traveller rect {
-  fill: var(--u-dark);
-  stroke: var(--accent);
-  stroke-width: 1.5;
-}
-.trip-traveller line {
-  stroke: var(--u-dark-ink-2);
-  stroke-width: 1.5;
-}
-.trip-shape {
-  width: 100%;
-  height: auto;
-  max-width: 88px;
-  margin-left: auto;
-}
-.trip-shape path {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 2;
-  stroke-linejoin: miter;
-}
-.trip-stations {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  column-gap: var(--gx);
-  margin: calc(var(--gr) * 3) 0 0;
-  padding: 0;
-  list-style: none;
-}
-.trip-stations li {
-  border-top: 1px solid var(--u-dark-line);
-  padding-top: calc(var(--gr) * 1.5);
-  font-family: var(--u-mono);
-  font-size: clamp(10px, 1vw, 12px);
-  letter-spacing: 0.12em;
-  color: var(--u-dark-ink-2);
-  transition:
-    color 240ms ease-out,
-    border-color 240ms ease-out;
-}
-.trip-stations li.is-on {
-  color: var(--u-dark-ink);
-  border-top-color: var(--accent);
-}
-.trip-stations li b {
-  font-weight: 400;
-}
-.trip-caption {
-  margin: calc(var(--gr) * 3) 0 0;
-  font-family: var(--u-mono);
-  font-size: clamp(10.5px, 1.1vw, 13px);
-  line-height: 1.6;
-  color: var(--u-dark-ink-2);
-  min-height: 2.2em;
-}
-
-/* ------------------------------------------------------------------ 3. wall */
-
-.is-wall {
-  overflow: hidden;
-}
-.wall-rail {
-  display: flex;
+.band.is-across {
+  flex-direction: row;
+  align-items: stretch;
   width: max-content;
-  margin-top: calc(var(--gr) * 5);
-  border-top: 1px solid var(--u-line-2);
+  height: 100svh;
+  padding: var(--k-pad) 0 calc(var(--k-strip) + var(--k-pad));
+  gap: 0;
   will-change: transform;
 }
-.wall-card {
-  width: clamp(190px, 16vw, 240px);
-  flex: none;
+
+/* A stop. Down the page it is a block; across the track it is a panel of the
+   screen with a rule between it and the next one. */
+.stop {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: var(--gr);
-  padding: calc(var(--gr) * 3) calc(var(--gr) * 2.5) calc(var(--gr) * 3);
-  border-right: 1px solid var(--u-line);
-  background: var(--u-panel);
-}
-.wall-card:first-child {
-  border-left: 1px solid var(--u-line);
-}
-.wall-card b {
-  font-size: clamp(13px, 1.1vw, 15px);
-  font-weight: 500;
-  letter-spacing: -0.015em;
-  overflow-wrap: anywhere;
-}
-.wall-rows {
-  font-family: var(--u-mono);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--u-ink-3);
-}
-.wall-state {
-  margin-top: auto;
-  padding-top: calc(var(--gr) * 2);
-  font-family: var(--u-mono);
-  font-size: 10px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--warning);
-}
-.wall-card.is-done .wall-state {
-  color: var(--success);
-}
-.wall-card.is-more {
-  background: transparent;
   justify-content: flex-end;
+  gap: 18px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--k-rule);
 }
-.wall-card.is-more b {
-  font-size: clamp(17px, 1.7vw, 22px);
+.band.is-across .stop {
+  width: clamp(360px, 46vw, 760px);
+  flex: none;
+  padding: 0 var(--k-pad);
+  border-bottom: 0;
+  border-right: 1px solid var(--k-rule);
+}
+.band.is-across .stop.is-wide {
+  width: clamp(520px, 72vw, 1180px);
+}
+.band.is-across .stop:first-child {
+  padding-left: var(--k-pad);
 }
 
-/* ------------------------------------------------------------- the artefacts
-   Panels, not cards: a hairline and a step in value. No radius anywhere, and
-   no shadow anywhere - the page has one plane and things are either on the
-   canvas or on a panel. */
-.plate {
-  background: var(--u-panel);
-  border: 1px solid var(--u-line);
-  overflow: hidden;
-}
-
-/* 3. the workbook */
-.sheet-wrap {
-  position: relative;
-}
-.sheet-tabrail {
-  border-bottom: 1px solid var(--u-line);
-  background: var(--u-panel-2);
-  overflow: hidden;
-}
-.sheet-tabs {
+/* Every stop is headed the same way, and the head sits on the top rule of
+   the track rather than above the words. */
+.stop-head {
+  position: absolute;
+  top: 0;
+  left: var(--k-pad);
+  right: var(--k-pad);
   display: flex;
-  width: max-content;
-  touch-action: pan-y;
+  align-items: baseline;
+  gap: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--k-rule);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--k-bone-2);
 }
-.sheet-tabs span {
-  padding: calc(var(--gr) * 1.5) calc(var(--gr) * 2);
-  font-family: var(--u-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.04em;
-  color: var(--u-ink-3);
-  white-space: nowrap;
-  user-select: none;
-  border-right: 1px solid var(--u-line);
+.band:not(.is-across) .stop-head {
+  position: static;
+  padding: 0 0 10px;
+  left: auto;
+  right: auto;
 }
-.sheet-tabs .is-open {
-  background: var(--u-panel);
-  color: var(--u-ink);
+.stop-head b {
+  font-weight: 500;
+  color: var(--k-bone);
 }
-.sheet-grid {
+.stop-head .no {
+  color: var(--k-mark);
+}
+.stop-head .fill {
+  margin-left: auto;
+  text-align: right;
+}
+
+.stop h2 {
+  font-size: clamp(26px, 3.4vw, 46px);
+  font-weight: 500;
+  line-height: 1.04;
+  letter-spacing: -0.03em;
+  color: var(--k-bone);
+  margin: 0;
+  max-width: 22ch;
+}
+.stop p {
+  margin: 0;
+  max-width: 44ch;
+  font-size: clamp(12px, 1.05vw, 13.5px);
+  line-height: 1.65;
+  color: var(--k-bone-2);
+}
+
+/* ------------------------------------------------------------------- the name
+ *
+ * The first stop is the whole of the title, set in the same face as
+ * everything else and simply very large. */
+.lede-name {
+  font-size: clamp(64px, 11vw, 168px);
+  font-weight: 700;
+  line-height: 0.84;
+  letter-spacing: -0.07em;
+  color: var(--k-ink);
+  margin: 0;
+}
+.lede-said {
+  font-size: clamp(14px, 1.5vw, 20px);
+  line-height: 1.3;
+  color: var(--k-bone);
+  max-width: 26ch;
+  margin: 0;
+}
+.lede-cmd {
+  font-size: clamp(11px, 1vw, 13px);
+  color: var(--k-bone-2);
+  margin: 0;
+}
+.lede-cmd::before {
+  content: '$ ';
+  color: var(--k-mark);
+}
+.go {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  align-items: center;
+  margin-top: 6px;
+}
+.go-in {
+  display: inline-block;
+  padding: 11px 20px;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-decoration: none;
+  color: var(--k-field);
+  background: var(--k-bone);
+  transition:
+    background 140ms ease-out,
+    color 140ms ease-out;
+}
+.go-in:hover {
+  background: var(--k-mark);
+  color: var(--k-bone);
+}
+.go-on {
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: var(--k-bone);
+  border-bottom: 1px solid var(--k-mark);
+  padding-bottom: 3px;
+}
+.go-on:hover {
+  color: var(--k-mark);
+}
+
+/* ------------------------------------------------------------------ artefacts
+ *
+ * Everything below is drawn on the field: rules, type, and the one solid
+ * mark. No panel has a background of its own except the file, which is the
+ * only thing on the page that is genuinely a different material. */
+
+/* The sheet. */
+.rows {
   width: 100%;
-  table-layout: fixed;
-  font-family: var(--u-mono);
-  font-size: clamp(10.5px, 1vw, 12.5px);
+  border-collapse: collapse;
+  font-size: clamp(10.5px, 0.95vw, 12px);
   font-variant-numeric: tabular-nums;
 }
-.sheet-grid th,
-.sheet-grid td {
-  padding: calc(var(--gr) * 1.5) calc(var(--gr) * 2);
+.rows th,
+.rows td {
   text-align: left;
+  padding: 9px 14px 9px 0;
+  border-bottom: 1px solid var(--k-rule);
   white-space: nowrap;
-  border-bottom: 1px solid var(--u-line);
 }
-.sheet-grid th {
+.rows th {
   font-weight: 400;
+  color: var(--k-bone-3);
   letter-spacing: 0.08em;
-  color: var(--u-ink-3);
+  border-bottom-color: var(--k-bone-3);
 }
-.sheet-grid tr:last-child td {
-  border-bottom: 0;
+.rows td {
+  color: var(--k-bone);
 }
-.sheet-grid .is-empty {
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
-  box-shadow: inset 0 0 0 1px var(--danger);
+.rows .gap {
+  position: relative;
+  color: var(--k-mark);
 }
-/* The annotation is a leader line and a label, the way a drawing is marked
-   up - not a scribble. */
-.callout {
+.rows .gap::after {
+  content: '';
   position: absolute;
   left: 0;
-  bottom: calc(var(--gr) * -5);
+  right: 14px;
+  top: 50%;
+  height: 1px;
+  background: var(--k-mark);
+}
+.tabs {
+  display: flex;
+  gap: 18px;
+  width: max-content;
+  font-size: 11px;
+  color: var(--k-bone-3);
+  padding-bottom: 12px;
+  touch-action: pan-y;
+  user-select: none;
+}
+.tabs .on {
+  color: var(--k-bone);
+  border-bottom: 1px solid var(--k-mark);
+}
+.tabrail {
+  overflow: hidden;
+}
+.note {
   display: flex;
   align-items: center;
-  gap: 12px;
-  font-family: var(--u-mono);
+  gap: 10px;
   font-size: 11px;
-  letter-spacing: 0.04em;
-  color: var(--danger);
+  color: var(--k-mark);
 }
-.callout svg {
-  width: clamp(60px, 9vw, 130px);
-  height: 10px;
-  overflow: visible;
+.note svg {
+  width: 56px;
+  height: 8px;
   flex: none;
+  overflow: visible;
 }
-.callout .mark-stroke {
+.note .mark-stroke {
   fill: none;
   stroke: currentColor;
   stroke-width: 1;
 }
 
-/* 4. the keys */
-.keys-slotline {
+/* The keys. */
+.slot-line {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
-  font-family: var(--u-mono);
-  font-size: clamp(12px, 1.4vw, 16px);
+  gap: 10px;
+  font-size: clamp(11.5px, 1.1vw, 14px);
 }
-.keys-of,
-.keys-eq {
-  color: var(--u-ink-3);
+.slot-line .of,
+.slot-line .eq {
+  color: var(--k-bone-3);
 }
-.keys-slot {
+.slot {
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  min-width: min(340px, 64vw);
-  min-height: 46px;
-  padding: 6px 10px;
-  border: 1px solid var(--u-line-2);
-  background: var(--u-panel);
+  min-width: 240px;
+  min-height: 40px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--k-bone-3);
 }
-.keys-slot.has-chip {
-  border-color: var(--accent);
+.slot.has-chip {
+  border-bottom-color: var(--k-mark);
 }
-.keys-slot-hint {
-  font-family: var(--u-sans);
-  font-size: 12px;
-  color: var(--u-ink-3);
+.slot-hint {
+  font-size: 11px;
+  color: var(--k-bone-3);
 }
-.keys-slot.has-chip .keys-slot-hint {
+.slot.has-chip .slot-hint {
   display: none;
 }
-.keys-floor {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: calc(var(--gr) * 2);
-  min-height: 44px;
-}
-.key-chip {
-  font-family: var(--u-mono);
-  font-size: 11.5px;
-  padding: 9px 13px;
-  background: var(--u-ink);
-  color: var(--u-canvas);
-  border: 1px solid var(--u-ink);
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-  transition: background 140ms ease-out;
-}
-.key-chip:hover {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-.key-chip.is-placed {
-  cursor: default;
-  background: transparent;
-  color: var(--u-ink);
-  border-style: solid;
-}
-.keys-out {
+.floor {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: calc(var(--gr) * 3);
-  font-family: var(--u-mono);
+  min-height: 38px;
+}
+.chip {
+  font-family: inherit;
+  font-size: 11.5px;
+  padding: 8px 12px;
+  color: var(--k-field);
+  background: var(--k-bone);
+  border: 0;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.chip:hover {
+  background: var(--k-mark);
+  color: var(--k-bone);
+}
+.chip.is-placed {
+  background: transparent;
+  color: var(--k-bone);
+  box-shadow: inset 0 0 0 1px var(--k-bone-3);
+  cursor: default;
+}
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
   font-size: 11.5px;
   font-variant-numeric: tabular-nums;
+  color: var(--k-bone);
 }
-.keys-out span {
-  padding: 7px 11px;
-  border: 1px solid color-mix(in srgb, var(--success) 50%, transparent);
-  color: var(--success);
-  transition:
-    color 240ms ease-out,
-    border-color 240ms ease-out;
+/* Two rows with the same key are one record. It is struck, not coloured. */
+.keys span.is-dupe {
+  color: var(--k-mark);
+  text-decoration: line-through;
+  text-decoration-color: var(--k-mark);
 }
-/* Two rows with the same key are one record, which is the whole reason a
-   component counts anything. It is marked, not explained. */
-.keys-out span.is-dupe {
-  border-color: color-mix(in srgb, var(--danger) 50%, transparent);
-  color: var(--danger);
+.said {
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--k-bone-2);
+  max-width: 40ch;
 }
-.keys-hint {
-  margin: calc(var(--gr) * 2) 0 0;
-  font-size: 13px;
-  line-height: 1.55;
-  color: var(--u-ink-2);
-}
-.keys-hint.is-solved {
-  color: var(--success);
-}
-.keys-tick {
-  display: none;
+.said.is-solved {
+  color: var(--k-bone);
 }
 
-/* 5. the rules */
-.rules-count {
+/* The rules. Nothing is green or amber: what is gone is struck out and
+   marked, and what cleared is still standing. */
+.count {
   display: flex;
   align-items: baseline;
-  gap: 18px;
-  margin-bottom: calc(var(--gr) * 3);
+  gap: 14px;
 }
-.rules-count b {
-  font-size: clamp(54px, 8vw, 104px);
-  font-weight: 500;
+.count b {
+  font-size: clamp(44px, 6vw, 86px);
+  font-weight: 700;
   line-height: 0.9;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.05em;
   font-variant-numeric: tabular-nums;
-  color: var(--u-dark-ink);
+  color: var(--k-ink);
 }
-.rules-count span {
-  font-family: var(--u-mono);
-  font-size: clamp(10.5px, 1.1vw, 12.5px);
+.count span {
+  font-size: 11px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--u-dark-ink-2);
+  color: var(--k-bone-2);
 }
-.rules-after {
-  margin: 0 0 calc(var(--gr) * 3);
-  font-size: clamp(13px, 1.3vw, 15.5px);
-  line-height: 1.55;
-  color: var(--u-dark-ink-2);
-}
-.rules-held {
+.held-list {
   margin: 0;
   padding: 0;
   list-style: none;
-  border-top: 1px solid var(--u-dark-line);
+  border-top: 1px solid var(--k-rule);
 }
 .held {
-  display: grid;
-  grid-template-columns: 1fr auto;
+  display: flex;
   align-items: baseline;
-  gap: 16px;
-  padding: calc(var(--gr) * 2) 0;
-  border-bottom: 1px solid var(--u-dark-line);
-  font-size: clamp(12.5px, 1.2vw, 15px);
-  color: var(--u-dark-ink);
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--k-rule);
+  font-size: 11.5px;
+  color: var(--k-bone);
 }
-.held-why::before {
-  content: '';
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 12px;
-  background: var(--warning);
+.held .x {
+  width: 9px;
+  height: 9px;
+  background: var(--k-mark);
+  flex: none;
 }
-.held-who {
-  font-family: var(--u-mono);
-  font-size: 11px;
+.held .who {
+  margin-left: auto;
+  color: var(--k-bone-3);
   font-variant-numeric: tabular-nums;
-  color: var(--warning);
-}
-.rules-note {
-  margin: calc(var(--gr) * 3) 0 0;
-  font-family: var(--u-mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--warning);
-}
-.rules-arrow {
-  display: none;
 }
 
-/* 6. the load */
-.dat-plate {
-  background: var(--u-dark-2);
-  border: 1px solid var(--u-dark-line);
-}
-.dat-lines {
-  margin: 0;
-  padding: calc(var(--gr) * 3);
+/* The file: the only thing on the page made of a different material. */
+.file {
+  background: var(--k-field-2);
+  padding: 18px;
   overflow-x: auto;
 }
-.dat-lines code {
+.file code {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  font-family: var(--u-mono);
-  font-size: clamp(10px, 1.15vw, 13px);
-  color: var(--u-dark-ink);
+  gap: 7px;
+  font-size: clamp(10px, 0.95vw, 12px);
+  color: var(--k-bone);
   white-space: pre;
 }
-.dat-meta {
-  color: var(--u-dark-ink-2);
+.file .head {
+  color: var(--k-bone-3);
 }
-.dat-reply {
+.reply {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: calc(var(--gr) * 2) calc(var(--gr) * 3);
-  border-top: 1px solid var(--u-dark-line);
-  font-family: var(--u-mono);
-  font-size: clamp(10px, 1.05vw, 12px);
+  gap: 10px;
+  font-size: 11px;
   letter-spacing: 0.1em;
   text-transform: uppercase;
-  color: var(--success);
+  color: var(--k-bone);
 }
-.dat-dot {
-  width: 7px;
-  height: 7px;
-  background: var(--success);
+.reply i {
+  width: 9px;
+  height: 9px;
+  background: var(--k-bone);
   flex: none;
 }
 
-/* 7. what stays */
-.kept-grid {
-  margin: calc(var(--gr) * 5) 0 0;
+/* The wall of sheets: a list, not a row of cards, because the track is
+   already going sideways and a second sideways thing inside it is noise. */
+.wall {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  columns: 2;
+  column-gap: var(--k-gap);
+  font-size: 11.5px;
+}
+.wall li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--k-rule);
+  break-inside: avoid;
+  color: var(--k-bone);
+}
+.wall .rows-n {
+  margin-left: auto;
+  color: var(--k-bone-3);
+  font-variant-numeric: tabular-nums;
+}
+.wall .wait::after {
+  content: '·';
+  color: var(--k-mark);
+  margin-left: 8px;
+}
+.wall .more {
+  color: var(--k-bone-2);
+  border-bottom: 0;
+}
+
+/* What stays. */
+.kept {
+  margin: 0;
   padding: 0;
   list-style: none;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  column-gap: var(--gx);
-  border-top: 1px solid var(--u-line-2);
+  gap: 10px;
+  font-size: 11.5px;
 }
-.kept-grid li {
-  padding: calc(var(--gr) * 3) 0 calc(var(--gr) * 4);
-  border-right: 1px solid var(--u-line);
-  padding-right: var(--gx);
+.kept li {
   display: flex;
-  flex-direction: column;
-  gap: var(--gr);
+  gap: 12px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--k-rule);
+  color: var(--k-bone);
 }
-.kept-grid li:last-child {
-  border-right: 0;
+.kept li span {
+  color: var(--k-bone-2);
+  margin-left: auto;
+  text-align: right;
 }
-.kept-grid b {
-  font-size: clamp(15px, 1.4vw, 19px);
-  font-weight: 500;
-  letter-spacing: -0.015em;
-}
-.kept-grid span {
-  font-family: var(--u-mono);
-  font-size: 11px;
-  line-height: 1.6;
-  color: var(--u-ink-2);
-}
-/* The pile the cards are dealt from. Added by the script on the way in and
-   taken off again, so the row above is what everybody else sees. */
-.kept-grid.is-piled {
-  display: block;
+.kept.is-piled {
   position: relative;
-  height: 260px;
-  border-top-color: transparent;
+  display: block;
+  height: 140px;
 }
-.kept-grid.is-piled li {
+.kept.is-piled li {
   position: absolute;
-  left: 0;
-  top: 0;
-  width: min(380px, 70%);
-  border-right: 0;
-  background: var(--u-panel);
-  border: 1px solid var(--u-line);
-  padding: calc(var(--gr) * 3);
+  inset: 0 auto auto 0;
+  width: 100%;
+  background: var(--k-field);
 }
-.kept-grid.is-piled li:nth-child(2) {
-  transform: translate(28px, 28px);
+.kept.is-piled li:nth-child(2) {
+  transform: translate(10px, 22px);
 }
-.kept-grid.is-piled li:nth-child(3) {
-  transform: translate(56px, 56px);
+.kept.is-piled li:nth-child(3) {
+  transform: translate(20px, 44px);
 }
-.kept-grid.is-piled li:nth-child(4) {
-  transform: translate(84px, 84px);
+.kept.is-piled li:nth-child(4) {
+  transform: translate(30px, 66px);
 }
 
-/* 8. the way in */
-.end-h {
-  font-size: clamp(40px, 7vw, 104px);
-  font-weight: 500;
-  line-height: 0.96;
-  letter-spacing: -0.04em;
+/* The route. A line across the stop with four ticks on it. */
+.route {
+  width: 100%;
+  height: auto;
+  overflow: visible;
 }
-.ap-fine {
-  margin: calc(var(--gr) * 5) 0 0;
-  font-family: var(--u-mono);
+.route .line {
+  fill: none;
+  stroke: var(--k-bone-3);
+  stroke-width: 1;
+}
+.route .line.is-live {
+  stroke: var(--k-mark);
+  stroke-width: 2;
+}
+.route .tick {
+  stroke: var(--k-bone-3);
+  stroke-width: 1;
+}
+.route .car rect {
+  fill: var(--k-field);
+  stroke: var(--k-bone);
+  stroke-width: 1.5;
+}
+.route .car line {
+  stroke: var(--k-bone-2);
+  stroke-width: 1.5;
+}
+.shape {
+  width: 64px;
+  height: 64px;
+}
+.shape path {
+  fill: none;
+  stroke: var(--k-ink);
+  stroke-width: 2.5;
+}
+.stations {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  color: var(--k-bone-3);
+}
+.stations li.is-on {
+  color: var(--k-bone);
+}
+.caption {
   font-size: 11px;
-  line-height: 1.8;
-  color: var(--u-ink-3);
-}
-.scene.is-dark .ap-fine {
-  color: var(--u-dark-ink-2);
+  color: var(--k-bone-2);
+  min-height: 2.6em;
 }
 
-/* ----------------------------------------------------------- the atmosphere
-   One fixed layer that belongs to no scene: a light that takes the colour of
-   the scene you are in. It is the only thing on the page that crosses a
-   scene boundary. */
-.ap-atmos {
+/* --------------------------------------------------------------- the strip
+ *
+ * All the chrome there is, along the bottom: how far along the track you
+ * are, which stop you are at, and the way in. */
+.strip {
   position: fixed;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  overflow: hidden;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  height: var(--k-strip);
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 0 var(--k-pad);
+  background: var(--k-field);
+  border-top: 1px solid var(--k-rule);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--k-bone-2);
 }
-.ap-atmos i {
-  position: absolute;
-  left: 50%;
-  top: 40%;
-  width: 90vmax;
-  height: 90vmax;
-  margin: -45vmax 0 0 -45vmax;
-  border-radius: 50%;
-  color: var(--accent);
-  background: radial-gradient(circle at 50% 50%, currentColor 0%, transparent 60%);
-  opacity: 0.07;
-  will-change: transform, opacity;
+.strip .brand-logo img {
+  height: 13px;
 }
-.ap-atmos.is-dark i {
-  opacity: 0.13;
-}
-.ap-grain {
+.strip .brand-logo-light {
   display: none;
 }
-@media (prefers-reduced-transparency: reduce) {
-  .ap-atmos {
+.strip .brand-logo-dark {
+  display: block;
+}
+.strip .at {
+  color: var(--k-bone);
+}
+.strip .meter {
+  position: relative;
+  flex: 1;
+  height: 1px;
+  background: var(--k-rule);
+  min-width: 60px;
+}
+.strip .meter i {
+  position: absolute;
+  inset: 0;
+  background: var(--k-mark);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+.strip a {
+  color: var(--k-bone);
+  text-decoration: none;
+  border-bottom: 1px solid var(--k-mark);
+  padding-bottom: 2px;
+}
+.strip a:hover {
+  color: var(--k-mark);
+}
+@media (max-width: 680px) {
+  .strip .said-at {
     display: none;
   }
 }
 
-/* The curtain: what the page is doing before it can be read. Four lines of a
-   file resolving out of noise, flush left on the same margin as everything
-   else, because this is the page starting - not a different page. */
-.ap-curtain {
+/* The opening: a command, typed, and its output. No curtain over the page -
+   the page is what the command prints. */
+.boot {
   position: fixed;
   inset: 0;
   z-index: 40;
   display: none;
-  background: var(--u-dark);
-  color: var(--u-dark-ink);
-}
-.ap-curtain.is-on {
-  display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  padding-bottom: calc(var(--gr) * 10);
+  gap: 10px;
+  padding: var(--k-pad);
+  background: var(--k-field);
+  color: var(--k-bone);
+  font-family: var(--k-mono);
+  font-size: clamp(11px, 1.1vw, 14px);
 }
-.curtain-in {
-  width: 100%;
-  max-width: 1760px;
-  margin: 0 auto;
-  padding: 0 var(--gm);
+.boot.is-on {
   display: flex;
-  flex-direction: column;
-  gap: calc(var(--gr) * 3);
-  align-items: flex-start;
 }
-.curtain-mark .brand-logo-light {
-  display: none;
-}
-.curtain-mark .brand-logo-dark {
-  display: block;
-}
-.curtain-mark .brand-logo img {
-  height: 18px;
-}
-.curtain-line {
+.boot p {
   margin: 0;
-  max-width: 100%;
-  font-family: var(--u-mono);
-  font-size: clamp(9.5px, 1.1vw, 12px);
-  letter-spacing: 0.04em;
-  color: var(--u-dark-ink-2);
-  overflow-wrap: anywhere;
 }
-.curtain-bar {
-  display: block;
-  width: 100%;
-  height: 1px;
-  background: var(--u-dark-line);
-  overflow: hidden;
+.boot .cmd::before {
+  content: '$ ';
+  color: var(--k-mark);
 }
-.curtain-bar i {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-  transform: scaleX(0);
-  transform-origin: left;
+.boot .out {
+  color: var(--k-bone-2);
 }
 
-/* The pointer: a crosshair, not a blob. */
-.ap-cursor {
+/* The pointer: a bar, the width of one character. */
+.caret {
   position: fixed;
   top: 0;
   left: 0;
   z-index: 39;
-  width: 18px;
+  width: 9px;
   height: 18px;
-  margin: -9px 0 0 -9px;
+  margin: -9px 0 0 -4px;
+  background: var(--k-mark);
   pointer-events: none;
   opacity: 0;
-  background-image: linear-gradient(var(--accent), var(--accent)), linear-gradient(var(--accent), var(--accent));
-  background-size:
-    100% 1px,
-    1px 100%;
-  background-position: center;
-  background-repeat: no-repeat;
+  mix-blend-mode: difference;
   will-change: transform;
 }
-.ap-cursor.is-on {
-  opacity: 0.8;
+.caret.is-on {
+  opacity: 0.9;
 }
 @media (hover: none), (pointer: coarse) {
-  .ap-cursor {
+  .caret {
     display: none;
   }
 }
 
-/* The hand is gone with the pencil: nothing on this page is drawn by one. */
+/* Nothing on this page glows, is drawn by hand, or sits on paper. */
+.ap-atmos,
+.ap-grain,
+.ap-rules,
+.ap-edge,
 .hand,
-.mark-under,
-.sheet-note,
-.sheet-ring,
-.ap-edge {
+.keys-tick {
   display: none;
 }
 
-/* ----------------------------------------------------------------- phones */
-
 @media (max-width: 760px) {
-  .scene {
-    padding: calc(var(--gr) * 10) 0;
-  }
-  .kept-grid,
-  .trip-stations {
-    grid-template-columns: 1fr;
-  }
-  .kept-grid li {
-    border-right: 0;
-    border-bottom: 1px solid var(--u-line);
-    padding-right: 0;
-  }
-  .ap-rules {
-    display: none;
+  .wall {
+    columns: 1;
   }
 }

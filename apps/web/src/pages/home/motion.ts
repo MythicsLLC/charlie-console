@@ -1,34 +1,39 @@
-/* The motion of the product page.
+/* The motion of the track.
  *
- * It all hangs off one rule: the resting state is what the CSS already draws.
- * Everything below animates *from* somewhere else, so with reduced motion
- * asked for - or with this file never running at all - the page is the same
- * page, read rather than played. That is also why every scene is built inside
- * `gsap.matchMedia('(prefers-reduced-motion: no-preference)')`: GSAP reverts
- * the whole lot if the preference flips, and leaves the page standing.
+ * The page is one band of stops read left to right, and the wheel drives it
+ * sideways. Everything here hangs off that: the band is pinned, the scroll
+ * scrubs one long tween of its `x`, and every stop's own animation is
+ * triggered against that tween rather than against the page, which is what
+ * `containerAnimation` is for.
  *
- * What each piece is for, since a page that uses everything for its own sake
- * is a showreel and not a product page:
+ * One rule holds the file together: the resting state is what the CSS already
+ * draws, and `.band.is-across` is applied here and nowhere else. With reduced
+ * motion asked for, or with this file never running, the same markup is a
+ * column, the page reads downward, and nothing is missing or waiting at
+ * `opacity: 0` for a scroll that will never come.
  *
- *   ScrollSmoother  the scroll itself, and the parallax `data-speed` on the
- *                   plates, which is what makes a flat page feel like depth.
- *   ScrollTrigger   the pinned journey, every entrance, the progress rail.
- *   SplitText       headings arrive a line at a time, the name a letter.
- *   ScrambleText    text that is *resolving*: a row settling into a key, a
- *                   count coming down as the rules take records out.
- *   MotionPath      one record's actual route through the four stations.
- *   MorphSVG        the grid becomes a file becomes the pod, which is the
- *                   argument of the whole page in one shape.
- *   DrawSVG         the pencil marks, drawn as they are reached.
- *   Physics2D       records the rules refuse, thrown off the page, because
- *                   "held back" should look like something.
- *   PhysicsProps    the spin on them while they go.
- *   Draggable       the sheet's tabs and the key chips: the two things on
- *                   this page you would actually touch.
- *   Inertia         so letting go of either one carries.
- *   Flip            a chip landing in the slot, and the record cards going
- *                   from a pile to a grid.
- *   ScrollTo        the two buttons that move the page.
+ * What each plugin is for, since a page that uses them for their own sake is
+ * a showreel and not a product page:
+ *
+ *   ScrollSmoother   the scroll that drives the track.
+ *   ScrollTrigger    the pin, the one long tween, and every stop's entrance
+ *                    through `containerAnimation`.
+ *   Observer         the arrow keys and a drag, because a page that answers
+ *                    only a wheel is a page half the people cannot read.
+ *   SplitText        the name a letter at a time, the headings a line.
+ *   ScrambleText     text that is resolving: the command at the start, the
+ *                    count coming down, the keys rebuilt, the file arriving.
+ *   MotionPath       one record's actual route between the four stations.
+ *   MorphSVG         the sheet becoming the file becoming the pod.
+ *   DrawSVG          the route's live line, and the leader on each note.
+ *   Physics2D        the records the rules refuse, thrown off the track.
+ *   PhysicsProps     the spin on them while they go.
+ *   Draggable        the sheet's tabs and the key chips.
+ *   Inertia          so letting go of either one carries.
+ *   Flip             a chip landing in the slot, and the kept list dealt out
+ *                    of a pile.
+ *   ScrollTo         the two buttons, which have to turn a place on the track
+ *                    into a place in the scroll.
  *   MotionPathHelper on `?path=1`, to tune the route without guessing.
  */
 
@@ -42,9 +47,9 @@ import { DrawSVGPlugin } from 'gsap/DrawSVGPlugin';
 import { Flip } from 'gsap/Flip';
 import { InertiaPlugin } from 'gsap/InertiaPlugin';
 import { MorphSVGPlugin } from 'gsap/MorphSVGPlugin';
-import { Observer } from 'gsap/Observer';
 import { MotionPathHelper } from 'gsap/MotionPathHelper';
 import { MotionPathPlugin } from 'gsap/MotionPathPlugin';
+import { Observer } from 'gsap/Observer';
 import { Physics2DPlugin } from 'gsap/Physics2DPlugin';
 import { PhysicsPropsPlugin } from 'gsap/PhysicsPropsPlugin';
 import { ScrambleTextPlugin } from 'gsap/ScrambleTextPlugin';
@@ -56,10 +61,10 @@ import type { RefObject } from 'react';
 
 import { SHAPE } from './shapes';
 
-/* Registered when the page is actually built rather than when the module is
- * imported: registering ScrollTrigger reaches straight for `window.matchMedia`,
- * and a module that does that on import cannot be imported anywhere there is
- * no browser - a test renderer, say - however little of it is used. */
+/* Registered when the page is built rather than when the module is imported:
+ * registering ScrollTrigger reaches straight for `window.matchMedia`, and a
+ * module that does that on import cannot be imported anywhere there is no
+ * browser - a test renderer, say - however little of it is used. */
 let registered = false;
 function register() {
   if (registered || typeof window === 'undefined') return;
@@ -69,6 +74,7 @@ function register() {
     ScrollTrigger,
     ScrollSmoother,
     ScrollToPlugin,
+    Observer,
     SplitText,
     ScrambleTextPlugin,
     MotionPathPlugin,
@@ -80,20 +86,18 @@ function register() {
     Draggable,
     InertiaPlugin,
     Flip,
-    Observer,
     CustomEase,
     CustomWiggle,
     CustomBounce,
   );
-  /* The page's own curves. One ease for anything that arrives, a wiggle for
-     a line drawn by a hand that is not a plotter, and a bounce for the one
-     thing on the page you actually throw. */
-  CustomEase.create('charlie', '0.16, 1, 0.3, 1');
-  CustomWiggle.create('scribble', { wiggles: 5, type: 'anticipate' });
-  CustomBounce.create('chipDrop', { strength: 0.55, squash: 1.4 });
+  /* The page's own curves: one for anything that arrives, one shudder for
+     the records about to be thrown off, one for a chip landing. */
+  CustomEase.create('run', '0.2, 0.9, 0.25, 1');
+  CustomWiggle.create('shudder', { wiggles: 6, type: 'uniform' });
+  CustomBounce.create('land', { strength: 0.5, squash: 1.2 });
 }
 
-/** The four stations, in the order a row meets them. */
+/** What is true of the row at each of the four stations. */
 const SAID = [
   'One sheet per component, as the customer typed it.',
   'A key of its own, built from the counts you named.',
@@ -102,7 +106,7 @@ const SAID = [
 ];
 
 /** The keys a slot full of chips would actually produce. The point of the
- *  toy is that it is not a toy: this is what the transform does. */
+ *  toy is that it is not one: this is what the transform does. */
 function keysFor(ids: string[]): string[] {
   const person = ids.includes('person');
   const iter = ids.includes('iter');
@@ -121,350 +125,284 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
       register();
       const scope = root.current;
       const q = gsap.utils.selector(scope);
-
       const mm = gsap.matchMedia();
 
       mm.add('(prefers-reduced-motion: no-preference)', () => {
-        // Listeners GSAP does not own, taken off again when the context goes.
-        const cleanups: Array<() => void> = [];
-        /* ----------------------------------------------- the scroll itself */
+        const off: Array<() => void> = [];
+        const band = q('[data-band]')[0] as HTMLElement;
+        const stops = q('[data-stop]') as HTMLElement[];
+
+        /* --------------------------------------------------------- the track
+           The band becomes a row here and nowhere else: everything below
+           assumes it, and nothing above it does. */
+        band.classList.add('is-across');
         const smoother = ScrollSmoother.create({
           wrapper: '#smooth-wrapper',
           content: '#smooth-content',
-          smooth: 1.1,
+          smooth: 0.9,
           effects: true,
-          speed: 1,
         });
 
-        /* ------------------------------------------------------- the chrome */
-        const rail = gsap.quickSetter(q('[data-rail]')[0] as Element, 'scaleY');
-        const progress = ScrollTrigger.create({
-          start: 0,
-          end: 'max',
-          onUpdate: (self) => rail(self.progress),
+        const far = () => Math.max(1, band.scrollWidth - window.innerWidth);
+        const drive = gsap.to(band, {
+          x: () => -far(),
+          ease: 'none',
+          scrollTrigger: {
+            trigger: '#rail',
+            start: 'top top',
+            end: () => `+=${far()}`,
+            pin: true,
+            scrub: 0.6,
+            anticipatePin: 1,
+            invalidateOnRefresh: true,
+          },
         });
+        const track = drive.scrollTrigger!;
 
-        // The bar takes the colour of whatever is behind it: a light wash
-        // over a near-black scene reads as a grey slab, not as glass.
-        /* A link straight to a section (`/#keys`) would otherwise be scrolled
-           to by the browser inside the smoother's own wrapper, which leaves
-           the window where it was: the scene is on screen and not one of its
-           entrances has fired. Put the page where the hash asks through the
-           smoother instead. */
-        const hash = window.location.hash;
-        if (hash && scope.querySelector(hash)) smoother.scrollTo(hash, false, 'top top');
+        /** Where in the scroll a given place on the band sits. Everything
+         *  that moves the page needs this: a stop is a position in x, and
+         *  the scroll is a position in y. */
+        const scrollFor = (x: number) => track.start + gsap.utils.clamp(0, 1, x / far()) * (track.end - track.start);
+        const goTo = (el: HTMLElement) => {
+          const y = scrollFor(el.offsetLeft - 1);
+          if (smoother) smoother.scrollTo(y, true);
+          else gsap.to(window, { duration: 1, scrollTo: { y }, ease: 'run' });
+        };
 
         q('[data-goto]').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            const to = btn.getAttribute('data-goto')!;
-            if (smoother) smoother.scrollTo(to, true, 'top top');
-            else gsap.to(window, { duration: 1, scrollTo: { y: to, autoKill: true } });
-          });
+          const onClick = () => {
+            const want = scope.querySelector(btn.getAttribute('data-goto')!) as HTMLElement | null;
+            if (want) goTo(want);
+          };
+          btn.addEventListener('click', onClick);
+          off.push(() => btn.removeEventListener('click', onClick));
         });
 
-        /* -------------------------------------------------------- the weather
-           A light that takes the colour of the scene you are in, moved and
-           tinted by each scene's own trigger. It is the only thing on the
-           page that crosses a scene boundary, which is the whole job: eight
-           screens that feel like one place rather than eight pages. */
-        const glow = q('[data-glow]')[0]!;
-        const atmos = q('[data-atmos]')[0]!;
-        const WEATHER: Record<string, { tint: string; x: string; y: string; scale: number }> = {
-          hero: { tint: 'var(--accent)', x: '0%', y: '-4%', scale: 1 },
-          journey: { tint: 'var(--accent-text)', x: '-18%', y: '6%', scale: 1.15 },
-          sheets: { tint: 'var(--accent)', x: '22%', y: '-8%', scale: 1.1 },
-          workbook: { tint: 'var(--danger)', x: '18%', y: '4%', scale: 0.9 },
-          keys: { tint: 'var(--accent)', x: '-10%', y: '0%', scale: 1 },
-          rules: { tint: 'var(--warning)', x: '14%', y: '-6%', scale: 1.2 },
-          load: { tint: 'var(--success)', x: '-6%', y: '8%', scale: 1.25 },
-          kept: { tint: 'var(--accent)', x: '0%', y: '-2%', scale: 1 },
-          end: { tint: 'var(--accent-text)', x: '0%', y: '10%', scale: 1.35 },
+        /* The arrow keys walk the track and a drag pushes it, because a page
+           that answers only a wheel is a page half the people cannot read. */
+        let at = 0;
+        const step = (by: number) => goTo(stops[gsap.utils.clamp(0, stops.length - 1, at + by)]!);
+        const push = Observer.create({
+          type: 'pointer,touch',
+          dragMinimum: 10,
+          onDrag: (self) => window.scrollBy(0, -self.deltaX * 1.6),
+        });
+        const onKey = (e: KeyboardEvent) => {
+          if (e.key === 'ArrowRight' || e.key === 'PageDown') step(1);
+          else if (e.key === 'ArrowLeft' || e.key === 'PageUp') step(-1);
+          else return;
+          e.preventDefault();
         };
-        q('.scene').forEach((scene) => {
-          const w = WEATHER[scene.id];
-          if (!w) return;
+        window.addEventListener('keydown', onKey);
+        off.push(() => {
+          push.kill();
+          window.removeEventListener('keydown', onKey);
+        });
+
+        /* ---------------------------------------------------------- the strip
+           How far along you are, and which stop you are at. */
+        const meter = gsap.quickSetter(q('[data-rail]')[0] as Element, 'scaleX');
+        ScrollTrigger.create({
+          trigger: '#rail',
+          start: 'top top',
+          end: () => `+=${far()}`,
+          onUpdate: (self) => meter(self.progress),
+        });
+        const atLabel = q('[data-at]')[0]!;
+        const saidLabel = q('[data-said-at]')[0]!;
+        stops.forEach((stop, i) => {
+          const head = stop.querySelector('.stop-head')!;
+          const no = head.querySelector('.no')?.textContent ?? '';
+          const name = head.querySelector('b')?.textContent ?? '';
+          const said = head.querySelector('.fill')?.textContent ?? '';
           ScrollTrigger.create({
-            trigger: scene,
-            start: 'top 70%',
-            end: 'bottom 30%',
+            trigger: stop,
+            containerAnimation: drive,
+            start: 'left 60%',
+            end: 'right 40%',
             onToggle: (self) => {
               if (!self.isActive) return;
-              gsap.to(glow, {
-                color: w.tint,
-                xPercent: parseFloat(w.x),
-                yPercent: parseFloat(w.y),
-                scale: w.scale,
-                duration: 1.4,
-                ease: 'charlie',
-                overwrite: 'auto',
+              at = i;
+              atLabel.textContent = `${no} ${name}`;
+              gsap.to(saidLabel, {
+                duration: 0.35,
+                scrambleText: { text: said, chars: 'lowerCase', speed: 0.9 },
               });
             },
           });
         });
 
-        /* The page under the hand. Everything that moves here moves a little
-           after the pointer rather than with it, which is what makes it read
-           as a thing on the page and not a cursor. */
-        if (window.matchMedia('(hover: hover)').matches) {
-          const ring = q('[data-cursor]')[0]!;
-          const toX = gsap.quickTo(ring, 'x', { duration: 0.35, ease: 'power3' });
-          const toY = gsap.quickTo(ring, 'y', { duration: 0.35, ease: 'power3' });
-          const move = (e: PointerEvent) => {
-            ring.classList.add('is-on');
-            toX(e.clientX);
-            toY(e.clientY);
-            const over = (e.target as Element)?.closest?.('a, button, .key-chip, [data-goto]');
-            gsap.to(ring, { scale: over ? 2.1 : 1, duration: 0.3, ease: 'charlie', overwrite: 'auto' });
-          };
-          window.addEventListener('pointermove', move, { passive: true });
-          cleanups.push(() => window.removeEventListener('pointermove', move));
-        }
-
-        /* How fast the page is going, written into the things on it. A plate
-           leans with the scroll and straightens when it stops - the amount is
-           clamped hard, because this is the difference between "alive" and
-           "broken". */
-        /* Skewing a plate with the scroll is the one thing a page about
-           alignment must not do, so the velocity goes into the grid instead:
-           the column lines come up as you move and settle back when you
-           stop. Nothing moves off its column. */
-        const lines = q('.ap-rules')[0]!;
-        const lit = gsap.quickSetter(lines, 'opacity');
-        const howFast = gsap.utils.clamp(0, 1);
-        ScrollTrigger.create({
-          onUpdate: (self) => lit(0.55 + howFast(Math.abs(self.getVelocity()) / 2600) * 1.6),
-          onRefresh: () => lit(0.55),
-        });
-        ScrollTrigger.addEventListener('scrollEnd', () =>
-          gsap.to(lines, { opacity: 0.55, duration: 0.6, ease: 'charlie' }),
-        );
-
-        /* ---------------------------------------------------------- 1. hero */
-        const name = SplitText.create(q('[data-split-chars]'), { type: 'chars,words', aria: 'auto' });
-
-        /* The curtain. Once a session, on a pointer, never with reduced
-           motion: the console's own near-black, the wordmark, and a METADATA
-           line coming out of noise while the fonts land - which is a real
-           wait, not a staged one, because SplitText measures lines and a
-           font that arrives late measures them twice. Any input at all skips
-           it, and it is taken out of the DOM when it has gone. */
-        const curtain = q('[data-curtain]')[0]!;
-        const opening = !sessionStorage.getItem('ap-opened');
-        const hero = gsap.timeline({ defaults: { ease: 'charlie' }, paused: opening });
-
-        if (!opening) curtain.classList.remove('is-on');
-        if (opening) {
-          sessionStorage.setItem('ap-opened', '1');
-          const lift = gsap.timeline({
-            onComplete: () => {
-              curtain.classList.remove('is-on');
-              hero.play();
-            },
+        /* --------------------------------------------------------- the stops
+           One entrance, written once: a stop's parts wipe up as it arrives.
+           Nothing bounces and nothing tilts - the track is already moving. */
+        stops.forEach((stop) => {
+          const bits = stop.querySelectorAll(
+            ':scope > h2, :scope > p, :scope > .go, :scope > ul, :scope > table, :scope > .tabrail, :scope > .file, :scope > .slot-line, :scope > .floor, :scope > .keys, :scope > .count, :scope > .held-list, :scope > svg, :scope > .stations',
+          );
+          gsap.from(bits, {
+            y: 26,
+            opacity: 0,
+            duration: 0.7,
+            stagger: 0.06,
+            ease: 'run',
+            scrollTrigger: { trigger: stop, containerAnimation: drive, start: 'left 88%' },
           });
-          lift
-            .from(q('[data-curtain-mark]'), { opacity: 0, y: 14, duration: 0.6 })
+        });
+
+        /* ----------------------------------------------------------- 00 name */
+        const name = SplitText.create(q('[data-split-chars]'), { type: 'chars', aria: 'auto' });
+        gsap.from(name.chars, {
+          yPercent: 108,
+          opacity: 0,
+          stagger: 0.04,
+          duration: 0.8,
+          ease: 'run',
+          delay: 0.2,
+        });
+        gsap.to(q('[data-scramble-hero]'), {
+          duration: 1.4,
+          delay: 0.5,
+          scrambleText: {
+            text: 'load --from spreadsheet --to pod --keep everything',
+            chars: 'lowerCase',
+            speed: 0.6,
+          },
+        });
+
+        /* ------------------------------------------------------- the opening
+           A command and its output, typed. It is also the loading state, so
+           the first paint is never a blank page. */
+        const boot = q('[data-boot]')[0];
+        const opening = !sessionStorage.getItem('ap-opened');
+        if (boot && opening) {
+          sessionStorage.setItem('ap-opened', '1');
+          const open = gsap.timeline();
+          open
+            .to(q('[data-boot-cmd]'), {
+              duration: 0.9,
+              scrambleText: {
+                text: 'charlie open --business-object Worker',
+                chars: 'lowerCase',
+                speed: 0.7,
+                revealDelay: 0.1,
+              },
+            })
             .to(
-              q('[data-curtain-line]'),
+              q('[data-boot-out]'),
               {
-                duration: 1.1,
+                duration: 0.6,
                 scrambleText: {
-                  text: 'METADATA|Worker|PersonNumber|EffectiveStartDate|ActionCode',
-                  chars: 'XO10|_ABCDEFMERG',
-                  speed: 0.6,
+                  text: 'reading Worker_Data.xlsx · 31 sheets · 1,284 records',
+                  chars: '0123456789.',
+                  speed: 0.9,
                 },
               },
-              0.15,
+              '-=0.1',
             )
-            .fromTo(q('[data-curtain-bar] i'), { scaleX: 0 }, { scaleX: 1, duration: 1.1, ease: 'power1.inOut' }, 0.15)
-            .to(q('.curtain-in'), { opacity: 0, y: -18, duration: 0.45 }, '+=0.15')
-            .to(curtain, { yPercent: -100, duration: 0.9, ease: 'charlie' }, '-=0.2');
-
-          // Anything at all skips it: a wheel, a key, a finger. Nobody should
-          // have to watch a door open twice.
+            .to(boot, { opacity: 0, duration: 0.4, ease: 'run' }, '+=0.3')
+            .set(boot, { display: 'none' });
+          // Anything at all skips it: nobody should watch a door open twice.
           const skip = Observer.create({
             type: 'wheel,touch,pointer,key',
             onChange: (self) => {
-              lift.progress(0.82);
+              open.progress(0.88);
               self.kill();
             },
           });
-          cleanups.push(() => skip.kill());
-          // A font that never arrives must not hold the page shut.
-          void Promise.race([
-            document.fonts?.ready ?? Promise.resolve(),
-            new Promise((done) => setTimeout(done, 1800)),
-          ]);
+          off.push(() => skip.kill());
+        } else if (boot) {
+          gsap.set(boot, { display: 'none' });
         }
 
-        hero
-          .from(name.chars, {
-            yPercent: 115,
-            rotateX: -70,
-            opacity: 0,
-            stagger: 0.05,
-            duration: 1,
-            ease: 'back.out(1.5)',
-          })
-          .from(q('[data-under]'), { scaleX: 0, duration: 0.8, ease: 'charlie' }, '-=0.4')
-          .from(q('.hero-tagline, .hero-lede, .hero-actions'), { y: 24, opacity: 0, stagger: 0.09 }, '-=0.5')
-          .to(
-            q('[data-scramble-hero]'),
-            {
-              duration: 1.6,
-              scrambleText: {
-                text: 'MERGE|Worker|P100294_1|2026-01-01|HIRE',
-                chars: 'XO10|_ABCDEF',
-                speed: 0.5,
-                revealDelay: 0.25,
-              },
-            },
-            '-=0.9',
-          );
-
-        gsap.fromTo(q('[data-cue]'), { y: -4 }, { y: 4, duration: 0.9, ease: 'sine.inOut', repeat: -1, yoyo: true });
-
-        /* The paper behind the name leans a little toward the pointer. It is
-           the smallest amount of parallax that still reads as depth, and
-           `quickTo` reuses one tween per axis instead of making a new one on
-           every move. */
-        const field = q('.hero-field')[0];
-        if (field) {
-          const leanX = gsap.quickTo(field, 'x', { duration: 0.7, ease: 'power3' });
-          const leanY = gsap.quickTo(field, 'y', { duration: 0.7, ease: 'power3' });
-          const lean = (e: PointerEvent) => {
-            leanX((e.clientX / window.innerWidth - 0.5) * -26);
-            leanY((e.clientY / window.innerHeight - 0.5) * -18);
-          };
-          window.addEventListener('pointermove', lean, { passive: true });
-          cleanups.push(() => window.removeEventListener('pointermove', lean));
-        }
-
-        // The name goes with the scroll rather than sitting under the next
-        // scene: what leaves the top of the page should look like it left.
-        gsap.to(q('.is-hero .hero-name, .is-hero .hero-tagline'), {
-          yPercent: -18,
-          opacity: 0,
-          ease: 'none',
-          scrollTrigger: { trigger: '#hero', start: 'top top', end: 'bottom top', scrub: true },
-        });
-
-        /* ------------------------------------------------------- 2. journey */
+        /* ---------------------------------------------------------- 02 route */
         const stations = q('[data-station]');
         const caption = q('[data-caption]')[0]!;
-        const atStation = (i: number) => {
-          stations.forEach((s, j) => s.classList.toggle('is-on', j === i));
-        };
-
-        const jr = gsap.timeline({
+        const route = q('#route')[0] as HTMLElement;
+        const trip = gsap.timeline({
           defaults: { ease: 'none' },
           scrollTrigger: {
-            trigger: '#journey',
-            start: 'top top',
-            end: '+=2800',
-            pin: true,
-            anticipatePin: 1,
-            scrub: 1,
+            trigger: route,
+            containerAnimation: drive,
+            start: 'left 70%',
+            end: 'right 30%',
+            scrub: true,
           },
         });
-        jr.set('#trip-progress', { drawSVG: '0% 0%' })
+        trip
+          .set('#trip-progress', { drawSVG: '0% 0%' })
           .to(
             '#trip-traveller',
             {
-              motionPath: { path: '#trip-path', align: '#trip-path', alignOrigin: [0.5, 0.5], autoRotate: true },
-              duration: 3,
+              motionPath: { path: '#trip-path', align: '#trip-path', alignOrigin: [0.5, 0.5] },
+              duration: 4,
             },
             0,
           )
-          .to('#trip-progress', { drawSVG: '0% 100%', duration: 3 }, 0)
-          .to('#trip-morph', { morphSVG: SHAPE.file, duration: 0.5, ease: 'power2.inOut' }, 1.05)
-          .to('#trip-morph', { morphSVG: SHAPE.cloud, duration: 0.5, ease: 'power2.inOut' }, 2.15);
-
+          .to('#trip-progress', { drawSVG: '0% 100%', duration: 4 }, 0);
         SAID.forEach((said, i) => {
-          const at = i * 0.95;
-          jr.call(atStation, [i], at);
-          if (i) jr.to(caption, { duration: 0.35, scrambleText: { text: said, chars: 'lowerCase', speed: 0.8 } }, at);
+          const when = i * 1.25;
+          trip.call(() => stations.forEach((s, j) => s.classList.toggle('is-on', j === i)), [], when);
+          if (i)
+            trip.to(caption, { duration: 0.4, scrambleText: { text: said, chars: 'lowerCase', speed: 0.9 } }, when);
         });
 
         if (new URLSearchParams(window.location.search).has('path')) {
           MotionPathHelper.create('#trip-traveller', { path: '#trip-path' });
         }
 
-        /* ---------------------------------------------------------- 3. wall
-           Thirty-one sheets, walked along rather than counted. The rail is
-           dragged by the scroll while the scene is pinned, and each card is
-           triggered against that tween rather than against the page - which
-           is what `containerAnimation` is for. */
-        const wall = q('[data-wall]')[0] as HTMLElement;
-        const walk = gsap.to(wall, {
-          x: () => -(wall.scrollWidth - window.innerWidth + 40),
-          ease: 'none',
-          scrollTrigger: {
-            trigger: '#sheets',
-            start: 'top top',
-            end: () => `+=${wall.scrollWidth}`,
-            pin: true,
-            anticipatePin: 1,
-            scrub: 1,
-            invalidateOnRefresh: true,
-          },
+        /* ---------------------------------------------------------- 04 sheet */
+        const sheet = q('#workbook')[0] as HTMLElement;
+        gsap.from(q('.rows tbody tr'), {
+          opacity: 0,
+          x: -10,
+          stagger: 0.06,
+          duration: 0.4,
+          ease: 'run',
+          scrollTrigger: { trigger: sheet, containerAnimation: drive, start: 'left 70%' },
         });
-        q('[data-wall-card]').forEach((card) =>
-          gsap.from(card, {
-            y: 48,
-            opacity: 0,
-            ease: 'power2.out',
-            scrollTrigger: {
-              trigger: card,
-              containerAnimation: walk,
-              start: 'left 96%',
-              end: 'left 62%',
-              scrub: true,
-            },
-          }),
-        );
-
-        /* ------------------------------------------------------ 4. workbook */
-        const sheet = gsap.timeline({ scrollTrigger: { trigger: '#workbook', start: 'top 62%' } });
-        sheet
-          .from(q('.sheet-plate'), { y: 56, opacity: 0, duration: 0.9, ease: 'charlie' })
-          .from(q('.sheet-grid tbody tr'), { opacity: 0, x: -14, stagger: 0.07, duration: 0.4 }, '-=0.5')
-          .from(q('[data-leader]'), { drawSVG: '0% 0%', duration: 0.5, ease: 'power2.inOut' }, '-=0.2')
-          .from(q('[data-callout]'), { opacity: 0, x: -12, duration: 0.45, ease: 'charlie' }, '<');
-
-        // The tabs do not fit either, so that rail is a thing you push.
-        const tabs = q('.sheet-tabs')[0]!;
-        Draggable.create(tabs, {
-          type: 'x',
-          inertia: true,
-          cursor: 'grab',
-          activeCursor: 'grabbing',
-          edgeResistance: 0.8,
-          bounds: { minX: Math.min(0, (tabs.parentElement!.clientWidth - tabs.scrollWidth) | 0), maxX: 0 },
+        gsap.from(q('[data-leader]'), {
+          drawSVG: '0% 0%',
+          duration: 0.5,
+          stagger: 0.08,
+          ease: 'power2.inOut',
+          scrollTrigger: { trigger: sheet, containerAnimation: drive, start: 'left 60%' },
         });
 
-        /* ---------------------------------------------------------- 4. keys */
+        // Thirty-one tabs do not fit either, so that rail is a thing you push.
+        const tabs = q('.tabs')[0] as HTMLElement | undefined;
+        if (tabs) {
+          Draggable.create(tabs, {
+            type: 'x',
+            inertia: true,
+            cursor: 'grab',
+            activeCursor: 'grabbing',
+            edgeResistance: 0.8,
+            bounds: { minX: Math.min(0, tabs.parentElement!.clientWidth - tabs.scrollWidth), maxX: 0 },
+          });
+        }
+
+        /* ----------------------------------------------------------- 05 keys */
         const slot = q('[data-slot]')[0]!;
         const out = q('[data-keys-out] span');
-        // The person number is in the slot from the start, because the thing
+        // The person number is in the slot from the start, because what is
         // worth showing is what it gives you on its own: the same key twice.
         const placed: string[] = ['person'];
 
         const sayKeys = () => {
-          const keys = keysFor(placed);
+          const keyed = keysFor(placed);
           out.forEach((el, i) => {
-            const twice = keys.filter((k) => k === keys[i]).length > 1;
+            const twice = keyed.filter((k) => k === keyed[i]).length > 1;
             gsap.to(el, {
-              duration: 0.5,
-              scrambleText: { text: keys[i]!, chars: '0123456789_P', speed: 0.7 },
+              duration: 0.45,
+              scrambleText: { text: keyed[i]!, chars: '0123456789_P', speed: 0.8 },
               onComplete: () => el.classList.toggle('is-dupe', twice),
             });
           });
-          const keyed = keysFor(placed);
           const solved = !keyed.some((k, i, a) => a.indexOf(k) !== i);
           const hint = q('.keys-hint')[0]!;
           hint.classList.toggle('is-solved', solved);
           gsap.to(hint, {
-            duration: 0.6,
+            duration: 0.55,
             scrambleText: {
               text: solved
                 ? 'Every work relationship has a key of its own now, which is what the count was for.'
@@ -483,13 +421,12 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
           slot.appendChild(chip);
           chip.classList.add('is-placed');
           gsap.set(chip, { x: 0, y: 0 });
-          Flip.from(state, { duration: 0.55, ease: 'power2.inOut', absolute: true });
-          gsap.fromTo(chip, { scaleY: 1.18 }, { scaleY: 1, duration: 0.7, ease: 'chipDrop' });
-          slot.classList.add('has-chip');
+          Flip.from(state, { duration: 0.5, ease: 'run', absolute: true });
+          gsap.fromTo(chip, { scaleY: 1.14 }, { scaleY: 1, duration: 0.6, ease: 'land' });
           sayKeys();
         };
 
-        Draggable.create(q('.keys-floor .key-chip'), {
+        Draggable.create(q('.floor .chip'), {
           type: 'x,y',
           inertia: true,
           bounds: '#keys',
@@ -501,57 +438,47 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
           onDragEnd() {
             const chip = this.target as Element;
             if (this.hitTest(slot, '30%')) land(chip);
-            else gsap.to(chip, { x: 0, y: 0, duration: 0.5, ease: 'elastic.out(1, 0.6)' });
+            else gsap.to(chip, { x: 0, y: 0, duration: 0.45, ease: 'run' });
           },
         });
 
-        gsap.from(q('.key-chip, .keys-slotline, .keys-out'), {
-          opacity: 0,
-          y: 22,
-          stagger: 0.07,
-          duration: 0.6,
-          scrollTrigger: { trigger: '#keys', start: 'top 62%' },
-        });
-
-        /* --------------------------------------------------------- 5. rules */
+        /* ---------------------------------------------------------- 06 rules */
         const held = q('[data-held]');
         const count = q('[data-count]')[0]!;
         const said = q('[data-count-said]')[0]!;
-
         ScrollTrigger.create({
-          trigger: '#rules',
-          start: 'top 55%',
+          trigger: q('#rules')[0]!,
+          containerAnimation: drive,
+          start: 'left 55%',
           onEnter: () => {
             gsap.to(count, {
-              duration: 1.1,
+              duration: 1,
+              delay: 0.4,
               scrambleText: { text: '1,281', chars: '0123456789', speed: 0.9 },
-              delay: 0.5,
             });
             gsap.to(said, {
-              duration: 0.6,
-              scrambleText: { text: 'cleared every rule', chars: 'lowerCase', speed: 0.8 },
-              delay: 0.8,
+              duration: 0.5,
+              delay: 0.7,
+              scrambleText: { text: 'cleared every rule', chars: 'lowerCase', speed: 0.9 },
             });
+            gsap.fromTo(held, { x: 0 }, { x: 4, duration: 0.45, ease: 'shudder', stagger: 0.1 });
             held.forEach((el, i) =>
               gsap.to(el, {
-                delay: 0.1 + i * 0.12,
-                duration: 1.8,
+                delay: 0.45 + i * 0.12,
+                duration: 1.6,
                 opacity: 0,
                 physics2D: {
-                  velocity: gsap.utils.random(420, 620),
-                  angle: gsap.utils.random(-128, -62),
-                  gravity: 1400,
+                  velocity: gsap.utils.random(380, 560),
+                  angle: gsap.utils.random(-120, -58),
+                  gravity: 1300,
                 },
-                physicsProps: { rotation: { velocity: gsap.utils.random(-320, 320), friction: 0.08 } },
+                physicsProps: { rotation: { velocity: gsap.utils.random(-280, 280), friction: 0.08 } },
                 ease: 'none',
               }),
             );
-            gsap.fromTo(held, { x: 0 }, { x: 3, duration: 0.5, ease: 'scribble', stagger: 0.12 });
-            gsap.from(q('.rules-note'), { opacity: 0, y: 8, duration: 0.5, delay: 1.6 });
-            gsap.from(q('.rules-after'), { opacity: 0, y: 10, duration: 0.6, delay: 1.4 });
           },
-          // Back past it and the records are staged again, so the page can be
-          // read twice.
+          // Back past it and the records are staged again, so the track can
+          // be read twice.
           onLeaveBack: () => {
             gsap.killTweensOf(held);
             gsap.set(held, { clearProps: 'all' });
@@ -560,97 +487,93 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
           },
         });
 
-        /* ---------------------------------------------------------- 6. load */
-        const load = gsap.timeline({ scrollTrigger: { trigger: '#load', start: 'top 60%' } });
-        load.from(q('.dat-plate'), { y: 60, opacity: 0, duration: 0.8, ease: 'power3.out' });
+        /* ----------------------------------------------------------- 07 file */
+        const load = q('#load')[0] as HTMLElement;
+        const file = gsap.timeline({
+          scrollTrigger: { trigger: load, containerAnimation: drive, start: 'left 65%' },
+        });
         q('[data-dat-line]').forEach((line, i) => {
           const text = line.textContent ?? '';
-          load.to(
+          file.to(
             line,
-            { duration: 0.75, scrambleText: { text, chars: 'MERGE|0123456789ABCDEF_', speed: 0.9 } },
-            0.25 + i * 0.16,
+            { duration: 0.6, scrambleText: { text, chars: 'MERGE|0123456789ABCDEF_', speed: 0.9 } },
+            0.1 + i * 0.14,
           );
         });
-        load.from(q('[data-reply]'), { opacity: 0, scale: 0.9, duration: 0.5, ease: 'back.out(2)' }, '>-0.1');
+        // The sheet becomes the file becomes the pod, at the one stop on the
+        // track where all three have been seen.
+        const morph = gsap.timeline({
+          scrollTrigger: {
+            trigger: load,
+            containerAnimation: drive,
+            start: 'left 80%',
+            end: 'right 20%',
+            scrub: true,
+          },
+        });
+        morph
+          .to('#trip-morph', { morphSVG: SHAPE.file, duration: 1, ease: 'run' })
+          .to('#trip-morph', { morphSVG: SHAPE.cloud, duration: 1, ease: 'run' }, '+=0.4');
 
-        /* ---------------------------------------------------------- 7. kept */
-        const grid = q('[data-kept]')[0]!;
+        /* ----------------------------------------------------------- 08 kept */
+        const kept = q('[data-kept]')[0]!;
         const cards = q('[data-kept-card]');
-        grid.classList.add('is-piled');
+        kept.classList.add('is-piled');
         ScrollTrigger.create({
-          trigger: '#kept',
-          start: 'top 58%',
+          trigger: q('#kept')[0]!,
+          containerAnimation: drive,
+          start: 'left 62%',
           once: true,
           onEnter: () => {
             const state = Flip.getState(cards);
-            grid.classList.remove('is-piled');
-            Flip.from(state, { duration: 0.9, stagger: 0.08, ease: 'power3.inOut', absolute: true });
+            kept.classList.remove('is-piled');
+            Flip.from(state, { duration: 0.8, stagger: 0.07, ease: 'run', absolute: true });
           },
         });
 
-        /* ----------------------------------------------------------- 8. end */
-        const end = SplitText.create(q('.end-h'), { type: 'chars,words', aria: 'auto' });
-        gsap.from(end.chars, {
-          yPercent: 100,
-          opacity: 0,
-          stagger: 0.03,
-          duration: 0.7,
-          ease: 'power3.out',
-          scrollTrigger: { trigger: '#end', start: 'top 70%' },
-        });
-
-        q('.scene-h').forEach((h) => {
+        /* -------------------------------------------------------- the headings
+           A line at a time, which is the only thing on this page that happens
+           more than once. */
+        const splits: SplitText[] = [];
+        q('[data-split-lines]').forEach((h) => {
           const lines = SplitText.create(h, { type: 'lines', mask: 'lines', aria: 'auto' });
+          splits.push(lines);
           gsap.from(lines.lines, {
             yPercent: 110,
-            opacity: 0,
-            stagger: 0.09,
-            duration: 0.8,
-            ease: 'power3.out',
-            scrollTrigger: { trigger: h, start: 'top 82%' },
-          });
-        });
-
-        gsap.utils.toArray<HTMLElement>(q('.scene-body')).forEach((p) =>
-          gsap.from(p, {
-            opacity: 0,
-            y: 18,
-            duration: 0.6,
-            scrollTrigger: { trigger: p, start: 'top 85%' },
-          }),
-        );
-
-        /* The bar takes the colour of whatever is behind it. Built last, and
-           against the pin-spacer where there is one: a pinned scene is
-           `position: fixed` while it is pinned, so a trigger on the scene
-           itself has no travel to measure and never fires. Counted rather
-           than toggled, because three scenes share one bar and the two that
-           are not behind it would each take the class straight off again. */
-        const bar = q('[data-bar]')[0]!;
-        const behind = new Set<Element>();
-        q('.scene.is-dark').forEach((scene) => {
-          const spacer = (scene.closest('.pin-spacer') as HTMLElement | null) ?? scene;
-          ScrollTrigger.create({
-            trigger: spacer,
-            start: 'top 52px',
-            end: 'bottom 52px',
-            onToggle: (self) => {
-              if (self.isActive) behind.add(scene);
-              else behind.delete(scene);
-              bar.classList.toggle('is-dark', behind.size > 0);
-              atmos.classList.toggle('is-dark', behind.size > 0);
+            duration: 0.7,
+            stagger: 0.08,
+            ease: 'run',
+            scrollTrigger: {
+              trigger: h.closest('[data-stop]') as HTMLElement,
+              containerAnimation: drive,
+              start: 'left 85%',
             },
           });
         });
 
+        /* --------------------------------------------------------- the pointer
+           A caret, a character wide, a little behind the hand. */
+        if (window.matchMedia('(hover: hover)').matches) {
+          const caret = q('[data-cursor]')[0]!;
+          const toX = gsap.quickTo(caret, 'x', { duration: 0.22, ease: 'power3' });
+          const toY = gsap.quickTo(caret, 'y', { duration: 0.22, ease: 'power3' });
+          const move = (e: PointerEvent) => {
+            caret.classList.add('is-on');
+            toX(e.clientX);
+            toY(e.clientY);
+          };
+          window.addEventListener('pointermove', move, { passive: true });
+          off.push(() => window.removeEventListener('pointermove', move));
+        }
+
         ScrollTrigger.refresh();
 
         return () => {
-          cleanups.forEach((off) => off());
-          progress.kill();
+          off.forEach((fn) => fn());
           smoother?.kill();
           name.revert();
-          end.revert();
+          splits.forEach((s) => s.revert());
+          band.classList.remove('is-across');
         };
       });
 
