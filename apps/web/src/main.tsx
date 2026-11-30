@@ -5,13 +5,14 @@ import '@fontsource/ibm-plex-sans/700.css';
 import '@fontsource/ibm-plex-mono/400.css';
 import '@fontsource/ibm-plex-mono/500.css';
 import '@fontsource/ibm-plex-mono/600.css';
-/* The product page is set as a document rather than as an app (pages/home):
- * the serif of the same superfamily for its headings, the mono the console
- * already speaks in for its data, and one hand for the notes in the margin. */
-import '@fontsource/ibm-plex-serif/400.css';
-import '@fontsource/ibm-plex-serif/600.css';
-import '@fontsource/ibm-plex-serif/700.css';
-import '@fontsource/caveat/500.css';
+/* The product page has a typeface of its own (pages/home): a grotesque that
+ * is not the console's, and its own monospace sibling for anything that is
+ * data. The console's Plex is the application's voice; this is the page's. */
+import '@fontsource/space-grotesk/400.css';
+import '@fontsource/space-grotesk/500.css';
+import '@fontsource/space-grotesk/700.css';
+import '@fontsource/space-mono/400.css';
+import '@fontsource/space-mono/700.css';
 import '@charlie/ui/styles.css';
 /* The island's own stylesheet, and then ours over the top of it. Without the
  * font we host, dynaura's fetches one from Google - which a console deployed

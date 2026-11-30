@@ -116,3 +116,30 @@ test('opens with the curtain, and lifts it', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Charlie');
   await expect(page.locator('[data-curtain]')).toBeHidden({ timeout: 8000 });
 });
+
+test('everything on the page starts on the same column line', async ({ page }) => {
+  await landed(page);
+  await page.waitForTimeout(600);
+  const lefts = await page.evaluate(() =>
+    [
+      '.ap-bar-brand',
+      '.hero-name',
+      '.hero-tagline',
+      '#journey .scene-h',
+      '#sheets .scene-h',
+      '#workbook .scene-h',
+      '#keys .scene-h',
+      '#rules .scene-h',
+      '#load .scene-h',
+      '#kept .scene-h',
+      '.end-h',
+      '.kept-grid',
+    ]
+      .map((sel) => document.querySelector(sel))
+      .filter((el): el is HTMLElement => !!el)
+      .map((el) => Math.round(el.getBoundingClientRect().left)),
+  );
+  // One margin, one grid: the page this replaced had nine different left
+  // edges on one screen, which is what "alignment" meant.
+  expect(new Set(lefts).size).toBe(1);
+});

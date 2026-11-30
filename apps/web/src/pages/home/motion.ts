@@ -146,26 +146,6 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
 
         // The bar takes the colour of whatever is behind it: a light wash
         // over a near-black scene reads as a grey slab, not as glass.
-        const bar = q('[data-bar]')[0]!;
-        // Counted rather than toggled: `toggleClass` would have each of the
-        // three near-black scenes taking the class off the moment it is not
-        // itself the one behind the bar, and two of them never are.
-        const behind = new Set<Element>();
-        q('.scene.is-dark').forEach((scene) =>
-          ScrollTrigger.create({
-            trigger: scene,
-            start: 'top 56px',
-            end: 'bottom 56px',
-            onToggle: (self) => {
-              if (self.isActive) behind.add(scene);
-              else behind.delete(scene);
-              bar.classList.toggle('is-dark', behind.size > 0);
-            },
-          }),
-        );
-
-        // Both page-moving buttons go through the smoother, so the scroll
-        // they start is the same scroll a wheel starts.
         /* A link straight to a section (`/#keys`) would otherwise be scrolled
            to by the browser inside the smoother's own wrapper, which leaves
            the window where it was: the scene is on screen and not one of its
@@ -209,7 +189,6 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
             end: 'bottom 30%',
             onToggle: (self) => {
               if (!self.isActive) return;
-              atmos.classList.toggle('is-dark', scene.classList.contains('is-dark'));
               gsap.to(glow, {
                 color: w.tint,
                 xPercent: parseFloat(w.x),
@@ -245,15 +224,19 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
            leans with the scroll and straightens when it stops - the amount is
            clamped hard, because this is the difference between "alive" and
            "broken". */
-        const leaning = q('.plate, .wall-card, .kept-grid li, .held');
-        const skew = gsap.quickSetter(leaning, 'skewY', 'deg');
-        const clamp = gsap.utils.clamp(-5, 5);
+        /* Skewing a plate with the scroll is the one thing a page about
+           alignment must not do, so the velocity goes into the grid instead:
+           the column lines come up as you move and settle back when you
+           stop. Nothing moves off its column. */
+        const lines = q('.ap-rules')[0]!;
+        const lit = gsap.quickSetter(lines, 'opacity');
+        const howFast = gsap.utils.clamp(0, 1);
         ScrollTrigger.create({
-          onUpdate: (self) => skew(clamp(self.getVelocity() / -260)),
-          onRefresh: () => skew(0),
+          onUpdate: (self) => lit(0.55 + howFast(Math.abs(self.getVelocity()) / 2600) * 1.6),
+          onRefresh: () => lit(0.55),
         });
         ScrollTrigger.addEventListener('scrollEnd', () =>
-          gsap.to(leaning, { skewY: 0, duration: 0.5, ease: 'charlie' }),
+          gsap.to(lines, { opacity: 0.55, duration: 0.6, ease: 'charlie' }),
         );
 
         /* ---------------------------------------------------------- 1. hero */
@@ -322,7 +305,7 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
             duration: 1,
             ease: 'back.out(1.5)',
           })
-          .from(q('.mark-under .mark-stroke'), { drawSVG: '0% 0%', duration: 0.7, ease: 'power1.inOut' }, '-=0.35')
+          .from(q('[data-under]'), { scaleX: 0, duration: 0.8, ease: 'charlie' }, '-=0.4')
           .from(q('.hero-tagline, .hero-lede, .hero-actions'), { y: 24, opacity: 0, stagger: 0.09 }, '-=0.5')
           .to(
             q('[data-scramble-hero]'),
@@ -427,8 +410,7 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
         });
         q('[data-wall-card]').forEach((card) =>
           gsap.from(card, {
-            y: 56,
-            rotate: -1.5,
+            y: 48,
             opacity: 0,
             ease: 'power2.out',
             scrollTrigger: {
@@ -444,11 +426,10 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
         /* ------------------------------------------------------ 4. workbook */
         const sheet = gsap.timeline({ scrollTrigger: { trigger: '#workbook', start: 'top 62%' } });
         sheet
-          .from(q('.sheet-plate'), { y: 70, rotate: -1.6, opacity: 0, duration: 0.9, ease: 'power3.out' })
+          .from(q('.sheet-plate'), { y: 56, opacity: 0, duration: 0.9, ease: 'charlie' })
           .from(q('.sheet-grid tbody tr'), { opacity: 0, x: -14, stagger: 0.07, duration: 0.4 }, '-=0.5')
-          .from(q('.sheet-ring .mark-stroke'), { drawSVG: '0% 0%', duration: 0.8, ease: 'power1.inOut' }, '-=0.1')
-          .fromTo(q('.sheet-ring'), { rotate: -2.5 }, { rotate: 0, duration: 0.8, ease: 'scribble' }, '<')
-          .from(q('.sheet-note'), { opacity: 0, y: 10, rotate: -6, duration: 0.5 }, '-=0.4');
+          .from(q('[data-leader]'), { drawSVG: '0% 0%', duration: 0.5, ease: 'power2.inOut' }, '-=0.2')
+          .from(q('[data-callout]'), { opacity: 0, x: -12, duration: 0.45, ease: 'charlie' }, '<');
 
         // The tabs do not fit either, so that rail is a thing you push.
         const tabs = q('.sheet-tabs')[0]!;
@@ -505,12 +486,6 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
           Flip.from(state, { duration: 0.55, ease: 'power2.inOut', absolute: true });
           gsap.fromTo(chip, { scaleY: 1.18 }, { scaleY: 1, duration: 0.7, ease: 'chipDrop' });
           slot.classList.add('has-chip');
-          gsap.set(q('.keys-tick'), { opacity: 1 });
-          gsap.fromTo(
-            q('.keys-tick .mark-stroke'),
-            { drawSVG: '0% 0%' },
-            { drawSVG: '0% 100%', duration: 0.5, ease: 'power1.inOut' },
-          );
           sayKeys();
         };
 
@@ -571,12 +546,8 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
                 ease: 'none',
               }),
             );
-            gsap.fromTo(
-              q('.rules-arrow .mark-stroke'),
-              { drawSVG: '0% 0%' },
-              { drawSVG: '0% 100%', duration: 0.7, stagger: 0.12, ease: 'power1.inOut', delay: 0.2 },
-            );
-            gsap.from(q('.rules-note'), { opacity: 0, y: 12, rotate: 5, duration: 0.5, delay: 0.3 });
+            gsap.fromTo(held, { x: 0 }, { x: 3, duration: 0.5, ease: 'scribble', stagger: 0.12 });
+            gsap.from(q('.rules-note'), { opacity: 0, y: 8, duration: 0.5, delay: 1.6 });
             gsap.from(q('.rules-after'), { opacity: 0, y: 10, duration: 0.6, delay: 1.4 });
           },
           // Back past it and the records are staged again, so the page can be
@@ -648,6 +619,29 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
             scrollTrigger: { trigger: p, start: 'top 85%' },
           }),
         );
+
+        /* The bar takes the colour of whatever is behind it. Built last, and
+           against the pin-spacer where there is one: a pinned scene is
+           `position: fixed` while it is pinned, so a trigger on the scene
+           itself has no travel to measure and never fires. Counted rather
+           than toggled, because three scenes share one bar and the two that
+           are not behind it would each take the class straight off again. */
+        const bar = q('[data-bar]')[0]!;
+        const behind = new Set<Element>();
+        q('.scene.is-dark').forEach((scene) => {
+          const spacer = (scene.closest('.pin-spacer') as HTMLElement | null) ?? scene;
+          ScrollTrigger.create({
+            trigger: spacer,
+            start: 'top 52px',
+            end: 'bottom 52px',
+            onToggle: (self) => {
+              if (self.isActive) behind.add(scene);
+              else behind.delete(scene);
+              bar.classList.toggle('is-dark', behind.size > 0);
+              atmos.classList.toggle('is-dark', behind.size > 0);
+            },
+          });
+        });
 
         ScrollTrigger.refresh();
 

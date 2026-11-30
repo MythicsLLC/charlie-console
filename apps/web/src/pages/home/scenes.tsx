@@ -1,76 +1,39 @@
-/* The things the product page is made of.
+/* The things the page is made of.
  *
- * Every one of them is the console's own artefact, drawn rather than
+ * All of them are the console's own artefacts, drawn rather than
  * screenshotted: the customer's sheet with the cell nobody filled in, the key
- * template and the count it names, the records the rules held back, the .dat
+ * template and the count it names, the records the rules held back, the file
  * and the pod's answer. Drawn, so they are right in both themes and at every
- * width, and so motion can take them apart - a screenshot has no rows to
+ * width, and so the motion can take them apart - a screenshot has no rows to
  * throw.
  *
- * The marks are deliberately not straight. A page about somebody's unfinished
- * spreadsheet should look like somebody went at it with a pencil, so the
- * annotations are hand-drawn paths with the wobble left in, drawn on as they
- * are reached (`motion.ts`), and the notes beside them are in a hand.
+ * Nothing here sets a left edge. Each one fills the columns it is given and
+ * no more, which is the only reason the page lines up.
  */
-
-import type { ReactNode } from 'react';
 
 import { SHAPE } from './shapes';
 
-/* ------------------------------------------------------------------- marks */
+/* -------------------------------------------------------------- annotation */
 
-/** A loose ring, the way somebody circles the cell that is wrong. Two turns,
- *  neither of them round. */
-export function RingMark({ className = '' }: { className?: string }) {
+/** A leader line and a label, the way a drawing is marked up. The line draws
+ *  itself as the scene arrives (`motion.ts`), and the label is somebody
+ *  speaking - the only voice on the page that is not the product's. */
+export function Callout({ children }: { children: string }) {
   return (
-    <svg className={`mark ${className}`} viewBox="0 0 220 90" fill="none" aria-hidden="true">
-      <path
-        className="mark-stroke"
-        d="M112 8c-28-5-62 1-83 14C7 36 4 57 22 69c20 13 60 16 92 11 27-4 54-14 62-29 7-13-3-26-25-33C130 11 101 7 76 10c-23 3-46 12-55 25"
-      />
-    </svg>
+    <p className="callout" data-callout>
+      <svg viewBox="0 0 130 10" fill="none" aria-hidden="true">
+        <path className="mark-stroke" data-leader d="M0 5h120" />
+        <path className="mark-stroke" data-leader d="M120 1v8" />
+      </svg>
+      {children}
+    </p>
   );
 }
 
-/** An arrow that points at the thing the note is about. */
-export function ArrowMark({ className = '' }: { className?: string }) {
-  return (
-    <svg className={`mark ${className}`} viewBox="0 0 160 120" fill="none" aria-hidden="true">
-      <path className="mark-stroke" d="M8 12c34 2 66 18 86 44 10 13 16 30 17 50" />
-      <path className="mark-stroke" d="M93 92c6 7 13 13 18 17M130 95c-7 6-12 12-19 14" />
-    </svg>
-  );
-}
+/* ------------------------------------------------------------------ shape */
 
-/** A line struck through something that is not going anywhere. */
-export function StrikeMark({ className = '' }: { className?: string }) {
-  return (
-    <svg className={`mark ${className}`} viewBox="0 0 300 24" fill="none" aria-hidden="true">
-      <path className="mark-stroke" d="M6 16c48-6 98-9 146-8 47 1 95 5 142 12" />
-    </svg>
-  );
-}
-
-/** A tick, drawn fast. */
-export function TickMark({ className = '' }: { className?: string }) {
-  return (
-    <svg className={`mark ${className}`} viewBox="0 0 120 90" fill="none" aria-hidden="true">
-      <path className="mark-stroke" d="M10 46c12 10 24 22 32 34 10-28 32-56 66-70" />
-    </svg>
-  );
-}
-
-/** A note in the margin, in a hand, pinned at a slight angle. */
-export function Note({ children, className = '' }: { children: ReactNode; className?: string }) {
-  return <p className={`hand ${className}`}>{children}</p>;
-}
-
-/* ------------------------------------------------------------------ shapes
- *
- * The three states of a load live in `shapes.ts`, because the motion needs
- * them too and a shape defined twice is a shape that drifts. */
-
-/** The morphing mark at the centre of the journey. */
+/** The mark at the head of the route: a grid that becomes a file that
+ *  becomes the pod it is sent to. */
 export function JourneyShape() {
   return (
     <svg className="trip-shape" viewBox="0 0 120 120" fill="none" aria-hidden="true">
@@ -88,45 +51,47 @@ const SHEET_ROWS = [
   ['100401', 'GLB_XFER', 'Okafor', '2026-03-11'],
 ];
 
-/** The customer's workbook. The tabs are draggable because thirty-one of them
- *  do not fit, and because a sheet of somebody else's data is a thing you push
- *  around with your hand. */
+/** The customer's workbook. The tabs are pushed about by hand, because
+ *  thirty-one of them do not fit. */
 export function SheetPlate() {
   const tabs = ['Worker', 'PersonName', 'PersonAddress', 'PersonEmail', 'PersonPhone', 'WorkRelationship'];
   return (
-    <div className="plate sheet-plate">
-      <div className="sheet-tabrail">
-        <div className="sheet-tabs" data-drag-tabs>
-          {tabs.map((t, i) => (
-            <span className={i === 0 ? 'is-open' : ''} key={t}>
-              {t}
-            </span>
-          ))}
-          <span className="sheet-more">+25 more</span>
-        </div>
-      </div>
-      <table className="sheet-grid">
-        <thead>
-          <tr>
-            {['PersonNumber', 'ActionCode', 'LastName', 'EffectiveStartDate'].map((h) => (
-              <th key={h} scope="col">
-                {h}
-              </th>
+    <div className="sheet-wrap">
+      <div className="plate sheet-plate">
+        <div className="sheet-tabrail">
+          <div className="sheet-tabs" data-drag-tabs>
+            {tabs.map((t, i) => (
+              <span className={i === 0 ? 'is-open' : ''} key={t}>
+                {t}
+              </span>
             ))}
-          </tr>
-        </thead>
-        <tbody>
-          {SHEET_ROWS.map((row, i) => (
-            <tr key={i} className={i === 2 ? 'is-wrong' : ''}>
-              {row.map((cell, j) => (
-                <td key={j} className={cell ? '' : 'is-empty'}>
-                  {cell || ' '}
-                </td>
+            <span>+25</span>
+          </div>
+        </div>
+        <table className="sheet-grid">
+          <thead>
+            <tr>
+              {['PersonNumber', 'ActionCode', 'LastName', 'EffectiveStartDate'].map((h) => (
+                <th key={h} scope="col">
+                  {h}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {SHEET_ROWS.map((row, i) => (
+              <tr key={i}>
+                {row.map((cell, j) => (
+                  <td key={j} className={cell ? '' : 'is-empty'}>
+                    {cell || ' '}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <Callout>no action code on 100318 — ask Priya</Callout>
     </div>
   );
 }
@@ -136,8 +101,8 @@ export function SheetPlate() {
  * It opens on the thing iterators exist for: a person number alone gives one
  * worker with two work relationships the same key twice, and two rows with
  * the same key are one record. Throw the count in and the duplicate goes
- * away. This is not a toy - it is what `services/transform` does with the
- * same template. */
+ * away. Not a toy - this is what `services/transform` does with the same
+ * template. */
 export function KeysStage() {
   const keys = [
     { key: 'P100294', dupe: true },
@@ -151,7 +116,7 @@ export function KeysStage() {
         <span className="keys-of">SourceSystemId</span>
         <span className="keys-eq">=</span>
         <span className="keys-slot has-chip" data-slot>
-          <span className="keys-slot-hint">throw a chip in here</span>
+          <span className="keys-slot-hint">drop a chip here</span>
           <button type="button" className="key-chip is-placed" data-chip="person">
             {'{PersonNumber}'}
           </button>
@@ -175,6 +140,7 @@ export function KeysStage() {
       <p className="keys-hint">
         Two of those keys are the same, so Fusion would read two work relationships as one. Throw the count in.
       </p>
+      <span className="keys-tick" aria-hidden="true" />
     </div>
   );
 }
@@ -204,6 +170,7 @@ export function RulesStage() {
           </li>
         ))}
       </ul>
+      <p className="rules-note">three held back · 1,281 cleared</p>
     </div>
   );
 }
@@ -216,7 +183,7 @@ export function DatPlate() {
     'MERGE|Worker|P100401_1|2026-03-11|GLB_XFER',
   ];
   return (
-    <div className="plate dat-plate">
+    <div className="dat-plate">
       <pre className="dat-lines">
         <code>
           <span className="dat-meta" data-dat-line>
@@ -231,18 +198,18 @@ export function DatPlate() {
       </pre>
       <div className="dat-reply" data-reply>
         <span className="dat-dot" />
-        ACME-UAT accepted 1,281 of 1,281 records
+        ACME-UAT accepted 1,281 of 1,281
       </div>
     </div>
   );
 }
 
-/* ------------------------------------------------------------- the wall
+/* -------------------------------------------------------------------- wall
  *
- * Thirty-one sheets is not a number anybody feels. It is a wall you have to
- * walk along, so the page makes you walk along it: the rail below is dragged
- * sideways by the scroll (`motion.ts`), and the components on it are the ones
- * a Worker load actually carries. */
+ * Thirty-one sheets is not a number anybody feels. It is a wall you walk
+ * along, so the page makes you walk along it: the rail is dragged sideways by
+ * the scroll (`motion.ts`), and the components on it are the ones a Worker
+ * load actually carries. */
 
 const WALL = [
   { name: 'Worker', rows: '1,284', done: true },
@@ -270,7 +237,7 @@ export function SheetWall() {
         </article>
       ))}
       <article className="wall-card is-more" data-wall-card>
-        <b>+19 more</b>
+        <b>+19</b>
         <span className="wall-rows">in this one workbook</span>
       </article>
     </div>
