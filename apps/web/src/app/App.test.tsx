@@ -288,9 +288,10 @@ describe('signing in', () => {
 
   it('shows a visitor at / what the console is, rather than the sign-in form', async () => {
     const router = renderAt('/');
-    expect(await screen.findByRole('heading', { level: 1, name: /Oracle HCM data/ })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Charlie' })).toBeInTheDocument();
+    expect(screen.getByText('Oracle HCM data, loaded right.')).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/');
-    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/login');
+    expect(screen.getAllByRole('link', { name: 'Sign in' })[0]).toHaveAttribute('href', '/login');
   });
 
   it('sends a signed-in person at / to their own home page', async () => {

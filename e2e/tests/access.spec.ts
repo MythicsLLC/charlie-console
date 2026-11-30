@@ -38,10 +38,11 @@ for (const [who, labels] of Object.entries(NAV) as Array<[keyof typeof NAV, read
 test('a visitor at / is told what the console is, and signs in from there', async ({ page }) => {
   await page.context().clearCookies();
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Oracle HCM data');
-  // The run it describes, in the console's own words.
-  await expect(page.getByRole('list', { name: 'What a load goes through' })).toContainText('Validation');
-  await page.getByRole('link', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Charlie');
+  // The claims it makes, in the console's own words.
+  await expect(page.getByRole('heading', { name: 'Nothing leaves until your rules say so.' })).toBeVisible();
+  await expect(page.getByRole('list', { name: 'What a load goes through' })).toContainText('The workbook');
+  await page.getByRole('link', { name: 'Sign in' }).first().click();
   await expect(page).toHaveURL(/\/login$/);
 });
 

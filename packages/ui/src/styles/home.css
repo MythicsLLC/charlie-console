@@ -1,126 +1,568 @@
-/* The landing page at `/` (pages/HomePage).
+/* The product page at `/` (pages/HomePage), in the manner of a product page:
+ * one claim to a screen, big type, long scroll, and the product itself as the
+ * picture.
  *
  * It is the only page outside the shell that is not the sign-in card, so it
- * scrolls itself: `body` is `overflow: hidden` and the shell is what normally
- * owns a scroll area.
+ * owns its scroll - `body` is `overflow: hidden` and the shell normally holds
+ * the scroll area. That scroller is also what the reveals observe against.
  *
- * Everything is a token. The page is the console's own palette, type and
- * radii at a larger size - somebody who signs in from here should recognise
- * what they are looking at - with one bold thing in it: the headline. The run
- * below it is one panel divided by hairlines rather than four cards, because
- * it is one thing happening in order, and the last stage is the only one that
- * carries colour, because finishing is what the whole page is about.
+ * Every colour is a token. The dark sections are `--code-bg`, which is dark
+ * in both themes and already the console's own near-black, so the page reads
+ * the same whichever theme the visitor's machine asks for. Type is the
+ * console's IBM Plex, tracked tighter as it grows and looser as it shrinks,
+ * which is the one thing a display size must not inherit from body copy.
  */
 
-.home {
+.ap {
+  /* The page's own light plate. In light it is the console's background; in
+     dark that background sits within a shade of `--code-bg`, and a product
+     page whose light and dark sections look alike has no rhythm left, so dark
+     lifts it to `--surface`. One knob, used by every light section and by the
+     bar's material. */
+  --ap-light: var(--bg);
   height: 100%;
   overflow-y: auto;
-  background: var(--bg);
+  overflow-x: hidden;
+  background: var(--ap-light);
+  scroll-behavior: smooth;
 }
-.home-inner {
-  max-width: 920px;
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .ap {
+    --ap-light: var(--surface);
+  }
+}
+:root[data-theme='dark'] .ap {
+  --ap-light: var(--surface);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ap {
+    scroll-behavior: auto;
+  }
+}
+
+/* ------------------------------------------------------------------ the bar
+   A material rather than a strip: content passes under it, and it thickens
+   once there is something behind it to separate from. */
+.ap-bar {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  background: color-mix(in srgb, var(--ap-light) 72%, transparent);
+  backdrop-filter: blur(18px) saturate(180%);
+  transition: background 240ms ease-out;
+}
+.ap-bar.is-lifted {
+  background: color-mix(in srgb, var(--ap-light) 88%, transparent);
+}
+/* No hairline: where the bar overlaps content, the material fades out
+   instead of being ruled off. */
+.ap-bar.is-lifted::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 22px;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--ap-light) 60%, transparent), transparent);
+  pointer-events: none;
+}
+/* Over a near-black section the material takes that colour, and the wordmark
+   swaps to the artwork meant for a dark plate - which here follows the
+   section rather than the theme. */
+.ap-bar.is-dark {
+  background: color-mix(in srgb, var(--code-bg) 72%, transparent);
+  color: var(--code-text);
+}
+.ap-bar.is-dark.is-lifted {
+  background: color-mix(in srgb, var(--code-bg) 88%, transparent);
+}
+.ap-bar.is-dark.is-lifted::after {
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--code-bg) 60%, transparent), transparent);
+}
+/* The blue that reads as a link on the page's own background has nothing
+   like enough contrast on the near-black material, so the foreground takes
+   the material's own text colour instead. */
+.ap-bar.is-dark .ap-signin {
+  color: var(--code-text);
+}
+.ap-bar.is-dark .brand-logo-light {
+  display: none;
+}
+.ap-bar.is-dark .brand-logo-dark {
+  display: block;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .ap-bar,
+  .ap-bar.is-lifted {
+    background: var(--ap-light);
+    backdrop-filter: none;
+  }
+  .ap-bar.is-dark,
+  .ap-bar.is-dark.is-lifted {
+    background: var(--code-bg);
+  }
+}
+.ap-bar-in {
+  max-width: 1040px;
   margin: 0 auto;
-  padding: 40px 24px 64px;
-}
-.home-top {
+  padding: 13px 22px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 72px;
 }
-.home-top .brand-logo img {
-  height: 26px;
+.ap-bar-brand {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.ap-bar-brand .brand-logo img {
+  height: 18px;
+  position: relative;
+  top: 3px;
+}
+.ap-bar-name {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.1px;
+}
+.ap-signin {
+  color: var(--accent-text);
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ap-signin:hover {
+  text-decoration: underline;
 }
 
-.home-headline {
-  font-size: clamp(34px, 6vw, 54px);
+/* ----------------------------------------------------------------- the type
+   Tracking is size-specific: tight at display sizes, near nothing in body. */
+.ap-h1 {
+  font-size: clamp(58px, 12vw, 116px);
   font-weight: 700;
-  line-height: 1.06;
-  letter-spacing: -1.4px;
-  max-width: 14ch;
+  line-height: 0.96;
+  letter-spacing: -0.045em;
 }
-.home-lede {
-  margin: 20px 0 0;
-  max-width: 62ch;
-  font-size: 16px;
-  line-height: 1.6;
+.ap-tagline {
+  margin: 14px 0 0;
+  font-size: clamp(22px, 3.6vw, 36px);
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.025em;
   color: var(--text-secondary);
 }
+.ap-h2 {
+  font-size: clamp(31px, 5.4vw, 60px);
+  font-weight: 700;
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+.ap-lede,
+.ap-body {
+  font-size: clamp(15.5px, 1.5vw, 18.5px);
+  line-height: 1.58;
+  letter-spacing: 0;
+  color: var(--text-secondary);
+}
+.ap-lede {
+  margin: 26px auto 0;
+  max-width: 54ch;
+}
+.ap-body {
+  margin: 22px auto 0;
+  max-width: 52ch;
+}
 
-/* The run: one panel, four stages, hairlines between them. */
-.home-run {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  margin: 48px 0 0;
-  padding: 0;
-  list-style: none;
+/* ---------------------------------------------------------------- the hero */
+.ap-hero {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: clamp(60px, 11vh, 120px) 22px clamp(40px, 7vh, 72px);
+  text-align: center;
+}
+.ap-actions {
+  margin-top: 34px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px 26px;
+}
+.ap-cta {
+  display: inline-flex;
+  align-items: center;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  text-decoration: none;
+  font-size: 15px;
+  font-weight: 600;
+  padding: 11px 26px;
+  border-radius: 999px;
+  transition:
+    background 160ms ease-out,
+    transform 120ms ease-out;
+}
+.ap-cta:hover {
+  background: var(--accent-hover);
+}
+/* Feedback on the press, not on release. */
+.ap-cta:active {
+  transform: scale(0.97);
+}
+.ap-quiet-link {
+  color: var(--accent-text);
+  text-decoration: none;
+  font-size: 15px;
+  font-weight: 500;
+}
+.ap-quiet-link:hover {
+  text-decoration: underline;
+}
+.ap-hero-stage {
+  margin-top: clamp(44px, 8vh, 88px);
+}
+
+/* ------------------------------------------------------------- the sections
+   Alternating light and near-black, each one a screen with a single claim. */
+.ap-section {
+  padding: clamp(72px, 13vh, 150px) 22px;
+  text-align: center;
+}
+.ap-section.is-light {
+  background: var(--ap-light);
+  color: var(--text);
+}
+.ap-section.is-dark {
+  background: var(--code-bg);
+  color: var(--code-text);
+}
+.ap-section.is-dark .ap-body {
+  color: var(--code-dim);
+}
+.ap-measure {
+  max-width: 820px;
+  margin: 0 auto;
+}
+.ap-stage {
+  max-width: 880px;
+  margin: clamp(40px, 7vh, 72px) auto 0;
+}
+
+/* ------------------------------------------------------------- the artefacts
+   One plate per claim, drawn rather than screenshotted so it is right in both
+   themes and at any width. A plate on a dark section keeps its own light
+   surface where that is what the thing is (a spreadsheet), and goes dark
+   where the console itself is dark (the file). */
+.ap-plate {
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  text-align: left;
+}
+
+/* The workbook. */
+.ap-sheet {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
+  color: var(--text);
+}
+.ap-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 12px 0;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  font-size: 11.5px;
   overflow: hidden;
 }
-.home-stage {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 20px 18px 22px;
-  border-left: 1px solid var(--border);
+.ap-tabs span {
+  padding: 7px 12px;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  color: var(--text-tertiary);
+  white-space: nowrap;
 }
-.home-stage:first-child {
-  border-left: 0;
+.ap-tabs .is-open {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
 }
-.home-stage-name {
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: -0.2px;
+.ap-tabs-more {
+  margin-left: auto;
 }
-.home-stage-detail {
+.ap-grid {
+  width: 100%;
+  font-family: var(--font-mono);
   font-size: 11.5px;
+}
+.ap-grid th,
+.ap-grid td {
+  padding: 11px 14px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.ap-grid th {
+  color: var(--text-tertiary);
+  font-weight: 600;
+  background: var(--surface-2);
+}
+.ap-grid tr:last-child td {
+  border-bottom: 0;
+}
+.ap-grid .is-empty {
+  color: var(--danger);
+}
+
+/* The keys. */
+.ap-keys {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 26px;
+}
+.ap-keys-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 10px;
+  font-family: var(--font-mono);
+  font-size: clamp(13px, 1.9vw, 17px);
+}
+.ap-keys-of {
+  color: var(--text-tertiary);
+}
+.ap-keys-eq {
+  color: var(--text-tertiary);
+}
+.ap-keys-template {
   color: var(--accent-text);
   overflow-wrap: anywhere;
 }
-.home-stage-said {
-  font-size: 12.5px;
+.ap-keys-template em {
+  font-style: normal;
+  background: var(--accent-soft);
+  border-radius: var(--radius-sm);
+  padding: 2px 6px;
+}
+.ap-keys-said {
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.ap-keys-out {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+.ap-keys-out span {
+  background: var(--success-soft);
+  color: var(--success);
+  border-radius: 999px;
+  padding: 5px 12px;
+}
+
+/* The rules. */
+.ap-rules {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 26px;
+}
+.ap-rules-count {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.ap-rules-count b {
+  font-size: clamp(44px, 8vw, 76px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--warning);
+  font-variant-numeric: tabular-nums;
+}
+.ap-rules-count span {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.ap-rules-list {
+  margin: 22px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.ap-rules-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 0;
+  border-top: 1px solid var(--border);
+  color: var(--text-secondary);
+}
+.ap-rules-list em {
+  margin-left: auto;
+  font-style: normal;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+}
+.ap-rules-list i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+}
+.ap-rules-list .is-flag {
+  background: var(--warning);
+}
+.ap-rules-list .is-ok {
+  background: var(--success);
+}
+
+/* The file, and the reply. */
+.ap-dat {
+  background: var(--code-bg);
+  border: 1px solid var(--code-border);
+}
+.ap-dat pre {
+  margin: 0;
+  padding: 26px;
+  overflow-x: auto;
+}
+.ap-dat code {
+  font-family: var(--font-mono);
+  font-size: clamp(11px, 1.5vw, 13.5px);
+  line-height: 2;
+  color: var(--code-text);
+  white-space: pre;
+}
+.ap-dat-meta {
+  color: var(--code-dim);
+}
+.ap-dat-reply {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 15px 26px;
+  border-top: 1px solid var(--code-border);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--success);
+}
+.ap-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+  flex: none;
+}
+
+/* ------------------------------------------------------------- what is kept */
+.ap-kept-list {
+  max-width: 880px;
+  margin: clamp(40px, 7vh, 64px) auto 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 1px;
+  background: var(--border);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  text-align: left;
+}
+.ap-kept-list li {
+  background: var(--surface);
+  padding: 24px 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ap-kept-list b {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+}
+.ap-kept-list span {
+  font-size: 13.5px;
   line-height: 1.5;
   color: var(--text-secondary);
 }
-/* The end of the run, and the only colour on the page besides the headline's
-   button: the load that landed. */
-.home-stage.is-done {
-  background: var(--success-soft);
-}
-.home-stage.is-done .home-stage-detail {
-  color: var(--success);
-}
 
-.home-foot {
-  margin-top: 36px;
-  max-width: 62ch;
+/* --------------------------------------------------------------- the ending */
+.ap-end {
+  padding: clamp(80px, 14vh, 160px) 22px clamp(60px, 10vh, 110px);
+  text-align: center;
+  background: var(--ap-light);
 }
-.home-foot p {
-  margin: 0;
+.ap-fine {
+  margin: 46px auto 0;
+  max-width: 56ch;
   font-size: 12.5px;
-  line-height: 1.6;
+  line-height: 1.65;
   color: var(--text-tertiary);
 }
 
+/* ------------------------------------------------------------- the reveals
+   One arrival per section, the first time it is reached and never again.
+   Under reduced motion base.css takes the transition to nothing, which
+   leaves the end state - visible - which is the whole point. */
+.ap-reveal {
+  opacity: 0;
+  transform: translate3d(0, 26px, 0);
+  transition:
+    opacity 700ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 700ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+}
+.ap-reveal.is-in {
+  opacity: 1;
+  transform: none;
+  will-change: auto;
+}
+/* Within a section, the heading leads and its body and stage follow. */
+.ap-measure .ap-reveal:nth-child(2),
+.ap-hero .ap-reveal:nth-child(2) {
+  transition-delay: 70ms;
+}
+.ap-hero .ap-reveal:nth-child(3) {
+  transition-delay: 140ms;
+}
+.ap-hero .ap-reveal:nth-child(4) {
+  transition-delay: 210ms;
+}
+
 @media (max-width: 760px) {
-  .home-inner {
-    padding: 28px 16px 48px;
+  .ap-bar-in {
+    padding: 11px 16px;
   }
-  .home-top {
-    margin-bottom: 44px;
+  .ap-hero,
+  .ap-section,
+  .ap-end {
+    padding-left: 16px;
+    padding-right: 16px;
   }
-  .home-run {
+  .ap-kept-list {
     grid-template-columns: 1fr;
   }
-  .home-stage {
-    border-left: 0;
-    border-top: 1px solid var(--border);
+  .ap-keys,
+  .ap-rules {
+    padding: 20px;
   }
-  .home-stage:first-child {
-    border-top: 0;
+  .ap-dat pre,
+  .ap-dat-reply {
+    padding-left: 18px;
+    padding-right: 18px;
   }
 }
