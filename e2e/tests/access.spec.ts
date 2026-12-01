@@ -38,11 +38,16 @@ for (const [who, labels] of Object.entries(NAV) as Array<[keyof typeof NAV, read
 test('a visitor at / is told what the console is, and signs in from there', async ({ page }) => {
   await page.context().clearCookies();
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Charlie');
-  // The claims it makes, in the console's own words.
-  await expect(page.getByRole('heading', { name: 'Nothing leaves until your rules say so.' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('charlie');
+  // The claims it makes, in the console's own words. Every stop is in the
+  // document from the start - the track moves them, it does not load them.
+  await expect(page.getByRole('heading', { name: 'Nothing leaves until your rules say so.' })).toBeAttached();
   await expect(page.getByRole('list', { name: 'What a load goes through' })).toContainText('The workbook');
-  await page.getByRole('link', { name: 'Sign in' }).first().click();
+  // The opening plays over the page for a couple of seconds; it takes no
+  // clicks, but the track underneath is still settling while it does.
+  const boot = page.locator('[data-boot]');
+  if (await boot.count()) await expect(boot).toBeHidden({ timeout: 8000 });
+  await page.getByRole('link', { name: 'Sign in', exact: true }).first().click({ force: true });
   await expect(page).toHaveURL(/\/login$/);
 });
 

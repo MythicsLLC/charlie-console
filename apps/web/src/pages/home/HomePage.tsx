@@ -116,9 +116,11 @@ export function HomePage() {
               <div className="band" data-band>
                 {/* ------------------------------------------------- 00 */}
                 <Stop no="00" name="charlie" said="Mythics · HDL console" id="hero">
-                  <p className="lede-name" data-split-chars>
+                  {/* The one h1 on the page. It is the name, and the name is
+                      the biggest thing on the track. */}
+                  <h1 className="lede-name" data-split-chars>
                     charlie
-                  </p>
+                  </h1>
                   <p className="lede-said" data-split-lines>
                     Oracle HCM data, loaded right.
                   </p>

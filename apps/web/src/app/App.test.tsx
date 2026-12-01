@@ -291,7 +291,7 @@ describe('signing in', () => {
 
   it('shows a visitor at / what the console is, rather than the sign-in form', async () => {
     const router = renderAt('/');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Charlie' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'charlie' })).toBeInTheDocument();
     expect(screen.getByText('Oracle HCM data, loaded right.')).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/');
     expect(screen.getAllByRole('link', { name: 'Sign in' })[0]).toHaveAttribute('href', '/login');

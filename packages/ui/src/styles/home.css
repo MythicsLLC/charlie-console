@@ -188,7 +188,8 @@ body.ap-free #root {
  *
  * The first stop is the whole of the title, set in the same face as
  * everything else and simply very large. */
-.lede-name {
+.stop h1,
+.stop .lede-name {
   font-size: clamp(64px, 11vw, 168px);
   font-weight: 700;
   line-height: 0.84;
@@ -196,19 +197,19 @@ body.ap-free #root {
   color: var(--k-ink);
   margin: 0;
 }
-.lede-said {
+.stop .lede-said {
   font-size: clamp(14px, 1.5vw, 20px);
   line-height: 1.3;
   color: var(--k-bone);
   max-width: 26ch;
   margin: 0;
 }
-.lede-cmd {
+.stop .lede-cmd {
   font-size: clamp(11px, 1vw, 13px);
   color: var(--k-bone-2);
   margin: 0;
 }
-.lede-cmd::before {
+.stop .lede-cmd::before {
   content: '$ ';
   color: var(--k-mark);
 }
@@ -306,20 +307,20 @@ body.ap-free #root {
 .tabrail {
   overflow: hidden;
 }
-.note {
+.stop .note {
   display: flex;
   align-items: center;
   gap: 10px;
   font-size: 11px;
   color: var(--k-mark);
 }
-.note svg {
+.stop .note svg {
   width: 56px;
   height: 8px;
   flex: none;
   overflow: visible;
 }
-.note .mark-stroke {
+.stop .note .mark-stroke {
   fill: none;
   stroke: currentColor;
   stroke-width: 1;
@@ -398,13 +399,13 @@ body.ap-free #root {
   text-decoration: line-through;
   text-decoration-color: var(--k-mark);
 }
-.said {
+.stop .said {
   font-size: 11.5px;
   line-height: 1.6;
   color: var(--k-bone-2);
   max-width: 40ch;
 }
-.said.is-solved {
+.stop .said.is-solved {
   color: var(--k-bone);
 }
 
@@ -473,7 +474,7 @@ body.ap-free #root {
 .file .head {
   color: var(--k-bone-3);
 }
-.reply {
+.stop .reply {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -482,7 +483,7 @@ body.ap-free #root {
   text-transform: uppercase;
   color: var(--k-bone);
 }
-.reply i {
+.stop .reply i {
   width: 9px;
   height: 9px;
   background: var(--k-bone);
@@ -616,7 +617,7 @@ body.ap-free #root {
 .stations li.is-on {
   color: var(--k-bone);
 }
-.caption {
+.stop .caption {
   font-size: 11px;
   color: var(--k-bone-2);
   min-height: 2.6em;
@@ -687,6 +688,10 @@ body.ap-free #root {
 /* The opening: a command, typed, and its output. No curtain over the page -
    the page is what the command prints. */
 .boot {
+  /* It takes no clicks. Anything at all skips it (`motion.ts` watches the
+     window), and the click that skipped it should still reach whatever it
+     was aimed at rather than being swallowed by a door that is closing. */
+  pointer-events: none;
   position: fixed;
   inset: 0;
   z-index: 40;

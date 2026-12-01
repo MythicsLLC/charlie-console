@@ -245,6 +245,11 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
             duration: 0.7,
             stagger: 0.06,
             ease: 'run',
+            /* Held back: a `from` with a ScrollTrigger writes its start state
+               as soon as it is built, and a stop that is already on screen
+               when the track is measured has nothing left to cross, so that
+               start state - opacity 0 - is all anybody ever sees. */
+            immediateRender: false,
             scrollTrigger: { trigger: stop, containerAnimation: drive, start: 'left 88%' },
           });
         });
@@ -340,7 +345,10 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
           )
           .to('#trip-progress', { drawSVG: '0% 100%', duration: 4 }, 0);
         SAID.forEach((said, i) => {
-          const when = i * 1.25;
+          /* Spread over the first three quarters of the scrub, not the whole
+             of it: the last station has to be reached while the stop is
+             still on screen, or the row never visibly arrives. */
+          const when = i * 1;
           trip.call(() => stations.forEach((s, j) => s.classList.toggle('is-on', j === i)), [], when);
           if (i)
             trip.to(caption, { duration: 0.4, scrambleText: { text: said, chars: 'lowerCase', speed: 0.9 } }, when);
@@ -358,6 +366,7 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
           stagger: 0.06,
           duration: 0.4,
           ease: 'run',
+          immediateRender: false,
           scrollTrigger: { trigger: sheet, containerAnimation: drive, start: 'left 70%' },
         });
         gsap.from(q('[data-leader]'), {
@@ -365,6 +374,7 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
           duration: 0.5,
           stagger: 0.08,
           ease: 'power2.inOut',
+          immediateRender: false,
           scrollTrigger: { trigger: sheet, containerAnimation: drive, start: 'left 60%' },
         });
 
@@ -543,6 +553,7 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
             duration: 0.7,
             stagger: 0.08,
             ease: 'run',
+            immediateRender: false,
             scrollTrigger: {
               trigger: h.closest('[data-stop]') as HTMLElement,
               containerAnimation: drive,
