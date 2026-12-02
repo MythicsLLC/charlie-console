@@ -81,6 +81,12 @@ class IteratorRow(ApiModel):
     an empty list means something of its own - every change of the
     attribute's value moves the count on. So an iterator is never invalid for
     being unanswered; the transform says what it could not do with it.
+
+    `reset_on` is the attributes whose value, or whose combination of values,
+    the count belongs to: it starts again at 1 on the first row of each
+    combination. Kept as text for the same reason as `attribute`, and empty
+    for the same reason as `values` - it means one count down the whole tab,
+    which the transform says it did rather than refusing to run.
     """
 
     label: Annotated[
@@ -95,6 +101,12 @@ class IteratorRow(ApiModel):
             StringConstraints(strip_whitespace=True, min_length=1, max_length=iterate.MAX_VALUE),
         ]
     ] = Field(default_factory=list, max_length=iterate.MAX_VALUES)
+    reset_on: list[
+        Annotated[
+            str,
+            StringConstraints(strip_whitespace=True, min_length=1, max_length=iterate.MAX_COLUMN),
+        ]
+    ] = Field(default_factory=list, max_length=iterate.MAX_RESETS)
 
 
 class IncludedIn(ApiModel):

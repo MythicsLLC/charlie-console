@@ -39,7 +39,8 @@ customer's data and all of it is expensive to make again:
     workspace_attributes    the workspace's columns, flexfields among them
     ws_<id>."<Component>"   the table itself, and every column in it
     source_keys             the component's own key templates
-    iterators               what each of its counts is moved on by
+    iterators               what each of its counts is moved on by, and
+                            what starts it again
     attributes_reviewed_*   somebody read the attributes and signed them off
     rules                   attached rules, and the runs as history
 

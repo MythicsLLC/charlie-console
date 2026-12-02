@@ -1,3 +1,4 @@
+export * from './checks';
 export * from './components';
 export * from './icons';
 export * from './toast';

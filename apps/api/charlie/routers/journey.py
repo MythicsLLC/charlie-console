@@ -366,7 +366,12 @@ def journey(workspace_id: int, db: Db, user: StaffUser) -> JourneyOut:
                 attributes_reviewed_at=p.attributes_reviewed_at if p else None,
                 source_keys=[SourceKey.model_validate(k) for k in (p.source_keys if p else [])],
                 iterators=[
-                    IteratorRow(label=s.label, attribute=s.attribute, values=list(s.values))
+                    IteratorRow(
+                        label=s.label,
+                        attribute=s.attribute,
+                        values=list(s.values),
+                        reset_on=list(s.reset_on),
+                    )
                     for s in iterate.read(p.iterators if p else [])
                 ],
                 transformed_at=p.transformed_at if p else None,

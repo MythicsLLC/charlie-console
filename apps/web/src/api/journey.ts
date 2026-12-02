@@ -50,17 +50,25 @@ export interface SourceKey {
 }
 
 /** One row of a component's Iterators table: a name, the attribute whose
- *  value decides, and the values that move the count on.
+ *  value decides, the values that move the count on, and the attributes that
+ *  start it again.
  *
  *  `{Iterator:<label>}` in a source key fills with where that count stands on
- *  the row, starting again at 1 for each person. An empty `values` means
- *  something of its own - every change of the attribute's value moves it on -
- *  which is the only answer anybody can give for a column of assignment
- *  numbers (apps/api/charlie/services/iterators.py). */
+ *  the row. An empty `values` means something of its own - every change of
+ *  the attribute's value moves it on - which is the only answer anybody can
+ *  give for a column of assignment numbers.
+ *
+ *  `resetOn` is what the count belongs to: it starts again at 1 on the first
+ *  row of each combination those attributes hold, so PersonNumber alone gives
+ *  each person their own count and PersonNumber with LegalEmployer gives each
+ *  person one inside each employer. Empty means nothing starts it again and
+ *  it counts once down the whole tab, which the transform says it did
+ *  (apps/api/charlie/services/iterators.py). */
 export interface IteratorRow {
   label: string;
   attribute: string;
   values: string[];
+  resetOn: string[];
 }
 
 /** The token a source key names this iterator by. Bare `{Iterator}` is left

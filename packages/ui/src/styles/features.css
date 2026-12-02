@@ -4642,9 +4642,10 @@ button.dash-pod:hover {
 }
 
 /* The Iterators table: as many counts as a component's extract needs, each a
-   label, the attribute that decides it and the values that move it on. A
-   table rather than a stack of field groups because the rows are read down a
-   column - which of these counts on ActionCode? - as much as across one. */
+   label, the attribute that decides it, the values that move it on and the
+   attributes that start it again. A table rather than a stack of field
+   groups because the rows are read down a column - which of these counts on
+   ActionCode? - as much as across one. */
 .iter-table {
   width: 100%;
   border-collapse: collapse;
@@ -4659,14 +4660,18 @@ button.dash-pod:hover {
   text-align: left;
   padding: 0 8px 8px 0;
 }
-/* The label names the row, the values hold a list, and the attribute sits
-   between them; the last column is the remove button and takes what it
-   needs. */
+/* The label names the row and the other three are each an answer about it:
+   what it counts on, what moves it on, and what starts it again. The values
+   hold a list, so they get the widest of the three; the last column is the
+   remove button and takes what it needs. */
 .iter-table th:nth-child(1) {
-  width: 23%;
+  width: 18%;
 }
 .iter-table th:nth-child(2) {
-  width: 27%;
+  width: 22%;
+}
+.iter-table th:nth-child(4) {
+  width: 24%;
 }
 .iter-table th:last-child {
   width: 36px;
@@ -4681,8 +4686,12 @@ button.dash-pod:hover {
   padding: 5px 0 0;
   text-align: right;
 }
-.iter-table input,
-.iter-table select {
+/* The cell's own field, not the boxes inside the reset dropdown's panel:
+   that panel holds a filter and a checkbox per attribute, and a checkbox
+   given a text field's width is a grey square the width of the column. */
+.iter-table td > input,
+.iter-table td > select,
+.iter-table .check-menu-trigger {
   width: 100%;
   padding: 8px 10px;
   border: 1px solid var(--border-strong);
@@ -4705,7 +4714,7 @@ button.dash-pod:hover {
 .iter-tokens .chip {
   cursor: default;
 }
-/* Four columns do not fit a phone - every cell becomes too narrow to read the
+/* Five columns do not fit a phone - every cell becomes too narrow to read the
    value in, let alone edit it - so each row becomes a card with its headings
    on its own fields. */
 @media (max-width: 720px) {

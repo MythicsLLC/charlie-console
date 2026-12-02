@@ -583,3 +583,127 @@ button.seg-item {
   background: var(--border);
   margin: 5px 2px;
 }
+
+/* ------------------------------------------------- a dropdown of checkboxes
+   One field, several answers: the trigger says what is chosen, the panel
+   holds the boxes. The panel is absolute rather than fixed - every one of
+   these so far is inside a dialog whose body scrolls, and a fixed panel
+   would stay behind while the row it belongs to moved away. */
+.check-menu {
+  position: relative;
+}
+/* The same clothes as the select beside it, because it is the same kind of
+   answer: one that was already given and can be read off the field. */
+.check-menu-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.check-menu-trigger:hover {
+  border-color: var(--text-tertiary);
+}
+/* Nothing chosen is a placeholder, not an answer, and reads as one. */
+.check-menu-trigger.is-empty .check-menu-said {
+  color: var(--text-tertiary);
+}
+.check-menu-said {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.check-menu-caret {
+  color: var(--text-tertiary);
+  font-size: 10px;
+  flex-shrink: 0;
+}
+.check-menu-panel {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 4px);
+  left: 0;
+  /* At least as wide as the field, and wider if the field is narrow: an
+     attribute name is longer than a column of a four-column table. */
+  min-width: max(100%, 220px);
+  max-width: 320px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+}
+.check-menu-filter {
+  width: 100%;
+  padding: 6px 8px;
+  margin-bottom: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+}
+/* Hundreds of attributes is an ordinary number of them, so the list scrolls
+   inside the panel rather than the panel growing past the dialog. */
+.check-menu-list {
+  max-height: 210px;
+  overflow-y: auto;
+}
+.check-menu-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 7px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  color: var(--text);
+  cursor: pointer;
+}
+.check-menu-item:hover {
+  background: var(--surface-2);
+}
+.check-menu-item input {
+  margin: 1px 0 0;
+  accent-color: var(--accent);
+  flex-shrink: 0;
+}
+.check-menu-note {
+  display: block;
+  color: var(--text-tertiary);
+  font-size: 11px;
+}
+.check-menu-none {
+  margin: 0;
+  padding: 8px 7px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+}
+.check-menu-clear {
+  display: block;
+  width: 100%;
+  margin-top: 4px;
+  padding: 6px 7px;
+  border: none;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 6px 6px;
+  background: transparent;
+  color: var(--accent-text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.check-menu-clear:hover {
+  background: var(--surface-2);
+}

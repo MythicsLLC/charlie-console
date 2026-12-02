@@ -561,6 +561,10 @@ export function KeysStep({ workspaceId, component, state }: StepProps) {
               {it.attribute
                 ? `${it.attribute}${it.values.length ? ` at ${it.values.join(', ')}` : ', on every change'}`
                 : 'no attribute yet'}
+              {/* What starts it again is half of what a count means, so the
+                  chip that stands in for the row carries it: the same
+                  iterator per person and per tab are two different .dats. */}
+              {it.resetOn.length ? `, from 1 per ${it.resetOn.join(' + ')}` : ', never starting again'}
             </span>
           ))}
         </div>

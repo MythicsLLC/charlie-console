@@ -421,17 +421,44 @@ def _listed(items: Iterable[str], most: int = 8) -> str:
 def _iterator_notes(
     counter: counting.Count,
     labels: dict[str, str],
-    person_at: str,
+    unresolved: Mapping[str, list[str]],
 ) -> list[str]:
     """What the iterators could not know, in words.
 
     None of it stops a transform. A count that is quietly wrong is the thing
     worth saying out loud: the keys built from it look perfectly ordinary,
     and the .dat loads one work relationship where the career had three.
+
+    `unresolved` is, per label, the attributes an iterator starts again on
+    that this sheet has no column for.
     """
     notes: list[str] = []
     for spec in counter.specs:
-        column = counter.where.get(counting.label_key(spec.label), "")
+        lk = counting.label_key(spec.label)
+        # What starts it again, said whether or not its own attribute
+        # resolved: a count that starts again for nobody is wrong in a way
+        # that is invisible in the keys, and the whole of the .dat is built
+        # on that answer.
+        if missing := unresolved.get(lk, []):
+            verb = "is" if len(missing) == 1 else "are"
+            notes.append(
+                f"{spec.label} starts again on {_listed(missing)}, which {verb} in no column "
+                "of this sheet, so nothing there can start it again. Load those attributes "
+                "with this component, or choose ones the sheet carries."
+            )
+        if not counter.resets.get(lk, ()):
+            notes.append(
+                f"Nothing starts {spec.label} again, so it counts once down the whole tab "
+                "rather than beginning at 1 for each thing it belongs to. Choose what it "
+                "starts again on in the Iterators table."
+            )
+        elif count := counter.groupless.get(lk, 0):
+            held = _listed([labels.get(c, c) for c in counter.resets.get(lk, ())])
+            notes.append(
+                f"{_plural(count, 'row')} are blank in {held}: with nothing to belong to "
+                f"they share one history, and {spec.label} counts them together."
+            )
+        column = counter.where.get(lk, "")
         if not column:
             where = f"counts on {spec.attribute}, which is in no column of this sheet"
             if not spec.attribute:
@@ -452,19 +479,6 @@ def _iterator_notes(
                 "A value spelt a way this extract does not spell it moves nothing on, so "
                 "every row of a person keeps the same key."
             )
-    if counter.specs and not person_at:
-        notes.append(
-            f"This sheet has no {counting.looked_for()} column, so there is nobody for the "
-            "iterators to start counting again for: each one counts once down the whole "
-            "tab. Load the person number with this component, or count on a key that is "
-            "already the person's."
-        )
-    elif counter.personless:
-        held = labels.get(person_at, person_at)
-        notes.append(
-            f"{_plural(counter.personless, 'row')} have no {held}: with no person to belong "
-            "to they share one nameless history, and every iterator counts them together."
-        )
     return notes
 
 
@@ -560,11 +574,12 @@ def transform(
     inferred; left empty, the column settles its own order as it always did.
 
     `iterators` is the component's iterators table as it is stored
-    (`services/iterators`): a label, the attribute that decides it, and the
-    values that move it on. Each one fills `{Iterator:<label>}` in a source
-    key with where it stands on that row. None given - which is every
-    component until somebody adds one - and only bare `{Iterator}` is
-    filled, with the row's position in the sheet.
+    (`services/iterators`): a label, the attribute that decides it, the
+    values that move it on, and the attributes whose combination of values
+    starts it again at 1. Each one fills `{Iterator:<label>}` in a source key
+    with where it stands on that row. None given - which is every component
+    until somebody adds one - and only bare `{Iterator}` is filled, with the
+    row's position in the sheet.
     """
     # Exactly as written, both sides: a column fills an attribute when it is
     # that attribute's name, not when it looks like it (`workbook.exact`).
@@ -608,11 +623,11 @@ def transform(
         return header if header in column else ""
 
     counter: counting.Count | None = None
-    person_at = ""
+    # label_key -> the attributes an iterator starts again on that this sheet
+    # has no column for. Kept for the notes: a count that belongs to a column
+    # the extract does not carry belongs to nothing, and says so.
+    unresolved: dict[str, list[str]] = {}
     if specs:
-        for name in counting.PERSON_ATTRIBUTES:
-            if person_at := _column_for(name):
-                break
         counter = counting.Count(
             specs=specs,
             where={
@@ -620,8 +635,17 @@ def transform(
                 for s in specs
                 if (found := _column_for(s.attribute))
             },
-            person=person_at,
+            resets={
+                counting.label_key(s.label): tuple(
+                    found for name in s.reset_on if (found := _column_for(name))
+                )
+                for s in specs
+            },
         )
+        unresolved = {
+            counting.label_key(s.label): [name for name in s.reset_on if not _column_for(name)]
+            for s in specs
+        }
 
     for attr in attributes:
         key = exact(attr.name)
@@ -722,7 +746,7 @@ def transform(
         rows.append(out)
 
     if counter is not None:
-        notes.extend(_iterator_notes(counter, labels, person_at))
+        notes.extend(_iterator_notes(counter, labels, unresolved))
     for header, count in unreadable.items():
         label = labels.get(header, header)
         notes.append(f"{_plural(count, 'value')} in {label} could not be read as a date.")

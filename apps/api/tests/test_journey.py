@@ -275,8 +275,13 @@ def test_new_workbook_or_keys_invalidate_the_transform(
 
 # ---------------------------------------------------------------- iterators
 ITERATORS = [
-    {"label": "Relationship", "attribute": "EffectiveStartDate", "values": ["REHIRE"]},
-    {"label": "Assignment", "attribute": "PersonNumber", "values": []},
+    {
+        "label": "Relationship",
+        "attribute": "EffectiveStartDate",
+        "values": ["REHIRE"],
+        "resetOn": ["PersonNumber"],
+    },
+    {"label": "Assignment", "attribute": "PersonNumber", "values": [], "resetOn": []},
 ]
 
 
@@ -362,7 +367,12 @@ def test_a_transform_counts_the_iterators_the_component_was_given(
         f"{path}/progress",
         {
             "iterators": [
-                {"label": "Name", "attribute": "LastName", "values": []},
+                {
+                    "label": "Name",
+                    "attribute": "LastName",
+                    "values": [],
+                    "resetOn": ["PersonNumber"],
+                },
             ],
             "sourceKeys": [{"key": "PersonNumber", "value": "P{PersonNumber}_{Iterator:Name}"}],
         },

@@ -222,11 +222,14 @@ class ComponentProgress(AppBase):
     # The iterators this component counts, in the order the table holds them
     # (`charlie.services.iterators`):
     #
-    #   [{"label": "Relationship",     the name a source key uses:
-    #                                  {Iterator:Relationship}
-    #     "attribute": "ActionCode",   whose value decides
-    #     "values": ["REHIRE", ...]}]  the values that move it on; none
-    #                                  listed counts every change instead
+    #   [{"label": "Relationship",        the name a source key uses:
+    #                                     {Iterator:Relationship}
+    #     "attribute": "ActionCode",      whose value decides
+    #     "values": ["REHIRE", ...],      the values that move it on; none
+    #                                     listed counts every change instead
+    #     "reset_on": ["PersonNumber"]}]  the attributes whose combination of
+    #                                     values it starts again at 1 on;
+    #                                     none and it counts once down the tab
     #
     # An empty list is what every component means until somebody adds one:
     # bare {Iterator} is the row's position in the sheet, exactly as before.

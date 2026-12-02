@@ -156,7 +156,7 @@ it('offers a chip per iterator, so a count goes into a key without being remembe
         component="Worker"
         attributes={ATTRIBUTES}
         initial={[]}
-        iterators={[{ label: 'Relationship', attribute: 'ActionCode', values: ['REHIRE'] }]}
+        iterators={[{ label: 'Relationship', attribute: 'ActionCode', values: ['REHIRE'], resetOn: ['PersonNumber'] }]}
         onSave={vi.fn()}
         onClose={vi.fn()}
       />

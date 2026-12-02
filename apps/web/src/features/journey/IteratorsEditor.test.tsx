@@ -1,10 +1,14 @@
 /* The Iterators table: as many counts as a component's extract needs, each
- * one a label, the attribute whose value decides it, and the values that move
- * it on - and what reaches the server.
+ * one a label, the attribute whose value decides it, the values that move it
+ * on and the attributes that start it again - and what reaches the server.
  *
  * A row with no label is a row still being filled in: it stays on screen and
  * stays out of the answer. A row with no values counts every change of its
- * attribute, which the box says while it is empty. */
+ * attribute, which the box says while it is empty. A row with nothing ticked
+ * to start it again counts once down the whole sheet, which the field says
+ * too: what the count started again for used to be the person number,
+ * assumed, and a count of anything a person has one of per legal employer
+ * had nowhere to say so. */
 
 import { ToastProvider } from '@charlie/ui';
 import { render, screen, waitFor } from '@testing-library/react';
@@ -40,11 +44,17 @@ const attribute = (id: number, name: string): Attribute => ({
   overridden: false,
 });
 
-const ATTRIBUTES = [attribute(1, 'ActionCode'), attribute(2, 'AssignmentNumber')];
+const ATTRIBUTES = [
+  attribute(1, 'ActionCode'),
+  attribute(2, 'AssignmentNumber'),
+  attribute(3, 'PersonNumber'),
+  attribute(4, 'LegalEmployer'),
+];
 const RELATIONSHIP: IteratorRow = {
   label: 'Relationship',
   attribute: 'ActionCode',
   values: ['REHIRE', 'GLB_XFER'],
+  resetOn: ['PersonNumber'],
 };
 
 function open(initial: IteratorRow[] = [], component = 'Worker') {
@@ -84,14 +94,14 @@ it('shows a row per iterator, with its attribute chosen and its values written o
 
 it('says what an empty values box means, naming the column it would watch', async () => {
   const user = userEvent.setup();
-  open([{ label: 'Assignment', attribute: 'AssignmentNumber', values: [] }]);
+  open([{ label: 'Assignment', attribute: 'AssignmentNumber', values: [], resetOn: ['PersonNumber'] }]);
   expect(screen.getByText(/counts every change of AssignmentNumber/i)).toBeInTheDocument();
   await user.type(screen.getByLabelText('Values for Assignment'), 'A1');
   expect(screen.queryByText(/counts every change of/i)).not.toBeInTheDocument();
 });
 
 it('falls back to "the column" while no attribute is chosen', () => {
-  open([{ label: 'Assignment', attribute: '', values: [] }]);
+  open([{ label: 'Assignment', attribute: '', values: [], resetOn: ['PersonNumber'] }]);
   expect(screen.getByText(/counts every change of the column/i)).toBeInTheDocument();
 });
 
@@ -109,21 +119,35 @@ it('adds an iterator and writes it as each field is left', async () => {
 
   await user.type(screen.getByLabelText('Label for iterator 1'), 'Relationship');
   await user.tab();
-  await waitFor(() => expect(lastSave(onSave)).toEqual([{ label: 'Relationship', attribute: '', values: [] }]));
+  await waitFor(() =>
+    expect(lastSave(onSave)).toEqual([{ label: 'Relationship', attribute: '', values: [], resetOn: [] }]),
+  );
 
   await user.selectOptions(screen.getByLabelText('Attribute for Relationship'), 'ActionCode');
   await waitFor(() =>
-    expect(lastSave(onSave)).toEqual([{ label: 'Relationship', attribute: 'ActionCode', values: [] }]),
+    expect(lastSave(onSave)).toEqual([{ label: 'Relationship', attribute: 'ActionCode', values: [], resetOn: [] }]),
   );
 
   await user.type(screen.getByLabelText('Values for Relationship'), 'REHIRE, GLB_XFER');
   await user.tab();
+  await waitFor(() => expect(lastSave(onSave)).toEqual([{ ...RELATIONSHIP, resetOn: [] }]));
+
+  // And what starts it again, which was the person number and nobody's
+  // choice: ticked here, written as the dropdown closes.
+  await user.click(screen.getByRole('button', { name: 'Starts Relationship again at 1 on' }));
+  await user.click(screen.getByRole('checkbox', { name: 'PersonNumber' }));
+  await user.keyboard('{Escape}');
   await waitFor(() => expect(lastSave(onSave)).toEqual([RELATIONSHIP]));
 });
 
 it('removes a row, and the whole table goes so the row can be gone', async () => {
   const user = userEvent.setup();
-  const second: IteratorRow = { label: 'Assignment', attribute: 'AssignmentNumber', values: [] };
+  const second: IteratorRow = {
+    label: 'Assignment',
+    attribute: 'AssignmentNumber',
+    values: [],
+    resetOn: ['PersonNumber'],
+  };
   const { onSave } = open([RELATIONSHIP, second]);
   await user.click(screen.getByRole('button', { name: 'Remove Relationship' }));
   await waitFor(() => expect(lastSave(onSave)).toEqual([second]));
@@ -146,7 +170,9 @@ it('writes what is typed and not yet left on the way out', async () => {
   await user.click(screen.getByRole('button', { name: /Add an iterator/ }));
   await user.type(screen.getByLabelText('Label for iterator 1'), 'Relationship');
   await user.click(screen.getByRole('button', { name: 'Done' }));
-  await waitFor(() => expect(lastSave(onSave)).toEqual([{ label: 'Relationship', attribute: '', values: [] }]));
+  await waitFor(() =>
+    expect(lastSave(onSave)).toEqual([{ label: 'Relationship', attribute: '', values: [], resetOn: [] }]),
+  );
   expect(onClose).toHaveBeenCalled();
 });
 
@@ -155,6 +181,78 @@ it('keeps an attribute the component no longer carries, and says what it is', ()
   const chosen = screen.getByLabelText('Attribute for Relationship');
   expect(chosen).toHaveValue('ACTION_TYPE');
   expect(screen.getByRole('option', { name: /ACTION_TYPE — not an attribute of Worker/ })).toBeInTheDocument();
+});
+
+// ------------------------------------------------- what starts a count again
+it('says what is ticked, and what nothing ticked means', async () => {
+  const user = userEvent.setup();
+  open([{ ...RELATIONSHIP, resetOn: [] }]);
+  const field = screen.getByRole('button', { name: 'Starts Relationship again at 1 on' });
+  expect(field).toHaveTextContent(/Nothing/);
+  expect(screen.getByText(/counts once down the whole sheet/i)).toBeInTheDocument();
+
+  await user.click(field);
+  await user.click(screen.getByRole('checkbox', { name: 'PersonNumber' }));
+  expect(field).toHaveTextContent('PersonNumber');
+  expect(screen.queryByText(/counts once down the whole sheet/i)).not.toBeInTheDocument();
+});
+
+it('keeps the panel open across a combination, and writes it once on the way out', async () => {
+  const user = userEvent.setup();
+  const { onSave } = open([{ ...RELATIONSHIP, resetOn: [] }]);
+  await user.click(screen.getByRole('button', { name: 'Starts Relationship again at 1 on' }));
+
+  // A combination is picked a box at a time, so the panel does not shut on
+  // the first one - and nothing is written until it does.
+  await user.click(screen.getByRole('checkbox', { name: 'PersonNumber' }));
+  await user.click(screen.getByRole('checkbox', { name: 'LegalEmployer' }));
+  expect(onSave).not.toHaveBeenCalled();
+
+  await user.keyboard('{Escape}');
+  await waitFor(() =>
+    expect(lastSave(onSave)).toEqual([{ ...RELATIONSHIP, resetOn: ['PersonNumber', 'LegalEmployer'] }]),
+  );
+  // In the order the attributes are offered, so the same combination reads
+  // the same way whichever box was ticked first.
+  expect(screen.getByRole('button', { name: 'Starts Relationship again at 1 on' })).toHaveTextContent(
+    'PersonNumber, LegalEmployer',
+  );
+});
+
+it('unticks one, and clears the lot', async () => {
+  const user = userEvent.setup();
+  const { onSave } = open([{ ...RELATIONSHIP, resetOn: ['PersonNumber', 'LegalEmployer'] }]);
+  const field = screen.getByRole('button', { name: 'Starts Relationship again at 1 on' });
+  await user.click(field);
+  await user.click(screen.getByRole('checkbox', { name: 'LegalEmployer' }));
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(lastSave(onSave)).toEqual([RELATIONSHIP]));
+
+  await user.click(field);
+  await user.click(screen.getByRole('button', { name: /Clear/ }));
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(lastSave(onSave)).toEqual([{ ...RELATIONSHIP, resetOn: [] }]));
+});
+
+it('keeps an attribute the component no longer carries among what starts it again', async () => {
+  const user = userEvent.setup();
+  open([{ ...RELATIONSHIP, resetOn: ['PERSON_NUM'] }]);
+  const field = screen.getByRole('button', { name: 'Starts Relationship again at 1 on' });
+  expect(field).toHaveTextContent('PERSON_NUM');
+  await user.click(field);
+  // Still on file, so still on the list, saying what it is rather than
+  // dropping off and taking the answer with it.
+  expect(screen.getByRole('checkbox', { name: /PERSON_NUM.*not an attribute of Worker/ })).toBeChecked();
+});
+
+it('starts a new iterator on nothing, rather than guessing the person number', async () => {
+  const user = userEvent.setup();
+  const { onSave } = open();
+  await user.click(screen.getByRole('button', { name: /Add an iterator/ }));
+  await user.type(screen.getByLabelText('Label for iterator 1'), 'Relationship');
+  await user.tab();
+  await waitFor(() => expect(lastSave(onSave)[0]!.resetOn).toEqual([]));
+  expect(screen.getByText(/counts once down the whole sheet/i)).toBeInTheDocument();
 });
 
 // -------------------------------------------------------------- the values
