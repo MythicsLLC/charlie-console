@@ -75,6 +75,8 @@ let hold: ((body: LookupValues) => void) | null = null;
 /** Set to answer the way the server used to: freshness from the searched
  *  rows, so a search that found nothing looked like an unloaded report. */
 let freshnessFromSearch = false;
+/** Set false for a pod that has never run the lookup report at all. */
+let everLoaded = true;
 
 function fakeApi(input: string | URL | Request): Promise<Response> {
   const url = String(input);
@@ -82,6 +84,11 @@ function fakeApi(input: string | URL | Request): Promise<Response> {
   asked.push(q);
   const body = answer(q);
   if (freshnessFromSearch && body.total === 0) body.loadedAt = null;
+  if (!everLoaded) {
+    body.values = [];
+    body.total = 0;
+    body.loadedAt = null;
+  }
   const send = (ready: LookupValues) =>
     new Response(JSON.stringify(ready), { status: 200, headers: { 'content-type': 'application/json' } });
   if (hold && q !== '') {
@@ -112,6 +119,7 @@ const box = () => screen.getByLabelText('Search the values of LegislationCode');
 beforeEach(() => {
   asked = [];
   freshnessFromSearch = false;
+  everLoaded = true;
   hold = null;
   inFlight = null;
   vi.stubGlobal('fetch', vi.fn(fakeApi));
@@ -189,17 +197,29 @@ it('holds the rows on screen while the next answer is in flight', async () => {
   await waitFor(() => expect(screen.queryByText('Searching…')).not.toBeInTheDocument());
 });
 
-it('would still offer a way out if a search came back with no freshness at all', async () => {
-  // Belt and braces for the shape that caused this: even handed a null
-  // loadedAt on a search, the box stays while something is typed.
+it('does not tell an analyst to go and run a report that has already run', async () => {
+  /* The shape an instance still running the old API answers with: freshness
+     read from the searched rows, so every miss comes back with a null
+     loadedAt. The popup must not turn that into "the pod has not loaded the
+     lookup report" - the rows this search did not match are proof it ran. */
   freshnessFromSearch = true;
   show();
   await waitFor(() => expect(screen.getByText('United States')).toBeInTheDocument());
 
   await userEvent.type(box(), 'nowhere');
-  await waitFor(() => expect(screen.getByText(/has not loaded the lookup report/)).toBeInTheDocument());
+  await waitFor(() => expect(screen.getByText('No value matches “nowhere”.')).toBeInTheDocument());
+  expect(screen.queryByText(/has not loaded the lookup report/)).not.toBeInTheDocument();
   expect(box()).toHaveValue('nowhere');
 
   await userEvent.clear(box());
   await waitFor(() => expect(screen.getByText('United States')).toBeInTheDocument());
+});
+
+it('still says so when the pod really has not run the report', async () => {
+  // With nothing searched for, a null loadedAt means what it says, and that
+  // is the one thing the analyst can act on.
+  everLoaded = false;
+  show();
+  await waitFor(() => expect(screen.getByText(/has not loaded the lookup report/)).toBeInTheDocument());
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
 });

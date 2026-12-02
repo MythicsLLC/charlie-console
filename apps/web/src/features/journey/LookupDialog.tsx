@@ -53,17 +53,28 @@ export function LookupDialog({
   const pages = Math.max(1, Math.ceil(total / LOOKUP_PAGE_SIZE));
   const start = (page - 1) * LOOKUP_PAGE_SIZE;
 
+  /* Whether anything is being searched for. `typed` and not just `q`, so the
+   * popup does not change its mind during the pause before the request. */
+  const searching = q !== '' || typed !== '';
   /* Two different things, said differently: the pod has never run the report,
    * or it ran and this lookup has no values. Only the first is the analyst's
-   * to fix. */
-  const neverLoaded = !!data && data.loadedAt === null;
+   * to fix.
+   *
+   * Never said while a search is on, whatever the answer carries. "The pod has
+   * not loaded the lookup report" is a claim about the lookup, and a search
+   * that found nothing is not evidence for it: the rows this search did not
+   * match are proof the report ran. A server that reads freshness from the
+   * searched rows - which is what this one did until `pod_attributes.values`
+   * was fixed, and what an instance still running the old build does - nulls
+   * it on every miss, and the popup answered a typo by telling the analyst to
+   * go and run a report that had already run. The empty note below says what
+   * is actually true: nothing matches what was typed. */
+  const neverLoaded = !!data && data.loadedAt === null && !searching;
   const empty = !!data && total === 0;
-  /* A search that matched nothing used to come back with a null loadedAt,
-   * which reads as "never loaded" - and that is the one state with no search
-   * box, so the box took itself away mid-word and the only way back was to
-   * close the popup. The server now scopes freshness to the lookup rather
-   * than to the search, and the box stays while there is a search to undo. */
-  const searchable = !neverLoaded || q !== '' || typed !== '';
+  /* The box stays while there is a search to undo: before, the never-loaded
+   * state drew no box at all, so a word that matched nothing took away the
+   * box it was typed into and the popup had to be closed to get it back. */
+  const searchable = !neverLoaded || searching;
   /* The first answer only. Afterwards the previous page stays on screen
    * (`keepPreviousData`), so a keystroke dims the rows instead of clearing
    * them. */
