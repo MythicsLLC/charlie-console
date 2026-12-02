@@ -448,7 +448,9 @@ def test_template_upload_sets_attributes(login: Callable[[str], Api], ctx: Ctx) 
         "LastName",
         "EffectiveStartDate",
     ]
-    assert attrs["SourceSystemId"]["key"] is True
+    # An upload does not guess user keys. Whether SourceSystemId is one is the
+    # workspace's answer, given on its own copy of the row.
+    assert attrs["SourceSystemId"]["key"] is False
     assert attrs["EffectiveStartDate"]["dataType"] == "DATE"
     # Existing attributes keep their settings. This is the catalog's own
     # record of the attribute, so it shows the text stored on it; the

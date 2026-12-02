@@ -109,7 +109,13 @@ def upload_template(
                 name=attr_name,
                 data_type=tpl.guess_type(attr_name),
                 required=attr_name in KEY_NAMES,
-                key=attr_name in KEY_NAMES,
+                # `key` is left at its default. An upload does not guess which
+                # attributes are user keys: that is the workspace's own answer,
+                # held on its copy of the row and set by the switch in the
+                # Attributes grid (`routers/journey.set_attribute`). Ticking
+                # SourceSystemOwner and SourceSystemId here made the guess once,
+                # in the library, for every workspace that would ever adopt the
+                # component.
                 included=True,
             )
             db.add(attr)
