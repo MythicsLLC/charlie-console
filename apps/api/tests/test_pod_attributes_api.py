@@ -243,6 +243,42 @@ def test_the_popup_searches_and_pages_the_values(
     assert [v["value"] for v in analyst.get(f"{path}?q=united").json()["values"]] == ["GB", "US"]
     assert analyst.get(f"{path}?q=India").json()["total"] == 1
     assert analyst.get(f"{path}?q=nowhere").json()["total"] == 0
+    # And on the lookup's own name, which the popup shows in a column of its
+    # own: typing what is on screen has to find something.
+    assert analyst.get(f"{path}?q=HCM_LEGIS").json()["total"] == 4
+
+
+def test_a_search_that_matches_nothing_is_not_an_unloaded_report(
+    login: Callable[[str], Api], ctx: Ctx, maker: sessionmaker[Session]
+) -> None:
+    """`loadedAt` answers "has the pod run the report?" and nothing else.
+
+    Read from the searched rows, a typo emptied it, and the popup reads a null
+    `loadedAt` as "never loaded" - the one state it hides the search box in.
+    So the box disappeared mid-word and took the typo with it.
+    """
+    seed_pod(
+        maker,
+        ctx.workspace["podId"],
+        lookups=[
+            {
+                "attribute_name": "LegislationCode",
+                "code_name": "HCM_LEGISLATION",
+                "value": "US",
+                "meaning": "United States",
+            }
+        ],
+    )
+    analyst = login("user")
+    attr = attrs_of(analyst, ctx)["LegislationCode"]
+    path = f"{ctx.base}/components/{ctx.person}/attributes/{attr['id']}/lookup-values"
+
+    miss = analyst.get(f"{path}?q=nowhere").json()
+    assert miss["total"] == 0
+    assert miss["loadedAt"] is not None, "the report ran; this search just found nothing"
+    # Still true when the search is narrowed to one of the attribute's lookups.
+    narrowed = analyst.get(f"{path}?codeName=HCM_LEGISLATION&q=nowhere").json()
+    assert narrowed["total"] == 0 and narrowed["loadedAt"] is not None
 
 
 def test_the_popup_can_tell_no_load_from_an_empty_lookup(

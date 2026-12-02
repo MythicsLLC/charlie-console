@@ -472,19 +472,33 @@ def values(
     """
     if pod_id is None or not attribute_name:
         return Values([], 0, None)
-    where = [
+    # The lookup itself, which a search does not narrow. `loaded_at` is read
+    # from here and not from the filtered rows: it answers "has the pod run
+    # the report?", and the popup tells that apart from "the report ran and
+    # nothing matches" by whether it is null. Read from the search, a typo
+    # emptied it, so the popup said the report had never run and - because
+    # that is the one state it hides the search box in - took away the box
+    # the typo was in.
+    scope = [
         PodAttributeLookup.pod_id == pod_id,
         PodAttributeLookup.attribute_name == attribute_name,
     ]
     if code_name:
-        where.append(PodAttributeLookup.code_name == code_name)
+        scope.append(PodAttributeLookup.code_name == code_name)
+    where = list(scope)
     if query:
         like = f"%{query.strip()}%"
         where.append(
-            or_(PodAttributeLookup.value.ilike(like), PodAttributeLookup.meaning.ilike(like))
+            or_(
+                PodAttributeLookup.value.ilike(like),
+                PodAttributeLookup.meaning.ilike(like),
+                # The lookup's own name, which the popup shows in a column of
+                # its own: typing what is on screen has to find something.
+                PodAttributeLookup.code_name.ilike(like),
+            )
         )
     total = db.scalar(select(func.count()).select_from(PodAttributeLookup).where(*where)) or 0
-    loaded_at = db.scalar(select(func.max(PodAttributeLookup.batch_at)).where(*where))
+    loaded_at = db.scalar(select(func.max(PodAttributeLookup.batch_at)).where(*scope))
     rows = db.execute(
         select(
             PodAttributeLookup.code_name,

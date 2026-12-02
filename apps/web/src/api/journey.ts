@@ -1,7 +1,7 @@
 /* Phase 2 data: the journey inside a workspace. Types mirror
  * apps/api/charlie/schemas/journey.py. */
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api, withBase } from './client';
 import { keys as coreKeys } from './core';
@@ -312,6 +312,11 @@ export const useLookupValues = (
   useQuery({
     queryKey: journeyKeys.lookupValues(ws, c, attributeId ?? 0, codeName, q, page),
     enabled: attributeId !== null,
+    /* Every keystroke and every page is its own key, so without this the rows
+     * unmount while the next answer is in flight and the popup blinks from a
+     * table to "Loading values…" and back on each letter typed. The previous
+     * page stays on screen, dimmed, until the new one lands. */
+    placeholderData: keepPreviousData,
     queryFn: () => {
       const search = new URLSearchParams({ page: String(page), pageSize: String(LOOKUP_PAGE_SIZE) });
       if (codeName) search.set('codeName', codeName);

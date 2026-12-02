@@ -58,6 +58,17 @@ export function LookupDialog({
    * to fix. */
   const neverLoaded = !!data && data.loadedAt === null;
   const empty = !!data && total === 0;
+  /* A search that matched nothing used to come back with a null loadedAt,
+   * which reads as "never loaded" - and that is the one state with no search
+   * box, so the box took itself away mid-word and the only way back was to
+   * close the popup. The server now scopes freshness to the lookup rather
+   * than to the search, and the box stays while there is a search to undo. */
+  const searchable = !neverLoaded || q !== '' || typed !== '';
+  /* The first answer only. Afterwards the previous page stays on screen
+   * (`keepPreviousData`), so a keystroke dims the rows instead of clearing
+   * them. */
+  const firstLoad = found.isLoading;
+  const working = found.isFetching && !firstLoad;
 
   return (
     <Modal
@@ -101,20 +112,31 @@ export function LookupDialog({
         </div>
       )}
 
-      {!neverLoaded && (
+      {searchable && (
         <div className="src-key-row" style={{ marginBottom: 8 }}>
           <input
             aria-label={`Search the values of ${attr.name}`}
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
-            placeholder="Search a code or what it means…"
+            placeholder="Search a code, a lookup or what it means…"
           />
+          {typed !== '' && (
+            <Button size="sm" onClick={() => setTyped('')} title="Clear the search">
+              Clear
+            </Button>
+          )}
         </div>
       )}
 
-      {found.isLoading && <Loading>Loading values…</Loading>}
+      <p className="pick-intro dim" aria-live="polite">
+        {working ? 'Searching…' : ' '}
+      </p>
 
-      {neverLoaded ? (
+      {firstLoad && <Loading>Loading values…</Loading>}
+
+      {found.isError ? (
+        <EmptyNote>Those values could not be read just now. Close the popup and open it again.</EmptyNote>
+      ) : neverLoaded ? (
         <EmptyNote>
           This workspace&apos;s pod has not loaded the lookup report yet. Run it from the pod&apos;s reference data, and
           the values this attribute accepts will show here.
@@ -125,7 +147,7 @@ export function LookupDialog({
         </EmptyNote>
       ) : (
         data && (
-          <>
+          <div style={{ opacity: working ? 0.55 : 1, transition: 'opacity 120ms ease' }}>
             <TableWrap label={`Values of ${attr.name}`}>
               <table className="table">
                 <thead>
@@ -180,7 +202,7 @@ export function LookupDialog({
               )}
             </div>
             <Freshness podName={data.podName} loadedAt={data.loadedAt} />
-          </>
+          </div>
         )
       )}
     </Modal>
