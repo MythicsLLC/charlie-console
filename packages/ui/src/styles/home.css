@@ -51,7 +51,6 @@
      declaration a theme sets the whole thing. */
   --k-silk: 1;
   --k-beam: 0;
-  --k-dark: 0;
 
   --k-mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
   --k-gap: clamp(28px, 4vw, 72px);
@@ -60,23 +59,25 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --k-field: #2b2e27;
-    --k-field-2: #24271f;
-    --k-ink: #0b0d08;
-    --k-rule: rgba(236, 231, 219, 0.16);
+    --k-field: #050603;
+    --k-field-2: #191b13;
+    /* Not a darker thing on the field any more - on this field there is no
+       darker. The name, the count and the shape are the quiet mass they
+       always were, but now they are the least of the light rather than the
+       most of the dark. */
+    --k-ink: rgba(236, 231, 219, 0.24);
+    --k-rule: rgba(236, 231, 219, 0.2);
     --k-silk: 0;
     --k-beam: 1;
-    --k-dark: 1;
   }
 }
 :root[data-theme='dark'] {
-  --k-field: #2b2e27;
-  --k-field-2: #24271f;
-  --k-ink: #0b0d08;
-  --k-rule: rgba(236, 231, 219, 0.16);
+  --k-field: #050603;
+  --k-field-2: #191b13;
+  --k-ink: rgba(236, 231, 219, 0.24);
+  --k-rule: rgba(236, 231, 219, 0.2);
   --k-silk: 0;
   --k-beam: 1;
-  --k-dark: 1;
 }
 
 body.ap-free {
@@ -773,53 +774,46 @@ body.ap-free #root {
 /* --------------------------------------------------------------- the weather
  *
  * The light the page is read in. One stack of layers under the whole page,
- * fixed behind the track, taking no clicks and saying nothing: the field is
- * still one colour and nothing on the page is a panel. What this adds is
- * depth - three distances, each moving at its own rate - and it is a
- * different light in each theme.
+ * fixed behind the track, taking no clicks and saying nothing. One idea per
+ * theme, and they share nothing but the layer they sit in.
  *
- * Dark is a flashlight in a room. The corners of the field go down to almost
- * nothing, one soft pool of light sits on the track a long way behind the
- * pointer (`motion.ts` moves it), and behind that pool the room itself is
- * there: faint far glows that drift past as the track goes. The room lifts a
- * little the further along you read, because the workbook end of this page is
- * the dimmest place on it and the pod end the brightest.
+ * Dark is a torch in the dark. The field is pitch - near enough to black that
+ * nothing is drawn *darker* than it any more - and the only light on the page
+ * is the pool under the hand. There is no ambient glow, no vignette and no
+ * room behind it: a vignette on a black field darkens nothing, and a far glow
+ * that is always lit is exactly the thing a torch is not. Move the hand and
+ * the light goes with it; leave it alone and the light rests where the
+ * reading starts. That is the whole of the dark theme.
  *
  * Light is silk. Folds rather than a gradient: broad soft shadows drifting
  * across the field on a very long cycle, with a sheen crossing them the other
- * way, so the two together move the way cloth does. The whole cloth is then
- * carried past by the track, slower than the words on it, and tilts a little
- * under the hand. The folds are allowed to be deep, because a darker field
- * only makes bone easier to read on; the sheen is held to a fraction of their
+ * way, so the two together move the way cloth does. The whole cloth is carried
+ * past by the track, slower than the words on it, and leans a little under the
+ * hand. The folds are allowed to be deep, because a darker field only makes
+ * bone easier to read on; the pale stops are held to a fraction of their
  * strength, because the light field is already at 4.9:1 for body text and
- * lifting it is what would cost that. At the sheen's brightest the text is
- * still at 4.7:1.
+ * lifting it is what would cost that. At the brightest place on the cloth the
+ * text is still at 4.5:1.
  *
- * How the layers divide up, which is the whole of why it reads as depth:
+ * How the layers divide up:
  *
- *   .sky-cloth   far: carried 10% across the whole journey. GSAP owns its
- *                transform, so the drifting it contains is a layer down.
+ *   .sky-cloth   the distance the cloth is held at, carried 10% across the
+ *                whole journey by `motion.ts`. Paints nothing itself.
  *   .sky-silk    the folds, drifting on their own 54s cycle.
  *   .sky-sheen   the light off them, crossing the other way at 38s.
- *   .sky-haze    middle: the room behind the pool, carried 24% - more than
- *                the cloth, less than the track, which is what makes it sit
- *                between the two.
- *   .sky-beam    near: the pool, bound to the hand and to nothing else.
+ *   .sky-beam    the pool, bound to the hand and to nothing else.
  *
  * Nothing that GSAP moves is also moved by a keyframe, and nothing a keyframe
  * moves is also moved by GSAP: one transform, one owner, every layer. That is
  * why the cloth is a wrapper around the folds rather than the folds
  * themselves, and why the pool has a glow inside it.
  *
- * `--k-trip` is the track's own progress, written on `.sky` by `motion.ts`
- * every tick. With no script, or with reduced motion asked for, it is never
- * written, every `var(--k-trip, 0)` below falls back to the start of the
- * journey, and the page keeps the light it is lit by.
- *
  * All of it is behind the document (`z-index: -1`) and outside
  * `#smooth-wrapper`, which ScrollSmoother transforms: a fixed layer inside a
  * transformed element is not fixed to the window any more, it is fixed to the
- * thing being moved.
+ * thing being moved. Which also means the pool lights the field and never the
+ * words: everything on the page is in front of it, and the type is bone on
+ * pitch wherever the light is not.
  */
 .sky {
   position: fixed;
@@ -828,30 +822,13 @@ body.ap-free #root {
   overflow: hidden;
   pointer-events: none;
 }
-/* The dark the pool is read against, and the one thing on this page that
-   gets lighter the further you read. Nothing in light: `--k-dark` is 0
-   there and this is not painted at all. */
-.sky::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  opacity: calc(var(--k-dark) * (1 - var(--k-trip, 0) * 0.28));
-  background: radial-gradient(
-    120% 84% at 50% 38%,
-    transparent 12%,
-    rgba(11, 13, 8, 0.44) 52%,
-    rgba(11, 13, 8, 0.74) 78%,
-    rgba(11, 13, 8, 0.93) 100%
-  );
-}
 .sky-cloth,
-.sky-haze,
 .sky-beam {
   position: absolute;
   display: block;
 }
-/* Far. It paints nothing itself: it is the distance the cloth is at, and
-   the track carries it. */
+/* The distance the cloth is at. It paints nothing: the track carries it, and
+   the folds drift inside it. */
 .sky-cloth {
   inset: 0;
   will-change: transform;
@@ -885,7 +862,7 @@ body.ap-free #root {
   will-change: transform;
 }
 /* The sheen off the top of them, crossing the other way and moving at its
-   own speed: one bright band held to 0.03, and a soft one behind it. */
+   own speed: one bright band, and a soft one behind it. */
 .sky-sheen {
   position: absolute;
   inset: -14%;
@@ -902,24 +879,12 @@ body.ap-free #root {
   animation: sheen 38s ease-in-out infinite alternate;
   will-change: transform;
 }
-/* Middle: the room the pool is in. Three far glows, one of them the page's
-   own vermilion - which is an accent here and not text, so it is allowed to
-   be the colour of a light a long way off. Wider than the window on both
-   sides, because this is the layer that visibly travels. */
-.sky-haze {
-  inset: -20% -40%;
-  opacity: var(--k-dark);
-  background:
-    radial-gradient(34% 44% at 16% 74%, rgba(226, 81, 44, 0.06), transparent 70%),
-    radial-gradient(40% 38% at 58% 16%, rgba(236, 231, 219, 0.05), transparent 72%),
-    radial-gradient(46% 34% at 88% 84%, rgba(236, 231, 219, 0.034), transparent 70%);
-  will-change: transform;
-}
-/* Near: the pool. Its resting place is where the eye starts, and
-   `motion.ts` moves it from there in x and y - which is why the two are a
-   margin and not a translate. */
+/* The pool, and in the dark theme the only light there is. Its resting place
+   is where the eye starts, and `motion.ts` moves it from there in x and y -
+   which is why the two are a margin and not a translate. Tight enough to be
+   a torch rather than a wash: most of the page is meant to be dark. */
 .sky-beam {
-  --d: min(130vw, 1220px);
+  --d: min(112vw, 1040px);
   top: 40%;
   left: 50%;
   width: var(--d);
@@ -930,17 +895,21 @@ body.ap-free #root {
 }
 /* The light itself, breathing where it stands. A pool that is perfectly
    still reads as a shape painted on the page; this is slow enough that
-   nobody watches it and enough that the room is never quite dead. */
+   nobody watches it and enough that the dark is never quite dead. The tail
+   is long and ends at nothing, because an edge to the light is the one thing
+   that would give it away as a gradient. */
 .sky-glow {
   position: absolute;
   inset: 0;
   display: block;
   background: radial-gradient(
     closest-side,
-    rgba(236, 231, 219, 0.24),
-    rgba(236, 231, 219, 0.115) 34%,
-    rgba(236, 231, 219, 0.034) 58%,
-    transparent 76%
+    rgba(236, 231, 219, 0.26),
+    rgba(236, 231, 219, 0.145) 26%,
+    rgba(236, 231, 219, 0.068) 44%,
+    rgba(236, 231, 219, 0.026) 62%,
+    rgba(236, 231, 219, 0.008) 80%,
+    transparent 100%
   );
   animation: breathe 11s ease-in-out infinite alternate;
   will-change: transform, opacity;
@@ -973,20 +942,13 @@ body.ap-free #root {
 }
 /* Still weather: the folds, the sheen and the pool stop where they are, and
    the page keeps the light it is lit by. Nothing in `motion.ts` runs here
-   either, so the layers are where the stylesheet rests them. */
+   either, so the pool rests where the stylesheet puts it - which is why its
+   resting place is a place worth reading from. */
 @media (prefers-reduced-motion: reduce) {
   .sky-silk,
   .sky-sheen,
   .sky-glow {
     animation: none;
-  }
-}
-/* Three full-screen layers is a lot of fill for a phone to paint, and the
-   middle one is the one nobody looks at. The pool stays: in the dark theme
-   it is not decoration, it is the light. */
-@media (max-width: 760px), (pointer: coarse) {
-  .sky-haze {
-    display: none;
   }
 }
 @media (max-width: 760px) {

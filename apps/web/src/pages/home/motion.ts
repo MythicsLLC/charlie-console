@@ -147,32 +147,28 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
 
         /* ----------------------------------------------------- how far along
            Three things on this page are the same number: how full the meter
-           in the strip is, where the weather has got to, and which stop the
-           light is on. All three are written from the track's own progress,
-           by `along` below, and from nowhere else.
+           in the strip is, how far the cloth has been carried, and which stop
+           the light is on. All three are written from the track's own
+           progress, by `along` below, and from nowhere else.
 
            Not from a second ScrollTrigger on `#rail`. The track pins it, and
            a pinned element's start and end resolve to the same scroll
            position for anything else that measures it - which is why the
            meter in the strip had sat at zero ever since the pin was added. */
 
-        /* The weather (home.css, "the weather"): three distances behind the
-           words, each carried a different way across the journey, which is
-           the whole of why the page reads as somewhere rather than as a
-           gradient. Each trails the scroll a little, because light that
-           arrives exactly when the track does reads as painted on it.
+        /* The weather (home.css, "the weather"). In the light theme the cloth
+           is carried past by the track, a tenth of a window across the whole
+           journey - slower than the words on it, so it reads as being behind
+           them rather than on the same pane of glass. It trails the scroll a
+           little besides, because cloth that arrives exactly when the track
+           does reads as painted on it.
 
-           The progress itself goes onto `.sky` as `--k-trip`, for the part of
-           this that CSS does on its own: the dark room lifts as you read, the
-           workbook end of the page being the dimmest place on it and the pod
-           end the brightest. Written straight to the style rather than
-           tweened - it is set again every tick, and nothing should be
-           interpolating towards a number that has already moved. */
-        const sky = q('[data-sky]')[0] as HTMLElement | undefined;
+           Nothing here asks which theme it is. In the dark one the cloth is
+           drawn at zero opacity, so carrying it is carrying nothing: the only
+           light there is the pool, and the pool answers to the hand and not to
+           the scroll. */
         const cloth = q('[data-cloth]')[0] as HTMLElement | undefined;
-        const haze = q('[data-haze]')[0] as HTMLElement | undefined;
         const clothTo = cloth && gsap.quickTo(cloth, 'xPercent', { duration: 1.1, ease: 'power2' });
-        const hazeTo = haze && gsap.quickTo(haze, 'xPercent', { duration: 0.8, ease: 'power2' });
 
         /* And which stop the light is on. The stop in the middle of the
            window is at full strength and the rest fall away from it, so
@@ -198,9 +194,7 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
         const meter = gsap.quickSetter(q('[data-rail]')[0] as Element, 'scaleX');
         const along = (p: number) => {
           meter(p);
-          sky?.style.setProperty('--k-trip', p.toFixed(3));
           clothTo?.(5 - p * 10);
-          hazeTo?.(12 - p * 24);
           const shift = -far() * p;
           const middle = window.innerWidth / 2;
           stops.forEach((_, i) => {
@@ -213,7 +207,6 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
           /* A quickSetter writes to the style and is not a tween, so neither
              the matchMedia revert nor the GSAP context takes these back. */
           gsap.set(stops, { clearProps: 'opacity' });
-          sky?.style.removeProperty('--k-trip');
         });
 
         const drive = gsap.to(band, {

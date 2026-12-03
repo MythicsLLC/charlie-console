@@ -107,24 +107,22 @@ export function HomePage() {
   return (
     <div ref={root}>
       {!still && <Boot />}
-      {/* The light the page is read in: a flashlight in a room in the dark
-          theme, silk in the light one (home.css, "the weather"). Three
-          distances - the cloth far off, the room behind the pool, the pool
-          itself on the hand - each carried past at its own rate by
-          `motion.ts`, which is the whole of why it reads as somewhere rather
-          than as a gradient. Every layer that GSAP moves wraps the one a
-          keyframe moves, so no transform has two owners.
+      {/* The light the page is read in (home.css, "the weather"): a torch in
+          the dark theme, where the field is pitch and this pool under the
+          hand is the only light there is, and silk in the light one, where
+          the cloth is carried past by the track and leans under the hand.
+          Every layer `motion.ts` moves wraps the one a keyframe moves, so no
+          transform has two owners.
 
           It sits outside `#smooth-wrapper` because ScrollSmoother transforms
           that, and a fixed layer inside a transformed element is fixed to the
           thing being moved rather than to the window. */}
-      <div className="sky" data-sky aria-hidden="true">
+      <div className="sky" aria-hidden="true">
         <span className="sky-cloth" data-cloth>
           <span className="sky-silk">
             <i className="sky-sheen" />
           </span>
         </span>
-        <span className="sky-haze" data-haze />
         <span className="sky-beam" data-beam>
           <i className="sky-glow" />
         </span>
