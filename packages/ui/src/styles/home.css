@@ -772,29 +772,54 @@ body.ap-free #root {
 
 /* --------------------------------------------------------------- the weather
  *
- * One layer under the whole page, fixed behind the track, taking no clicks
- * and saying nothing: the field is still one colour and nothing on the page
- * is a panel. What this adds is the light the field is seen in, and it is a
+ * The light the page is read in. One stack of layers under the whole page,
+ * fixed behind the track, taking no clicks and saying nothing: the field is
+ * still one colour and nothing on the page is a panel. What this adds is
+ * depth - three distances, each moving at its own rate - and it is a
  * different light in each theme.
  *
- * Dark is a flashlight. The corners of the field go down to almost nothing
- * and one soft pool of light sits on the track, running a little behind the
- * pointer (`motion.ts` moves it). With no pointer, with reduced motion asked
- * for, or with no script at all, the pool rests where the reading starts and
- * the page is simply lit from there.
+ * Dark is a flashlight in a room. The corners of the field go down to almost
+ * nothing, one soft pool of light sits on the track a long way behind the
+ * pointer (`motion.ts` moves it), and behind that pool the room itself is
+ * there: faint far glows that drift past as the track goes. The room lifts a
+ * little the further along you read, because the workbook end of this page is
+ * the dimmest place on it and the pod end the brightest.
  *
  * Light is silk. Folds rather than a gradient: broad soft shadows drifting
- * across the field on a very long cycle, with a sheen crossing them the
- * other way, so the two together move the way cloth does. The folds are
- * allowed to be deep, because a darker field only makes bone easier to read
- * on; the sheen is held to a fraction of their strength, because the light
- * field is already at 4.9:1 for body text and lifting it is what would cost
- * that. At the sheen's brightest the text is still at 4.7:1.
+ * across the field on a very long cycle, with a sheen crossing them the other
+ * way, so the two together move the way cloth does. The whole cloth is then
+ * carried past by the track, slower than the words on it, and tilts a little
+ * under the hand. The folds are allowed to be deep, because a darker field
+ * only makes bone easier to read on; the sheen is held to a fraction of their
+ * strength, because the light field is already at 4.9:1 for body text and
+ * lifting it is what would cost that. At the sheen's brightest the text is
+ * still at 4.7:1.
  *
- * Both layers are behind the document (`z-index: -1`) and outside
+ * How the layers divide up, which is the whole of why it reads as depth:
+ *
+ *   .sky-cloth   far: carried 10% across the whole journey. GSAP owns its
+ *                transform, so the drifting it contains is a layer down.
+ *   .sky-silk    the folds, drifting on their own 54s cycle.
+ *   .sky-sheen   the light off them, crossing the other way at 38s.
+ *   .sky-haze    middle: the room behind the pool, carried 24% - more than
+ *                the cloth, less than the track, which is what makes it sit
+ *                between the two.
+ *   .sky-beam    near: the pool, bound to the hand and to nothing else.
+ *
+ * Nothing that GSAP moves is also moved by a keyframe, and nothing a keyframe
+ * moves is also moved by GSAP: one transform, one owner, every layer. That is
+ * why the cloth is a wrapper around the folds rather than the folds
+ * themselves, and why the pool has a glow inside it.
+ *
+ * `--k-trip` is the track's own progress, written on `.sky` by `motion.ts`
+ * every tick. With no script, or with reduced motion asked for, it is never
+ * written, every `var(--k-trip, 0)` below falls back to the start of the
+ * journey, and the page keeps the light it is lit by.
+ *
+ * All of it is behind the document (`z-index: -1`) and outside
  * `#smooth-wrapper`, which ScrollSmoother transforms: a fixed layer inside a
- * transformed element is not fixed to the window any more, it is fixed to
- * the thing being moved.
+ * transformed element is not fixed to the window any more, it is fixed to the
+ * thing being moved.
  */
 .sky {
   position: fixed;
@@ -803,31 +828,42 @@ body.ap-free #root {
   overflow: hidden;
   pointer-events: none;
 }
-/* The dark the beam is read against. Nothing in light: `--k-dark` is 0
+/* The dark the pool is read against, and the one thing on this page that
+   gets lighter the further you read. Nothing in light: `--k-dark` is 0
    there and this is not painted at all. */
 .sky::after {
   content: '';
   position: absolute;
   inset: 0;
-  opacity: var(--k-dark);
+  opacity: calc(var(--k-dark) * (1 - var(--k-trip, 0) * 0.28));
   background: radial-gradient(
-    126% 88% at 50% 38%,
-    transparent 16%,
-    rgba(11, 13, 8, 0.5) 68%,
-    rgba(11, 13, 8, 0.78) 100%
+    120% 84% at 50% 38%,
+    transparent 12%,
+    rgba(11, 13, 8, 0.44) 52%,
+    rgba(11, 13, 8, 0.74) 78%,
+    rgba(11, 13, 8, 0.93) 100%
   );
 }
-.sky-silk,
+.sky-cloth,
+.sky-haze,
 .sky-beam {
   position: absolute;
   display: block;
 }
+/* Far. It paints nothing itself: it is the distance the cloth is at, and
+   the track carries it. */
+.sky-cloth {
+  inset: 0;
+  will-change: transform;
+}
 /* The folds: long bands running one way across the field, and two places
    where the cloth gathers. Bigger than the window on every side, because it
-   drifts. The deep stops do the work - a fold darker than the field reads
-   as cloth and reads easier besides - and the two pale ones are the whole
-   of what is allowed to be brighter than the field. */
+   drifts inside the distance it is held at. The deep stops do the work - a
+   fold darker than the field reads as cloth and reads easier besides - and
+   the two pale ones are the whole of what is allowed to be brighter than
+   the field. */
 .sky-silk {
+  position: absolute;
   inset: -25%;
   opacity: var(--k-silk);
   background:
@@ -835,11 +871,11 @@ body.ap-free #root {
       104deg,
       rgba(21, 24, 15, 0.3) 0%,
       rgba(21, 24, 15, 0.07) 14%,
-      rgba(236, 231, 219, 0.028) 23%,
+      rgba(236, 231, 219, 0.022) 23%,
       rgba(21, 24, 15, 0.1) 33%,
       rgba(21, 24, 15, 0.26) 47%,
       rgba(21, 24, 15, 0.06) 60%,
-      rgba(236, 231, 219, 0.022) 68%,
+      rgba(236, 231, 219, 0.018) 68%,
       rgba(21, 24, 15, 0.15) 82%,
       rgba(21, 24, 15, 0.32) 100%
     ),
@@ -850,21 +886,64 @@ body.ap-free #root {
 }
 /* The sheen off the top of them, crossing the other way and moving at its
    own speed: one bright band held to 0.03, and a soft one behind it. */
-.sky-silk::before {
-  content: '';
+.sky-sheen {
   position: absolute;
   inset: -14%;
+  display: block;
   background:
     linear-gradient(
       283deg,
       transparent 18%,
-      rgba(236, 231, 219, 0.03) 36%,
-      rgba(236, 231, 219, 0.012) 46%,
+      rgba(236, 231, 219, 0.024) 36%,
+      rgba(236, 231, 219, 0.01) 46%,
       transparent 60%
     ),
     linear-gradient(97deg, transparent 26%, rgba(21, 24, 15, 0.16) 50%, transparent 76%);
   animation: sheen 38s ease-in-out infinite alternate;
   will-change: transform;
+}
+/* Middle: the room the pool is in. Three far glows, one of them the page's
+   own vermilion - which is an accent here and not text, so it is allowed to
+   be the colour of a light a long way off. Wider than the window on both
+   sides, because this is the layer that visibly travels. */
+.sky-haze {
+  inset: -20% -40%;
+  opacity: var(--k-dark);
+  background:
+    radial-gradient(34% 44% at 16% 74%, rgba(226, 81, 44, 0.06), transparent 70%),
+    radial-gradient(40% 38% at 58% 16%, rgba(236, 231, 219, 0.05), transparent 72%),
+    radial-gradient(46% 34% at 88% 84%, rgba(236, 231, 219, 0.034), transparent 70%);
+  will-change: transform;
+}
+/* Near: the pool. Its resting place is where the eye starts, and
+   `motion.ts` moves it from there in x and y - which is why the two are a
+   margin and not a translate. */
+.sky-beam {
+  --d: min(130vw, 1220px);
+  top: 40%;
+  left: 50%;
+  width: var(--d);
+  height: var(--d);
+  margin: calc(var(--d) / -2) 0 0 calc(var(--d) / -2);
+  opacity: var(--k-beam);
+  will-change: transform;
+}
+/* The light itself, breathing where it stands. A pool that is perfectly
+   still reads as a shape painted on the page; this is slow enough that
+   nobody watches it and enough that the room is never quite dead. */
+.sky-glow {
+  position: absolute;
+  inset: 0;
+  display: block;
+  background: radial-gradient(
+    closest-side,
+    rgba(236, 231, 219, 0.24),
+    rgba(236, 231, 219, 0.115) 34%,
+    rgba(236, 231, 219, 0.034) 58%,
+    transparent 76%
+  );
+  animation: breathe 11s ease-in-out infinite alternate;
+  will-change: transform, opacity;
 }
 @keyframes silk {
   from {
@@ -882,35 +961,34 @@ body.ap-free #root {
     transform: translate3d(9%, -3%, 0);
   }
 }
-/* The pool. Its resting place is where the eye starts, and `motion.ts`
-   moves it from there in x and y - which is why the two are a margin and
-   not a translate. */
-.sky-beam {
-  --d: min(126vw, 1180px);
-  top: 40%;
-  left: 50%;
-  width: var(--d);
-  height: var(--d);
-  margin: calc(var(--d) / -2) 0 0 calc(var(--d) / -2);
-  opacity: var(--k-beam);
-  background: radial-gradient(
-    closest-side,
-    rgba(236, 231, 219, 0.16),
-    rgba(236, 231, 219, 0.075) 36%,
-    rgba(236, 231, 219, 0.022) 60%,
-    transparent 76%
-  );
-  will-change: transform;
+@keyframes breathe {
+  from {
+    transform: scale(0.97);
+    opacity: 0.86;
+  }
+  to {
+    transform: scale(1.06);
+    opacity: 1;
+  }
 }
-/* Still weather: the folds and the sheen stop where they are, and the page
-   keeps the light it is lit by. */
+/* Still weather: the folds, the sheen and the pool stop where they are, and
+   the page keeps the light it is lit by. Nothing in `motion.ts` runs here
+   either, so the layers are where the stylesheet rests them. */
 @media (prefers-reduced-motion: reduce) {
   .sky-silk,
-  .sky-silk::before {
+  .sky-sheen,
+  .sky-glow {
     animation: none;
   }
 }
-
+/* Three full-screen layers is a lot of fill for a phone to paint, and the
+   middle one is the one nobody looks at. The pool stays: in the dark theme
+   it is not decoration, it is the light. */
+@media (max-width: 760px), (pointer: coarse) {
+  .sky-haze {
+    display: none;
+  }
+}
 @media (max-width: 760px) {
   .wall {
     columns: 1;

@@ -144,6 +144,78 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
         });
 
         const far = () => Math.max(1, band.scrollWidth - window.innerWidth);
+
+        /* ----------------------------------------------------- how far along
+           Three things on this page are the same number: how full the meter
+           in the strip is, where the weather has got to, and which stop the
+           light is on. All three are written from the track's own progress,
+           by `along` below, and from nowhere else.
+
+           Not from a second ScrollTrigger on `#rail`. The track pins it, and
+           a pinned element's start and end resolve to the same scroll
+           position for anything else that measures it - which is why the
+           meter in the strip had sat at zero ever since the pin was added. */
+
+        /* The weather (home.css, "the weather"): three distances behind the
+           words, each carried a different way across the journey, which is
+           the whole of why the page reads as somewhere rather than as a
+           gradient. Each trails the scroll a little, because light that
+           arrives exactly when the track does reads as painted on it.
+
+           The progress itself goes onto `.sky` as `--k-trip`, for the part of
+           this that CSS does on its own: the dark room lifts as you read, the
+           workbook end of the page being the dimmest place on it and the pod
+           end the brightest. Written straight to the style rather than
+           tweened - it is set again every tick, and nothing should be
+           interpolating towards a number that has already moved. */
+        const sky = q('[data-sky]')[0] as HTMLElement | undefined;
+        const cloth = q('[data-cloth]')[0] as HTMLElement | undefined;
+        const haze = q('[data-haze]')[0] as HTMLElement | undefined;
+        const clothTo = cloth && gsap.quickTo(cloth, 'xPercent', { duration: 1.1, ease: 'power2' });
+        const hazeTo = haze && gsap.quickTo(haze, 'xPercent', { duration: 0.8, ease: 'power2' });
+
+        /* And which stop the light is on. The stop in the middle of the
+           window is at full strength and the rest fall away from it, so
+           reading the track feels like carrying a light along it rather than
+           panning a camera across a wall. The falloff starts a third of a
+           window out and stops well above nothing: a stop half off the side
+           of the window is dimmer, never unreadable, and whatever is actually
+           being read is at 1.
+
+           Worked out from the scroll rather than from the DOM. A stop's place
+           on the band does not change while the band moves, so the measuring
+           is done once here and again only when ScrollTrigger re-measures
+           everything; a rect per stop per frame would be a layout read per
+           stop per frame. */
+        const glow = stops.map((stop) => gsap.quickSetter(stop, 'opacity'));
+        let mids: number[] = [];
+        const measure = () => {
+          mids = stops.map((stop) => stop.offsetLeft + stop.offsetWidth / 2);
+        };
+        measure();
+        ScrollTrigger.addEventListener('refresh', measure);
+
+        const meter = gsap.quickSetter(q('[data-rail]')[0] as Element, 'scaleX');
+        const along = (p: number) => {
+          meter(p);
+          sky?.style.setProperty('--k-trip', p.toFixed(3));
+          clothTo?.(5 - p * 10);
+          hazeTo?.(12 - p * 24);
+          const shift = -far() * p;
+          const middle = window.innerWidth / 2;
+          stops.forEach((_, i) => {
+            const away = Math.abs(mids[i]! + shift - middle) / window.innerWidth;
+            glow[i]!(gsap.utils.clamp(0.72, 1, 1.26 - away * 0.72));
+          });
+        };
+        off.push(() => {
+          ScrollTrigger.removeEventListener('refresh', measure);
+          /* A quickSetter writes to the style and is not a tween, so neither
+             the matchMedia revert nor the GSAP context takes these back. */
+          gsap.set(stops, { clearProps: 'opacity' });
+          sky?.style.removeProperty('--k-trip');
+        });
+
         const drive = gsap.to(band, {
           x: () => -far(),
           ease: 'none',
@@ -155,6 +227,10 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
             scrub: 0.6,
             anticipatePin: 1,
             invalidateOnRefresh: true,
+            onUpdate: (self) => along(self.progress),
+            // Also on every refresh, so the resting state is lit before
+            // anybody scrolls and stays right across a resize.
+            onRefresh: (self) => along(self.progress),
           },
         });
         const track = drive.scrollTrigger!;
@@ -200,14 +276,8 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
         });
 
         /* ---------------------------------------------------------- the strip
-           How far along you are, and which stop you are at. */
-        const meter = gsap.quickSetter(q('[data-rail]')[0] as Element, 'scaleX');
-        ScrollTrigger.create({
-          trigger: '#rail',
-          start: 'top top',
-          end: () => `+=${far()}`,
-          onUpdate: (self) => meter(self.progress),
-        });
+           Which stop you are at. How far along you are is written with the
+           rest of the track's progress, above. */
         const atLabel = q('[data-at]')[0]!;
         const saidLabel = q('[data-said-at]')[0]!;
         stops.forEach((stop, i) => {
@@ -252,6 +322,40 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
             immediateRender: false,
             scrollTrigger: { trigger: stop, containerAnimation: drive, start: 'left 88%' },
           });
+        });
+
+        /* ---------------------------------------------------------- the depth
+           The words of a stop travel with the band. The thing the stop is
+           showing - the sheet, the wall of tabs, the route, the file - travels
+           a little less far, so it sits behind them rather than on the same
+           pane of glass, and the track has a near and a far instead of one
+           plane sliding past.
+
+           It is zero at the middle of the crossing, which is the moment the
+           stop is centred and being read: the composition is the one the CSS
+           lays out, and the depth is only ever in the arriving and the
+           leaving. */
+        const SCENE =
+          ':scope > svg, :scope > table, :scope > ul, :scope > .wall, :scope > .file, :scope > .keys, :scope > .floor, :scope > .held-list, :scope > .tabrail, :scope > .count, :scope > .stations';
+        stops.forEach((stop) => {
+          const scene = stop.querySelectorAll(SCENE);
+          if (!scene.length) return;
+          gsap.fromTo(
+            scene,
+            { x: -22 },
+            {
+              x: 22,
+              ease: 'none',
+              immediateRender: false,
+              scrollTrigger: {
+                trigger: stop,
+                containerAnimation: drive,
+                start: 'left right',
+                end: 'right left',
+                scrub: true,
+              },
+            },
+          );
         });
 
         /* ----------------------------------------------------------- 00 name */
@@ -571,7 +675,9 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
            The beam moves from where the stylesheet rests it rather than to
            where the pointer is, which is why these are offsets. Nothing here
            asks which theme it is: in the light one the beam is drawn at zero
-           opacity, so moving it is moving nothing. */
+           opacity, so moving it is moving nothing - and in the dark one the
+           cloth is, so the lean below is nothing there. One hand, both
+           weathers, no branch. */
         if (window.matchMedia('(hover: hover)').matches) {
           const caret = q('[data-cursor]')[0]!;
           const beam = q('[data-beam]')[0] as HTMLElement | undefined;
@@ -579,12 +685,18 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
           const toY = gsap.quickTo(caret, 'y', { duration: 0.22, ease: 'power3' });
           const lampX = beam && gsap.quickTo(beam, 'x', { duration: 1.1, ease: 'power3' });
           const lampY = beam && gsap.quickTo(beam, 'y', { duration: 1.1, ease: 'power3' });
+          /* And the cloth leans under the hand: a couple of percent, slower
+             than anything else on the page, and on the axis the track does not
+             carry it along - so the lean and the journey never write the same
+             number twice. */
+          const lean = cloth && gsap.quickTo(cloth, 'yPercent', { duration: 1.6, ease: 'power2' });
           const move = (e: PointerEvent) => {
             caret.classList.add('is-on');
             toX(e.clientX);
             toY(e.clientY);
             lampX?.(e.clientX - window.innerWidth / 2);
             lampY?.(e.clientY - window.innerHeight * 0.4);
+            lean?.((e.clientY / window.innerHeight - 0.5) * -3.2);
           };
           window.addEventListener('pointermove', move, { passive: true });
           off.push(() => window.removeEventListener('pointermove', move));
