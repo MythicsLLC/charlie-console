@@ -107,6 +107,15 @@ export function HomePage() {
   return (
     <div ref={root}>
       {!still && <Boot />}
+      {/* The light the page is read in: a flashlight in the dark theme, silk
+          in the light one (home.css, "the weather"). It sits outside
+          `#smooth-wrapper` because ScrollSmoother transforms that, and a
+          fixed layer inside a transformed element is fixed to the thing
+          being moved rather than to the window. */}
+      <div className="sky" aria-hidden="true">
+        <span className="sky-silk" />
+        <span className="sky-beam" data-beam />
+      </div>
       <span className="caret" data-cursor aria-hidden="true" />
 
       <div id="smooth-wrapper">

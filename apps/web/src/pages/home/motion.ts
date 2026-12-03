@@ -563,15 +563,28 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
         });
 
         /* --------------------------------------------------------- the pointer
-           A caret, a character wide, a little behind the hand. */
+           A caret, a character wide, a little behind the hand - and in the
+           dark theme the pool of light the page is read by, a long way
+           behind it. One listener for the two of them: they are the same
+           hand.
+
+           The beam moves from where the stylesheet rests it rather than to
+           where the pointer is, which is why these are offsets. Nothing here
+           asks which theme it is: in the light one the beam is drawn at zero
+           opacity, so moving it is moving nothing. */
         if (window.matchMedia('(hover: hover)').matches) {
           const caret = q('[data-cursor]')[0]!;
+          const beam = q('[data-beam]')[0] as HTMLElement | undefined;
           const toX = gsap.quickTo(caret, 'x', { duration: 0.22, ease: 'power3' });
           const toY = gsap.quickTo(caret, 'y', { duration: 0.22, ease: 'power3' });
+          const lampX = beam && gsap.quickTo(beam, 'x', { duration: 1.1, ease: 'power3' });
+          const lampY = beam && gsap.quickTo(beam, 'y', { duration: 1.1, ease: 'power3' });
           const move = (e: PointerEvent) => {
             caret.classList.add('is-on');
             toX(e.clientX);
             toY(e.clientY);
+            lampX?.(e.clientX - window.innerWidth / 2);
+            lampY?.(e.clientY - window.innerHeight * 0.4);
           };
           window.addEventListener('pointermove', move, { passive: true });
           off.push(() => window.removeEventListener('pointermove', move));

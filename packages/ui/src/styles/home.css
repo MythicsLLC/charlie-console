@@ -46,6 +46,13 @@
   --k-rule: rgba(21, 24, 15, 0.26);
   --k-rule-2: rgba(236, 231, 219, 0.2);
 
+  /* Which weather the page is in (see "the weather" at the foot of this
+     file). They are opacities rather than a display switch so that one
+     declaration a theme sets the whole thing. */
+  --k-silk: 1;
+  --k-beam: 0;
+  --k-dark: 0;
+
   --k-mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
   --k-gap: clamp(28px, 4vw, 72px);
   --k-pad: clamp(20px, 3.4vw, 64px);
@@ -57,6 +64,9 @@
     --k-field-2: #24271f;
     --k-ink: #0b0d08;
     --k-rule: rgba(236, 231, 219, 0.16);
+    --k-silk: 0;
+    --k-beam: 1;
+    --k-dark: 1;
   }
 }
 :root[data-theme='dark'] {
@@ -64,6 +74,9 @@
   --k-field-2: #24271f;
   --k-ink: #0b0d08;
   --k-rule: rgba(236, 231, 219, 0.16);
+  --k-silk: 0;
+  --k-beam: 1;
+  --k-dark: 1;
 }
 
 body.ap-free {
@@ -76,7 +89,10 @@ body.ap-free #root {
 }
 
 .ap {
-  background: var(--k-field);
+  /* The field is painted on the body (`body.ap-free`), not here: the weather
+     under this page is a fixed layer behind the document, and a background
+     on the page itself would be a lid over it. */
+  background: transparent;
   color: var(--k-bone);
   font-family: var(--k-mono);
   font-size: 13px;
@@ -743,7 +759,8 @@ body.ap-free #root {
   }
 }
 
-/* Nothing on this page glows, is drawn by hand, or sits on paper. */
+/* Nothing on this page is drawn by hand or sits on paper, and none of these
+   layers exist any more. */
 .ap-atmos,
 .ap-grain,
 .ap-rules,
@@ -751,6 +768,147 @@ body.ap-free #root {
 .hand,
 .keys-tick {
   display: none;
+}
+
+/* --------------------------------------------------------------- the weather
+ *
+ * One layer under the whole page, fixed behind the track, taking no clicks
+ * and saying nothing: the field is still one colour and nothing on the page
+ * is a panel. What this adds is the light the field is seen in, and it is a
+ * different light in each theme.
+ *
+ * Dark is a flashlight. The corners of the field go down to almost nothing
+ * and one soft pool of light sits on the track, running a little behind the
+ * pointer (`motion.ts` moves it). With no pointer, with reduced motion asked
+ * for, or with no script at all, the pool rests where the reading starts and
+ * the page is simply lit from there.
+ *
+ * Light is silk. Folds rather than a gradient: broad soft shadows drifting
+ * across the field on a very long cycle, with a sheen crossing them the
+ * other way, so the two together move the way cloth does. The folds are
+ * allowed to be deep, because a darker field only makes bone easier to read
+ * on; the sheen is held to a fraction of their strength, because the light
+ * field is already at 4.9:1 for body text and lifting it is what would cost
+ * that. At the sheen's brightest the text is still at 4.7:1.
+ *
+ * Both layers are behind the document (`z-index: -1`) and outside
+ * `#smooth-wrapper`, which ScrollSmoother transforms: a fixed layer inside a
+ * transformed element is not fixed to the window any more, it is fixed to
+ * the thing being moved.
+ */
+.sky {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+/* The dark the beam is read against. Nothing in light: `--k-dark` is 0
+   there and this is not painted at all. */
+.sky::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: var(--k-dark);
+  background: radial-gradient(
+    126% 88% at 50% 38%,
+    transparent 16%,
+    rgba(11, 13, 8, 0.5) 68%,
+    rgba(11, 13, 8, 0.78) 100%
+  );
+}
+.sky-silk,
+.sky-beam {
+  position: absolute;
+  display: block;
+}
+/* The folds: long bands running one way across the field, and two places
+   where the cloth gathers. Bigger than the window on every side, because it
+   drifts. The deep stops do the work - a fold darker than the field reads
+   as cloth and reads easier besides - and the two pale ones are the whole
+   of what is allowed to be brighter than the field. */
+.sky-silk {
+  inset: -25%;
+  opacity: var(--k-silk);
+  background:
+    linear-gradient(
+      104deg,
+      rgba(21, 24, 15, 0.3) 0%,
+      rgba(21, 24, 15, 0.07) 14%,
+      rgba(236, 231, 219, 0.028) 23%,
+      rgba(21, 24, 15, 0.1) 33%,
+      rgba(21, 24, 15, 0.26) 47%,
+      rgba(21, 24, 15, 0.06) 60%,
+      rgba(236, 231, 219, 0.022) 68%,
+      rgba(21, 24, 15, 0.15) 82%,
+      rgba(21, 24, 15, 0.32) 100%
+    ),
+    radial-gradient(48% 62% at 14% 20%, rgba(21, 24, 15, 0.22), transparent 70%),
+    radial-gradient(44% 58% at 86% 84%, rgba(21, 24, 15, 0.2), transparent 68%);
+  animation: silk 54s ease-in-out infinite alternate;
+  will-change: transform;
+}
+/* The sheen off the top of them, crossing the other way and moving at its
+   own speed: one bright band held to 0.03, and a soft one behind it. */
+.sky-silk::before {
+  content: '';
+  position: absolute;
+  inset: -14%;
+  background:
+    linear-gradient(
+      283deg,
+      transparent 18%,
+      rgba(236, 231, 219, 0.03) 36%,
+      rgba(236, 231, 219, 0.012) 46%,
+      transparent 60%
+    ),
+    linear-gradient(97deg, transparent 26%, rgba(21, 24, 15, 0.16) 50%, transparent 76%);
+  animation: sheen 38s ease-in-out infinite alternate;
+  will-change: transform;
+}
+@keyframes silk {
+  from {
+    transform: translate3d(-3.5%, -2%, 0) rotate(-1.6deg) scale(1.08);
+  }
+  to {
+    transform: translate3d(3.5%, 2.5%, 0) rotate(1.8deg) scale(1.14);
+  }
+}
+@keyframes sheen {
+  from {
+    transform: translate3d(-9%, 3%, 0);
+  }
+  to {
+    transform: translate3d(9%, -3%, 0);
+  }
+}
+/* The pool. Its resting place is where the eye starts, and `motion.ts`
+   moves it from there in x and y - which is why the two are a margin and
+   not a translate. */
+.sky-beam {
+  --d: min(126vw, 1180px);
+  top: 40%;
+  left: 50%;
+  width: var(--d);
+  height: var(--d);
+  margin: calc(var(--d) / -2) 0 0 calc(var(--d) / -2);
+  opacity: var(--k-beam);
+  background: radial-gradient(
+    closest-side,
+    rgba(236, 231, 219, 0.16),
+    rgba(236, 231, 219, 0.075) 36%,
+    rgba(236, 231, 219, 0.022) 60%,
+    transparent 76%
+  );
+  will-change: transform;
+}
+/* Still weather: the folds and the sheen stop where they are, and the page
+   keeps the light it is lit by. */
+@media (prefers-reduced-motion: reduce) {
+  .sky-silk,
+  .sky-silk::before {
+    animation: none;
+  }
 }
 
 @media (max-width: 760px) {
