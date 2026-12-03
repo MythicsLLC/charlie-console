@@ -71,9 +71,11 @@ describe('CheckMenu', () => {
     const trigger = screen.getByRole('button', { name: 'Starts again at 1 on' });
     await user.click(trigger);
     await user.click(screen.getByRole('checkbox', { name: 'ActionCode' }));
-    expect(trigger).toHaveTextContent('PersonNumber +2 more');
-    // And the whole of it is still readable.
+    expect(trigger).toHaveTextContent('PersonNumber +2');
+    // And the whole of it is still readable: on the field as its tooltip,
+    // and counted in the panel's own footer.
     expect(trigger).toHaveAttribute('title', 'PersonNumber, LegalEmployer, ActionCode');
+    expect(screen.getByText('3 chosen')).toBeInTheDocument();
   });
 
   it('stays open across a combination and closes once, however it is closed', async () => {
@@ -108,7 +110,7 @@ describe('CheckMenu', () => {
     render(<Field initial={['PersonNumber']} />);
     const trigger = screen.getByRole('button', { name: 'Starts again at 1 on' });
     await user.click(trigger);
-    await user.click(screen.getByRole('button', { name: 'Clear it' }));
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
     expect(trigger).toHaveTextContent('Nothing chosen');
   });
 

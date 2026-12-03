@@ -160,7 +160,7 @@ export function IteratorsEditor({
         </Button>
       }
     >
-      <p className="pick-intro">
+      <p className="pick-intro iter-note">
         A count of its own for each thing {component} holds more than one of per person — a work relationship, an
         assignment, a salary. Name it, say which attribute decides it, list the values that move it on, and tick what
         starts it again at 1; a source key then names it as <span className="mono">{'{Iterator:Label}'}</span>. Tick
@@ -263,7 +263,7 @@ export function IteratorsEditor({
                       onClosed={() => write(drafts)}
                     />
                     {row.resetOn.length === 0 && (
-                      <div className="field-hint">Nothing ticked: counts once down the whole sheet</div>
+                      <div className="field-hint">Nothing ticked: one count down the sheet</div>
                     )}
                   </td>
                   <td>
@@ -287,7 +287,7 @@ export function IteratorsEditor({
           <div className="field-hint hint-gap">Name these in a source key:</div>
           <div className="src-key-chips iter-tokens">
             {named.map((row) => (
-              <span className="chip chip-success mono" key={row.label}>
+              <span className="chip mono" key={row.label}>
                 {iteratorToken(row.label)}
               </span>
             ))}
@@ -295,7 +295,7 @@ export function IteratorsEditor({
         </>
       )}
       {named.length > 0 && (
-        <p className="field-hint hint-gap">
+        <p className="field-hint hint-gap iter-note">
           More than one value for the same thing is fine — separate them with commas; case and spacing do not matter.
           Changing the table clears the transformed file, because every key built from a count was filled by the old
           answer. The transform says which column it read each one in, which listed values the sheet never held, and

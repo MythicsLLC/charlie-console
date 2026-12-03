@@ -19,6 +19,7 @@
 
 import {
   CalendarDays,
+  ChevronDown,
   CircleAlert,
   ClipboardCheck,
   FileChartColumn,
@@ -68,6 +69,8 @@ export const CalendarIcon = icon(CalendarDays, 'CalendarIcon');
 export const UploadIcon = icon(UploadCloud, 'UploadIcon');
 /** Something to know before pressing the button, or a refusal. */
 export const AlertIcon = icon(CircleAlert, 'AlertIcon');
+/** A field that opens a list: the same mark a native select draws. */
+export const ChevronIcon = icon(ChevronDown, 'ChevronIcon');
 /** Dismiss. */
 export const CloseIcon = icon(LucideX, 'CloseIcon');
 

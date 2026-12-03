@@ -585,33 +585,58 @@ button.seg-item {
 }
 
 /* ------------------------------------------------- a dropdown of checkboxes
-   One field, several answers: the trigger says what is chosen, the panel
-   holds the boxes. The panel is absolute rather than fixed - every one of
-   these so far is inside a dialog whose body scrolls, and a fixed panel
-   would stay behind while the row it belongs to moved away. */
+   One field, several answers. The field is a `<select>` in everything but
+   name - a caller puts it beside one, and two controls that are the same
+   kind of answer have to be the same object - so it takes the select's box
+   from whatever styles the form it is in, and adds only the chevron, the
+   focus ring and the panel.
+
+   The panel is absolute rather than fixed: every one of these so far is
+   inside a dialog whose body scrolls, and a fixed panel would stay behind
+   while the row it belongs to moved away. */
 .check-menu {
   position: relative;
 }
-/* The same clothes as the select beside it, because it is the same kind of
-   answer: one that was already given and can be read off the field. */
 .check-menu-trigger {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  padding: 8px 10px;
+  /* The box of the select beside it, as a fallback for a caller that styles
+     neither; a form that styles its own fields overrides all of it. */
+  padding: 9px 11px;
   border: 1px solid var(--border-strong);
   border-radius: 9px;
   background: var(--surface);
   color: var(--text);
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
+  /* A native select's text sits on one line of its own font. Matching that
+     line here is what makes the two the same height to the pixel, whatever
+     padding the form gives them both. */
+  line-height: 1.25;
   text-align: left;
   cursor: pointer;
 }
+/* The select beside it has no hover at all, so this one is the least a
+   button can say and still answer the pointer: the border it already has,
+   a shade nearer the text. */
 .check-menu-trigger:hover {
-  border-color: var(--text-tertiary);
+  border-color: color-mix(in srgb, var(--text-tertiary) 40%, var(--border-strong));
+}
+/* The ring every other field in here gets, rather than the global
+   `:focus-visible`, whose 2px offset and 4px radius draw a square halo
+   around a 9px box. */
+.check-menu-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+  border-color: var(--accent);
+}
+/* Open is a state of the field, not only of the panel: the border says so,
+   the way a select does while its list is down. */
+.check-menu.is-open .check-menu-trigger {
+  border-color: var(--accent);
 }
 /* Nothing chosen is a placeholder, not an answer, and reads as one. */
 .check-menu-trigger.is-empty .check-menu-said {
@@ -624,86 +649,135 @@ button.seg-item {
 }
 .check-menu-caret {
   color: var(--text-tertiary);
-  font-size: 10px;
   flex-shrink: 0;
 }
 .check-menu-panel {
   position: absolute;
   z-index: 10;
-  top: calc(100% + 4px);
+  top: calc(100% + 6px);
   left: 0;
   /* At least as wide as the field, and wider if the field is narrow: an
-     attribute name is longer than a column of a four-column table. */
-  min-width: max(100%, 220px);
-  max-width: 320px;
-  padding: 6px;
+     attribute's name is longer than a column of a five-column table.
+     `checks.tsx` holds the same two numbers, to place the panel before it
+     has been laid out. */
+  min-width: max(100%, 232px);
+  max-width: 340px;
+  /* As tall as the room `checks.tsx` measured, so a panel with a dialog's
+     edge close under it is a short list rather than a list cut in half. */
+  max-height: var(--check-menu-room, 300px);
+  display: flex;
+  flex-direction: column;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
+/* A field on the last row of a table has the dialog's own edge just under
+   it, so the panel opens the other way (`checks.tsx` decides which). */
+.check-menu-panel.is-above {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+/* And a field in the last column has that edge to its right, so the panel
+   hangs from its right instead - otherwise it pushes the dialog's body
+   sideways and the whole dialog grows a scrollbar along the bottom. */
+.check-menu-panel.is-rightward {
+  left: auto;
+  right: 0;
+}
+.check-menu-head {
+  flex: none;
+  padding: 8px 8px 7px;
+  border-bottom: 1px solid var(--border);
 }
 .check-menu-filter {
   width: 100%;
-  padding: 6px 8px;
-  margin-bottom: 4px;
+  padding: 7px 9px;
   border: 1px solid var(--border-strong);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
   font-family: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
+}
+.check-menu-filter:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+  border-color: var(--accent);
 }
 /* Hundreds of attributes is an ordinary number of them, so the list scrolls
-   inside the panel rather than the panel growing past the dialog. */
+   inside the panel rather than the panel growing past the dialog. It takes
+   what the filter and the count leave of the panel's height, and never more
+   than this, so a tall panel is a tall list and a short one is a short
+   list. */
 .check-menu-list {
-  max-height: 210px;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 208px;
   overflow-y: auto;
+  padding: 5px;
 }
 .check-menu-item {
   display: flex;
   align-items: flex-start;
-  gap: 8px;
-  padding: 6px 7px;
-  border-radius: 7px;
+  gap: 9px;
+  padding: 7px 8px;
+  border-radius: var(--radius-sm);
   font-size: 12.5px;
+  line-height: 1.35;
   color: var(--text);
   cursor: pointer;
 }
 .check-menu-item:hover {
   background: var(--surface-2);
 }
-.check-menu-item input {
-  margin: 1px 0 0;
-  accent-color: var(--accent);
-  flex-shrink: 0;
+/* The box is 17px and the name beside it one line of 12.5px text, so the two
+   sit on the same line rather than the box riding a pixel high. */
+.check-menu-item .checkbox {
+  margin-top: 0.5px;
+}
+.check-menu-name {
+  min-width: 0;
+  word-break: break-word;
 }
 .check-menu-note {
   display: block;
   color: var(--text-tertiary);
   font-size: 11px;
+  line-height: 1.3;
 }
 .check-menu-none {
   margin: 0;
-  padding: 8px 7px;
+  padding: 10px 8px;
   color: var(--text-tertiary);
   font-size: 12px;
 }
-.check-menu-clear {
-  display: block;
-  width: 100%;
-  margin-top: 4px;
-  padding: 6px 7px;
-  border: none;
+/* What is chosen, and the one way to take all of it back off. A footer
+   rather than a last row of the list, because it is not one of the things
+   being chosen. */
+.check-menu-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px 7px 13px;
   border-top: 1px solid var(--border);
-  border-radius: 0 0 6px 6px;
+  background: var(--surface-2);
+  font-size: 11.5px;
+}
+.check-menu-clear {
+  padding: 2px 4px;
+  border: none;
+  border-radius: 5px;
   background: transparent;
   color: var(--accent-text);
   font-family: inherit;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
-  text-align: left;
   cursor: pointer;
 }
 .check-menu-clear:hover {
-  background: var(--surface-2);
+  text-decoration: underline;
 }

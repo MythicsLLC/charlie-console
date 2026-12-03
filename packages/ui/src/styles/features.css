@@ -751,9 +751,13 @@ button.wizard-step:focus-visible {
   outline-offset: 3px;
   border-radius: 4px;
 }
+/* Wide enough for a row of fields with a dropdown hanging off the end of
+   it, and tall enough that a dialog of ordinary length does not scroll: a
+   scrollbar beside two paragraphs and a table of three rows is the dialog
+   saying there is more when there is not. */
 .modal-box.modal-large {
-  width: min(1040px, 100%);
-  max-height: 92vh;
+  width: min(1180px, 100%);
+  max-height: min(92vh, 940px);
 }
 .modal-box.modal-wide {
   width: min(1200px, 100%);
@@ -4651,33 +4655,37 @@ button.dash-pod:hover {
   border-collapse: collapse;
   table-layout: fixed;
 }
+/* A heading over a field, not a heading over a section: it names the answer
+   underneath and then gets out of the way, so it is the house's small-caps
+   label at the weight that stops it competing with what is typed into the
+   box below it. */
 .iter-table th {
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 10.5px;
+  font-weight: 600;
   color: var(--text-tertiary);
   text-transform: uppercase;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.3px;
   text-align: left;
-  padding: 0 8px 8px 0;
+  padding: 0 10px 7px 0;
 }
 /* The label names the row and the other three are each an answer about it:
    what it counts on, what moves it on, and what starts it again. The values
    hold a list, so they get the widest of the three; the last column is the
    remove button and takes what it needs. */
 .iter-table th:nth-child(1) {
-  width: 18%;
+  width: 17%;
 }
 .iter-table th:nth-child(2) {
-  width: 22%;
+  width: 21%;
 }
 .iter-table th:nth-child(4) {
-  width: 24%;
+  width: 26%;
 }
 .iter-table th:last-child {
   width: 36px;
 }
 .iter-table td {
-  padding: 0 8px 10px 0;
+  padding: 0 10px 12px 0;
   vertical-align: top;
 }
 .iter-table td:last-child {
@@ -4693,12 +4701,16 @@ button.dash-pod:hover {
 .iter-table td > select,
 .iter-table .check-menu-trigger {
   width: 100%;
-  padding: 8px 10px;
+  padding: 8px 11px;
   border: 1px solid var(--border-strong);
   border-radius: 9px;
   background: var(--surface);
   color: var(--text);
   font-size: 12.5px;
+}
+/* The placeholder is an example of the answer, not part of it. */
+.iter-table td > input::placeholder {
+  color: var(--text-tertiary);
 }
 /* The hint under an empty values box says what empty means, so it has to sit
    with the box rather than a line's worth of air away from it. */
@@ -4707,12 +4719,31 @@ button.dash-pod:hover {
 }
 .iter-add {
   display: flex;
-  margin: 2px 0 14px;
+  margin: 2px 0 18px;
 }
 /* A reference, not buttons: the chips that insert a token are in the source
-   keys editor, where clicking one does something. */
+   keys editor, where clicking one does something. Quiet with it - the plain
+   chip, not the green one that elsewhere means a thing came out right. What
+   these say is only what to type. */
+.iter-tokens {
+  margin-top: 6px;
+}
 .iter-tokens .chip {
   cursor: default;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: var(--surface-2);
+}
+.iter-tokens .chip:hover {
+  border-color: var(--border);
+}
+
+/* The two paragraphs that explain the table. Long lines of 12px text across
+   a dialog this wide are a wall rather than a note, so they are held to a
+   readable measure and given the air to read as an aside. */
+.iter-note {
+  max-width: 94ch;
+  line-height: 1.6;
 }
 /* Five columns do not fit a phone - every cell becomes too narrow to read the
    value in, let alone edit it - so each row becomes a card with its headings

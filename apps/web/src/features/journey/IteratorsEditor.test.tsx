@@ -5,7 +5,7 @@
  * A row with no label is a row still being filled in: it stays on screen and
  * stays out of the answer. A row with no values counts every change of its
  * attribute, which the box says while it is empty. A row with nothing ticked
- * to start it again counts once down the whole sheet, which the field says
+ * to start it again counts once down the whole sheet, which the row says
  * too: what the count started again for used to be the person number,
  * assumed, and a count of anything a person has one of per legal employer
  * had nowhere to say so. */
@@ -189,12 +189,12 @@ it('says what is ticked, and what nothing ticked means', async () => {
   open([{ ...RELATIONSHIP, resetOn: [] }]);
   const field = screen.getByRole('button', { name: 'Starts Relationship again at 1 on' });
   expect(field).toHaveTextContent(/Nothing/);
-  expect(screen.getByText(/counts once down the whole sheet/i)).toBeInTheDocument();
+  expect(screen.getByText(/one count down the sheet/i)).toBeInTheDocument();
 
   await user.click(field);
   await user.click(screen.getByRole('checkbox', { name: 'PersonNumber' }));
   expect(field).toHaveTextContent('PersonNumber');
-  expect(screen.queryByText(/counts once down the whole sheet/i)).not.toBeInTheDocument();
+  expect(screen.queryByText(/one count down the sheet/i)).not.toBeInTheDocument();
 });
 
 it('keeps the panel open across a combination, and writes it once on the way out', async () => {
@@ -252,7 +252,7 @@ it('starts a new iterator on nothing, rather than guessing the person number', a
   await user.type(screen.getByLabelText('Label for iterator 1'), 'Relationship');
   await user.tab();
   await waitFor(() => expect(lastSave(onSave)[0]!.resetOn).toEqual([]));
-  expect(screen.getByText(/counts once down the whole sheet/i)).toBeInTheDocument();
+  expect(screen.getByText(/one count down the sheet/i)).toBeInTheDocument();
 });
 
 // -------------------------------------------------------------- the values
