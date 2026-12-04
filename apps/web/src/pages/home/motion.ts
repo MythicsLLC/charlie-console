@@ -254,6 +254,11 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
         const push = Observer.create({
           type: 'pointer,touch',
           dragMinimum: 10,
+          // Not the two things on the track that are themselves dragged. A
+          // chip carried towards its slot, or the rail of tabs pushed along,
+          // would otherwise take the whole track with it and arrive at a
+          // slot that has moved.
+          ignore: '.chip, .tabs',
           onDrag: (self) => window.scrollBy(0, -self.deltaX * 1.6),
         });
         const onKey = (e: KeyboardEvent) => {
@@ -520,6 +525,13 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
           });
         };
 
+        /* A chip is carried into the slot by Flip, and the squash it lands
+           with is hung on the end of Flip's own timeline rather than started
+           beside it. Both write the chip's transform, and a second tween
+           started alongside this one holds the x and y it read when it began
+           - which is the offset Flip starts from. The chip would finish its
+           squash back where it was picked up, sitting beside the slot with
+           the keys already rebuilt. One transform, one owner, here too. */
         const land = (chip: Element) => {
           const id = chip.getAttribute('data-chip')!;
           if (placed.includes(id)) return;
@@ -528,14 +540,19 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
           slot.appendChild(chip);
           chip.classList.add('is-placed');
           gsap.set(chip, { x: 0, y: 0 });
-          Flip.from(state, { duration: 0.5, ease: 'run', absolute: true });
-          gsap.fromTo(chip, { scaleY: 1.14 }, { scaleY: 1, duration: 0.6, ease: 'land' });
+          Flip.from(state, { duration: 0.5, ease: 'run', absolute: true }).fromTo(
+            chip,
+            { scaleY: 1.14 },
+            { scaleY: 1, duration: 0.6, ease: 'land', immediateRender: false },
+          );
           sayKeys();
         };
 
         Draggable.create(q('.floor .chip'), {
           type: 'x,y',
-          inertia: true,
+          // No throw. Let go of a chip and it is either caught by the slot or
+          // put back, and both of those move it: a throw still gliding is the
+          // same two owners again, and it won the last tick every time.
           bounds: '#keys',
           cursor: 'grab',
           activeCursor: 'grabbing',
