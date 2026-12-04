@@ -67,6 +67,9 @@
        most of the dark. */
     --k-ink: rgba(236, 231, 219, 0.24);
     --k-rule: rgba(236, 231, 219, 0.2);
+    /* Quieter than the light theme's 0.62, which is 5.2:1 here against a
+       floor of 4.5 - the beam has that much further to carry it. */
+    --k-bone-2: rgba(236, 231, 219, 0.55);
     --k-silk: 0;
     --k-beam: 1;
   }
@@ -76,6 +79,9 @@
   --k-field-2: #191b13;
   --k-ink: rgba(236, 231, 219, 0.24);
   --k-rule: rgba(236, 231, 219, 0.2);
+  /* Quieter than the light theme's 0.62, which is 5.2:1 here against a
+     floor of 4.5 - the beam has that much further to carry it. */
+  --k-bone-2: rgba(236, 231, 219, 0.55);
   --k-silk: 0;
   --k-beam: 1;
 }
@@ -879,10 +885,12 @@ body.ap-free #root {
   animation: sheen 38s ease-in-out infinite alternate;
   will-change: transform;
 }
-/* The pool, and in the dark theme the only light there is. Its resting place
-   is where the eye starts, and `motion.ts` moves it from there in x and y -
-   which is why the two are a margin and not a translate. Tight enough to be
-   a torch rather than a wash: most of the page is meant to be dark. */
+/* The pool: the beam landing on the field, behind everything on it. Its
+   resting place is where the eye starts, and `motion.ts` moves it from there
+   in x and y - which is why the two are a margin and not a translate.
+   Weak, because a black field barely returns any light and because the torch
+   below brightens this too: a pool that reads well on its own becomes a pale
+   disc once the beam is over it. What the light is really for is the ink. */
 .sky-beam {
   --d: min(112vw, 1040px);
   top: 40%;
@@ -904,11 +912,11 @@ body.ap-free #root {
   display: block;
   background: radial-gradient(
     closest-side,
-    rgba(236, 231, 219, 0.26),
-    rgba(236, 231, 219, 0.145) 26%,
-    rgba(236, 231, 219, 0.068) 44%,
-    rgba(236, 231, 219, 0.026) 62%,
-    rgba(236, 231, 219, 0.008) 80%,
+    rgba(236, 231, 219, 0.12),
+    rgba(236, 231, 219, 0.068) 26%,
+    rgba(236, 231, 219, 0.032) 44%,
+    rgba(236, 231, 219, 0.012) 62%,
+    rgba(236, 231, 219, 0.004) 80%,
     transparent 100%
   );
   animation: breathe 11s ease-in-out infinite alternate;
@@ -951,6 +959,152 @@ body.ap-free #root {
     animation: none;
   }
 }
+/* ----------------------------------------------------------------- the torch
+ *
+ * The reveal. The weather above lights the *field*; this lights the *things
+ * on it*, and it is the only part of the page that can.
+ *
+ * It is not a glow drawn over the page. Each layer here filters the pixels
+ * behind it - `backdrop-filter: brightness()` - through a soft round mask, so
+ * what the beam falls on is the page's own colour, brighter. Hue is kept,
+ * nothing is tinted, and nothing is painted on top of the words.
+ *
+ * Why brighten rather than darken everything else, which is what a torch
+ * really does: on a field this dark, a scrim cannot be afforded. Dropping the
+ * page to 0.82 of itself already takes body copy to 4.58:1 and the vermilion
+ * to 3.78:1, and 0.75 puts body copy under the line at 3.96:1. A quarter of a
+ * stop of drama is not worth a page that fails unlit. So the page at rest is
+ * exactly the page that shipped, every ratio intact, and the beam adds light
+ * on top of it. Unlit is the floor here, never the penalty.
+ *
+ * Which means the dark is only hiding what it was always hiding, and that is
+ * the whole trick: the three quiet layers have everything to gain and the
+ * loud one has nothing.
+ *
+ *                                   unlit        in the beam
+ *   display mass  (--k-ink .24)     L* 25  1.83:1   L* 74  4.34:1
+ *   faint marks   (--k-bone-3)      L* 35  2.61:1   L* 90  6.86:1
+ *   body copy     (--k-bone-2)      L* 54  5.26:1   L*100  8.93:1
+ *   headings      (--k-bone)        L* 92 16.46:1   L*100  8.93:1
+ *
+ * Which is the shape of the whole idea in four rows. The three quiet layers
+ * gain between 39 and 49 points of lightness; the loud one gains nothing it
+ * did not already have. A heading was never in the dark, so the beam has
+ * nothing to find there.
+ *
+ * That is the right answer rather than a shortfall: dimming the headings to
+ * manufacture a reveal would be lighting designed backwards. Body copy is
+ * the one thing that was moved for this, 0.62 to 0.55 of the bone in the
+ * dark theme only - 5.26:1 against a floor of 4.5, and worth it for the
+ * forty points of lift it buys.
+ *
+ * Three distances, three lags, one hand - and only the middle one filters:
+ *
+ *   .sky-beam    the haze the beam throws, painted on the field behind
+ *                everything (above). 1.10s.
+ *   .torch-core  the hot centre, on the things themselves. 0.32s.
+ *   .caret       the hand itself, and above the light so it keeps its
+ *                vermilion rather than being blown warm by it. 0.22s.
+ *
+ * The core carries the ruling: a feint rule every 26px and a column every
+ * 132px, at a weight that is nothing at all on an unlit field. The page is
+ * about rows in a file, and this is the field admitting it is ruled - but
+ * only where the light is. It is a child of the core and masked with it,
+ * and `motion.ts` moves it back by exactly what the core moves forward,
+ * because the ruling is on the field and not on the light.
+ *
+ * `--k-beam` is the theme (1 dark, 0 light) and `--k-torch` is whether a hand
+ * has been seen yet, so with no pointer, no script, reduced motion or a light
+ * theme every layer here is opacity 0 and is never painted - and the page is
+ * the page. Both are multiplied on the children and never on `.torch`
+ * itself: an ancestor at opacity < 1 is a backdrop root, and a backdrop root
+ * between a filter and the page is a filter with nothing behind it.
+ */
+.torch {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  overflow: hidden;
+  pointer-events: none;
+}
+.torch-core {
+  position: absolute;
+  top: 40%;
+  left: 50%;
+  display: block;
+  width: var(--d);
+  height: var(--d);
+  margin: calc(var(--d) / -2) 0 0 calc(var(--d) / -2);
+  /* The theme, and whether a hand has been seen. Not on `.torch`. */
+  opacity: calc(var(--k-beam) * var(--k-torch, 0));
+  transition: opacity 0.9s ease;
+  will-change: transform;
+}
+/* The centre, and the only filter on the page. Hot, tight and close behind
+   the hand, with a long tail so it has a shoulder rather than an edge.
+
+   The strength and the pool behind it were solved together rather than
+   picked: the vermilion is the only thing on the page that cannot take much
+   light. `brightness` clamps its red channel at once, so in the beam it goes
+   amber whatever is done - `saturate` cannot pull the hue back, only keep it
+   a vivid amber rather than a washed peach, and that is all it is here for.
+   What it can be held to is its contrast, and at 0.155 of pool and 2.05 of
+   brightness a stop number inside the beam fell to 3.93:1, under the line.
+   Less pool and more beam fixes both at once: the field under the light is
+   darker, the ink on it is brighter, and the mark comes back to 5.07:1 -
+   where it reads at 5.27:1 unlit, which is to say it does not change.
+
+   Its size is the one number here that is a performance budget as much as a
+   design one: a backdrop filter is a read of everything beneath it, every
+   frame it moves. A wide haze doing the same was three times the frame cost
+   of the whole rest of the page, which is why the haze is painted behind
+   instead and this is all that filters. */
+.torch-core {
+  --d: min(54vw, 600px);
+  backdrop-filter: brightness(2.25) saturate(1.2);
+  -webkit-backdrop-filter: brightness(2.25) saturate(1.2);
+  mask-image: radial-gradient(
+    closest-side,
+    #000 0%,
+    rgba(0, 0, 0, 0.94) 16%,
+    rgba(0, 0, 0, 0.66) 34%,
+    rgba(0, 0, 0, 0.36) 52%,
+    rgba(0, 0, 0, 0.16) 70%,
+    rgba(0, 0, 0, 0.04) 86%,
+    transparent 100%
+  );
+  -webkit-mask-image: radial-gradient(
+    closest-side,
+    #000 0%,
+    rgba(0, 0, 0, 0.94) 16%,
+    rgba(0, 0, 0, 0.66) 34%,
+    rgba(0, 0, 0, 0.36) 52%,
+    rgba(0, 0, 0, 0.16) 70%,
+    rgba(0, 0, 0, 0.04) 86%,
+    transparent 100%
+  );
+}
+/* The ruling the light finds. Far bigger than the core, because the core
+   carries it about and it has to reach the edge of the mask wherever the
+   hand is. */
+.torch-rule {
+  position: absolute;
+  inset: -150%;
+  display: block;
+  background-image:
+    repeating-linear-gradient(0deg, rgba(236, 231, 219, 0.17) 0 1px, transparent 1px 26px),
+    repeating-linear-gradient(90deg, rgba(236, 231, 219, 0.095) 0 1px, transparent 1px 132px);
+  will-change: transform;
+}
+/* No `backdrop-filter`: the beam is a flat wash of the same shape, which is
+   dimmer and tints nothing it cannot help. The ruling still arrives. */
+@supports not (backdrop-filter: brightness(2)) {
+  .torch-core {
+    backdrop-filter: none;
+    background: radial-gradient(closest-side, rgba(236, 231, 219, 0.17), transparent 100%);
+  }
+}
+
 @media (max-width: 760px) {
   .wall {
     columns: 1;

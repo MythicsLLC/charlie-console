@@ -127,6 +127,16 @@ export function HomePage() {
           <i className="sky-glow" />
         </span>
       </div>
+      {/* The reveal (home.css, "the torch"). Two masked layers that brighten
+          the page behind them rather than paint anything over it, so what the
+          beam finds is the page's own colour and the page unlit is still the
+          page. It is above the track and below the caret, and it is empty in
+          the light theme and until a hand has been seen. */}
+      <div className="torch" aria-hidden="true">
+        <span className="torch-core" data-core>
+          <i className="torch-rule" data-ruling />
+        </span>
+      </div>
       <span className="caret" data-cursor aria-hidden="true" />
 
       <div id="smooth-wrapper">

@@ -677,24 +677,48 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
         });
 
         /* --------------------------------------------------------- the pointer
-           A caret, a character wide, a little behind the hand - and in the
-           dark theme the pool of light the page is read by, a long way
-           behind it. One listener for the two of them: they are the same
-           hand.
+           Everything the hand carries, on one listener, because they are all
+           the same hand. A caret a character wide; the pool on the field; and
+           in the dark theme the torch that reveals what the field is holding
+           (home.css, "the torch").
 
-           The beam moves from where the stylesheet rests it rather than to
+           Three distances, three lags, and that is the whole of why it reads
+           as a held light rather than a circle that follows the mouse:
+
+             caret  0.22s   as good as on the hand
+             core   0.32s   the hot centre, just behind it
+             pool   1.10s   the haze on the field, strung out behind that
+
+           Move quickly and they separate into a comet; stop and they gather.
+           No velocity is measured anywhere to get that - it falls out of
+           three eases of different lengths chasing one number, which is the
+           kind that does not jitter and has nothing to tune.
+
+           Every layer moves from where the stylesheet rests it rather than to
            where the pointer is, which is why these are offsets. Nothing here
-           asks which theme it is: in the light one the beam is drawn at zero
-           opacity, so moving it is moving nothing - and in the dark one the
-           cloth is, so the lean below is nothing there. One hand, both
-           weathers, no branch. */
-        if (window.matchMedia('(hover: hover)').matches) {
+           asks which theme it is: in the light one the beam and the torch are
+           drawn at zero opacity, so moving them is moving nothing - and in
+           the dark one the cloth is, so the lean below is nothing there. One
+           hand, both weathers, no branch. */
+        if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
           const caret = q('[data-cursor]')[0]!;
           const beam = q('[data-beam]')[0] as HTMLElement | undefined;
+          const core = q('[data-core]')[0] as HTMLElement | undefined;
+          const ruling = q('[data-ruling]')[0] as HTMLElement | undefined;
+          const torch = q('.torch')[0] as HTMLElement | undefined;
           const toX = gsap.quickTo(caret, 'x', { duration: 0.22, ease: 'power3' });
           const toY = gsap.quickTo(caret, 'y', { duration: 0.22, ease: 'power3' });
+          const coreX = core && gsap.quickTo(core, 'x', { duration: 0.32, ease: 'power3' });
+          const coreY = core && gsap.quickTo(core, 'y', { duration: 0.32, ease: 'power3' });
           const lampX = beam && gsap.quickTo(beam, 'x', { duration: 1.1, ease: 'power3' });
           const lampY = beam && gsap.quickTo(beam, 'y', { duration: 1.1, ease: 'power3' });
+          /* The ruling is on the field, not on the light. It is a child of the
+             core so that the core's mask shapes it, which means the core
+             carries it about - so it is moved back by exactly what the core is
+             moved forward, on the same duration and the same ease, and it
+             tracks tick for tick and stays where the field put it. */
+          const ruleX = ruling && gsap.quickTo(ruling, 'x', { duration: 0.32, ease: 'power3' });
+          const ruleY = ruling && gsap.quickTo(ruling, 'y', { duration: 0.32, ease: 'power3' });
           /* And the cloth leans under the hand: a couple of percent, slower
              than anything else on the page, and on the axis the track does not
              carry it along - so the lean and the journey never write the same
@@ -702,14 +726,27 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
           const lean = cloth && gsap.quickTo(cloth, 'yPercent', { duration: 1.6, ease: 'power2' });
           const move = (e: PointerEvent) => {
             caret.classList.add('is-on');
+            /* Not before a hand has been seen. Somebody reading with the
+               keyboard, or who has not touched the mouse yet, gets the page
+               and no beam resting in the middle of it. */
+            torch?.style.setProperty('--k-torch', '1');
+            const dx = e.clientX - window.innerWidth / 2;
+            const dy = e.clientY - window.innerHeight * 0.4;
             toX(e.clientX);
             toY(e.clientY);
-            lampX?.(e.clientX - window.innerWidth / 2);
-            lampY?.(e.clientY - window.innerHeight * 0.4);
+            coreX?.(dx);
+            coreY?.(dy);
+            ruleX?.(-dx);
+            ruleY?.(-dy);
+            lampX?.(dx);
+            lampY?.(dy);
             lean?.((e.clientY / window.innerHeight - 0.5) * -3.2);
           };
           window.addEventListener('pointermove', move, { passive: true });
-          off.push(() => window.removeEventListener('pointermove', move));
+          off.push(() => {
+            window.removeEventListener('pointermove', move);
+            torch?.style.removeProperty('--k-torch');
+          });
         }
 
         ScrollTrigger.refresh();
