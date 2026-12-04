@@ -49,13 +49,13 @@ body.hm-open {
 body.hm-open #root {
   height: auto;
 }
-/* Anchors on this page glide rather than jump, which is the one place the
-   page animates the scroll - and it is the browser doing it, so it stays
-   interruptible and the scrollbar keeps working. `:has` on the root so it
-   lands on the element that actually scrolls the document. */
-html:has(body.hm-open) {
-  scroll-behavior: smooth;
-}
+/* No `scroll-behavior` anywhere on purpose. `motion.ts` tweens the scroll
+   itself when an anchor is clicked, so that it has the page's own ease and
+   can be interrupted; the browser easing towards a position while GSAP
+   writes a new one every frame would be two hands on the same wheel. With
+   reduced motion asked for, `motion.ts` does not take the click at all and
+   the browser's own jump - plus the `scroll-margin-top` further down - is
+   what happens. */
 
 .hm {
   position: relative;
@@ -74,33 +74,48 @@ html:has(body.hm-open) {
   --hm-head: 60px;
 }
 
-/* The light the page is read on: a wash of the accent's own tint at the top,
-   where the hero is, and a lift from the surface colour on the other side.
-   Both are tokens, so both turn over with the theme - and neither is the
-   gradient-on-white that every other page of this kind arrives in. */
-.hm::before {
-  content: '';
+/* ----------------------------------------------------------------- the field
+ *
+ * What the page is read on. Two fixed layers behind everything, which
+ * `motion.ts` carries up the page at different rates for its whole length -
+ * which is why they are elements and not pseudo-elements of `.hm`: a
+ * transform on an element is free, and a scroll-linked repaint of two
+ * full-screen gradients is the most expensive thing this page could do.
+ *
+ * Both are taller than the window and start above it, so there is somewhere
+ * for them to travel to without an edge ever coming into view.
+ */
+.hm-field {
   position: fixed;
   inset: 0;
   z-index: -1;
+  overflow: hidden;
   pointer-events: none;
+}
+.hm-wash,
+.hm-rules {
+  position: absolute;
+  inset: -16% 0;
+  display: block;
+  will-change: transform;
+}
+/* The wash: the accent's own tint where the hero is, and a lift from the
+   surface colour on the other side. Both are tokens, so both turn over with
+   the theme - and neither is the gradient-on-white that every other page of
+   this kind arrives in. */
+.hm-wash {
   background:
-    radial-gradient(1150px 620px at 10% -12%, var(--accent-soft), transparent 68%),
-    radial-gradient(900px 520px at 94% -4%, var(--surface), transparent 72%);
+    radial-gradient(1150px 620px at 10% 2%, var(--accent-soft), transparent 68%),
+    radial-gradient(900px 520px at 94% 8%, var(--surface), transparent 72%);
 }
 /* The ledger. Ruled columns at the border colour, faded out by the time the
    first section starts, so it is the field the hero stands on and not a
    texture laid over the whole page. */
-.hm::after {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
+.hm-rules {
   opacity: 0.6;
   background-image: repeating-linear-gradient(90deg, var(--border) 0 1px, transparent 1px 78px);
-  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.9) 0, transparent 86vh);
-  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.9) 0, transparent 86vh);
+  mask-image: linear-gradient(to bottom, transparent 0, rgba(0, 0, 0, 0.9) 14%, transparent 72%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, rgba(0, 0, 0, 0.9) 14%, transparent 72%);
 }
 
 /* First thing in the tab order and invisible until it has focus, which is
@@ -160,6 +175,25 @@ html:has(body.hm-open) {
     background 0.2s ease,
     border-color 0.2s ease,
     box-shadow 0.2s ease;
+}
+/* How far down the page you are: two pixels along the bottom edge of the
+   header, scrubbed to the scroll by `motion.ts`. It rests at nothing and is
+   only ever drawn by the scroll, so with no script there is simply no bar -
+   which is the honest state, since nothing would be measuring. */
+.hm-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  overflow: hidden;
+}
+.hm-progress i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform: scaleX(0);
+  transform-origin: left center;
 }
 .hm-top.is-stuck {
   background: color-mix(in srgb, var(--bg) 86%, transparent);
@@ -325,6 +359,12 @@ html:has(body.hm-open) {
   }
 }
 
+/* Balanced, and it can be: `motion.ts` splits the headline by *word*, and
+   balancing the line breaks between word boxes gives the same breaks it
+   gives between words. The section headings below are split by *line*, and
+   there it is a real conflict - balance re-wraps the text after SplitText
+   has measured the lines, so the masked lines end up in the wrong places.
+   Hence here and not there. */
 .hm h1 {
   margin: 0 0 18px;
   font-size: clamp(33px, 4.7vw, 56px);
@@ -702,7 +742,7 @@ html:has(body.hm-open) {
   font-weight: 600;
   line-height: 1.12;
   letter-spacing: -0.024em;
-  text-wrap: balance;
+  /* No balance here: see the headline above. */
 }
 .hm-lede {
   margin: 14px 0 0;
@@ -733,6 +773,40 @@ html:has(body.hm-open) {
  * line follows: it is drawn on the top border of each step, so it becomes a
  * left border when they stack without a second rule to maintain.
  */
+/* The rail the stations sit on. It is drawn full at rest, because a page
+   with no script should show the finished run; `.is-run`, which `motion.ts`
+   adds and nothing else does, hands its length to `--fill` and the scroll
+   fills it as you travel the section.
+ *
+ * `--fill` is a registered custom property so that it is a number rather
+ * than a token: the browser can then interpolate it, and it has a declared
+ * initial value of 1, which is the still page's rail. */
+@property --fill {
+  syntax: '<number>';
+  initial-value: 1;
+  inherits: false;
+}
+.hm-steps-wrap {
+  position: relative;
+}
+.hm-rail {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+.hm-rail i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transform-origin: left center;
+}
+.hm-steps-wrap.is-run .hm-rail i {
+  transform: scaleX(var(--fill));
+}
 .hm-steps {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -744,17 +818,15 @@ html:has(body.hm-open) {
 .hm-steps li {
   position: relative;
   padding: 26px 22px 24px 0;
-  border-top: 2px solid var(--border);
 }
 .hm-steps li:not(:last-child) {
   padding-right: 28px;
 }
-/* The station itself: a mark on the line, filled in the accent, so four
-   steps read as four stops on one run. */
-.hm-steps li::before {
-  content: '';
+/* The station: a mark on the rail, filled in the accent, so four steps read
+   as four stops on one run rather than four cards in a row. */
+.hm-dot {
   position: absolute;
-  top: -5px;
+  top: -3px;
   left: 0;
   width: 8px;
   height: 8px;
@@ -851,14 +923,14 @@ html:has(body.hm-open) {
   font-size: 13.5px;
   color: var(--text);
 }
-.hm-held-why::after {
-  content: '';
+.hm-strike {
   position: absolute;
   left: 0;
   right: 0;
   top: 52%;
   height: 1px;
   background: var(--danger);
+  transform-origin: left center;
 }
 .hm-held-rule {
   grid-column: 1;
@@ -1257,14 +1329,29 @@ html:has(body.hm-open) {
   .hm-steps {
     grid-template-columns: minmax(0, 1fr);
   }
+  /* The four stations stack, so the run turns and the rail turns with it -
+     same element, same `--fill`, filling downwards instead of across. */
+  .hm-rail {
+    top: 0;
+    bottom: 0;
+    right: auto;
+    width: 2px;
+    height: auto;
+  }
+  .hm-rail i {
+    width: 100%;
+    height: 100%;
+    transform-origin: center top;
+  }
+  .hm-steps-wrap.is-run .hm-rail i {
+    transform: scaleY(var(--fill));
+  }
   .hm-steps li {
     padding: 22px 0 22px 20px;
-    border-top: 0;
-    border-left: 2px solid var(--border);
   }
-  .hm-steps li::before {
+  .hm-dot {
     top: 26px;
-    left: -5px;
+    left: -3px;
   }
   .hm-tiles {
     grid-template-columns: minmax(0, 1fr);
@@ -1285,9 +1372,6 @@ html:has(body.hm-open) {
  * restore.
  */
 @media (prefers-reduced-motion: reduce) {
-  html:has(body.hm-open) {
-    scroll-behavior: auto;
-  }
   .hm-live {
     animation: none;
     opacity: 1;

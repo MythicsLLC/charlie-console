@@ -147,6 +147,17 @@ export function HomePage() {
 
   return (
     <div className="hm" ref={root}>
+      {/* The light the page is read on (home.css, "the field"): a wash of the
+          accent's own tint where the hero is, and the ruled columns under it.
+          Two real elements rather than a pair of pseudo-elements, because
+          `motion.ts` carries them up the page at different rates for its
+          whole length, and a transform on an element is free where a repaint
+          of two full-screen gradients every scroll tick is not. */}
+      <div className="hm-field" aria-hidden="true">
+        <span className="hm-wash" data-wash />
+        <span className="hm-rules" data-rules />
+      </div>
+
       {/* First thing in the tab order, and the only way to skip a header and
           a hero with a keyboard. */}
       <a className="hm-skip" href="#main">
@@ -154,6 +165,11 @@ export function HomePage() {
       </a>
 
       <header className="hm-top" id="top" data-top>
+        {/* How far down a long page you are. It is the scroll itself, scrubbed
+            rather than eased, so it is never anywhere the scrollbar is not. */}
+        <span className="hm-progress" aria-hidden="true">
+          <i data-progress />
+        </span>
         <div className="hm-top-in">
           <Link className="hm-brand" to="/" aria-label="charlie, by Mythics">
             <BrandLogo />
@@ -221,7 +237,10 @@ export function HomePage() {
             </p>
           </div>
 
-          <div className="hm-hero-shot" data-rise="6">
+          {/* Not in the `data-rise` run with the text: the frame has an
+              entrance of its own in `motion.ts`, and two fades on one thing
+              only make it murky on the way in. */}
+          <div className="hm-hero-shot">
             <ConsoleFrame />
           </div>
         </section>
@@ -248,17 +267,36 @@ export function HomePage() {
             </p>
           </div>
 
-          <ol className="hm-steps">
-            {STEPS.map((s) => (
-              <li data-reveal data-step key={s.no}>
-                <span className="hm-step-no mono">{s.no}</span>
-                <h3>{s.name}</h3>
-                <p className="hm-step-said">{s.said}</p>
-                <p className="hm-step-detail">{s.detail}</p>
-                <p className="hm-step-meta mono">{s.meta}</p>
-              </li>
-            ))}
-          </ol>
+          {/* The rail is the line the row travels and the dots are the four
+              stations on it. `motion.ts` fills the rail as you scroll the
+              section and lights each station as the fill reaches it; with no
+              script the rail is full and every station is lit, which is the
+              finished run and the right thing for a still page to show. */}
+          <div className="hm-steps-wrap" data-steps>
+            <span className="hm-rail" aria-hidden="true">
+              <i data-rail />
+            </span>
+            <ol className="hm-steps">
+              {STEPS.map((s) => (
+                <li data-step key={s.no}>
+                  <i className="hm-dot" data-dot aria-hidden="true" />
+                  <span className="hm-step-no mono" data-step-line>
+                    {s.no}
+                  </span>
+                  <h3 data-step-line>{s.name}</h3>
+                  <p className="hm-step-said" data-step-line>
+                    {s.said}
+                  </p>
+                  <p className="hm-step-detail" data-step-line>
+                    {s.detail}
+                  </p>
+                  <p className="hm-step-meta mono" data-step-line>
+                    {s.meta}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          </div>
 
           <div className="hm-split" data-reveal>
             <div className="hm-split-text">

@@ -64,19 +64,19 @@ export function ConsoleFrame() {
           </div>
           <div className="hm-main">
             <div className="hm-tiles">
-              <div className="hm-tile">
+              <div className="hm-tile" data-tile>
                 <span>Staged</span>
                 <b className="num" data-tally="1284">
                   1,284
                 </b>
               </div>
-              <div className="hm-tile is-held">
+              <div className="hm-tile is-held" data-tile>
                 <span>Held by rules</span>
                 <b className="num" data-tally="3">
                   3
                 </b>
               </div>
-              <div className="hm-tile is-done">
+              <div className="hm-tile is-done" data-tile>
                 <span>Loaded</span>
                 <b className="num" data-tally="1281">
                   1,281
@@ -133,7 +133,13 @@ export function HeldPanel() {
         <ul>
           {HELD.map((h) => (
             <li data-held-row key={h.who}>
-              <span className="hm-held-why">{h.why}</span>
+              <span className="hm-held-why">
+                {h.why}
+                {/* The bar the rules draw across it, as an element rather
+                    than a pseudo-element so `motion.ts` can draw it. It rests
+                    drawn: a still page shows what the rules decided. */}
+                <i className="hm-strike" data-strike />
+              </span>
               <span className="hm-held-rule mono">{h.rule}</span>
               <span className="hm-held-who num">#{h.who}</span>
             </li>
