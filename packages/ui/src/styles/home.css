@@ -433,7 +433,9 @@ body.ap-free #root {
 }
 
 /* The rules. Nothing is green or amber: what is gone is struck out and
-   marked, and what cleared is still standing. */
+   marked, and what cleared is still standing. Nothing is thrown away
+   either - the three records the rules hold are still on the page at the
+   end, which is what "each one keeps its reason" means. */
 .count {
   display: flex;
   align-items: baseline;
@@ -460,6 +462,7 @@ body.ap-free #root {
   border-top: 1px solid var(--k-rule);
 }
 .held {
+  position: relative;
   display: flex;
   align-items: baseline;
   gap: 12px;
@@ -467,6 +470,21 @@ body.ap-free #root {
   border-bottom: 1px solid var(--k-rule);
   font-size: 11.5px;
   color: var(--k-bone);
+}
+/* The bar the rules draw across a record they will not pass. It rests drawn,
+   because a page with no script shows what the rules decided rather than the
+   moment before they ran - `motion.ts` animates it from nothing instead.
+   It starts after the mark rather than at the edge: the record is struck,
+   and the mark that says so is not. */
+.held .bar {
+  position: absolute;
+  left: 21px;
+  right: 0;
+  top: 48%;
+  height: 1px;
+  background: var(--k-mark);
+  transform-origin: left center;
+  pointer-events: none;
 }
 .held .x {
   width: 9px;

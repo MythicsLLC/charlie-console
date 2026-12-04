@@ -26,7 +26,6 @@
  *   MotionPath       one record's actual route between the four stations.
  *   MorphSVG         the sheet becoming the file becoming the pod.
  *   DrawSVG          the route's live line, and the leader on each note.
- *   Physics2D        the records the rules refuse, thrown off the track.
  *   PhysicsProps     the spin on them while they go.
  *   Draggable        the sheet's tabs and the key chips.
  *   Inertia          so letting go of either one carries.
@@ -50,7 +49,6 @@ import { MorphSVGPlugin } from 'gsap/MorphSVGPlugin';
 import { MotionPathHelper } from 'gsap/MotionPathHelper';
 import { MotionPathPlugin } from 'gsap/MotionPathPlugin';
 import { Observer } from 'gsap/Observer';
-import { Physics2DPlugin } from 'gsap/Physics2DPlugin';
 import { PhysicsPropsPlugin } from 'gsap/PhysicsPropsPlugin';
 import { ScrambleTextPlugin } from 'gsap/ScrambleTextPlugin';
 import { ScrollSmoother } from 'gsap/ScrollSmoother';
@@ -81,7 +79,6 @@ function register() {
     MotionPathHelper,
     MorphSVGPlugin,
     DrawSVGPlugin,
-    Physics2DPlugin,
     PhysicsPropsPlugin,
     Draggable,
     InertiaPlugin,
@@ -91,7 +88,7 @@ function register() {
     CustomBounce,
   );
   /* The page's own curves: one for anything that arrives, one shudder for
-     the records about to be thrown off, one for a chip landing. */
+     a record shoving at a gate that will not open, one for a chip landing. */
   CustomEase.create('run', '0.2, 0.9, 0.25, 1');
   CustomWiggle.create('shudder', { wiggles: 6, type: 'uniform' });
   CustomBounce.create('land', { strength: 0.5, squash: 1.2 });
@@ -566,8 +563,18 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
           },
         });
 
-        /* ---------------------------------------------------------- 06 rules */
+        /* ---------------------------------------------------------- 06 rules
+           What the rules do to a record they will not pass: it lurches at the
+           gate, a bar is drawn across it, and it stays. It is not thrown off
+           the page. The copy under this list says each one keeps its reason
+           and the record it belongs to, and a record flung into the margin
+           keeps neither - it also left a hole in the stop the size of the
+           three rows that used to be there. */
         const held = q('[data-held]');
+        const bars = q('[data-bar]');
+        /* Not `[data-x]`: dynaura puts that on its own root, on this very
+           page. Anything this page hangs a selector on says whose it is. */
+        const xs = q('[data-held-mark]');
         const count = q('[data-count]')[0]!;
         const said = q('[data-count-said]')[0]!;
         ScrollTrigger.create({
@@ -585,27 +592,29 @@ export function useHomeMotion(root: RefObject<HTMLDivElement | null>, enabled: b
               delay: 0.7,
               scrambleText: { text: 'cleared every rule', chars: 'lowerCase', speed: 0.9 },
             });
-            gsap.fromTo(held, { x: 0 }, { x: 4, duration: 0.45, ease: 'shudder', stagger: 0.1 });
-            held.forEach((el, i) =>
-              gsap.to(el, {
-                delay: 0.45 + i * 0.12,
-                duration: 1.6,
-                opacity: 0,
-                physics2D: {
-                  velocity: gsap.utils.random(380, 560),
-                  angle: gsap.utils.random(-120, -58),
-                  gravity: 1300,
-                },
-                physicsProps: { rotation: { velocity: gsap.utils.random(-280, 280), friction: 0.08 } },
-                ease: 'none',
-              }),
+            /* A shove at the gate that goes nowhere: a wiggle ease ends
+               where it began, so each row ends at the x it started from. */
+            gsap.fromTo(held, { x: 0 }, { x: 10, duration: 0.5, ease: 'shudder', stagger: 0.14 });
+            /* Both of these rest drawn and rest full size, so the stylesheet
+               alone shows what the rules decided. They are animated from
+               nothing, which is why neither renders until it runs. */
+            gsap.fromTo(
+              bars,
+              { scaleX: 0 },
+              { scaleX: 1, duration: 0.55, ease: 'run', stagger: 0.14, delay: 0.12, immediateRender: false },
+            );
+            gsap.fromTo(
+              xs,
+              { scale: 0 },
+              { scale: 1, duration: 0.6, ease: 'land', stagger: 0.14, delay: 0.1, immediateRender: false },
             );
           },
           // Back past it and the records are staged again, so the track can
           // be read twice.
           onLeaveBack: () => {
-            gsap.killTweensOf(held);
-            gsap.set(held, { clearProps: 'all' });
+            const all = [...held, ...bars, ...xs];
+            gsap.killTweensOf(all);
+            gsap.set(all, { clearProps: 'all' });
             count.textContent = '1,284';
             said.textContent = 'records staged';
           },

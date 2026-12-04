@@ -131,7 +131,13 @@ export function Keys() {
   );
 }
 
-/* ------------------------------------------------------------------- rules */
+/* ------------------------------------------------------------------- rules
+ *
+ * Three records the rules will not pass, and they are held rather than lost:
+ * they lurch at the gate, a bar is drawn across each one, and there they
+ * stay with their reason and their record number still on them. Nothing
+ * leaves the page, which is the thing this stop is about - and a list that
+ * emptied itself also left a hole in the stop where the records had been. */
 
 export function Held() {
   const held = [
@@ -148,9 +154,13 @@ export function Held() {
       <ul className="held-list">
         {held.map((h) => (
           <li className="held" data-held key={h.who}>
-            <i className="x" />
+            <i className="x" data-held-mark />
             {h.why}
             <span className="who">{h.who}</span>
+            {/* The bar the rules draw across it. Struck is how this page says
+                a record is going nowhere, and the record stays where it is
+                and keeps saying why. */}
+            <i className="bar" data-bar />
           </li>
         ))}
       </ul>
