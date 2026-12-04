@@ -291,10 +291,24 @@ describe('signing in', () => {
 
   it('shows a visitor at / what the console is, rather than the sign-in form', async () => {
     const router = renderAt('/');
-    expect(await screen.findByRole('heading', { level: 1, name: 'charlie' })).toBeInTheDocument();
-    expect(screen.getByText('Oracle HCM data, loaded right.')).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: /Oracle HCM data, loaded right the first time/ }),
+    ).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/');
     expect(screen.getAllByRole('link', { name: 'Sign in' })[0]).toHaveAttribute('href', '/login');
+  });
+
+  /* The front page is a document, not a ride: a stranger has to be able to
+     skip the header, jump to a section, and open a question without a
+     pointer. All three of those are markup rather than script, so they are
+     worth a test that fails if somebody replaces them with a widget. */
+  it('gives the front page a skip link, section anchors and answers that open', async () => {
+    renderAt('/');
+    expect(await screen.findByRole('link', { name: 'Skip to content' })).toHaveAttribute('href', '#main');
+    expect(screen.getAllByRole('link', { name: 'How it works' })[0]).toHaveAttribute('href', '#how');
+    const questions = screen.getAllByRole('group');
+    expect(questions.length).toBeGreaterThanOrEqual(5);
+    expect(questions[0]).toHaveAttribute('open');
   });
 
   it('sends a signed-in person at / to their own home page', async () => {

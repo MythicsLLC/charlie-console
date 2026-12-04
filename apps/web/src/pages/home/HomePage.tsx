@@ -1,83 +1,127 @@
-/* The product page, at `/`. It runs sideways.
+/* The front page, at `/`.
  *
  * Signed in, this address still means "take me to my home page" - the
  * redirect below is the whole of that, and `/?look` opens the page anyway for
  * the people who work here. Signed out it is this, and it is the only page in
  * the app that renders without the shell and without a `me`.
  *
- * One band, eleven stops, read left to right the way the data goes. The wheel
- * drives it sideways (`motion.ts`); the arrow keys and a drag do too. Without
- * the script - or with reduced motion - `.band.is-across` is never applied,
- * the same markup stacks, and the page reads downward with nothing missing.
- * That is why there is no separate mobile markup and no separate anything:
- * the two directions are one document.
+ * It is an ordinary page: it scrolls down, the wheel does what the wheel
+ * does, every anchor is a real anchor, and nothing is pinned, hijacked or
+ * animated into place before it can be read. That is deliberate. The page
+ * before this one ran sideways off one long pinned tween, which was a fine
+ * thing to look at and a poor thing to use - you could not skim it, land on a
+ * section from a link, or read it at all on a keyboard without learning its
+ * own shortcuts. An enterprise buyer arrives with a question ("will this hold
+ * up in an audit?") and wants to be in and out in ninety seconds.
+ *
+ * What it is built from: the console's own design tokens, type and borders
+ * (`packages/ui/src/styles/tokens.css`), so the front door looks like the
+ * product behind it and every colour on it is already measured against WCAG
+ * AA by `app/tokens.test.ts`. The page has no palette of its own.
+ *
+ * Structure, in the order a stranger needs it:
+ *
+ *   hero          what it is, who it is from, and the way in
+ *   how it works  the four stations a row passes through
+ *   capabilities  the console's own pages, in their own words
+ *   governance    what a finished load leaves behind, and who may see it
+ *   roles         which of the three people reading this it is for
+ *   faq           the five things that are always asked
+ *
+ * Motion is in `motion.ts` and is one orchestrated entrance plus a reveal as
+ * each section arrives. Every element rests visible: with the script gone, or
+ * reduced motion asked for, the page is complete and still.
  *
  * The console holds its own scroll (`body` is `overflow: hidden`), so the
  * page takes the document's scroll back while it is mounted.
  */
 
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router';
 
-import { useMe } from '../../api/auth';
+import { useMe, type Theme } from '../../api/auth';
 import { BrandLogo } from '../../app/BrandLogo';
 import { homeFor } from '../../app/pages';
+import { applyTheme, effectiveTheme, toggled, useSystemDark } from '../../app/theme';
+import { BootSplash } from '../../lib/BootSplash';
+import { CAP_ICON } from './capIcons';
+import { ASSURANCES, CAPABILITIES, CONTROLS, FAQ, KEPT, NAV, ROLES, STEPS } from './content';
 import { useHomeMotion } from './motion';
-import { File, Held, Keys, Note, RunShape, Sheet, Wall } from './scenes';
-import { KEPT } from './shapes';
+import { ConsoleFrame, HeldPanel } from './sections';
 
-/** The four places a row passes through, named the way the console names
- *  them, and what is true of the row at each one. */
-const STATIONS = [
-  { name: 'workbook', said: 'One sheet per component, as the customer typed it.' },
-  { name: 'keys', said: 'A key of its own, built from the counts you named.' },
-  { name: 'rules', said: 'Held back here, or cleared to go.' },
-  { name: 'pod', said: 'Loaded, and Oracle says so in its own words.' },
-];
+/* --------------------------------------------------------------- the theme
+ *
+ * Signed in, the theme is a preference stored with the account and the shell
+ * applies it. Nobody reading this page has an account yet, so it follows the
+ * operating system and this switch overrides it for the visit. It is here
+ * because the page is the only chance to see the product's dark theme before
+ * signing in, and because a front door that cannot be turned down is a front
+ * door some people read through their fingers.
+ *
+ * All four pieces of it are the shell's own (`app/theme.ts`): the same
+ * `data-theme` attribute, the same arithmetic for what "dark" currently
+ * means, the same subscription to the OS. The only thing this adds is where
+ * the choice is kept - the tab, for the visit. A display preference on a page
+ * nobody has signed into is not worth a cookie banner, and signing in hands
+ * the question back to the account, which is where it belongs.
+ */
+const KEY = 'charlie.home.theme';
 
-/** One stop on the track. The head sits on the rule along the top of the
- *  band rather than above the words, so eleven stops read as one run. */
-function Stop({
-  no,
-  name,
-  said,
-  wide,
-  id,
-  children,
-}: {
-  no: string;
-  name: string;
-  said?: string;
-  wide?: boolean;
-  id?: string;
-  children: React.ReactNode;
-}) {
+function useVisitTheme() {
+  /* Read once, as this hook's initial state, rather than in an effect that
+     then sets state: the attribute has to be right on the first paint or the
+     page flashes the other theme. */
+  const [choice, setChoice] = useState<Theme | null>(() => {
+    const kept = typeof sessionStorage === 'undefined' ? null : sessionStorage.getItem(KEY);
+    return kept === 'light' || kept === 'dark' ? kept : null;
+  });
+  const systemDark = useSystemDark();
+
+  /* The one thing this is allowed to do to the world outside React. With no
+     choice made `applyTheme` removes the attribute, which is how both this
+     page and the console say "follow the operating system". */
+  useLayoutEffect(() => applyTheme(choice), [choice]);
+
+  const pick = () => {
+    const next = toggled(choice, systemDark);
+    sessionStorage.setItem(KEY, next);
+    setChoice(next);
+  };
+
+  return { dark: effectiveTheme(choice, systemDark) === 'dark', pick };
+}
+
+/* ------------------------------------------------------------------- bits */
+
+function SunIcon() {
   return (
-    <section className={wide ? 'stop is-wide' : 'stop'} id={id} data-stop>
-      <header className="stop-head">
-        <span className="no">{no}</span>
-        <b>{name}</b>
-        {said ? <span className="fill">{said}</span> : null}
-      </header>
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+      <circle cx="12" cy="12" r="4.2" />
+      <path d="M12 2.6v2.4M12 19v2.4M4.3 4.3l1.7 1.7M18 18l1.7 1.7M2.6 12H5M19 12h2.4M4.3 19.7 6 18M18 6l1.7-1.7" />
+    </svg>
+  );
+}
+
+function MoonIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
+      <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" />
+    </svg>
+  );
+}
+
+/** The eyebrow over every section: an index and a name, set in the mono the
+ *  console uses for data. It is how the page says it is about records. */
+function Eyebrow({ no, children }: { no: string; children: string }) {
+  return (
+    <p className="hm-eyebrow">
+      <span className="hm-eyebrow-no">{no}</span>
       {children}
-    </section>
+    </p>
   );
 }
 
-/** The opening: a command and what it prints, typed out. Not a curtain over
- *  the page - the page is what the command printed. */
-function Boot() {
-  return (
-    <div className="boot is-on" data-boot aria-hidden="true">
-      <p className="cmd" data-boot-cmd>
-        charlie open --business-object Worker
-      </p>
-      <p className="out" data-boot-out>
-        reading Worker_Data.xlsx · 31 sheets · 1,284 records
-      </p>
-    </div>
-  );
-}
+/* ------------------------------------------------------------------- page */
 
 export function HomePage() {
   const me = useMe();
@@ -88,204 +132,283 @@ export function HomePage() {
      works here can look at is a front door nobody fixes. */
   const looking = params.has('look');
   const shown = !me.isPending && (!me.data || looking);
+  const theme = useVisitTheme();
 
   useLayoutEffect(() => {
     if (!shown) return;
-    document.body.classList.add('ap-free');
-    return () => document.body.classList.remove('ap-free');
+    document.body.classList.add('hm-open');
+    return () => document.body.classList.remove('hm-open');
   }, [shown]);
 
   useHomeMotion(root, shown);
 
-  /* With reduced motion nothing in `motion.ts` runs, so the opening would
-     stand there over the page for ever. */
-  const still = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  if (me.isPending) return still ? null : <Boot />;
+  if (me.isPending) return <BootSplash label="Opening the console…" />;
   if (me.data && !looking) return <Navigate to={homeFor(me.data.role)} replace />;
 
   return (
-    <div ref={root}>
-      {!still && <Boot />}
-      {/* The light the page is read in (home.css, "the weather"): a torch in
-          the dark theme, where the field is pitch and this pool under the
-          hand is the only light there is, and silk in the light one, where
-          the cloth is carried past by the track and leans under the hand.
-          Every layer `motion.ts` moves wraps the one a keyframe moves, so no
-          transform has two owners.
+    <div className="hm" ref={root}>
+      {/* First thing in the tab order, and the only way to skip a header and
+          a hero with a keyboard. */}
+      <a className="hm-skip" href="#main">
+        Skip to content
+      </a>
 
-          It sits outside `#smooth-wrapper` because ScrollSmoother transforms
-          that, and a fixed layer inside a transformed element is fixed to the
-          thing being moved rather than to the window. */}
-      <div className="sky" aria-hidden="true">
-        <span className="sky-cloth" data-cloth>
-          <span className="sky-silk">
-            <i className="sky-sheen" />
-          </span>
-        </span>
-        <span className="sky-beam" data-beam>
-          <i className="sky-glow" />
-        </span>
-      </div>
-      {/* The reveal (home.css, "the torch"). Two masked layers that brighten
-          the page behind them rather than paint anything over it, so what the
-          beam finds is the page's own colour and the page unlit is still the
-          page. It is above the track and below the caret, and it is empty in
-          the light theme and until a hand has been seen. */}
-      <div className="torch" aria-hidden="true">
-        <span className="torch-core" data-core>
-          <i className="torch-rule" data-ruling />
-        </span>
-      </div>
-      <span className="caret" data-cursor aria-hidden="true" />
+      <header className="hm-top" id="top" data-top>
+        <div className="hm-top-in">
+          <Link className="hm-brand" to="/" aria-label="charlie, by Mythics">
+            <BrandLogo />
+            <span className="hm-brand-name">charlie</span>
+          </Link>
 
-      <div id="smooth-wrapper">
-        <div id="smooth-content">
-          <main className="ap">
-            <div className="rail" id="rail">
-              <div className="band" data-band>
-                {/* ------------------------------------------------- 00 */}
-                <Stop no="00" name="charlie" said="Mythics · HDL console" id="hero">
-                  {/* The one h1 on the page. It is the name, and the name is
-                      the biggest thing on the track. */}
-                  <h1 className="lede-name" data-split-chars>
-                    charlie
-                  </h1>
-                  <p className="lede-said" data-split-lines>
-                    Oracle HCM data, loaded right.
-                  </p>
-                  <p className="lede-cmd" data-scramble-hero>
-                    load --from spreadsheet --to pod --keep everything
-                  </p>
-                  <div className="go">
-                    <Link className="go-in" to="/login">
-                      Sign in
-                    </Link>
-                    <button type="button" className="go-on" data-goto="#route">
-                      Follow one row
-                    </button>
-                  </div>
-                </Stop>
+          <nav className="hm-nav" aria-label="Sections of this page">
+            {NAV.map((n) => (
+              <a href={`#${n.id}`} data-nav={n.id} key={n.id}>
+                {n.label}
+              </a>
+            ))}
+          </nav>
 
-                {/* ------------------------------------------------- 01 */}
-                <Stop no="01" name="the run" said="what this is" id="what">
-                  <h2 data-split-lines>A customer’s spreadsheet goes in. A validated HDL file lands in your pod.</h2>
-                  <p>
-                    Every row, every rule and every word Oracle says back is kept, so a load can still be explained
-                    eleven months later. Keep going — the whole of it is on this one track.
-                  </p>
-                </Stop>
-
-                {/* ------------------------------------------------- 02 */}
-                <Stop no="02" name="the route" said="workbook → keys → rules → pod" id="route" wide>
-                  <h2 data-split-lines>One row, all the way through.</h2>
-                  <svg className="route" viewBox="0 0 900 150" fill="none" aria-hidden="true">
-                    <path id="trip-path" className="line" d="M6 120 H240 V80 H460 V96 H690 V34 H894" />
-                    <path id="trip-progress" className="line is-live" d="M6 120 H240 V80 H460 V96 H690 V34 H894" />
-                    <g>
-                      <line className="tick" x1="6" y1="112" x2="6" y2="144" />
-                      <line className="tick" x1="240" y1="72" x2="240" y2="144" />
-                      <line className="tick" x1="460" y1="88" x2="460" y2="144" />
-                      <line className="tick" x1="690" y1="26" x2="690" y2="144" />
-                    </g>
-                    <g id="trip-traveller" className="car">
-                      <rect x="-26" y="-13" width="52" height="26" />
-                      <line x1="-16" y1="-3" x2="16" y2="-3" />
-                      <line x1="-16" y1="4" x2="4" y2="4" />
-                    </g>
-                  </svg>
-                  <ol className="stations">
-                    {STATIONS.map((s, i) => (
-                      <li className={i === 0 ? 'is-on' : ''} data-station key={s.name}>
-                        {s.name}
-                      </li>
-                    ))}
-                  </ol>
-                  <p className="caption" data-caption>
-                    {STATIONS[0]!.said}
-                  </p>
-                </Stop>
-
-                {/* ------------------------------------------------- 03 */}
-                <Stop no="03" name="the workbook" said="31 sheets, one file" id="sheets" wide>
-                  <h2 data-split-lines>A Worker load is not one list of people.</h2>
-                  <Wall />
-                </Stop>
-
-                {/* ------------------------------------------------- 04 */}
-                <Stop no="04" name="the sheet" said="matched by name" id="workbook" wide>
-                  <h2 data-split-lines>It starts as somebody’s spreadsheet.</h2>
-                  <Sheet />
-                </Stop>
-
-                {/* ------------------------------------------------- 05 */}
-                <Stop no="05" name="source keys" said="one key per record" id="keys" wide>
-                  <h2 data-split-lines>Mapped once. Kept for good.</h2>
-                  <Keys />
-                </Stop>
-
-                {/* ------------------------------------------------- 06 */}
-                <Stop no="06" name="the rules" said="run in a sandbox" id="rules" wide>
-                  <h2 data-split-lines>Nothing leaves until your rules say so.</h2>
-                  <Held />
-                </Stop>
-
-                {/* ------------------------------------------------- 07 */}
-                <Stop no="07" name="the file" said="and what came back" id="load" wide>
-                  <h2 data-split-lines>Loaded, in Oracle’s own words.</h2>
-                  <File />
-                  <RunShape />
-                </Stop>
-
-                {/* ------------------------------------------------- 08 */}
-                <Stop no="08" name="afterwards" said="kept with the workspace" id="kept">
-                  <h2 data-split-lines>Somebody will ask in March.</h2>
-                  <ul className="kept" data-kept aria-label="What a load goes through">
-                    {KEPT.map((k) => (
-                      <li data-kept-card key={k.what}>
-                        {k.what}
-                        <span>{k.said}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </Stop>
-
-                {/* ------------------------------------------------- 09 */}
-                <Stop no="09" name="the way in" said="accounts are made by an administrator" id="end">
-                  <p className="lede-name" data-end-name>
-                    go
-                  </p>
-                  <p className="lede-said">Pick up a load.</p>
-                  <div className="go">
-                    <Link className="go-in" to="/login">
-                      Sign in
-                    </Link>
-                    <button type="button" className="go-on" data-goto="#hero">
-                      Back to the start
-                    </button>
-                  </div>
-                  <Note>ask your Mythics contact if you need an account</Note>
-                </Stop>
-              </div>
-            </div>
-          </main>
+          <div className="hm-top-right">
+            <button
+              type="button"
+              className="hm-theme"
+              onClick={theme.pick}
+              aria-pressed={theme.dark}
+              title={theme.dark ? 'Switch to the light theme' : 'Switch to the dark theme'}
+            >
+              {theme.dark ? <SunIcon /> : <MoonIcon />}
+              <span className="hm-sr">{theme.dark ? 'Switch to the light theme' : 'Switch to the dark theme'}</span>
+            </button>
+            {me.data ? (
+              <Link className="btn btn-primary" to={homeFor(me.data.role)}>
+                Back to the console
+              </Link>
+            ) : (
+              <Link className="btn btn-primary" to="/login">
+                Sign in
+              </Link>
+            )}
+          </div>
         </div>
-      </div>
+      </header>
 
-      {/* All the chrome there is. */}
-      <div className="strip" data-strip>
-        <BrandLogo />
-        <span className="at" data-at>
-          00 charlie
-        </span>
-        <span className="said-at" data-said-at>
-          Mythics · HDL console
-        </span>
-        <span className="meter" aria-hidden="true">
-          <i data-rail />
-        </span>
-        {me.data ? <Link to={homeFor(me.data.role)}>back to the console</Link> : <Link to="/login">sign in</Link>}
-      </div>
+      <main id="main" className="hm-main-col">
+        {/* ----------------------------------------------------------- hero */}
+        <section className="hm-hero" aria-labelledby="hm-h1">
+          <div className="hm-hero-text">
+            <p className="hm-kicker" data-rise="1">
+              <i className="hm-live" aria-hidden="true" />
+              Mythics · Oracle HCM Data Loader console
+            </p>
+            <h1 id="hm-h1" data-rise="2">
+              Oracle HCM data, loaded right the first time.
+            </h1>
+            <p className="hm-sub" data-rise="3">
+              charlie turns a customer’s spreadsheet into a validated HDL file, pushes it to your pod, and keeps every
+              record, rule and reply — so a load can still be explained eleven months later.
+            </p>
+            <div className="hm-cta" data-rise="4">
+              <Link className="btn btn-primary hm-btn-lg" to="/login">
+                Sign in
+              </Link>
+              <a className="btn hm-btn-lg" href="#how">
+                See how a load works
+              </a>
+            </div>
+            <p className="hm-note" data-rise="5">
+              Accounts are created by an administrator and granted per workspace. Ask your Mythics contact if you need
+              one.
+            </p>
+          </div>
+
+          <div className="hm-hero-shot" data-rise="6">
+            <ConsoleFrame />
+          </div>
+        </section>
+
+        {/* ----------------------------------------------------- assurances */}
+        <section className="hm-strip" aria-label="What the console guarantees">
+          <ul>
+            {ASSURANCES.map((a) => (
+              <li data-reveal key={a.k}>
+                <b>{a.k}</b>
+                <span>{a.v}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        {/* ---------------------------------------------------- how it works */}
+        <section className="hm-sec" id="how" aria-labelledby="hm-how-h">
+          <div className="hm-sec-head" data-reveal>
+            <Eyebrow no="01">How it works</Eyebrow>
+            <h2 id="hm-how-h">One row, all the way through.</h2>
+            <p className="hm-lede">
+              A load is the same four stations every time, in the same order, and you can see where any record stopped.
+            </p>
+          </div>
+
+          <ol className="hm-steps">
+            {STEPS.map((s) => (
+              <li data-reveal data-step key={s.no}>
+                <span className="hm-step-no mono">{s.no}</span>
+                <h3>{s.name}</h3>
+                <p className="hm-step-said">{s.said}</p>
+                <p className="hm-step-detail">{s.detail}</p>
+                <p className="hm-step-meta mono">{s.meta}</p>
+              </li>
+            ))}
+          </ol>
+
+          <div className="hm-split" data-reveal>
+            <div className="hm-split-text">
+              <h3>A record that fails is held, not lost.</h3>
+              <p>
+                Rules run in a sandbox against the staged data before a file is built. Three records failing a check
+                does not stop the other 1,281 — and the three keep the rule that stopped them and the record number they
+                belong to, so somebody can fix the spreadsheet instead of searching for the problem.
+              </p>
+              <p className="hm-note">Only approved rules run on a load, and the run records which version ran.</p>
+            </div>
+            <HeldPanel />
+          </div>
+        </section>
+
+        {/* --------------------------------------------------- capabilities */}
+        <section className="hm-sec" id="capabilities" aria-labelledby="hm-cap-h">
+          <div className="hm-sec-head" data-reveal>
+            <Eyebrow no="02">Capabilities</Eyebrow>
+            <h2 id="hm-cap-h">Everything a load needs, in one console.</h2>
+            <p className="hm-lede">
+              The catalog, the checks, the environments and the evidence are the same product — not four tools and a
+              shared spreadsheet.
+            </p>
+          </div>
+
+          <ul className="hm-cards">
+            {CAPABILITIES.map((c) => {
+              const Glyph = CAP_ICON[c.icon]!;
+              return (
+                <li data-reveal key={c.name}>
+                  <span className="hm-card-icon">
+                    <Glyph size={20} />
+                  </span>
+                  <h3>{c.name}</h3>
+                  <p>{c.said}</p>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        {/* ----------------------------------------------------- governance */}
+        <section className="hm-sec hm-sec-band" id="governance" aria-labelledby="hm-gov-h">
+          <div className="hm-sec-head" data-reveal>
+            <Eyebrow no="03">Governance</Eyebrow>
+            <h2 id="hm-gov-h">Somebody will ask in March.</h2>
+            <p className="hm-lede">
+              Every load leaves the same four things behind, whether it went perfectly or had to be run three times.
+            </p>
+          </div>
+
+          <ul className="hm-kept">
+            {KEPT.map((k) => (
+              <li data-reveal key={k.what}>
+                <b>{k.what}</b>
+                <span>{k.said}</span>
+              </li>
+            ))}
+          </ul>
+
+          <ul className="hm-controls">
+            {CONTROLS.map((c) => (
+              <li data-reveal key={c.name}>
+                <h3>{c.name}</h3>
+                <p>{c.said}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        {/* ---------------------------------------------------------- roles */}
+        <section className="hm-sec" aria-labelledby="hm-who-h">
+          <div className="hm-sec-head" data-reveal>
+            <Eyebrow no="04">Who it is for</Eyebrow>
+            <h2 id="hm-who-h">Three people, one record of the truth.</h2>
+          </div>
+          <ul className="hm-roles">
+            {ROLES.map((r) => (
+              <li data-reveal key={r.role}>
+                <h3>{r.role}</h3>
+                <p>{r.said}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        {/* ------------------------------------------------------------ faq */}
+        <section className="hm-sec" id="faq" aria-labelledby="hm-faq-h">
+          <div className="hm-sec-head" data-reveal>
+            <Eyebrow no="05">Questions</Eyebrow>
+            <h2 id="hm-faq-h">What people ask first.</h2>
+          </div>
+          {/* `details` rather than a scripted accordion: it opens with a
+              keyboard, it is announced correctly, it is findable by the
+              browser's own find-in-page, and it works with no script. */}
+          <div className="hm-faq">
+            {FAQ.map((f, i) => (
+              <details data-reveal key={f.q} open={i === 0}>
+                <summary>
+                  <span>{f.q}</span>
+                  <svg viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                    <path d="M3.5 6.5 8 11l4.5-4.5" />
+                  </svg>
+                </summary>
+                <p>{f.a}</p>
+              </details>
+            ))}
+          </div>
+        </section>
+
+        {/* ----------------------------------------------------------- end */}
+        <section className="hm-end" aria-labelledby="hm-end-h">
+          <div data-reveal>
+            <h2 id="hm-end-h">Pick up a load.</h2>
+            <p>
+              If you already have an account, this is the way in. If you do not, your Mythics contact can grant one on
+              the workspaces you need.
+            </p>
+            <div className="hm-cta">
+              <Link className="btn btn-primary hm-btn-lg" to="/login">
+                Sign in
+              </Link>
+              <a className="btn hm-btn-lg" href="#top">
+                Back to the top
+              </a>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer className="hm-foot">
+        <div className="hm-foot-in">
+          <div className="hm-foot-brand">
+            <BrandLogo />
+            <p>
+              charlie is the HDL console built by Mythics for Oracle HCM implementations. Deployed into your own
+              environment.
+            </p>
+          </div>
+          <nav className="hm-foot-nav" aria-label="Footer">
+            {NAV.map((n) => (
+              <a href={`#${n.id}`} key={n.id}>
+                {n.label}
+              </a>
+            ))}
+            <Link to="/login">Sign in</Link>
+          </nav>
+        </div>
+      </footer>
     </div>
   );
 }

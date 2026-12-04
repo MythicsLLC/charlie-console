@@ -1,1130 +1,1298 @@
-/* The product page at `/` (pages/home). It runs sideways.
+/* The front page (`apps/web/src/pages/home`).
  *
- * Three versions of this page in a row were the same page underneath: nine
- * full screens stacked down, light ones alternating with near-black ones, a
- * bar across the top, a column of words beside a panel, and the console's
- * blue on an off-white. Changing the typeface and the corner radius did not
- * change any of that. So none of it is here.
+ * This page used to carry a palette of its own - its own field colour, its
+ * own bone, its own single monospace face - because it ran sideways and was
+ * trying to be a thing you walked through rather than a page you read. It
+ * does not any more, and so it does not need one. Every colour, radius,
+ * shadow and face below comes from tokens.css, which means three things
+ * worth having: the front door looks like the product behind it, every text
+ * colour on it is already measured against WCAG AA on every surface it is
+ * allowed to sit on by `apps/web/src/app/tokens.test.ts`, and a change to
+ * the console's palette reaches the front page for free.
  *
- * What this is instead:
+ * What it adds on top of the tokens is a layout, a type scale big enough for
+ * a page read at arm's length rather than a console read at work, and three
+ * devices that give it a voice of its own without a second palette:
  *
- *   - One track, read left to right, the way the data goes. There are no
- *     sections stacked down the page; there is one band and eleven stops on
- *     it, and the wheel drives it sideways (`motion.ts`). With no script, or
- *     with reduced motion, the same band stacks and reads downward - the
- *     markup is identical, only `.band.is-across` is not applied.
- *   - One field colour for the whole page. Nothing alternates, nothing is a
- *     card, nothing sits on a panel: things are drawn *on* the field with
- *     rules and type, and the only solid shape on the page is the mark that
- *     says something went wrong.
- *   - One face, one monospace, from 11px to 150px. A page about a
- *     pipe-delimited file does not need a second voice.
- *   - No status colours. Green for passed and red for failed is how the
- *     console says it, and the console is right to - but here a record that
- *     is going nowhere is struck through and marked, and a record that
- *     cleared is simply still there. Vermilion is one accent, used for marks
- *     and rules and never for text, because at 2.6:1 on the field it is not
- *     text.
- *   - The chrome is a strip along the bottom: where you are on the track,
- *     what stop you are at, and the way in. Nothing is pinned across the top.
+ *   the ledger      faint ruled columns down the page, fading out below the
+ *                   fold. The product is about rows in a file; the field it
+ *                   is read on admits to being ruled.
+ *   mono labels     every index, figure, rule name and file line is in IBM
+ *                   Plex Mono, the same face the console sets data in. The
+ *                   page speaks in two voices: prose, and data.
+ *   one dark band   governance is set on the code surface, dark in both
+ *                   themes. It is the argument the product is sold on, so
+ *                   it is the one place the page changes colour entirely.
  *
- * `--k-*` is the page's own palette, declared once at the root. The console's
- * tokens are not used here at all, including the accent: this page is not the
- * application and should not be mistaken for a screen of it.
+ * The accent is used sparsely and only where it means something: the primary
+ * button, the section index, a live pod, a focus ring. A page with accent
+ * everywhere has no accent.
+ *
+ * Order: the shell, the header, the hero, the drawn console, then each
+ * section down the page, then the responsive and reduced-motion blocks that
+ * end the file.
  */
 
-:root {
-  /* A field, not a background: one mid-tone the whole page is drawn on, so
-     nothing has to be a panel to be legible. */
-  --k-field: #5f6456;
-  --k-field-2: #565b4d;
-  --k-bone: #ece7db;
-  --k-bone-2: rgba(236, 231, 219, 0.62);
-  --k-bone-3: rgba(236, 231, 219, 0.34);
-  --k-ink: #15180f;
-  --k-mark: #e2512c;
-  --k-rule: rgba(21, 24, 15, 0.26);
-  --k-rule-2: rgba(236, 231, 219, 0.2);
-
-  /* Which weather the page is in (see "the weather" at the foot of this
-     file). They are opacities rather than a display switch so that one
-     declaration a theme sets the whole thing. */
-  --k-silk: 1;
-  --k-beam: 0;
-
-  --k-mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
-  --k-gap: clamp(28px, 4vw, 72px);
-  --k-pad: clamp(20px, 3.4vw, 64px);
-  --k-strip: 46px;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
-    --k-field: #050603;
-    --k-field-2: #191b13;
-    /* Not a darker thing on the field any more - on this field there is no
-       darker. The name, the count and the shape are the quiet mass they
-       always were, but now they are the least of the light rather than the
-       most of the dark. */
-    --k-ink: rgba(236, 231, 219, 0.24);
-    --k-rule: rgba(236, 231, 219, 0.2);
-    /* Quieter than the light theme's 0.62, which is 5.2:1 here against a
-       floor of 4.5 - the beam has that much further to carry it. */
-    --k-bone-2: rgba(236, 231, 219, 0.55);
-    --k-silk: 0;
-    --k-beam: 1;
-  }
-}
-:root[data-theme='dark'] {
-  --k-field: #050603;
-  --k-field-2: #191b13;
-  --k-ink: rgba(236, 231, 219, 0.24);
-  --k-rule: rgba(236, 231, 219, 0.2);
-  /* Quieter than the light theme's 0.62, which is 5.2:1 here against a
-     floor of 4.5 - the beam has that much further to carry it. */
-  --k-bone-2: rgba(236, 231, 219, 0.55);
-  --k-silk: 0;
-  --k-beam: 1;
-}
-
-body.ap-free {
+/* ---------------------------------------------------------------- the shell
+ *
+ * The console holds its own scroll - `base.css` sets `body { overflow:
+ * hidden }` and gives html, body and #root a height of 100% - because every
+ * screen in it scrolls its own panes. This page is a document, so while it
+ * is mounted it takes the document's scroll back. `HomePage` adds
+ * `.hm-open` to the body for exactly as long as it is on screen.
+ */
+body.hm-open {
   overflow: visible;
   height: auto;
-  background: var(--k-field);
+  background: var(--bg);
 }
-body.ap-free #root {
+body.hm-open #root {
   height: auto;
 }
-
-.ap {
-  /* The field is painted on the body (`body.ap-free`), not here: the weather
-     under this page is a fixed layer behind the document, and a background
-     on the page itself would be a lid over it. */
-  background: transparent;
-  color: var(--k-bone);
-  font-family: var(--k-mono);
-  font-size: 13px;
-  line-height: 1.5;
-  overflow-x: clip;
+/* Anchors on this page glide rather than jump, which is the one place the
+   page animates the scroll - and it is the browser doing it, so it stays
+   interruptible and the scrollbar keeps working. `:has` on the root so it
+   lands on the element that actually scrolls the document. */
+html:has(body.hm-open) {
+  scroll-behavior: smooth;
 }
 
-/* ------------------------------------------------------------------ the track
- *
- * The band is one row of stops as wide as it needs to be; the scroll drags it
- * past. Without the script it is a column, and the page reads downward with
- * nothing missing. */
-.rail {
+.hm {
   position: relative;
-}
-.band {
-  display: flex;
-  flex-direction: column;
-  gap: var(--k-gap);
-  padding: calc(var(--k-strip) + var(--k-pad)) var(--k-pad);
-}
-.band.is-across {
-  flex-direction: row;
-  align-items: stretch;
-  width: max-content;
-  height: 100svh;
-  padding: var(--k-pad) 0 calc(var(--k-strip) + var(--k-pad));
-  gap: 0;
-  will-change: transform;
-}
-
-/* A stop. Down the page it is a block; across the track it is a panel of the
-   screen with a rule between it and the next one. */
-.stop {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: 18px;
-  padding-bottom: 20px;
-  border-bottom: 1px solid var(--k-rule);
-}
-.band.is-across .stop {
-  width: clamp(360px, 46vw, 760px);
-  flex: none;
-  padding: 0 var(--k-pad);
-  border-bottom: 0;
-  border-right: 1px solid var(--k-rule);
-}
-.band.is-across .stop.is-wide {
-  width: clamp(520px, 72vw, 1180px);
-}
-.band.is-across .stop:first-child {
-  padding-left: var(--k-pad);
-}
-
-/* Every stop is headed the same way, and the head sits on the top rule of
-   the track rather than above the words. */
-.stop-head {
-  position: absolute;
-  top: 0;
-  left: var(--k-pad);
-  right: var(--k-pad);
-  display: flex;
-  align-items: baseline;
-  gap: 14px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--k-rule);
-  font-size: 11px;
-  letter-spacing: 0.14em;
-  color: var(--k-bone-2);
-}
-.band:not(.is-across) .stop-head {
-  position: static;
-  padding: 0 0 10px;
-  left: auto;
-  right: auto;
-}
-.stop-head b {
-  font-weight: 500;
-  color: var(--k-bone);
-}
-.stop-head .no {
-  color: var(--k-mark);
-}
-.stop-head .fill {
-  margin-left: auto;
-  text-align: right;
-}
-
-.stop h2 {
-  font-size: clamp(26px, 3.4vw, 46px);
-  font-weight: 500;
-  line-height: 1.04;
-  letter-spacing: -0.03em;
-  color: var(--k-bone);
-  margin: 0;
-  max-width: 22ch;
-}
-.stop p {
-  margin: 0;
-  max-width: 44ch;
-  font-size: clamp(12px, 1.05vw, 13.5px);
-  line-height: 1.65;
-  color: var(--k-bone-2);
-}
-
-/* ------------------------------------------------------------------- the name
- *
- * The first stop is the whole of the title, set in the same face as
- * everything else and simply very large. */
-.stop h1,
-.stop .lede-name {
-  font-size: clamp(64px, 11vw, 168px);
-  font-weight: 700;
-  line-height: 0.84;
-  letter-spacing: -0.07em;
-  color: var(--k-ink);
-  margin: 0;
-}
-.stop .lede-said {
-  font-size: clamp(14px, 1.5vw, 20px);
-  line-height: 1.3;
-  color: var(--k-bone);
-  max-width: 26ch;
-  margin: 0;
-}
-.stop .lede-cmd {
-  font-size: clamp(11px, 1vw, 13px);
-  color: var(--k-bone-2);
-  margin: 0;
-}
-.stop .lede-cmd::before {
-  content: '$ ';
-  color: var(--k-mark);
-}
-.go {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 22px;
-  align-items: center;
-  margin-top: 6px;
-}
-.go-in {
-  display: inline-block;
-  padding: 11px 20px;
-  font-size: 12px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  text-decoration: none;
-  color: var(--k-field);
-  background: var(--k-bone);
-  transition:
-    background 140ms ease-out,
-    color 140ms ease-out;
-}
-.go-in:hover {
-  background: var(--k-mark);
-  color: var(--k-bone);
-}
-.go-on {
-  font-size: 12px;
-  letter-spacing: 0.06em;
-  color: var(--k-bone);
-  border-bottom: 1px solid var(--k-mark);
-  padding-bottom: 3px;
-}
-.go-on:hover {
-  color: var(--k-mark);
-}
-
-/* ------------------------------------------------------------------ artefacts
- *
- * Everything below is drawn on the field: rules, type, and the one solid
- * mark. No panel has a background of its own except the file, which is the
- * only thing on the page that is genuinely a different material. */
-
-/* The sheet. */
-.rows {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: clamp(10.5px, 0.95vw, 12px);
-  font-variant-numeric: tabular-nums;
-}
-.rows th,
-.rows td {
-  text-align: left;
-  padding: 9px 14px 9px 0;
-  border-bottom: 1px solid var(--k-rule);
-  white-space: nowrap;
-}
-.rows th {
-  font-weight: 400;
-  color: var(--k-bone-3);
-  letter-spacing: 0.08em;
-  border-bottom-color: var(--k-bone-3);
-}
-.rows td {
-  color: var(--k-bone);
-}
-.rows .gap {
-  position: relative;
-  color: var(--k-mark);
-}
-.rows .gap::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 14px;
-  top: 50%;
-  height: 1px;
-  background: var(--k-mark);
-}
-.tabs {
-  display: flex;
-  gap: 18px;
-  width: max-content;
-  font-size: 11px;
-  color: var(--k-bone-3);
-  padding-bottom: 12px;
-  touch-action: pan-y;
-  user-select: none;
-}
-.tabs .on {
-  color: var(--k-bone);
-  border-bottom: 1px solid var(--k-mark);
-}
-.tabrail {
-  overflow: hidden;
-}
-.stop .note {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 11px;
-  color: var(--k-mark);
-}
-.stop .note svg {
-  width: 56px;
-  height: 8px;
-  flex: none;
-  overflow: visible;
-}
-.stop .note .mark-stroke {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1;
-}
-
-/* The keys. */
-.slot-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  font-size: clamp(11.5px, 1.1vw, 14px);
-}
-.slot-line .of,
-.slot-line .eq {
-  color: var(--k-bone-3);
-}
-.slot {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  min-width: 240px;
-  min-height: 40px;
-  padding: 5px 8px;
-  border-bottom: 1px solid var(--k-bone-3);
-}
-.slot.has-chip {
-  border-bottom-color: var(--k-mark);
-}
-.slot-hint {
-  font-size: 11px;
-  color: var(--k-bone-3);
-}
-.slot.has-chip .slot-hint {
-  display: none;
-}
-.floor {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  min-height: 38px;
-}
-.chip {
-  font-family: inherit;
-  font-size: 11.5px;
-  padding: 8px 12px;
-  color: var(--k-field);
-  background: var(--k-bone);
-  border: 0;
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-}
-.chip:hover {
-  background: var(--k-mark);
-  color: var(--k-bone);
-}
-.chip.is-placed {
-  background: transparent;
-  color: var(--k-bone);
-  box-shadow: inset 0 0 0 1px var(--k-bone-3);
-  cursor: default;
-}
-.keys {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  font-size: 11.5px;
-  font-variant-numeric: tabular-nums;
-  color: var(--k-bone);
-}
-/* Two rows with the same key are one record. It is struck, not coloured. */
-.keys span.is-dupe {
-  color: var(--k-mark);
-  text-decoration: line-through;
-  text-decoration-color: var(--k-mark);
-}
-.stop .said {
-  font-size: 11.5px;
+  font-family: var(--font-body);
+  /* The console sets 13.5px because it is a dense working screen. A page
+     somebody reads once, at their own pace, is not. */
+  font-size: 15px;
   line-height: 1.6;
-  color: var(--k-bone-2);
-  max-width: 40ch;
-}
-.stop .said.is-solved {
-  color: var(--k-bone);
-}
-
-/* The rules. Nothing is green or amber: what is gone is struck out and
-   marked, and what cleared is still standing. Nothing is thrown away
-   either - the three records the rules hold are still on the page at the
-   end, which is what "each one keeps its reason" means. */
-.count {
-  display: flex;
-  align-items: baseline;
-  gap: 14px;
-}
-.count b {
-  font-size: clamp(44px, 6vw, 86px);
-  font-weight: 700;
-  line-height: 0.9;
-  letter-spacing: -0.05em;
-  font-variant-numeric: tabular-nums;
-  color: var(--k-ink);
-}
-.count span {
-  font-size: 11px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--k-bone-2);
-}
-.held-list {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-top: 1px solid var(--k-rule);
-}
-.held {
-  position: relative;
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--k-rule);
-  font-size: 11.5px;
-  color: var(--k-bone);
-}
-/* The bar the rules draw across a record they will not pass. It rests drawn,
-   because a page with no script shows what the rules decided rather than the
-   moment before they ran - `motion.ts` animates it from nothing instead.
-   It starts after the mark rather than at the edge: the record is struck,
-   and the mark that says so is not. */
-.held .bar {
-  position: absolute;
-  left: 21px;
-  right: 0;
-  top: 48%;
-  height: 1px;
-  background: var(--k-mark);
-  transform-origin: left center;
-  pointer-events: none;
-}
-.held .x {
-  width: 9px;
-  height: 9px;
-  background: var(--k-mark);
-  flex: none;
-}
-.held .who {
-  margin-left: auto;
-  color: var(--k-bone-3);
-  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  /* Page-level measures, in one place. The gutter and the rhythm both grow
+     with the window; the measure does not, because a 110-character line is
+     unreadable however wide the screen is. */
+  --hm-max: 1180px;
+  --hm-gut: clamp(20px, 5vw, 56px);
+  --hm-rhythm: clamp(64px, 8vw, 112px);
+  --hm-head: 60px;
 }
 
-/* The file: the only thing on the page made of a different material. */
-.file {
-  background: var(--k-field-2);
-  padding: 18px;
-  overflow-x: auto;
-}
-.file code {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  font-size: clamp(10px, 0.95vw, 12px);
-  color: var(--k-bone);
-  white-space: pre;
-}
-.file .head {
-  color: var(--k-bone-3);
-}
-.stop .reply {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 11px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--k-bone);
-}
-.stop .reply i {
-  width: 9px;
-  height: 9px;
-  background: var(--k-bone);
-  flex: none;
-}
-
-/* The wall of sheets: a list, not a row of cards, because the track is
-   already going sideways and a second sideways thing inside it is noise. */
-.wall {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  columns: 2;
-  column-gap: var(--k-gap);
-  font-size: 11.5px;
-}
-.wall li {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  padding: 7px 0;
-  border-bottom: 1px solid var(--k-rule);
-  break-inside: avoid;
-  color: var(--k-bone);
-}
-.wall .rows-n {
-  margin-left: auto;
-  color: var(--k-bone-3);
-  font-variant-numeric: tabular-nums;
-}
-.wall .wait::after {
-  content: '·';
-  color: var(--k-mark);
-  margin-left: 8px;
-}
-.wall .more {
-  color: var(--k-bone-2);
-  border-bottom: 0;
-}
-
-/* What stays. */
-.kept {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  gap: 10px;
-  font-size: 11.5px;
-}
-.kept li {
-  display: flex;
-  gap: 12px;
-  padding-bottom: 9px;
-  border-bottom: 1px solid var(--k-rule);
-  color: var(--k-bone);
-}
-.kept li span {
-  color: var(--k-bone-2);
-  margin-left: auto;
-  text-align: right;
-}
-.kept.is-piled {
-  position: relative;
-  display: block;
-  height: 140px;
-}
-.kept.is-piled li {
-  position: absolute;
-  inset: 0 auto auto 0;
-  width: 100%;
-  background: var(--k-field);
-}
-.kept.is-piled li:nth-child(2) {
-  transform: translate(10px, 22px);
-}
-.kept.is-piled li:nth-child(3) {
-  transform: translate(20px, 44px);
-}
-.kept.is-piled li:nth-child(4) {
-  transform: translate(30px, 66px);
-}
-
-/* The route. A line across the stop with four ticks on it. */
-.route {
-  width: 100%;
-  height: auto;
-  overflow: visible;
-}
-.route .line {
-  fill: none;
-  stroke: var(--k-bone-3);
-  stroke-width: 1;
-}
-.route .line.is-live {
-  stroke: var(--k-mark);
-  stroke-width: 2;
-}
-.route .tick {
-  stroke: var(--k-bone-3);
-  stroke-width: 1;
-}
-.route .car rect {
-  fill: var(--k-field);
-  stroke: var(--k-bone);
-  stroke-width: 1.5;
-}
-.route .car line {
-  stroke: var(--k-bone-2);
-  stroke-width: 1.5;
-}
-.shape {
-  width: 64px;
-  height: 64px;
-}
-.shape path {
-  fill: none;
-  stroke: var(--k-ink);
-  stroke-width: 2.5;
-}
-.stations {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  font-size: 10.5px;
-  letter-spacing: 0.1em;
-  color: var(--k-bone-3);
-}
-.stations li.is-on {
-  color: var(--k-bone);
-}
-.stop .caption {
-  font-size: 11px;
-  color: var(--k-bone-2);
-  min-height: 2.6em;
-}
-
-/* --------------------------------------------------------------- the strip
- *
- * All the chrome there is, along the bottom: how far along the track you
- * are, which stop you are at, and the way in. */
-.strip {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 20;
-  height: var(--k-strip);
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 0 var(--k-pad);
-  background: var(--k-field);
-  border-top: 1px solid var(--k-rule);
-  font-size: 11px;
-  letter-spacing: 0.1em;
-  color: var(--k-bone-2);
-}
-.strip .brand-logo img {
-  height: 13px;
-}
-.strip .brand-logo-light {
-  display: none;
-}
-.strip .brand-logo-dark {
-  display: block;
-}
-.strip .at {
-  color: var(--k-bone);
-}
-.strip .meter {
-  position: relative;
-  flex: 1;
-  height: 1px;
-  background: var(--k-rule);
-  min-width: 60px;
-}
-.strip .meter i {
-  position: absolute;
-  inset: 0;
-  background: var(--k-mark);
-  transform: scaleX(0);
-  transform-origin: left;
-}
-.strip a {
-  color: var(--k-bone);
-  text-decoration: none;
-  border-bottom: 1px solid var(--k-mark);
-  padding-bottom: 2px;
-}
-.strip a:hover {
-  color: var(--k-mark);
-}
-@media (max-width: 680px) {
-  .strip .said-at {
-    display: none;
-  }
-}
-
-/* The opening: a command, typed, and its output. No curtain over the page -
-   the page is what the command prints. */
-.boot {
-  /* It takes no clicks. Anything at all skips it (`motion.ts` watches the
-     window), and the click that skipped it should still reach whatever it
-     was aimed at rather than being swallowed by a door that is closing. */
-  pointer-events: none;
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  display: none;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: 10px;
-  padding: var(--k-pad);
-  background: var(--k-field);
-  color: var(--k-bone);
-  font-family: var(--k-mono);
-  font-size: clamp(11px, 1.1vw, 14px);
-}
-.boot.is-on {
-  display: flex;
-}
-.boot p {
-  margin: 0;
-}
-.boot .cmd::before {
-  content: '$ ';
-  color: var(--k-mark);
-}
-.boot .out {
-  color: var(--k-bone-2);
-}
-
-/* The pointer: a bar, the width of one character. */
-.caret {
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: 39;
-  width: 9px;
-  height: 18px;
-  margin: -9px 0 0 -4px;
-  background: var(--k-mark);
-  pointer-events: none;
-  opacity: 0;
-  mix-blend-mode: difference;
-  will-change: transform;
-}
-.caret.is-on {
-  opacity: 0.9;
-}
-@media (hover: none), (pointer: coarse) {
-  .caret {
-    display: none;
-  }
-}
-
-/* Nothing on this page is drawn by hand or sits on paper, and none of these
-   layers exist any more. */
-.ap-atmos,
-.ap-grain,
-.ap-rules,
-.ap-edge,
-.hand,
-.keys-tick {
-  display: none;
-}
-
-/* --------------------------------------------------------------- the weather
- *
- * The light the page is read in. One stack of layers under the whole page,
- * fixed behind the track, taking no clicks and saying nothing. One idea per
- * theme, and they share nothing but the layer they sit in.
- *
- * Dark is a torch in the dark. The field is pitch - near enough to black that
- * nothing is drawn *darker* than it any more - and the only light on the page
- * is the pool under the hand. There is no ambient glow, no vignette and no
- * room behind it: a vignette on a black field darkens nothing, and a far glow
- * that is always lit is exactly the thing a torch is not. Move the hand and
- * the light goes with it; leave it alone and the light rests where the
- * reading starts. That is the whole of the dark theme.
- *
- * Light is silk. Folds rather than a gradient: broad soft shadows drifting
- * across the field on a very long cycle, with a sheen crossing them the other
- * way, so the two together move the way cloth does. The whole cloth is carried
- * past by the track, slower than the words on it, and leans a little under the
- * hand. The folds are allowed to be deep, because a darker field only makes
- * bone easier to read on; the pale stops are held to a fraction of their
- * strength, because the light field is already at 4.9:1 for body text and
- * lifting it is what would cost that. At the brightest place on the cloth the
- * text is still at 4.5:1.
- *
- * How the layers divide up:
- *
- *   .sky-cloth   the distance the cloth is held at, carried 10% across the
- *                whole journey by `motion.ts`. Paints nothing itself.
- *   .sky-silk    the folds, drifting on their own 54s cycle.
- *   .sky-sheen   the light off them, crossing the other way at 38s.
- *   .sky-beam    the pool, bound to the hand and to nothing else.
- *
- * Nothing that GSAP moves is also moved by a keyframe, and nothing a keyframe
- * moves is also moved by GSAP: one transform, one owner, every layer. That is
- * why the cloth is a wrapper around the folds rather than the folds
- * themselves, and why the pool has a glow inside it.
- *
- * All of it is behind the document (`z-index: -1`) and outside
- * `#smooth-wrapper`, which ScrollSmoother transforms: a fixed layer inside a
- * transformed element is not fixed to the window any more, it is fixed to the
- * thing being moved. Which also means the pool lights the field and never the
- * words: everything on the page is in front of it, and the type is bone on
- * pitch wherever the light is not.
- */
-.sky {
+/* The light the page is read on: a wash of the accent's own tint at the top,
+   where the hero is, and a lift from the surface colour on the other side.
+   Both are tokens, so both turn over with the theme - and neither is the
+   gradient-on-white that every other page of this kind arrives in. */
+.hm::before {
+  content: '';
   position: fixed;
   inset: 0;
   z-index: -1;
-  overflow: hidden;
   pointer-events: none;
-}
-.sky-cloth,
-.sky-beam {
-  position: absolute;
-  display: block;
-}
-/* The distance the cloth is at. It paints nothing: the track carries it, and
-   the folds drift inside it. */
-.sky-cloth {
-  inset: 0;
-  will-change: transform;
-}
-/* The folds: long bands running one way across the field, and two places
-   where the cloth gathers. Bigger than the window on every side, because it
-   drifts inside the distance it is held at. The deep stops do the work - a
-   fold darker than the field reads as cloth and reads easier besides - and
-   the two pale ones are the whole of what is allowed to be brighter than
-   the field. */
-.sky-silk {
-  position: absolute;
-  inset: -25%;
-  opacity: var(--k-silk);
   background:
-    linear-gradient(
-      104deg,
-      rgba(21, 24, 15, 0.3) 0%,
-      rgba(21, 24, 15, 0.07) 14%,
-      rgba(236, 231, 219, 0.022) 23%,
-      rgba(21, 24, 15, 0.1) 33%,
-      rgba(21, 24, 15, 0.26) 47%,
-      rgba(21, 24, 15, 0.06) 60%,
-      rgba(236, 231, 219, 0.018) 68%,
-      rgba(21, 24, 15, 0.15) 82%,
-      rgba(21, 24, 15, 0.32) 100%
-    ),
-    radial-gradient(48% 62% at 14% 20%, rgba(21, 24, 15, 0.22), transparent 70%),
-    radial-gradient(44% 58% at 86% 84%, rgba(21, 24, 15, 0.2), transparent 68%);
-  animation: silk 54s ease-in-out infinite alternate;
-  will-change: transform;
+    radial-gradient(1150px 620px at 10% -12%, var(--accent-soft), transparent 68%),
+    radial-gradient(900px 520px at 94% -4%, var(--surface), transparent 72%);
 }
-/* The sheen off the top of them, crossing the other way and moving at its
-   own speed: one bright band, and a soft one behind it. */
-.sky-sheen {
-  position: absolute;
-  inset: -14%;
-  display: block;
-  background:
-    linear-gradient(
-      283deg,
-      transparent 18%,
-      rgba(236, 231, 219, 0.024) 36%,
-      rgba(236, 231, 219, 0.01) 46%,
-      transparent 60%
-    ),
-    linear-gradient(97deg, transparent 26%, rgba(21, 24, 15, 0.16) 50%, transparent 76%);
-  animation: sheen 38s ease-in-out infinite alternate;
-  will-change: transform;
-}
-/* The pool: the beam landing on the field, behind everything on it. Its
-   resting place is where the eye starts, and `motion.ts` moves it from there
-   in x and y - which is why the two are a margin and not a translate.
-   Weak, because a black field barely returns any light and because the torch
-   below brightens this too: a pool that reads well on its own becomes a pale
-   disc once the beam is over it. What the light is really for is the ink. */
-.sky-beam {
-  --d: min(112vw, 1040px);
-  top: 40%;
-  left: 50%;
-  width: var(--d);
-  height: var(--d);
-  margin: calc(var(--d) / -2) 0 0 calc(var(--d) / -2);
-  opacity: var(--k-beam);
-  will-change: transform;
-}
-/* The light itself, breathing where it stands. A pool that is perfectly
-   still reads as a shape painted on the page; this is slow enough that
-   nobody watches it and enough that the dark is never quite dead. The tail
-   is long and ends at nothing, because an edge to the light is the one thing
-   that would give it away as a gradient. */
-.sky-glow {
-  position: absolute;
-  inset: 0;
-  display: block;
-  background: radial-gradient(
-    closest-side,
-    rgba(236, 231, 219, 0.12),
-    rgba(236, 231, 219, 0.068) 26%,
-    rgba(236, 231, 219, 0.032) 44%,
-    rgba(236, 231, 219, 0.012) 62%,
-    rgba(236, 231, 219, 0.004) 80%,
-    transparent 100%
-  );
-  animation: breathe 11s ease-in-out infinite alternate;
-  will-change: transform, opacity;
-}
-@keyframes silk {
-  from {
-    transform: translate3d(-3.5%, -2%, 0) rotate(-1.6deg) scale(1.08);
-  }
-  to {
-    transform: translate3d(3.5%, 2.5%, 0) rotate(1.8deg) scale(1.14);
-  }
-}
-@keyframes sheen {
-  from {
-    transform: translate3d(-9%, 3%, 0);
-  }
-  to {
-    transform: translate3d(9%, -3%, 0);
-  }
-}
-@keyframes breathe {
-  from {
-    transform: scale(0.97);
-    opacity: 0.86;
-  }
-  to {
-    transform: scale(1.06);
-    opacity: 1;
-  }
-}
-/* Still weather: the folds, the sheen and the pool stop where they are, and
-   the page keeps the light it is lit by. Nothing in `motion.ts` runs here
-   either, so the pool rests where the stylesheet puts it - which is why its
-   resting place is a place worth reading from. */
-@media (prefers-reduced-motion: reduce) {
-  .sky-silk,
-  .sky-sheen,
-  .sky-glow {
-    animation: none;
-  }
-}
-/* ----------------------------------------------------------------- the torch
- *
- * The reveal. The weather above lights the *field*; this lights the *things
- * on it*, and it is the only part of the page that can.
- *
- * It is not a glow drawn over the page. Each layer here filters the pixels
- * behind it - `backdrop-filter: brightness()` - through a soft round mask, so
- * what the beam falls on is the page's own colour, brighter. Hue is kept,
- * nothing is tinted, and nothing is painted on top of the words.
- *
- * Why brighten rather than darken everything else, which is what a torch
- * really does: on a field this dark, a scrim cannot be afforded. Dropping the
- * page to 0.82 of itself already takes body copy to 4.58:1 and the vermilion
- * to 3.78:1, and 0.75 puts body copy under the line at 3.96:1. A quarter of a
- * stop of drama is not worth a page that fails unlit. So the page at rest is
- * exactly the page that shipped, every ratio intact, and the beam adds light
- * on top of it. Unlit is the floor here, never the penalty.
- *
- * Which means the dark is only hiding what it was always hiding, and that is
- * the whole trick: the three quiet layers have everything to gain and the
- * loud one has nothing.
- *
- *                                   unlit        in the beam
- *   display mass  (--k-ink .24)     L* 25  1.83:1   L* 74  4.34:1
- *   faint marks   (--k-bone-3)      L* 35  2.61:1   L* 90  6.86:1
- *   body copy     (--k-bone-2)      L* 54  5.26:1   L*100  8.93:1
- *   headings      (--k-bone)        L* 92 16.46:1   L*100  8.93:1
- *
- * Which is the shape of the whole idea in four rows. The three quiet layers
- * gain between 39 and 49 points of lightness; the loud one gains nothing it
- * did not already have. A heading was never in the dark, so the beam has
- * nothing to find there.
- *
- * That is the right answer rather than a shortfall: dimming the headings to
- * manufacture a reveal would be lighting designed backwards. Body copy is
- * the one thing that was moved for this, 0.62 to 0.55 of the bone in the
- * dark theme only - 5.26:1 against a floor of 4.5, and worth it for the
- * forty points of lift it buys.
- *
- * Three distances, three lags, one hand - and only the middle one filters:
- *
- *   .sky-beam    the haze the beam throws, painted on the field behind
- *                everything (above). 1.10s.
- *   .torch-core  the hot centre, on the things themselves. 0.32s.
- *   .caret       the hand itself, and above the light so it keeps its
- *                vermilion rather than being blown warm by it. 0.22s.
- *
- * The core carries the ruling: a feint rule every 26px and a column every
- * 132px, at a weight that is nothing at all on an unlit field. The page is
- * about rows in a file, and this is the field admitting it is ruled - but
- * only where the light is. It is a child of the core and masked with it,
- * and `motion.ts` moves it back by exactly what the core moves forward,
- * because the ruling is on the field and not on the light.
- *
- * `--k-beam` is the theme (1 dark, 0 light) and `--k-torch` is whether a hand
- * has been seen yet, so with no pointer, no script, reduced motion or a light
- * theme every layer here is opacity 0 and is never painted - and the page is
- * the page. Both are multiplied on the children and never on `.torch`
- * itself: an ancestor at opacity < 1 is a backdrop root, and a backdrop root
- * between a filter and the page is a filter with nothing behind it.
- */
-.torch {
+/* The ledger. Ruled columns at the border colour, faded out by the time the
+   first section starts, so it is the field the hero stands on and not a
+   texture laid over the whole page. */
+.hm::after {
+  content: '';
   position: fixed;
   inset: 0;
-  z-index: 30;
-  overflow: hidden;
+  z-index: -1;
   pointer-events: none;
+  opacity: 0.6;
+  background-image: repeating-linear-gradient(90deg, var(--border) 0 1px, transparent 1px 78px);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.9) 0, transparent 86vh);
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.9) 0, transparent 86vh);
 }
-.torch-core {
-  position: absolute;
-  top: 40%;
-  left: 50%;
-  display: block;
-  width: var(--d);
-  height: var(--d);
-  margin: calc(var(--d) / -2) 0 0 calc(var(--d) / -2);
-  /* The theme, and whether a hand has been seen. Not on `.torch`. */
-  opacity: calc(var(--k-beam) * var(--k-torch, 0));
-  transition: opacity 0.9s ease;
-  will-change: transform;
-}
-/* The centre, and the only filter on the page. Hot, tight and close behind
-   the hand, with a long tail so it has a shoulder rather than an edge.
 
-   The strength and the pool behind it were solved together rather than
-   picked: the vermilion is the only thing on the page that cannot take much
-   light. `brightness` clamps its red channel at once, so in the beam it goes
-   amber whatever is done - `saturate` cannot pull the hue back, only keep it
-   a vivid amber rather than a washed peach, and that is all it is here for.
-   What it can be held to is its contrast, and at 0.155 of pool and 2.05 of
-   brightness a stop number inside the beam fell to 3.93:1, under the line.
-   Less pool and more beam fixes both at once: the field under the light is
-   darker, the ink on it is brighter, and the mark comes back to 5.07:1 -
-   where it reads at 5.27:1 unlit, which is to say it does not change.
+/* First thing in the tab order and invisible until it has focus, which is
+   the only state it is any use in. Without it a keyboard arrives at the top
+   of the page and has to walk the header and the whole hero to reach the
+   content, every single time. */
+.hm-skip {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  z-index: 60;
+  padding: 10px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: var(--shadow-md);
+  transform: translateY(-150%);
+  transition: transform 0.18s ease;
+}
+.hm-skip:focus-visible {
+  transform: translateY(0);
+}
 
-   Its size is the one number here that is a performance budget as much as a
-   design one: a backdrop filter is a read of everything beneath it, every
-   frame it moves. A wide haze doing the same was three times the frame cost
-   of the whole rest of the page, which is why the haze is painted behind
-   instead and this is all that filters. */
-.torch-core {
-  --d: min(54vw, 600px);
-  backdrop-filter: brightness(2.25) saturate(1.2);
-  -webkit-backdrop-filter: brightness(2.25) saturate(1.2);
-  mask-image: radial-gradient(
-    closest-side,
-    #000 0%,
-    rgba(0, 0, 0, 0.94) 16%,
-    rgba(0, 0, 0, 0.66) 34%,
-    rgba(0, 0, 0, 0.36) 52%,
-    rgba(0, 0, 0, 0.16) 70%,
-    rgba(0, 0, 0, 0.04) 86%,
-    transparent 100%
-  );
-  -webkit-mask-image: radial-gradient(
-    closest-side,
-    #000 0%,
-    rgba(0, 0, 0, 0.94) 16%,
-    rgba(0, 0, 0, 0.66) 34%,
-    rgba(0, 0, 0, 0.36) 52%,
-    rgba(0, 0, 0, 0.16) 70%,
-    rgba(0, 0, 0, 0.04) 86%,
-    transparent 100%
-  );
-}
-/* The ruling the light finds. Far bigger than the core, because the core
-   carries it about and it has to reach the edge of the mask wherever the
-   hand is. */
-.torch-rule {
+/* Said to a screen reader and to nobody else. Used for the full sentence
+   behind an icon-only control. */
+.hm-sr {
   position: absolute;
-  inset: -150%;
-  display: block;
-  background-image:
-    repeating-linear-gradient(0deg, rgba(236, 231, 219, 0.17) 0 1px, transparent 1px 26px),
-    repeating-linear-gradient(90deg, rgba(236, 231, 219, 0.095) 0 1px, transparent 1px 132px);
-  will-change: transform;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
-/* No `backdrop-filter`: the beam is a flat wash of the same shape, which is
-   dimmer and tints nothing it cannot help. The ruling still arrives. */
-@supports not (backdrop-filter: brightness(2)) {
-  .torch-core {
-    backdrop-filter: none;
-    background: radial-gradient(closest-side, rgba(236, 231, 219, 0.17), transparent 100%);
+
+/* --------------------------------------------------------------- the header
+ *
+ * Sticky, because the way in should never be more than a glance away on a
+ * page this long, and because the nav doubles as a table of contents - the
+ * link for the section you are in carries `aria-current` (`motion.ts`).
+ *
+ * It has no border and no shadow until the page has been scrolled, so at
+ * rest it sits on the hero as part of it, and once the page moves it becomes
+ * a bar with something underneath it. That is the whole of `.is-stuck`.
+ */
+.hm-top {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  border-bottom: 1px solid transparent;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+.hm-top.is-stuck {
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
+  backdrop-filter: blur(12px) saturate(1.4);
+  -webkit-backdrop-filter: blur(12px) saturate(1.4);
+  border-bottom-color: var(--border);
+  box-shadow: var(--shadow-sm);
+}
+/* Where `color-mix` is refused, the bar is simply opaque. A translucent bar
+   is a nicety; a legible one is not. */
+@supports not (background: color-mix(in srgb, red 50%, transparent)) {
+  .hm-top.is-stuck {
+    background: var(--bg);
+  }
+}
+.hm-top-in {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  height: var(--hm-head);
+  max-width: calc(var(--hm-max) + var(--hm-gut) * 2);
+  margin-inline: auto;
+  padding-inline: var(--hm-gut);
+}
+.hm-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  text-decoration: none;
+  color: inherit;
+}
+/* Height only. `BrandLogo` renders both the navy wordmark and the white one
+   and layout.css shows whichever suits the theme with `display`; anything
+   here that sets `display` on the pair is more specific than that rule and
+   puts both of them on the page at once. */
+.hm-brand .brand-logo img {
+  height: 20px;
+}
+/* The product's name beside the company's mark, divided by a rule rather
+   than by a slash - the console's own sidebar does the same. */
+.hm-brand-name {
+  padding-left: 11px;
+  border-left: 1px solid var(--border-strong);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.hm-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.hm-nav a {
+  padding: 7px 11px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-decoration: none;
+  transition:
+    color 0.15s ease,
+    background 0.15s ease;
+}
+.hm-nav a:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+/* The section you are in. Colour alone would be the only signal, so it takes
+   the tint as well - and the attribute carrying it is the one a screen
+   reader already announces. */
+.hm-nav a[aria-current='true'] {
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+
+.hm-top-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.hm-theme {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  transition:
+    color 0.15s ease,
+    background 0.15s ease;
+}
+.hm-theme:hover {
+  color: var(--text);
+  background: var(--surface-2);
+}
+.hm-theme svg {
+  width: 17px;
+  height: 17px;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+
+/* ----------------------------------------------------------------- the hero
+ *
+ * Text on the left at a readable measure, the drawn console on the right.
+ * Two columns rather than the centred stack this kind of page usually is,
+ * because the picture is the argument: an enterprise buyer wants to see the
+ * screen before they read a word about it.
+ */
+.hm-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.02fr);
+  align-items: center;
+  gap: clamp(32px, 5vw, 64px);
+  max-width: calc(var(--hm-max) + var(--hm-gut) * 2);
+  margin-inline: auto;
+  padding: clamp(44px, 7vw, 92px) var(--hm-gut) clamp(32px, 5vw, 60px);
+}
+.hm-hero-text {
+  max-width: 34rem;
+}
+.hm-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 20px;
+  padding: 5px 12px 5px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.01em;
+  color: var(--text-secondary);
+}
+/* A pod that is up, and the one moving thing on the page that is not a
+   reveal. It is two pixels of accent and it says the product is running. */
+.hm-live {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+  animation: hm-pulse 2.6s ease-in-out infinite;
+}
+@keyframes hm-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
   }
 }
 
-@media (max-width: 760px) {
-  .wall {
-    columns: 1;
+.hm h1 {
+  margin: 0 0 18px;
+  font-size: clamp(33px, 4.7vw, 56px);
+  font-weight: 600;
+  line-height: 1.04;
+  letter-spacing: -0.028em;
+  text-wrap: balance;
+}
+.hm-sub {
+  margin: 0 0 28px;
+  font-size: clamp(15.5px, 1.5vw, 17.5px);
+  line-height: 1.58;
+  color: var(--text-secondary);
+  text-wrap: pretty;
+}
+.hm-cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+/* The console's own button, taller. A page button is pressed once by
+   somebody who has never seen it before; a console button is pressed forty
+   times by somebody who knows exactly where it is. */
+.hm .btn.hm-btn-lg {
+  height: 44px;
+  padding: 0 22px;
+  border-radius: var(--radius-md);
+  font-size: 14px;
+}
+.hm-note {
+  margin: 20px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-tertiary);
+}
+
+/* --------------------------------------------------------- the drawn console
+ *
+ * The product, drawn from the same tokens as the product. Not a screenshot:
+ * it is sharp at every width, it turns over with the theme, it needs no
+ * image pipeline, and it cannot quietly go out of date the way a PNG of a UI
+ * does. It is `aria-hidden` under a caption that says what it shows, because
+ * a drawn UI read aloud is a pile of numbers with no screen around them.
+ */
+.hm-shot {
+  margin: 0;
+}
+.hm-frame {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+.hm-frame-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 14px;
+  height: 40px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.hm-dots {
+  display: inline-flex;
+  gap: 6px;
+}
+.hm-dots i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--border-strong);
+}
+.hm-frame-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.hm-pod {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+}
+.hm-frame-body {
+  display: grid;
+  grid-template-columns: 180px minmax(0, 1fr);
+}
+
+.hm-side {
+  padding: 14px 0 16px;
+  border-right: 1px solid var(--border);
+  background: var(--bg);
+}
+.hm-side-head,
+.hm-side-more {
+  margin: 0;
+  padding: 0 14px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+.hm-side-list {
+  margin: 10px 0;
+  padding: 0;
+  list-style: none;
+}
+.hm-side-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.hm-side-list li span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hm-side-list b {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+}
+/* A component's state, in a two-pixel bar down the left of its row rather
+   than a word: the list is a glance, and the words are in the prose. */
+.hm-side-list li::before {
+  content: '';
+  width: 2px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--border-strong);
+  flex: none;
+}
+.hm-side-list li.is-done::before {
+  background: var(--success);
+}
+.hm-side-list li.is-held::before {
+  background: var(--danger);
+}
+.hm-side-list li.is-wait::before {
+  background: var(--warning);
+}
+.hm-side-more {
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 11px;
+}
+
+.hm-main {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  min-width: 0;
+}
+.hm-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.hm-tile {
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.hm-tile span {
+  display: block;
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+.hm-tile b {
+  display: block;
+  margin-top: 3px;
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.hm-tile.is-held {
+  border-color: color-mix(in srgb, var(--danger) 34%, var(--border));
+  background: var(--danger-soft);
+}
+.hm-tile.is-held b {
+  color: var(--danger);
+}
+.hm-tile.is-done {
+  border-color: color-mix(in srgb, var(--success) 34%, var(--border));
+  background: var(--success-soft);
+}
+.hm-tile.is-done b {
+  color: var(--success);
+}
+
+/* The file, on the one surface in this app that is dark in both themes -
+   which is where the console puts code too. */
+.hm-file {
+  border: 1px solid var(--code-border);
+  border-radius: var(--radius-md);
+  background: var(--code-bg);
+  overflow: hidden;
+}
+.hm-file-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--code-border);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--code-text);
+}
+.hm-file-sum {
+  margin-left: auto;
+  font-weight: 400;
+  color: var(--code-dim);
+}
+.hm-file code {
+  display: block;
+  padding: 10px 12px 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.85;
+  color: var(--code-text);
+  /* The lines are long on purpose - it is a pipe-delimited file. It scrolls
+     sideways inside its own box rather than setting the width of the page,
+     and the last few pixels fade rather than cutting a letter in half, so
+     the file reads as continuing instead of as a rendering accident. */
+  overflow-x: auto;
+  mask-image: linear-gradient(to right, #000 0 93%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, #000 0 93%, transparent 100%);
+}
+.hm-file code span {
+  display: block;
+  white-space: pre;
+}
+.hm-file code .is-meta {
+  color: var(--code-dim);
+}
+
+.hm-verdict {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--success) 30%, var(--border));
+  border-radius: var(--radius-md);
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.hm-verdict svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+
+/* Every drawn panel on the page is captioned, and the caption is the part a
+   screen reader gets. */
+.hm-shot figcaption,
+.hm-held figcaption {
+  margin-top: 12px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-tertiary);
+}
+
+/* ------------------------------------------------------------- the strip
+ *
+ * Three claims between the hero and the body of the page. Capability, never
+ * metrics: there is no uptime figure, customer count or logo wall here,
+ * because we have not earned one and a front door that oversells is a
+ * support ticket later.
+ */
+.hm-strip {
+  padding: 0 var(--hm-gut);
+}
+.hm-strip ul {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  max-width: var(--hm-max);
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--border);
+  overflow: hidden;
+}
+.hm-strip li {
+  padding: 20px 22px;
+  background: var(--surface);
+}
+.hm-strip b {
+  display: block;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.hm-strip span {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+/* -------------------------------------------------------------- a section */
+.hm-sec {
+  padding: var(--hm-rhythm) var(--hm-gut);
+}
+.hm-sec > * {
+  max-width: var(--hm-max);
+  margin-inline: auto;
+}
+.hm-sec-head {
+  margin-bottom: clamp(28px, 4vw, 48px);
+}
+/* The head is as wide as the section and the words inside it are held to a
+   readable measure - not the other way round. A measure on the head itself
+   centres it against the cards beneath, because `.hm-sec > *` centres
+   everything it is given, and a centred head over left-aligned content is
+   the single commonest way a page of this kind looks unconsidered. */
+.hm-sec-head > * {
+  max-width: 44rem;
+}
+/* The index and the name of the section, in the mono the console sets data
+   in. Eleven stops' worth of numbering was the one thing worth keeping from
+   the page this replaced: it tells you how much is left. */
+.hm-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+.hm-eyebrow-no {
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  letter-spacing: 0.06em;
+}
+.hm h2 {
+  margin: 0;
+  font-size: clamp(25px, 3.2vw, 36px);
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.024em;
+  text-wrap: balance;
+}
+.hm-lede {
+  margin: 14px 0 0;
+  font-size: clamp(15px, 1.4vw, 16.5px);
+  line-height: 1.6;
+  color: var(--text-secondary);
+  text-wrap: pretty;
+}
+.hm h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+}
+
+/* Sticky header plus an in-page anchor means a heading lands under the bar
+   unless every target reserves the bar's height. */
+.hm-sec,
+.hm-hero,
+.hm-end {
+  scroll-margin-top: calc(var(--hm-head) + 12px);
+}
+
+/* ------------------------------------------------------------- the pipeline
+ *
+ * Four stations, numbered, with a rule along the top that is the line the
+ * row travels. On one row at desktop width and a column below that, and the
+ * line follows: it is drawn on the top border of each step, so it becomes a
+ * left border when they stack without a second rule to maintain.
+ */
+.hm-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hm-steps li {
+  position: relative;
+  padding: 26px 22px 24px 0;
+  border-top: 2px solid var(--border);
+}
+.hm-steps li:not(:last-child) {
+  padding-right: 28px;
+}
+/* The station itself: a mark on the line, filled in the accent, so four
+   steps read as four stops on one run. */
+.hm-steps li::before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  left: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.hm-step-no {
+  display: block;
+  margin-bottom: 10px;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  color: var(--accent-text);
+}
+.hm-step-said {
+  margin: 8px 0 0;
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--text);
+}
+.hm-step-detail {
+  margin: 10px 0 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+.hm-step-meta {
+  margin: 14px 0 0;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------- the rules, and what held */
+.hm-split {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  align-items: center;
+  gap: clamp(28px, 4vw, 56px);
+  margin-top: clamp(44px, 6vw, 72px);
+  padding-top: clamp(40px, 5vw, 64px);
+  border-top: 1px solid var(--border);
+}
+.hm-split-text p {
+  margin: 14px 0 0;
+  font-size: 14.5px;
+  line-height: 1.62;
+  color: var(--text-secondary);
+}
+.hm-held {
+  margin: 0;
+}
+.hm-panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+}
+.hm-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.hm-count {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+}
+.hm-panel ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hm-panel li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--border);
+}
+/* The record is struck through, which is how this product says a record is
+   going nowhere - and it stays on the list, with its reason, rather than
+   disappearing. A held record is a thing to fix, not a thing to lose. */
+.hm-held-why {
+  position: relative;
+  font-size: 13.5px;
+  color: var(--text);
+}
+.hm-held-why::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 52%;
+  height: 1px;
+  background: var(--danger);
+}
+.hm-held-rule {
+  grid-column: 1;
+  font-size: 11px;
+  color: var(--danger);
+}
+.hm-held-who {
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  align-self: center;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+.hm-panel-foot {
+  margin: 0;
+  padding: 12px 16px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+/* ---------------------------------------------------------- the capabilities
+ *
+ * Eight of the console's own pages, in their own words. Auto-fit rather than
+ * a fixed four, so there is never one card alone on the last row.
+ */
+.hm-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(248px, 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hm-cards li {
+  padding: 20px 20px 22px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  transition:
+    transform 0.18s ease,
+    box-shadow 0.18s ease,
+    border-color 0.18s ease;
+}
+.hm-cards li:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-md);
+}
+.hm-card-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.hm-cards p {
+  margin: 8px 0 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+/* ------------------------------------------------------------- governance
+ *
+ * The one band on the page made of a different material, because it is the
+ * argument the product is actually sold on: anybody can load a file, and the
+ * question in the room is what you can prove about it in March.
+ *
+ * What "different material" means has to turn over with the theme, and the
+ * first attempt at this did not. In the light theme the band is the code
+ * surface, near-black against a near-white page - 16.7:1 of separation, and
+ * exactly the effect wanted. In the dark theme that same surface is #0a0c10
+ * against a #0e1116 page: 1.06:1, which is no band at all. So in the dark
+ * theme it goes the other way and the band is raised rather than sunk, on
+ * `--surface-2`, which is the move the console itself makes when it wants a
+ * panel to come forward. `light-dark()` picks between them from the
+ * `color-scheme` the tokens already set, so there is no third theme block
+ * here to keep in step with the two in tokens.css.
+ *
+ * Four locals, and everything in the band is drawn with them. The accent is
+ * not among them: light's accent text is a mid-blue with no business on
+ * near-black, and the band has enough to say without it.
+ *
+ *   light   #12151c band, --code-text 15.0:1, --code-dim 5.1:1
+ *   dark    #1e232c band, --text      13.2:1, --text-secondary 6.8:1
+ */
+.hm-sec-band {
+  --hm-band: light-dark(var(--code-bg), var(--surface-2));
+  --hm-band-text: light-dark(var(--code-text), var(--text));
+  --hm-band-dim: light-dark(var(--code-dim), var(--text-secondary));
+  --hm-band-line: light-dark(var(--code-border), var(--border));
+  background: var(--hm-band);
+  color: var(--hm-band-text);
+  /* In the dark theme the band is only 1.2:1 from the page, which is a
+     panel's worth of separation rather than a wall's. The two rules are what
+     turn that into an edge. */
+  border-block: 1px solid var(--hm-band-line);
+}
+/* Where `light-dark()` is refused, both themes get the code surface - which
+   is the band this started as: right in light, and merely quiet in dark. */
+@supports not (color: light-dark(#000, #fff)) {
+  .hm-sec-band {
+    --hm-band: var(--code-bg);
+    --hm-band-text: var(--code-text);
+    --hm-band-dim: var(--code-dim);
+    --hm-band-line: var(--code-border);
+  }
+}
+.hm-sec-band .hm-eyebrow {
+  color: var(--hm-band-dim);
+}
+.hm-sec-band .hm-eyebrow-no {
+  background: color-mix(in srgb, var(--hm-band-text) 14%, transparent);
+  color: var(--hm-band-text);
+}
+.hm-sec-band .hm-lede {
+  color: var(--hm-band-dim);
+}
+
+.hm-kept {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--hm-band-line);
+  border-radius: var(--radius-lg);
+  background: var(--hm-band-line);
+  overflow: hidden;
+}
+.hm-kept li {
+  padding: 22px 20px 24px;
+  background: var(--hm-band);
+}
+.hm-kept b {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--hm-band-text);
+}
+.hm-kept span {
+  display: block;
+  margin-top: 6px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--hm-band-dim);
+}
+
+.hm-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: clamp(22px, 3vw, 40px);
+  margin: clamp(36px, 5vw, 56px) auto 0;
+  padding: 0;
+  list-style: none;
+}
+.hm-controls li {
+  padding-top: 18px;
+  border-top: 2px solid color-mix(in srgb, var(--hm-band-text) 24%, transparent);
+}
+.hm-sec-band h3 {
+  color: var(--hm-band-text);
+}
+.hm-controls p {
+  margin: 10px 0 0;
+  font-size: 13.5px;
+  line-height: 1.62;
+  color: var(--hm-band-dim);
+}
+
+/* ------------------------------------------------------------------ roles */
+.hm-roles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: clamp(20px, 3vw, 36px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.hm-roles li {
+  padding: 22px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+.hm-roles p {
+  margin: 10px 0 0;
+  font-size: 13.5px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+/* -------------------------------------------------------------------- faq
+ *
+ * `details` and `summary`, not a scripted accordion: it opens with a
+ * keyboard, it is announced as what it is, the browser's own find-in-page
+ * reaches inside a closed one, and it works with no script at all. A
+ * hand-rolled accordion gets none of that for free and usually gets none of
+ * it at all.
+ */
+/* The rows are as wide as the section and the answers are held to a reading
+   measure inside them, which is the same arrangement as the section heads:
+   the page has one left edge all the way down, and no column of text on it
+   is ever wider than it should be. */
+.hm-faq {
+  display: grid;
+  gap: 10px;
+}
+.hm-faq details {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow: hidden;
+}
+.hm-faq details[open] {
+  border-color: var(--border-strong);
+}
+.hm-faq summary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+  font-size: 14.5px;
+  font-weight: 600;
+  cursor: pointer;
+  /* The default marker is a triangle at the start of the line that no two
+     browsers draw the same; the caret at the end is ours. */
+  list-style: none;
+}
+.hm-faq summary::-webkit-details-marker {
+  display: none;
+}
+.hm-faq summary:hover {
+  background: var(--surface-2);
+}
+.hm-faq summary span {
+  flex: 1;
+}
+.hm-faq summary svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--text-tertiary);
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+  transition: transform 0.2s ease;
+}
+.hm-faq details[open] summary svg {
+  transform: rotate(180deg);
+}
+.hm-faq p {
+  margin: 0;
+  padding: 0 18px 18px;
+  max-width: 46rem;
+  font-size: 13.5px;
+  line-height: 1.68;
+  color: var(--text-secondary);
+}
+
+/* -------------------------------------------------------------------- end */
+.hm-end {
+  padding: 0 var(--hm-gut) var(--hm-rhythm);
+}
+.hm-end > div {
+  max-width: var(--hm-max);
+  margin-inline: auto;
+  padding: clamp(40px, 6vw, 64px) clamp(24px, 5vw, 56px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: radial-gradient(640px 280px at 12% 0%, var(--accent-soft), transparent 70%), var(--surface);
+  box-shadow: var(--shadow-sm);
+  text-align: center;
+}
+.hm-end p {
+  max-width: 34rem;
+  margin: 14px auto 26px;
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+.hm-end .hm-cta {
+  justify-content: center;
+}
+
+/* ----------------------------------------------------------------- footer */
+.hm-foot {
+  border-top: 1px solid var(--border);
+  padding: 34px var(--hm-gut);
+  background: var(--surface);
+}
+.hm-foot-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 28px;
+  max-width: var(--hm-max);
+  margin-inline: auto;
+}
+.hm-foot-brand {
+  max-width: 30rem;
+}
+.hm-foot-brand .brand-logo img {
+  height: 19px;
+}
+.hm-foot-brand p {
+  margin: 12px 0 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-tertiary);
+}
+.hm-foot-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin-left: auto;
+}
+.hm-foot-nav a {
+  font-size: 13px;
+  color: var(--text-secondary);
+  text-decoration: none;
+}
+.hm-foot-nav a:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ------------------------------------------------------------- narrower
+ *
+ * One document at every width. The page is a single column of sections, so
+ * the only things that have to change are how many columns each grid is and
+ * whether the header's anchor nav is there at all.
+ */
+@media (max-width: 1080px) {
+  .hm-hero {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+  }
+  .hm-hero-text {
+    max-width: 40rem;
+  }
+  .hm-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hm-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 860px) {
+  /* The anchor nav goes rather than becoming a drawer. A hamburger over four
+     anchors is a button that hides a table of contents behind a tap, and the
+     page is a short scroll with its own headings - the footer carries the
+     same four links for anybody who wants to jump. What stays in the header
+     is the way in, which is what the header is for. */
+  .hm-nav {
+    display: none;
+  }
+  .hm-top-in {
+    gap: 12px;
+  }
+  .hm-top-right {
+    margin-left: auto;
+  }
+  .hm-strip ul {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hm-frame-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hm-side {
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  /* Seven components is a long list above the thing it belongs to; on a
+     phone the first four say enough. */
+  .hm-side-list li:nth-child(n + 5) {
+    display: none;
+  }
+}
+
+@media (max-width: 620px) {
+  .hm {
+    font-size: 14.5px;
+  }
+  .hm-steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hm-steps li {
+    padding: 22px 0 22px 20px;
+    border-top: 0;
+    border-left: 2px solid var(--border);
+  }
+  .hm-steps li::before {
+    top: 26px;
+    left: -5px;
+  }
+  .hm-tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hm-foot-nav {
+    margin-left: 0;
+    width: 100%;
+  }
+}
+
+/* ------------------------------------------------------- reduced motion
+ *
+ * `base.css` already cuts every transition and animation to 0.001ms, which
+ * freezes an animation on its first frame rather than stopping it - so the
+ * only things that need saying here are the ones whose first frame is not
+ * the frame to stop on. `motion.ts` runs none of its movement in this mode,
+ * and because every element on this page rests visible, there is nothing to
+ * restore.
+ */
+@media (prefers-reduced-motion: reduce) {
+  html:has(body.hm-open) {
+    scroll-behavior: auto;
+  }
+  .hm-live {
+    animation: none;
+    opacity: 1;
+  }
+  .hm-cards li:hover {
+    transform: none;
   }
 }
