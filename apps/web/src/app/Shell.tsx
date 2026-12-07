@@ -3,7 +3,7 @@
 
 import { cx, IconButton, useToast } from '@charlie/ui';
 import { useEffect, useMemo, useState } from 'react';
-import { NavLink, Outlet, useMatches, useNavigate } from 'react-router';
+import { Link, NavLink, Outlet, useMatches, useNavigate } from 'react-router';
 
 import { useSetTheme, useSignOut, type Me } from '../api/auth';
 import { BrandLogo } from './BrandLogo';
@@ -13,7 +13,7 @@ import type { ShellKeys } from '../lib/shortcuts';
 import { ShortcutsProvider } from '../lib/ShortcutsProvider';
 import { CrumbProvider, useCrumbOverride } from './crumbs';
 import { LiveIsland } from './LiveIsland';
-import { goKeys, navSections, ROLE_NAMES, type PageDef } from './pages';
+import { goKeys, homeFor, navSections, ROLE_NAMES, type PageDef } from './pages';
 import { Search } from './Search';
 import { applyTheme, effectiveTheme, toggled, useSystemDark } from './theme';
 
@@ -118,7 +118,12 @@ export function Shell({ me }: { me: Me }) {
         <div className={cx('shell', collapsed && 'nav-collapsed')}>
           <aside className="sidebar" aria-hidden={collapsed || undefined}>
             <div className="brand">
-              <BrandLogo />
+              {/* A wordmark in the corner promises a way back, so it is one:
+                  this role's home page, the same place `homeFor` sends anyone
+                  who lands somewhere they may not open. */}
+              <Link className="brand-home" to={homeFor(me.role)} aria-label="charlie home">
+                <BrandLogo />
+              </Link>
             </div>
             <nav className="nav" aria-label="Main">
               {sections.map((section, i) => {

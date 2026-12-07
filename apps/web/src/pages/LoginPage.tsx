@@ -5,7 +5,7 @@
 import { Button, Loading, Panel } from '@charlie/ui';
 import { ClerkFailed, ClerkLoading, SignIn, useAuth } from '@clerk/react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Navigate, useNavigate, useSearchParams } from 'react-router';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 
 import { useAuthConfig, useClerkLogin, useDevLogin, useMe } from '../api/auth';
 import { ApiError, withBase } from '../api/client';
@@ -20,7 +20,11 @@ const ERRORS: Record<string, string> = {
 function Brand() {
   return (
     <h1 className="brand">
-      <BrandLogo />
+      {/* Nobody here has a session yet, so home is the front page at `/`;
+          signed in, that address means the role's home page anyway. */}
+      <Link className="brand-home" to="/" aria-label="charlie, by Mythics">
+        <BrandLogo />
+      </Link>
     </h1>
   );
 }

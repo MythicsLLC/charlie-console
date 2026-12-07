@@ -144,6 +144,14 @@ test('breadcrumb follows deep links', async ({ page }) => {
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toHaveText(/Logs\s*›\s*Upload #42/);
 });
 
+/* The wordmark in the corner is the way back out of anywhere. */
+test('the wordmark goes to the home page this role was given', async ({ page }) => {
+  await signIn(page, 'admin');
+  await page.goto('/logs/42');
+  await page.getByRole('link', { name: 'charlie home' }).click();
+  await expect(page).toHaveURL(/\/overview$/);
+});
+
 test('unknown paths say so inside the shell', async ({ page }) => {
   await signIn(page, 'admin');
   await page.goto('/no-such-page');

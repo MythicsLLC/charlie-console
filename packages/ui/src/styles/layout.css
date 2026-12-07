@@ -47,6 +47,22 @@
   padding: 6px 10px 20px;
   margin: 0;
 }
+/* The wordmark is the way home. It takes no link colour and no underline -
+   the artwork is the affordance - and only dims under the pointer, so the
+   corner of the shell stays as quiet as it looks now. The focus ring is the
+   global one in base.css. */
+.brand-home {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  color: inherit;
+  text-decoration: none;
+  border-radius: 6px;
+  transition: opacity 0.14s ease;
+}
+.brand-home:hover {
+  opacity: 0.76;
+}
 /* The Mythics wordmark: navy lettering in light, white in dark. */
 .brand-logo img {
   height: 36px;
