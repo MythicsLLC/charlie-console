@@ -65,13 +65,18 @@ function DevSignIn({
 }
 
 /* Clerk's form sits inside our panel: take its width, drop its own card chrome.
- * Accounts are provisioned by an administrator, not self-served, so Clerk's
- * "Don't have an account? Sign up" footer is hidden: sign-in is the only way in. */
+ * Accounts are provisioned by an administrator, not self-served, so the whole
+ * footer action is hidden: the sign-in card's only one is "Don't have an
+ * account? Sign up", and Clerk names its element id differently between
+ * versions, so hiding the descriptor itself is what actually lands. The
+ * stylesheet repeats this for the rendered class names. */
 const FIT_PANEL = {
   elements: {
     rootBox: { width: '100%' },
     cardBox: { width: '100%', maxWidth: '100%', boxShadow: 'none', border: 'none' },
-    footerAction__signUp: { display: 'none' },
+    footerAction: { display: 'none' },
+    footerActionText: { display: 'none' },
+    footerActionLink: { display: 'none' },
   },
 };
 

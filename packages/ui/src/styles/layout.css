@@ -332,6 +332,13 @@
   font-size: 12.5px;
   color: var(--danger);
 }
+/* There is no self-service sign-up: an administrator provisions accounts. Clerk
+ * renders the "Don't have an account? Sign up" footer whenever the instance
+ * allows sign-ups, and suffixes its class with an element id that moves between
+ * versions, so match the base class and every variant of it. */
+.signin-card [class*='cl-footerAction'] {
+  display: none !important;
+}
 
 @media (max-width: 1100px) {
   .stat-grid {
