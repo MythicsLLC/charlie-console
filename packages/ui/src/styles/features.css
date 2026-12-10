@@ -783,59 +783,33 @@ textarea.code-block {
   align-items: stretch;
 }
 
-/* A pod card is as wide as the window, and a row that pushed its state to
-   the far edge left the name and its state a hand's width apart with nothing
-   between them. The list is capped at a readable measure instead, and the
-   state column is fixed so the states line up as a rail. */
-.ref-rows {
-  display: flex;
-  flex-direction: column;
+/* What the pod holds, as a table. It was a list of two spans, which could
+   line nothing up: a pod card is as wide as the window, so the name sat at
+   one edge and its state at the other. Four columns, capped at a readable
+   measure, and the counts right-aligned so they compare. */
+.ref-table {
   align-self: stretch;
-  max-width: 820px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  max-width: 960px;
 }
-
-.ref-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(120px, 190px);
-  align-items: baseline;
-  gap: 20px;
-  padding: 7px 10px;
-  border-radius: var(--radius-sm);
+.ref-table .table th,
+.ref-table .table td {
+  padding: 9px 14px;
+}
+.ref-table .table td {
   font-size: 12px;
-  transition: background 0.2s;
 }
-/* Stripes earn their keep over many rows; over three they are just noise,
-   and they fought the tint a running or failed row carries. */
-.ref-row + .ref-row {
-  box-shadow: inset 0 1px 0 var(--border);
-}
-
-.ref-row-name {
-  min-width: 0;
-  color: var(--text-secondary);
-}
-
-.ref-row-state {
-  min-width: 0;
-  color: var(--text-tertiary);
-  text-align: right;
-  overflow-wrap: anywhere;
-}
-.ref-row-state .ref-phase {
-  justify-content: flex-end;
-}
-
-.ref-row.is-running {
+.ref-table .table tbody tr.is-running > td {
   background: var(--accent-soft);
 }
-.ref-row.is-failed {
+.ref-table .table tbody tr.is-failed > td {
   background: var(--danger-soft);
 }
-.ref-row.is-fresh {
+.ref-table .table tbody tr.is-fresh > td {
   animation: ref-fresh 1.6s ease-out;
+}
+/* The state cell keeps the dot beside its word. */
+.ref-table .ref-phase {
+  display: inline-flex;
 }
 
 .ref-tile.is-fresh,
@@ -3491,32 +3465,28 @@ button.dash-pod:hover {
    Everything that merely moves is dropped under prefers-reduced-motion at the
    end of this block: the count, the elapsed time and the phase wording carry
    the whole story without any of it. */
+/* A batch in flight, as a line rather than a panel. The tinted box it used
+   to sit in was a card inside a card, and the state it carried is said by
+   the title and the bar, which are already coloured. */
 .ref-batch {
-  max-width: 820px;
+  max-width: 960px;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
 }
 
-.ref-batch.is-running {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.ref-batch.is-failed {
-  border-color: var(--danger);
-  background: var(--danger-soft);
+.ref-batch.is-failed .ref-batch-title {
+  color: var(--danger);
 }
 
 /* Some reports came back and some did not. Not the same as a failure, and
    it should not look like one: the rows that arrived are kept and usable. */
-.ref-batch.is-partial {
-  border-color: var(--warning);
-  background: var(--warning-soft);
+.ref-batch.is-partial .ref-batch-title {
+  color: var(--warning);
+}
+
+.ref-batch.is-done .ref-batch-title {
+  color: var(--success);
 }
 
 .ref-batch-head {
@@ -3608,6 +3578,9 @@ button.dash-pod:hover {
 }
 
 .ref-batch-note {
+  /* The bar may be a metre wide; the sentence under it should still be a
+     line someone can read without losing their place. */
+  max-width: 70ch;
   font-size: 12px;
   color: var(--text-secondary);
 }

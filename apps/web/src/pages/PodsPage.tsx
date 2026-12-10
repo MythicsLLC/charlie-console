@@ -470,44 +470,52 @@ function ReferencePanel({ pod, admin }: { pod: Pod; admin: boolean }) {
           <div className="ref-head">
             <span className="ref-label">Tables</span>
           </div>
-          <ul className="ref-rows">
-            {fillers!.map((report) => {
-              const have = held.find((r) => r.table === report.tableName);
-              const item = load?.items.find((i) => i.reportId === report.id);
-              const state = busy ? item?.status : undefined;
-              return (
-                <li
-                  key={report.id}
-                  className={cx(
-                    'ref-row',
-                    state === 'Running' && 'is-running',
-                    state === 'Queued' && 'is-waiting',
-                    item?.status === 'Failed' && 'is-failed',
-                    !busy && together !== null && have?.loadId === together && 'is-fresh',
-                  )}
-                >
-                  <span className="ref-row-name">
-                    {report.name}
-                    <span className="mono dim"> {report.tableName}</span>
-                  </span>
-                  <span className="ref-row-state">
-                    {item && (state || item.status === 'Failed') ? (
-                      <span className={cx('ref-phase', item.status === 'Failed' && 'is-failed')}>
-                        {state === 'Running' && <span className="ref-dot" aria-hidden="true" />}
-                        {item.error && item.error !== load?.error ? item.error : PHASE[item.status]}
-                      </span>
-                    ) : have ? (
-                      <>
-                        {plural(have.rows, 'row')} <span className="dim">· {relTime(have.loadedAt)}</span>
-                      </>
-                    ) : (
-                      <span className="dim">Not loaded</span>
-                    )}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
+          <div className="table-wrap ref-table">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Report</th>
+                  <th>Table</th>
+                  <th className="right">Rows</th>
+                  <th>State</th>
+                </tr>
+              </thead>
+              <tbody>
+                {fillers!.map((report) => {
+                  const have = held.find((r) => r.table === report.tableName);
+                  const item = load?.items.find((i) => i.reportId === report.id);
+                  const state = busy ? item?.status : undefined;
+                  return (
+                    <tr
+                      key={report.id}
+                      className={cx(
+                        state === 'Running' && 'is-running',
+                        state === 'Queued' && 'is-waiting',
+                        item?.status === 'Failed' && 'is-failed',
+                        !busy && together !== null && have?.loadId === together && 'is-fresh',
+                      )}
+                    >
+                      <td>{report.name}</td>
+                      <td className="mono dim">{report.tableName}</td>
+                      <td className="right mono">{have ? have.rows.toLocaleString() : '—'}</td>
+                      <td>
+                        {item && (state || item.status === 'Failed') ? (
+                          <span className={cx('ref-phase', item.status === 'Failed' && 'is-failed')}>
+                            {state === 'Running' && <span className="ref-dot" aria-hidden="true" />}
+                            {item.error && item.error !== load?.error ? item.error : PHASE[item.status]}
+                          </span>
+                        ) : have ? (
+                          <span className="dim">{relTime(have.loadedAt)}</span>
+                        ) : (
+                          <span className="dim">Not loaded</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
       {choosing && (
