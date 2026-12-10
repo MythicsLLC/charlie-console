@@ -20,7 +20,7 @@ from charlie.config import Settings, get_settings
 from charlie.models import Pod, PodEnv, PodReferenceData, PodStatus, Report, ReportCategory
 from charlie.oracle.client import OracleClient
 from charlie.services import reports, secrets
-from charlie.services.rule_schema import REFERENCE_TABLES
+from charlie.services.rule_schema import ATTRIBUTE_LOOKUPS, REFERENCE_TABLES
 from charlie.services.secrets import DEV_KEYRING, Keyring
 from tests.conftest import Api
 from tests.test_journey import PERSON_ROWS, Ctx
@@ -669,3 +669,100 @@ def test_loading_needs_a_ready_pod(login: Callable[[str], Api], ctx: Ctx, app_db
     app_db.commit()
     refused = admin.send("POST", f"/api/pods/{pod.id}/reference/{report['id']}")
     assert refused.status_code == 409 and refused.json()["detail"].startswith("Test ")
+
+
+def test_the_lookup_table_is_in_the_schema_and_a_rule_may_read_it(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """Every lookup report a pod has loaded is one table for a rule author.
+
+    The reports themselves disagree about their headers - that is the whole
+    reason this table exists - so a lookup rule that had to name them would
+    reconcile those headers itself, in every rule, and be skipped unless all
+    of them were loaded. It reads this instead, which is why it is offered in
+    the schema and accepted by `verify`.
+    """
+    admin = login("admin")
+    schema = admin.get(f"/api/rules/schema?componentId={ctx.person}").json()
+    table = next(t for t in schema["tables"] if t["name"] == ATTRIBUTE_LOOKUPS.name)
+    assert table["reference"] is True
+    # The pod's own row, not just the two the built-in check reads.
+    assert {"attribute_name", "value", "code_name", "meaning", "enabled_flag", "table_name"} <= {
+        c["name"] for c in table["columns"]
+    }
+
+    verdict = admin.send(
+        "POST",
+        "/api/rules/verify",
+        {
+            "componentId": ctx.person,
+            "sql": (
+                'SELECT s.line_number FROM "PersonName" s '
+                "WHERE NOT EXISTS (SELECT 1 FROM ref_attribute_lookup l "
+                "WHERE l.attribute_name = 'LastName' AND l.enabled_flag = 'Y' "
+                'AND l.value = s."LastName")'
+            ),
+        },
+    ).json()
+    assert verdict["ok"], verdict
+    assert verdict["warnings"] == []
+    # It is a reference table, so a run still checks the pod has loaded it.
+    assert ATTRIBUTE_LOOKUPS.name in verdict["tables"]
+
+
+def test_no_report_may_take_the_lookup_table_s_name(login: Callable[[str], Api]) -> None:
+    """A report pointed at it would be staged over the top of the table a run
+    builds from every lookup report."""
+    admin = login("admin")
+    refused = admin.send(
+        "POST",
+        "/api/reports",
+        {
+            "name": "Impostor",
+            "catalogPath": "/Custom/X.xdo",
+            "category": "lookup",
+            "tableName": ATTRIBUTE_LOOKUPS.name,
+            "params": {},
+        },
+    )
+    assert refused.status_code == 422, refused.text
+
+
+def test_the_schema_says_what_the_chosen_workspace_s_pod_has_loaded(
+    login: Callable[[str], Api], ctx: Ctx, app_db: Session
+) -> None:
+    """A run skips a rule reading an unloaded reference table outright, so the
+    editor answers that question before the rule is written rather than after
+    it has been saved and run."""
+    admin = login("admin")
+    workspace_id, pod_id = ctx.workspace["id"], ctx.workspace["podId"]
+
+    # Without a workspace nobody has named a pod, so nothing is claimed.
+    bare = admin.get(f"/api/rules/schema?componentId={ctx.person}").json()
+    assert bare["podId"] is None and bare["podName"] == ""
+    assert all(t["loaded"] is None for t in bare["tables"])
+
+    # With one, every reference table answers - and says no, until it is loaded.
+    before = admin.get(
+        f"/api/rules/schema?componentId={ctx.person}&workspaceId={workspace_id}"
+    ).json()
+    assert before["podId"] == pod_id and before["podName"]
+    assert (
+        next(t for t in before["tables"] if t["name"] == ATTRIBUTE_LOOKUPS.name)["loaded"] is False
+    )
+    # The rows being validated are not the pod's, so they are not asked about.
+    assert next(t for t in before["tables"] if not t["reference"])["loaded"] is None
+
+    report = legislation_report(admin)
+    fake = FakeBip(
+        envelope(xlsx_bytes(["LEGISLATION_CODE", "NAME", "ACTIVE"], [["US", "United States", "Y"]]))
+    )
+    load_now(admin, app_db, pod_id, report["id"], fake)
+    after = admin.get(
+        f"/api/rules/schema?componentId={ctx.person}&workspaceId={workspace_id}"
+    ).json()
+    filled = next(t for t in after["tables"] if t["name"] == "ref_legislation")
+    assert filled["loaded"] is True
+    assert filled["rowCount"] > 0 and filled["loadedAt"]
+    # And it names the report to go and load, for one still empty.
+    assert filled["report"] == report["name"]

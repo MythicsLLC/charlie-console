@@ -970,6 +970,17 @@
   font-size: 12px;
   font-weight: 500;
 }
+
+/* What the pod holds, under the component's own tables: the reference
+   tables a rule joins against were not shown here at all, so a lookup rule
+   could be written against a table nobody could read the shape of. */
+.schema-heading {
+  margin: 22px 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--text-secondary);
+}
 /* ------------------------------------------------------- bind variables */
 /* A variable's name goes into the query exactly as it is spelt, so a chip
    shows it exactly as it is spelt: `.tag` reads its labels down in lower

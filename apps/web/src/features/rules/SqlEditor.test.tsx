@@ -30,6 +30,10 @@ const PERSON: SchemaTable = {
   componentId: 1,
   description: 'Rows from the transformed PersonName file. One row per record.',
   reference: false,
+  loaded: null,
+  loadedAt: null,
+  rowCount: 0,
+  report: '',
   columns: [
     {
       name: 'line_number',

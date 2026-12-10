@@ -80,7 +80,7 @@ import { bindsProblem, braced, declaring, nameProblem, undeclared } from '../fea
 import { briefFor } from '../features/rules/prompt';
 import { ReasonBox, type ReasonBoxHandle } from '../features/rules/ReasonBox';
 import { offersFor, stagingOf } from '../features/rules/reasonText';
-import { WILDCARD } from '../features/rules/sqlText';
+import { LOOKUP_TABLE, WILDCARD } from '../features/rules/sqlText';
 import { reachLabel, reachOf, same, type Reach } from '../features/rules/reach';
 import { download } from '../lib/download';
 import { duration, errorText, formatStamp, plural, relTime } from '../lib/format';
@@ -1250,6 +1250,12 @@ function RuleEditor({
           reach={reach}
           entries={entries}
           tables={schema.data?.componentTables}
+          // The pod's reference tables: what a lookup rule joins against.
+          // They were missing here, so the one table that answers for every
+          // lookup report the pod has loaded could be named in the SQL and
+          // offered by the autocomplete, but never read.
+          references={schema.data?.tables?.filter((t) => t.reference)}
+          podName={schema.data?.podName ?? ''}
           more={schema.data?.moreTables ?? 0}
           stagingTable={table}
           workspaceId={slotsFrom}
@@ -1275,6 +1281,8 @@ function SchemaTablesBox({
   reach,
   entries,
   tables,
+  references,
+  podName,
   more,
   stagingTable,
   workspaceId,
@@ -1285,6 +1293,8 @@ function SchemaTablesBox({
   reach: Reach;
   entries: ComponentPath[];
   tables?: SchemaTable[];
+  references?: SchemaTable[];
+  podName: string;
   more: number;
   stagingTable: string;
   workspaceId: number | null;
@@ -1327,16 +1337,18 @@ function SchemaTablesBox({
           </>
         )}
       </p>
-      {/* The slots are fifteen reserved columns until a workspace says what
-          it put in them, which is the one thing the catalog cannot know. */}
+      {/* A workspace answers two questions at once: which attribute is in
+          each of the fifteen reserved slots, which only it knows, and which
+          pod the reference data comes from - so whether a lookup rule
+          written here would have anything to read. */}
       <div className="form-field schema-slots">
-        <label htmlFor="schemaWorkspace">Flexfield names from</label>
+        <label htmlFor="schemaWorkspace">Workspace</label>
         <select
           id="schemaWorkspace"
           value={workspaceId ?? ''}
           onChange={(e) => setWorkspaceId(e.target.value ? Number(e.target.value) : null)}
         >
-          <option value="">No workspace — the slots as they are reserved</option>
+          <option value="">No workspace — the slots as they are reserved, and no pod</option>
           {(workspaces.data ?? []).map((w) => (
             <option key={w.id} value={w.id}>
               {w.name}
@@ -1344,8 +1356,15 @@ function SchemaTablesBox({
           ))}
         </select>
         <span className="field-hint">
-          A workspace fills two or three of the fifteen slots, and names them: <span className="mono">flex1</span> reads
-          as <span className="mono">flex1 (Cost Centre)</span> where that is what it carries.
+          It names the flexfield slots — <span className="mono">flex1</span> reads as{' '}
+          <span className="mono">flex1 (Cost Centre)</span> where that is what it carries — and it names the pod, which
+          is whose lookup values a rule written here is checked against.
+          {podName && (
+            <>
+              {' '}
+              Reference data below is <strong>{podName}</strong>&apos;s.
+            </>
+          )}
         </span>
       </div>
       {tables ? (
@@ -1355,6 +1374,19 @@ function SchemaTablesBox({
             <p className="field-hint">
               And {plural(more, 'table')} more. Narrow the rule to a module or a business object to read them.
             </p>
+          )}
+          {references && references.length > 0 && (
+            <>
+              <h3 className="schema-heading">What the pod holds</h3>
+              <p className="field-hint">
+                Reference tables: the instance&apos;s own data, which a rule joins against the records being validated.{' '}
+                <span className="mono">{LOOKUP_TABLE}</span> is every lookup report the pod has loaded in one shape,
+                whatever headers each of those reports came back under — so a lookup rule joins one table rather than
+                reconciling them itself.
+                {workspaceId === null && ' Choose a workspace above to see which of these its pod has loaded.'}
+              </p>
+              <SchemaTables tables={references} stagingTable={stagingTable} />
+            </>
           )}
         </>
       ) : (
@@ -1429,11 +1461,43 @@ function SchemaTableView({ table, wildcard, where = '' }: { table: SchemaTable; 
         <span className="mono">{table.sqlName || table.name}</span>
         {where && <span className="dim">{where}</span>}
         {table.reference && <Tag>reference</Tag>}
+        {table.loaded === true && <Tag>{plural(table.rowCount, 'row')}</Tag>}
+        {table.loaded === false && <Tag>not loaded</Tag>}
         {wildcard && <Tag mono>{WILDCARD}</Tag>}
       </h4>
       <p className="field-hint">
         {table.description}
         {wildcard && ` Writing ${WILDCARD} in the SQL reads this table, whichever component is being validated.`}
+        {/* A run skips a rule reading an unloaded reference table outright,
+            and skips it whole - so this is worth saying before the rule is
+            written rather than after it has been saved and run. */}
+        {table.loaded === false && (
+          <>
+            {' '}
+            This pod has nothing for it, so a rule that reads it is skipped whole — not partly — until it is loaded.
+            {table.report ? (
+              <>
+                {' '}
+                Load <strong>{table.report}</strong> against the pod.
+              </>
+            ) : table.name === LOOKUP_TABLE ? (
+              // No single report fills this one: a run builds it from every
+              // lookup report the pod has, so any of them fills it.
+              ' Load a lookup report against the pod.'
+            ) : (
+              // A built-in table nobody has pointed a report at. Saying
+              // "load it" would be advice nobody can take.
+              ' No report in the library fills it yet.'
+            )}
+          </>
+        )}
+        {table.loaded === true && table.loadedAt && (
+          <>
+            {' '}
+            Loaded {relTime(table.loadedAt)}
+            {table.report ? ` from ${table.report}.` : '.'}
+          </>
+        )}
       </p>
       <TableWrap label={`Columns of ${table.name}`}>
         <table className="table rule-schema-cols">

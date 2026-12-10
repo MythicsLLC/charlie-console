@@ -38,6 +38,10 @@ const PERSON: SchemaTable = {
   componentId: 1,
   description: 'Rows from the transformed PersonName file. One row per record.',
   reference: false,
+  loaded: null,
+  loadedAt: null,
+  rowCount: 0,
+  report: '',
   columns: [
     column('line_number', { type: 'integer', note: '1-based line in the HDL file', kind: 'load' }),
     column('load_id', { type: 'varchar(40)', note: 'identifies one load', kind: 'load' }),
@@ -54,6 +58,10 @@ const LOOKUP: SchemaTable = {
   componentId: null,
   description: 'The values the pod permits, by lookup',
   reference: true,
+  loaded: null,
+  loadedAt: null,
+  rowCount: 0,
+  report: '',
   columns: [
     column('lookup_type'),
     column('line_number', { type: 'integer' }),

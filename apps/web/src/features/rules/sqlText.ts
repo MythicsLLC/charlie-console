@@ -18,6 +18,13 @@
 export const WILDCARD = '{component}';
 export const WILDCARD_NAME = 'component';
 
+/** The table a run builds from every lookup report the pod has loaded, in one
+ *  shape whatever headers those reports came back under
+ *  (`charlie.services.rule_schema.ATTRIBUTE_LOOKUPS`). Named here because the
+ *  console points authors at it in more than one place, and a table name
+ *  spelt twice is a table name that drifts. */
+export const LOOKUP_TABLE = 'ref_attribute_lookup';
+
 /** A braced name, as an author may type it: the case inside the braces, and
  *  a space either side of the word, are not worth refusing (the server reads
  *  it the same). */

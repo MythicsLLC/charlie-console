@@ -8,7 +8,7 @@ from pydantic import Field, StringConstraints, field_validator
 from charlie.models import ItemStatus, LoadKind, LoadStatus, ReportCategory
 from charlie.schemas import ApiModel
 from charlie.services.reports import catalog_path
-from charlie.services.rule_schema import PORTABLE, WILDCARD_NAME
+from charlie.services.rule_schema import ATTRIBUTE_LOOKUPS, PORTABLE, WILDCARD_NAME
 
 # Made absolute before it is measured, so a pasted path missing its leading
 # slash is the path it plainly is.
@@ -37,6 +37,12 @@ def _own_table(value: str | None) -> str | None:
     """
     if value is not None and value.lower() in {PORTABLE, WILDCARD_NAME}:
         raise ValueError(f"{value} is the name a rule reads the loaded rows by")
+    # Nor the table a run assembles from every lookup report at once. A report
+    # pointed at it would be staged over the top of that, and the one table
+    # whose shape does not depend on what a customer called their reports
+    # would start depending on it.
+    if value is not None and value.lower() == ATTRIBUTE_LOOKUPS.name:
+        raise ValueError(f"{value} is the table a run builds from every lookup report")
     return value
 
 

@@ -302,6 +302,52 @@ REFERENCE_TABLES: tuple[tuple[frozenset[str], Table], ...] = (
 
 REFERENCE_BY_NAME: dict[str, Table] = {t.name: t for _, t in REFERENCE_TABLES}
 
+# The permitted values the pod returned, by attribute: every lookup report the
+# pod has loaded, in one shape, whatever headers each of those reports came
+# back under.
+#
+# Deliberately *not* one of `REFERENCE_TABLES`, and so not one of
+# `reports.TARGETS`: no administrator points a report at this table, because
+# it is not filled by a report at all. A load projects every lookup report
+# into `pod_attribute_lookups` (`charlie.services.pod_attributes`), and a run
+# stages this table from there (`charlie.routers.runs._lookups`). That
+# projection is what makes it one shape: a customer's reports spell the same
+# field `CODE_Name`, `Lookup Code` and `code name`, and the projection reads
+# all three into `code_name` on the way in.
+#
+# It is therefore the table to write a lookup rule against. The alternative -
+# naming each report's own `rpt_*` table and unioning them - makes the author
+# reconcile those headers by hand in every rule, and makes the rule skipped
+# unless *every* report it names is loaded (`charlie.services.validation`).
+# Here one table answers for all of them.
+#
+# `table_name` is which report a row came from, so a rule may narrow to one
+# of them; `effective_date` is text rather than a date because the report
+# emits `0001/01/01`, which is not one (a0017).
+#
+# `LOOKUP_ATTRIBUTE` is the one column a run fills itself rather than copying
+# from the pod's row: it is the attribute whose *binding* brought the value
+# in, which is what both the generated check and an authored rule join on.
+# Named here because `charlie.routers.runs` fills it and this declares it.
+LOOKUP_ATTRIBUTE = "attribute_name"
+
+ATTRIBUTE_LOOKUPS = _ref(
+    "ref_attribute_lookup",
+    "Permitted lookup values the pod returned, by attribute. Every lookup report, one shape.",
+    ("attribute_name", "varchar(120)"),
+    ("value", "varchar(240)"),
+    ("code_name", "varchar(120)"),
+    ("meaning", "varchar(240)"),
+    ("enabled_flag", "varchar(1)"),
+    ("effective_date", "varchar(20)"),
+    ("country", "varchar(120)"),
+    ("lov_type", "varchar(60)"),
+    ("bo_name", "varchar(120)"),
+    ("component_name", "varchar(120)"),
+    ("dff_name", "varchar(60)"),
+    ("table_name", "varchar(60)"),
+)
+
 
 def snake(label: str) -> str:
     """PersonName -> person_name, 'National Identifier' -> national_identifier."""
@@ -465,9 +511,16 @@ def build_portable(
 def _references(module: str, extra: tuple[Table, ...]) -> tuple[Table, ...]:
     """The built-in reference tables this module uses, plus the library's
     report tables. A report table wins over a built-in of the same name: it is
-    the shape the pod actually returned."""
+    the shape the pod actually returned.
+
+    `ATTRIBUTE_LOOKUPS` is in every module's set and cannot be replaced: it is
+    not a report's table, so there is no shape a report could return for it,
+    and a rule written against it reads the same columns whatever the customer
+    called their lookup reports.
+    """
     named = {t.name: t for modules, t in REFERENCE_TABLES if "*" in modules or module in modules}
     named.update({t.name: t for t in extra})
+    named[ATTRIBUTE_LOOKUPS.name] = ATTRIBUTE_LOOKUPS
     return tuple(named[name] for name in sorted(named))
 
 

@@ -40,6 +40,7 @@ import { SaveLine } from '../lib/SaveLine';
 import { useAutosave } from '../lib/useAutosave';
 import { batchKey, beginWork } from '../lib/liveWork';
 import { quietly, useRun } from '../lib/useRun';
+import { ReportPicker } from '../features/reports/ReportPicker';
 import { usePageShortcuts } from '../lib/shortcuts';
 import { FIND, isFound, scrollToFound, useFound } from '../lib/useFound';
 
@@ -354,12 +355,25 @@ function LoadPanel({ pod, load }: { pod: Pod; load: Load }) {
   );
 }
 
-/** One library report's tile: what this pod returned for it, and Load. */
-function ReferenceTiles({ pod }: { pod: Pod }) {
+/** What this pod holds, and the one place the reports to load are chosen.
+ *
+ * A tile per report was the whole of this, and it only worked while a
+ * customer had one report of each kind. Several lookup reports is ordinary -
+ * two consultants, two reports, a table each - and a tile each turned the
+ * choice into a row of buttons, where pressing two of them made two batches.
+ * Reports in one batch share a `batchAt`, which is what lets the tables they
+ * fill claim to be in step with one another, so two batches is the one
+ * outcome worth making hard to reach.
+ *
+ * So: the pod says what it holds, and the choosing happens in a dialog over
+ * the library (`ReportPicker`), where several reports go into one batch and
+ * the library can be corrected without leaving the page. */
+function ReferencePanel({ pod, admin }: { pod: Pod; admin: boolean }) {
   const reports = useReports();
   const loaded = usePodReference(pod.id);
   const latest = useLatestLoad(pod.id);
   const [watching, setWatching] = useState<number | null>(null);
+  const [choosing, setChoosing] = useState(false);
   // Whichever batch is in hand: one just started here, or the one already
   // running when the page was opened.
   const id = watching ?? latest.data?.id ?? null;
@@ -374,98 +388,141 @@ function ReferenceTiles({ pod }: { pod: Pod }) {
       ? undefined
       : 'Set the service account and password, and Test, first';
   const busy = Boolean(load && !load.finished);
-  // Every report fills a table of its own, so every one of them can be loaded.
   const fillers = reports.data;
   const started = (promise: Promise<Load>) =>
-    quietly(
-      run<Load>(
-        async () => {
-          const next = await promise;
-          setWatching(next.id);
-          follow(pod, next);
-          return next;
-        },
-        (next) => `Loading ${plural(next.total, 'report')} from ${pod.name}`,
-      ),
+    run<Load>(
+      async () => {
+        const next = await promise;
+        setWatching(next.id);
+        follow(pod, next);
+        return next;
+      },
+      (next) => `Loading ${plural(next.total, 'report')} from ${pod.name}`,
     );
-
-  if (!fillers?.length) {
-    return (
-      <div className="ref-tile">
-        <div className="ref-head">
-          <span className="ref-label">Reference data</span>
-        </div>
-        <div className="ref-meta">No reports in the Report Library yet</div>
-      </div>
-    );
-  }
 
   // The batch's stamp, so tables fetched together can say they are in step.
   const together = load?.status === 'Succeeded' ? load.id : null;
-  const inStep = (table: string) =>
-    together !== null && loaded.data?.find((r) => r.table === table)?.loadId === together;
+  const held = loaded.data ?? [];
+  const inStep = held.filter((r) => together !== null && r.loadId === together).length;
+  const rows = held.reduce((sum, r) => sum + r.rows, 0);
+  const newest = held.reduce<string>((at, r) => (!at || r.loadedAt > at ? r.loadedAt : at), '');
+  // Lookup reports are what a lookup rule reads, through the one table a run
+  // assembles from all of them, so the pod says how many it has rather than
+  // leaving it to be counted.
+  const lookups = (fillers ?? []).filter((r) => r.category === 'lookup');
+  const lookupsHeld = lookups.filter((r) => held.some((h) => h.table === r.tableName)).length;
 
   return (
     <>
-      <div className="ref-batch-actions ref-batch-start">
-        <Button
-          size="sm"
-          variant="primary"
-          blockedReason={reason}
-          disabled={busy}
-          onClick={() => started(actions.start.mutateAsync(undefined))}
-        >
-          {busy ? 'Loading…' : 'Load lookups and mandatory fields'}
-        </Button>
-      </div>
-      {load && <LoadPanel pod={pod} load={load} />}
-      {fillers.map((report) => {
-        const have = loaded.data?.find((r) => r.table === report.tableName);
-        const item = load?.items.find((i) => i.reportId === report.id);
-        const state = busy ? item?.status : undefined;
-        return (
-          <div
-            className={[
-              'ref-tile',
-              state === 'Running' ? 'is-running' : '',
-              state === 'Queued' ? 'is-waiting' : '',
-              item?.status === 'Failed' ? 'is-failed' : '',
-              !busy && inStep(report.tableName) ? 'is-fresh' : '',
-            ]
-              .filter(Boolean)
-              .join(' ')}
-            key={report.id}
-          >
-            <div className="ref-head">
-              <span className="ref-label">{report.name}</span>
-              <span className="mono dim">{report.tableName}</span>
-            </div>
+      <div className="ref-tile ref-overview">
+        <div className="ref-head">
+          <span className="ref-label">Reference data</span>
+          {held.length > 0 && <span className="mono dim">{plural(rows, 'row')}</span>}
+        </div>
+        {!fillers?.length ? (
+          <div className="ref-meta">No reports in the Report Library yet</div>
+        ) : (
+          <>
             <div className="ref-meta">
-              {have
-                ? `${plural(have.rows, 'row')} · loaded by ${have.loadedBy} ${relTime(have.loadedAt)}`
-                : 'Not loaded yet'}
+              {held.length
+                ? `${held.length} of ${plural(fillers.length, 'table')} loaded · newest ${relTime(newest)}`
+                : `Nothing loaded yet · ${plural(fillers.length, 'report')} in the library`}
             </div>
-            {item && (state || item.status === 'Failed') ? (
-              <div className={`ref-phase ${item.status === 'Failed' ? 'is-failed' : ''}`.trim()}>
-                {state === 'Running' && <span className="ref-dot" aria-hidden="true" />}
-                {item.error || PHASE[item.status]}
-              </div>
-            ) : (
-              inStep(report.tableName) && <span className="ref-insync">In step with this load</span>
-            )}
+            <div className="ref-meta dim">
+              {lookups.length
+                ? `${lookupsHeld} of ${plural(lookups.length, 'lookup report')} loaded — a lookup rule reads them as one table`
+                : 'No lookup reports in the library yet'}
+            </div>
+            {inStep > 1 && <span className="ref-insync">{plural(inStep, 'table')} in step with one load</span>}
+          </>
+        )}
+        <div className="ref-overview-actions">
+          <Button
+            size="sm"
+            variant="primary"
+            blockedReason={reason}
+            disabled={busy || !fillers?.length}
+            onClick={() => setChoosing(true)}
+          >
+            {busy ? 'Loading…' : 'Choose reports…'}
+          </Button>
+          {Boolean(fillers?.length) && (
             <Button
               size="sm"
-              variant="primary"
               blockedReason={reason}
               disabled={busy}
-              aria-label={`Load ${report.name}`}
-              onClick={() => started(actions.start.mutateAsync([report.id]))}
+              onClick={() => quietly(started(actions.start.mutateAsync(undefined)))}
             >
-              {have ? 'Load again' : 'Load'}
+              Load lookups and mandatory fields
             </Button>
+          )}
+        </div>
+      </div>
+      {load && (
+        <div className="ref-tile ref-progress">
+          <LoadPanel pod={pod} load={load} />
+        </div>
+      )}
+      {/* What the pod holds, report by report: compact, because this is a
+          record of what happened rather than a row of buttons. During a
+          batch each report says where it has got to. */}
+      {Boolean(fillers?.length) && (
+        <div className="ref-tile ref-list">
+          <div className="ref-head">
+            <span className="ref-label">Tables</span>
           </div>
-        );
-      })}
+          <ul className="ref-rows">
+            {fillers!.map((report) => {
+              const have = held.find((r) => r.table === report.tableName);
+              const item = load?.items.find((i) => i.reportId === report.id);
+              const state = busy ? item?.status : undefined;
+              return (
+                <li
+                  key={report.id}
+                  className={cx(
+                    'ref-row',
+                    state === 'Running' && 'is-running',
+                    state === 'Queued' && 'is-waiting',
+                    item?.status === 'Failed' && 'is-failed',
+                    !busy && together !== null && have?.loadId === together && 'is-fresh',
+                  )}
+                >
+                  <span className="ref-row-name">
+                    {report.name}
+                    <span className="mono dim"> {report.tableName}</span>
+                  </span>
+                  <span className="ref-row-state">
+                    {item && (state || item.status === 'Failed') ? (
+                      <span className={cx('ref-phase', item.status === 'Failed' && 'is-failed')}>
+                        {state === 'Running' && <span className="ref-dot" aria-hidden="true" />}
+                        {item.error || PHASE[item.status]}
+                      </span>
+                    ) : have ? (
+                      <>
+                        {plural(have.rows, 'row')} <span className="dim">· {relTime(have.loadedAt)}</span>
+                      </>
+                    ) : (
+                      <span className="dim">Not loaded</span>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      {choosing && (
+        <ReportPicker
+          podName={pod.name}
+          reports={fillers ?? []}
+          loaded={loaded.data}
+          admin={admin}
+          busy={busy}
+          blockedReason={reason}
+          onLoad={(ids) => started(actions.start.mutateAsync(ids))}
+          onClose={() => setChoosing(false)}
+        />
+      )}
     </>
   );
 }
@@ -556,7 +613,7 @@ function PodCard({
         </div>
       )}
       <div className="ref-grid">
-        <ReferenceTiles pod={pod} />
+        <ReferencePanel pod={pod} admin={admin} />
         {admin && (
           <div className="ref-tile">
             <div className="ref-head">

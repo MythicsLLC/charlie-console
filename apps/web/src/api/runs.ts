@@ -92,6 +92,17 @@ export interface SchemaTable {
   description: string;
   reference: boolean;
   columns: SchemaColumn[];
+  /** Whether the chosen workspace's pod holds this reference table's data.
+   *  Three states: null is "no workspace chosen, so nobody asked", which has
+   *  to read differently from false. A run skips a rule reading an unloaded
+   *  reference table whole, so false is worth saying loudly and null is not
+   *  worth saying at all. */
+  loaded: boolean | null;
+  loadedAt: string | null;
+  rowCount: number;
+  /** The report that fills it, so "not loaded" can name what to go and load.
+   *  Empty for the lookup table a run builds from every lookup report. */
+  report: string;
 }
 
 export interface RuleSchema {
@@ -109,6 +120,12 @@ export interface RuleSchema {
   /** Where the flexfield slots were named from, and how many tables the
    *  reach has beyond the ones here. */
   workspaceId: number | null;
+  /** The pod that workspace loads into. The permitted values a lookup rule
+   *  checks against are the pod's, not the workspace's, so choosing a
+   *  workspace is choosing which instance the rule is written about - and
+   *  the editor says which one rather than leaving it implied. */
+  podId: number | null;
+  podName: string;
   moreTables: number;
   /** These same tables written as a brief for an assistant this console is
    *  not talking to: what a validation rule has to be, and the schema as

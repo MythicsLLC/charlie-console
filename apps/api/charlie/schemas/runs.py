@@ -138,6 +138,17 @@ class SchemaTableOut(ApiModel):
     description: str
     reference: bool = False
     columns: list[SchemaColumnOut] = Field(default_factory=list)
+    # Whether the pod behind the chosen workspace has this reference table's
+    # data, and what it holds. Three states, not two: null is "nobody named a
+    # workspace, so this was not asked", which has to read differently from
+    # "asked, and the pod has nothing" - a run skips a rule reading an
+    # unloaded reference table whole (`charlie.services.validation`), and
+    # saying so about a pod nobody chose would be a false alarm.
+    loaded: bool | None = None
+    loaded_at: datetime | None = None
+    row_count: int = 0
+    # The report that fills it, so "not loaded" can name what to go and load.
+    report: str = ""
 
 
 class RuleSchemaOut(ApiModel):
@@ -164,6 +175,13 @@ class RuleSchemaOut(ApiModel):
     # Where the flexfield slots are named from, and how many tables were left
     # out of `component_tables` because the reach is bigger than the cap.
     workspace_id: int | None = None
+    # The pod that workspace loads into, named because the reference data a
+    # lookup rule reads is that pod's and not the workspace's: an author
+    # choosing a workspace is choosing which instance's permitted values the
+    # rule will be checked against, and should be told which one that is.
+    # Null until a workspace is chosen.
+    pod_id: int | None = None
+    pod_name: str = ""
     more_tables: int = 0
     # These same tables as a brief to hand another assistant: what a rule has
     # to be, and the schema as DDL (`charlie.services.assistant.for_hand`).

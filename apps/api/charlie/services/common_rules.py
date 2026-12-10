@@ -24,6 +24,7 @@ line is blank. The kinds that are about the table rather than a column
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 
+from charlie.services import rule_schema
 from charlie.services.rule_schema import Column, Table, sql_name
 
 # The kind that checks a value against the lookup the pod binds its attribute
@@ -51,19 +52,14 @@ class Part:
     subject: str = ""
 
 
-# The permitted values the pod returned, staged for the lookup check. Not one
-# of `rule_schema.REFERENCE_TABLES`: it is assembled per run from the
-# component's own lookups rather than loaded from a report, and no authored
-# rule names it.
-LOOKUPS = Table(
-    "ref_attribute_lookup",
-    "Permitted lookup values the pod returned, by attribute.",
-    (
-        Column("attribute_name", "varchar(120)"),
-        Column("value", "varchar(240)"),
-    ),
-    reference=True,
-)
+# The permitted values the pod returned, staged for the lookup check.
+#
+# Spelt once, in `rule_schema`, because an authored rule may name this table
+# too: the schema an author is shown, the DDL a model is given and the table
+# a run stages are then the same table by construction rather than by two
+# declarations agreeing. This check reads only `attribute_name` and `value`;
+# the rest of the columns are there for rules people write themselves.
+LOOKUPS = rule_schema.ATTRIBUTE_LOOKUPS
 
 
 def _attributes(table: Table) -> list[Column]:

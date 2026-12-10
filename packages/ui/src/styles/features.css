@@ -705,6 +705,102 @@ textarea.code-block {
   margin-top: auto;
 }
 
+/* Choosing several reports to load as one batch: a checkbox column, and the
+   chosen rows marked so the count in the footer is answerable by looking. */
+.pick-cell {
+  width: 1%;
+  padding-right: 0;
+  text-align: center;
+  vertical-align: middle;
+}
+.pick-cell input {
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+.table tr.is-picked > td {
+  background: var(--accent-soft);
+}
+
+/* The pod's reference data, redesigned around several reports rather than
+   one of each kind: an overview that says what the pod holds and opens the
+   chooser, the running batch under it, then the tables as a record. The
+   first two span the grid because they are about the pod, not about one
+   table. */
+.ref-overview,
+.ref-progress,
+.ref-list {
+  grid-column: 1 / -1;
+}
+
+.ref-overview {
+  border-style: solid;
+  background: var(--surface);
+}
+
+.ref-overview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+/* Already spaced by the row, so the tile's own button margin would push the
+   second button away from the first. */
+.ref-overview-actions .btn {
+  margin-top: 0;
+}
+
+.ref-progress {
+  padding: 0;
+  border: 0;
+}
+
+.ref-rows {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ref-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  transition: background 0.2s;
+}
+.ref-row:nth-child(odd) {
+  background: var(--surface-sunken);
+}
+
+.ref-row-name {
+  min-width: 0;
+  color: var(--text-secondary);
+}
+
+.ref-row-state {
+  flex: none;
+  color: var(--text-tertiary);
+  text-align: right;
+}
+
+.ref-row.is-running {
+  background: var(--accent-soft);
+}
+.ref-row.is-failed {
+  background: var(--danger-soft);
+}
+.ref-row.is-fresh {
+  animation: ref-fresh 1.6s ease-out;
+}
+
 .ref-tile.is-fresh,
 .catalog-card.is-fresh {
   animation: ref-fresh 1.6s ease-out;

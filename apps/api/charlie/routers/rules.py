@@ -95,6 +95,7 @@ from charlie.models import (
     CatalogComponent,
     CatalogModule,
     ComponentAttribute,
+    Pod,
     Role,
     Rule,
     RuleScope,
@@ -711,20 +712,36 @@ def delete_rule(rule_id: int, db: Db, user: StaffUser, request: Request) -> None
 MAX_TABLES = 40
 
 
-def _table_out(table: rule_schema.Table, component_id: int | None = None) -> SchemaTableOut:
+def _table_out(
+    table: rule_schema.Table,
+    component_id: int | None = None,
+    *,
+    loaded: dict[str, reports.Loaded] | None = None,
+) -> SchemaTableOut:
     """One table as the editor shows it: a row per column, saying what it is.
 
     Each name twice over: as it is spelt, which is what a reason names and
     what the console reads it back by, and as SQL has to write it - quoted,
     because a column named after an HDL attribute is `"PersonNumber"` and an
     unquoted reference to it would reach for `personnumber`.
+
+    `loaded` is what the chosen workspace's pod holds, and is asked of
+    reference tables only: a component's own table holds the rows the
+    transform wrote, which is a different question answered elsewhere. None
+    means no workspace was named, and every table then says nothing rather
+    than "not loaded" (`reports.loaded_tables`).
     """
+    have = loaded.get(table.name) if loaded is not None and table.reference else None
     return SchemaTableOut(
         name=table.name,
         sql_name=rule_schema.sql_name(table.name),
         component_id=component_id,
         description=table.description,
         reference=table.reference,
+        loaded=have.held if have else None,
+        loaded_at=have.loaded_at if have else None,
+        row_count=have.rows if have else 0,
+        report=have.report if have else "",
         columns=[
             SchemaColumnOut(
                 name=c.name,
@@ -794,19 +811,27 @@ def schema(
     attribute is in each, which the catalog cannot know.
     """
     reach = Reach(scope, component_id, business_object_id, module_id)
+    workspace = None
     if workspace_id is not None:
-        require_workspace(db, user, workspace_id)  # a workspace this account is not in
+        workspace = require_workspace(db, user, workspace_id)  # one this account is not in
     built = scope_schema(db, reach)
     tables, more = _component_tables(db, reach, workspace_id)
+    # The reference data a lookup rule reads belongs to the pod, not the
+    # workspace, so choosing a workspace is how the editor is told which
+    # instance's permitted values to answer about.
+    pod = db.get(Pod, workspace.pod_id) if workspace else None
+    loaded = reports.loaded_tables(db, pod.id if pod else None, built) if pod else None
     return RuleSchemaOut(
         component_id=component_id,
         scope=scope,
         business_object_id=business_object_id,
         module_id=module_id,
         workspace_id=workspace_id,
+        pod_id=pod.id if pod else None,
+        pod_name=pod.name if pod else "",
         staging_table=built.staging.name,
         staging_table_sql=rule_schema.sql_name(built.staging.name),
-        tables=[_table_out(t) for t in rule_schema.shown_tables(built)],
+        tables=[_table_out(t, loaded=loaded) for t in rule_schema.shown_tables(built)],
         component_tables=tables,
         more_tables=more,
         # The columns as the table has them, which is what the SQL beside the

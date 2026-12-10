@@ -24,11 +24,11 @@ from zipfile import BadZipFile
 
 from openpyxl import load_workbook
 from openpyxl.utils.exceptions import InvalidFileException
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from charlie.config import Settings
-from charlie.models import Pod, PodReferenceData, PodStatus, Report
+from charlie.models import Pod, PodAttributeLookup, PodReferenceData, PodStatus, Report
 from charlie.models.base import utcnow
 from charlie.oracle import bip
 from charlie.oracle.client import OracleClient
@@ -489,6 +489,74 @@ def rename_table(db: Session, report: Report, table_name: str) -> None:
         .where(PodReferenceData.table_name == old, PodReferenceData.report_id == report.id)
         .values(table_name=table_name)
     )
+
+
+@dataclass(frozen=True)
+class Loaded:
+    """What one pod holds for one reference table.
+
+    An entry exists for every reference table in the schema, loaded or not:
+    `held` is the answer, and the rest is what there is to say either way.
+    A table nobody has loaded still knows which report fills it, which is the
+    one thing an author who reads "not loaded" needs next.
+    """
+
+    held: bool
+    rows: int = 0
+    loaded_at: datetime | None = None
+    # Which report fills it, where a report does. Empty for the lookup table
+    # a run assembles from all of them, which no single report fills.
+    report: str = ""
+
+
+def loaded_tables(db: Session, pod_id: int | None, schema: RuleSchema) -> dict[str, Loaded]:
+    """What the pod holds for each of the schema's reference tables, so the
+    editor can say it while a rule is still being written.
+
+    A run skips a rule outright when it reads a reference table the pod has
+    not loaded (`charlie.services.validation`), and that skip is all or
+    nothing: a rule reading two of them is skipped whole for either one. The
+    skip is right - an empty reference table would call every value the rule
+    checks wrong - but finding out after a run is a poor way to learn it, so
+    the same question is answered here, up front, against the pod the chosen
+    workspace loads into.
+
+    `ATTRIBUTE_LOOKUPS` is not a report's table and so has no row in
+    `pod_reference_data`: a run builds it from every lookup report the pod
+    has loaded (`charlie.services.pod_attributes`), and it counts as loaded
+    when any of them has been. Asked without a pod, nothing is loaded and
+    nothing is claimed - the caller shows no state rather than "not loaded",
+    which about a pod nobody named would be a different and wrong sentence.
+    """
+    if pod_id is None:
+        return {}
+    wanted = {t.name for t in schema.references}
+    # Read once, not per row: a library holds a handful of reports and this
+    # runs behind the editor's own schema request.
+    fills = _report_names(db)
+    found = {name: Loaded(False, report=fills.get(name, "")) for name in wanted}
+    for row in db.scalars(
+        select(PodReferenceData).where(
+            PodReferenceData.pod_id == pod_id, PodReferenceData.table_name.in_(wanted)
+        )
+    ):
+        found[row.table_name] = Loaded(
+            True, row.row_count, row.loaded_at, fills.get(row.table_name, "")
+        )
+    if rule_schema.ATTRIBUTE_LOOKUPS.name in wanted:
+        rows, loaded_at = db.execute(
+            select(func.count(), func.max(PodAttributeLookup.batch_at)).where(
+                PodAttributeLookup.pod_id == pod_id
+            )
+        ).one()
+        found[rule_schema.ATTRIBUTE_LOOKUPS.name] = Loaded(bool(rows), rows or 0, loaded_at)
+    return found
+
+
+def _report_names(db: Session) -> dict[str, str]:
+    """Which report fills each table, so a table the pod has not loaded can
+    name the report to go and load."""
+    return {t: n for t, n in db.execute(select(Report.table_name, Report.name)) if t}
 
 
 def references_for(db: Session, pod_id: int | None, schema: RuleSchema) -> list[sandbox.Staged]:

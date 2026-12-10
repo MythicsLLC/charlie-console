@@ -250,6 +250,14 @@ def _lookups(
     check is generated from the first, so nothing is checked for it - the
     alternative, an empty permitted set, would call every value it holds
     wrong on the strength of a report nobody has run.
+
+    Every column of `rule_schema.ATTRIBUTE_LOOKUPS` is staged, not only the
+    two the generated check reads: an authored rule may name this table, and
+    what it is shown in the schema has to be what it can read. The row is the
+    pod's own (`code_name`, `meaning`, `enabled_flag`, and `table_name` for
+    which report it came from), under the attribute whose lookup brought it -
+    so an attribute bound to two lookups takes a row from each, and a lookup
+    serving two attributes answers under both names.
     """
     names = [c.attribute for c in staging_table.columns if c.attribute]
     resolved = pod_attributes.resolve(
@@ -258,8 +266,14 @@ def _lookups(
     codes = {name: r.lookups for name, r in resolved.items() if r.lookups}
     if not codes:
         return [], None
+    # `attribute_name` is left out: it is the pod's own view of which
+    # attribute a row belongs to, and this table is keyed by the attribute
+    # whose *binding* brought the row in, which `codes` already says.
+    carried = tuple(
+        c.name for c in common_rules.LOOKUPS.columns if c.name != rule_schema.LOOKUP_ATTRIBUTE
+    )
     rows = db.execute(
-        select(PodAttributeLookup.code_name, PodAttributeLookup.value)
+        select(*(getattr(PodAttributeLookup, name) for name in carried))
         .where(
             PodAttributeLookup.pod_id == pod_id,
             PodAttributeLookup.code_name.in_({c for cs in codes.values() for c in cs}),
@@ -267,18 +281,25 @@ def _lookups(
         )
         .distinct()
     )
-    by_code: dict[str, set[str]] = {}
-    for code_name, value in rows:
-        by_code.setdefault(code_name, set()).add(value)
+    # Keyed by the lookup, so one pass over the pod's rows serves however many
+    # attributes bind to it, and a value the report returned twice is staged
+    # once (`.distinct()` above covers the whole row, this the key).
+    by_code: dict[str, dict[str, dict[str, Any]]] = {}
+    for row in rows:
+        carries = dict(zip(carried, row, strict=True))
+        by_code.setdefault(carries["code_name"], {}).setdefault(carries["value"], carries)
 
     staged: list[dict[str, Any]] = []
     checked: list[str] = []
     for name, wanted in codes.items():
-        values = {v for code in wanted for v in by_code.get(code, ())}
-        if not values:
+        found = [row for code in wanted for row in by_code.get(code, {}).values()]
+        if not found:
             continue
         checked.append(name)
-        staged.extend({"attribute_name": name, "value": value} for value in sorted(values))
+        staged.extend(
+            {rule_schema.LOOKUP_ATTRIBUTE: name, **row}
+            for row in sorted(found, key=lambda r: (r["code_name"], r["value"]))
+        )
     if not checked:
         return [], None
     return checked, sandbox.Staged(common_rules.LOOKUPS, staged)
