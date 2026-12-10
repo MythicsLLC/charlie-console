@@ -17,10 +17,10 @@
  * (`ReportForm`), so there is one idea of what a report is.
  */
 
-import { Button, ConfirmModal, cx, EmptyNote, Modal, TableWrap } from '@charlie/ui';
+import { Button, cx, EmptyNote, Modal, TableWrap } from '@charlie/ui';
 import { useMemo, useState } from 'react';
 
-import { useReportActions, type Load, type Reference, type Report, type ReportCategory } from '../../api/reports';
+import { type Load, type Reference, type Report, type ReportCategory } from '../../api/reports';
 import { plural, relTime } from '../../lib/format';
 import { quietly, useRun } from '../../lib/useRun';
 import { ReportForm } from './ReportForm';
@@ -48,13 +48,11 @@ export function ReportPicker({
   onClose: () => void;
 }) {
   const run = useRun();
-  const { remove } = useReportActions();
   const [picked, setPicked] = useState<ReadonlySet<number>>(() => new Set());
   const [filter, setFilter] = useState('');
   const [tab, setTab] = useState<ReportCategory | 'all'>('all');
   const [editing, setEditing] = useState<Report | null>(null);
   const [adding, setAdding] = useState(false);
-  const [removing, setRemoving] = useState<Report | null>(null);
 
   const held = useMemo(() => new Map((loaded ?? []).map((r) => [r.table, r])), [loaded]);
   const shown = useMemo(() => {
@@ -218,9 +216,6 @@ export function ReportPicker({
                           <Button size="sm" onClick={() => setEditing(report)}>
                             Edit
                           </Button>
-                          <Button size="sm" variant="danger" onClick={() => setRemoving(report)}>
-                            Delete
-                          </Button>
                         </div>
                       </td>
                     )}
@@ -234,30 +229,6 @@ export function ReportPicker({
 
       {adding && <ReportForm category={tab === 'all' ? 'lookup' : tab} onClose={() => setAdding(false)} />}
       {editing && <ReportForm report={editing} onClose={() => setEditing(null)} />}
-      {removing && (
-        <ConfirmModal
-          open
-          title={`Delete ${removing.name}?`}
-          confirmLabel="Delete"
-          danger
-          onOpenChange={(open) => !open && setRemoving(null)}
-          onConfirm={() => {
-            const gone = removing;
-            setRemoving(null);
-            // Its selection goes with it, so a deleted report cannot be in
-            // the set the Load button is about to send.
-            setPicked((was) => {
-              const next = new Set(was);
-              next.delete(gone.id);
-              return next;
-            });
-            quietly(run(() => remove.mutateAsync(gone.id), `Deleted ${gone.name}`));
-          }}
-        >
-          Rules that read <span className="mono">{removing.tableName}</span> will have nothing to read, and the
-          reference data pods loaded from it goes with it.
-        </ConfirmModal>
-      )}
     </Modal>
   );
 }
