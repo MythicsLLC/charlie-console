@@ -24,6 +24,14 @@ export function relTime(iso: string | null | undefined, now: number = Date.now()
   return new Date(iso).toISOString().slice(0, 10);
 }
 
+/** "4.2 MB", "860 KB" - the size of a file being handed over or fetched.
+ *  Never "0 KB": a file the server kept has bytes in it, and a rounded zero
+ *  reads as an empty one. */
+export function fileSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
 /** The message to show for a failed request. */
 export function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);

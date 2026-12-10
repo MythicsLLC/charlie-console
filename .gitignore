@@ -16,6 +16,9 @@ coverage/
 
 # Live data and secrets — never commit
 mockup/data/state.json
+# The file store a local run and the test suite write to (FILES_DIR, ADR 0006):
+# uploaded workbooks, templates and generated .dat files.
+apps/api/data/
 .env
 .env.*
 !.env.example

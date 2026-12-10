@@ -9,6 +9,7 @@ import { useMe, useSignedIn } from '../api/auth';
 import { BootSplash } from '../lib/BootSplash';
 import { AiPage } from '../pages/AiPage';
 import { AuditPage } from '../pages/AuditPage';
+import { CollectionTemplatesPage } from '../pages/CollectionTemplatesPage';
 import { DashboardPage } from '../pages/DashboardPage';
 import { HdlLibraryPage } from '../pages/HdlLibraryPage';
 import { HomePage } from '../pages/home/HomePage';
@@ -33,6 +34,7 @@ const BUILT: Record<string, ComponentType> = {
   pods: PodsPage,
   users: UsersPage,
   'hdl-library': HdlLibraryPage,
+  'collection-templates': CollectionTemplatesPage,
   rules: RulesPage,
   runs: RunsPage,
   ai: AiPage,

@@ -25,6 +25,7 @@ from charlie.models.core import (
 from charlie.models.customer_data import MAPPED, RAW, customer_data_rows
 from charlie.models.journey import (
     AttributeOverride,
+    BusinessObjectTemplate,
     ComponentAttribute,
     ComponentProgress,
     ComponentTemplate,
@@ -85,6 +86,7 @@ __all__ = [
     "AttributeOverride",
     "AuditEvent",
     "AuthSession",
+    "BusinessObjectTemplate",
     "CatalogBusinessObject",
     "CatalogComponent",
     "CatalogModule",

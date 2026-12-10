@@ -86,6 +86,40 @@ class TemplateSummary(ApiModel):
     uploaded_at: datetime
 
 
+class CollectionTemplateOut(ApiModel):
+    """The data collection workbook a business object is collected in.
+
+    No count of anything inside it: the file is never parsed (it is handed
+    back as it arrived), so the size is all the console can honestly say
+    about it.
+    """
+
+    file_name: str
+    size: int
+    uploaded_by: str
+    uploaded_at: datetime
+
+
+class CollectionObjectOut(ApiModel):
+    """One business object on the Data collection templates page.
+
+    `component_count` is what the workbook has to cover, which is the one
+    thing about the object worth saying on a page that is otherwise about
+    its file.
+    """
+
+    id: int
+    name: str
+    component_count: int = 0
+    template: CollectionTemplateOut | None = None
+
+
+class CollectionModuleOut(ApiModel):
+    id: int
+    name: str
+    business_objects: list[CollectionObjectOut]
+
+
 class ComponentOut(ApiModel):
     id: int
     name: str

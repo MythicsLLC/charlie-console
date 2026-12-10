@@ -112,6 +112,14 @@ export const KEYMAP: readonly PageNotes[] = [
     ],
   },
   {
+    where: 'Data collection templates',
+    pageId: 'collection-templates',
+    notes: [
+      { press: '/', does: 'Filter the business objects' },
+      { press: 'w', does: 'Show the ones still waiting for a template' },
+    ],
+  },
+  {
     where: 'HDL Library',
     pageId: 'hdl-library',
     notes: [

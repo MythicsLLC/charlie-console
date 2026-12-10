@@ -15,6 +15,7 @@ describe('pages per role (§B3 navigation table)', () => {
       'Logs',
       'Rule library',
       'Report Library',
+      'Data collection templates',
       'HDL Library',
       'Pods',
       'Users',
@@ -30,6 +31,7 @@ describe('pages per role (§B3 navigation table)', () => {
       'Logs',
       'Rule library',
       'Report Library',
+      'Data collection templates',
       'Pods',
     ]);
   });
@@ -79,6 +81,7 @@ describe('the letters g goes by', () => {
       // to the next free letter of its own name.
       'u Rule library',
       'e Report Library',
+      'd Data collection templates',
       'h HDL Library',
       'p Pods',
       's Users',

@@ -40,18 +40,12 @@ import {
   type Component,
 } from '../../api/core';
 import { useJourneyActions, type Journey, type WorkbookPreview } from '../../api/journey';
-import { errorText, plural } from '../../lib/format';
+import { errorText, fileSize, plural } from '../../lib/format';
 import { quietly, useRun } from '../../lib/useRun';
 import { FlexfieldDialog } from './FlexfieldDialog';
 import { stateOf, workbookOf } from './model';
 
 const MAX_MB = 25;
-
-/** "4.2 MB", "860 KB" - the size of the thing being handed over. */
-function fileSize(bytes: number): string {
-  if (bytes >= 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
-}
 
 export function CustomerDataModal({
   workspaceId,

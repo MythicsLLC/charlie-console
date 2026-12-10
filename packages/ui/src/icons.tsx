@@ -22,6 +22,7 @@ import {
   ChevronDown,
   CircleAlert,
   ClipboardCheck,
+  ClipboardList,
   FileChartColumn,
   FileSpreadsheet,
   Gauge,
@@ -99,6 +100,8 @@ export const RulesIcon = icon(ShieldCheck, 'RulesIcon');
 export const ReportsIcon = icon(FileChartColumn, 'ReportsIcon');
 /** Modules, business objects, components and their templates. */
 export const HdlLibraryIcon = icon(Library, 'HdlLibraryIcon');
+/** The workbook a business object is collected in: a form to fill in. */
+export const CollectionIcon = icon(ClipboardList, 'CollectionIcon');
 /** A customer environment. */
 export const PodsIcon = icon(Server, 'PodsIcon');
 /** Who may come in, and to what. */

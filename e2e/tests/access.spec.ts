@@ -14,12 +14,22 @@ const NAV = {
     'Logs',
     'Rule library',
     'Report Library',
+    'Data collection templates',
     'HDL Library',
     'Pods',
     'Users',
     'AI assistant',
   ],
-  analyst: ['My workspaces', 'Run history', 'Audit', 'Logs', 'Rule library', 'Report Library', 'Pods'],
+  analyst: [
+    'My workspaces',
+    'Run history',
+    'Audit',
+    'Logs',
+    'Rule library',
+    'Report Library',
+    'Data collection templates',
+    'Pods',
+  ],
   customer: ['Dashboard'],
 } as const;
 

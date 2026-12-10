@@ -5,6 +5,7 @@
 import {
   AiIcon,
   AuditIcon,
+  CollectionIcon,
   DashboardIcon,
   HdlLibraryIcon,
   LogsIcon,
@@ -134,6 +135,17 @@ export const PAGES: readonly PageDef[] = [
     intro: fixed('BI Publisher reports, shared by every pod.'),
     crumb: () => ['Report Library'],
     phase: 4,
+  },
+  {
+    id: 'collection-templates',
+    path: '/collection-templates',
+    icon: CollectionIcon,
+    group: 'Libraries',
+    roles: ['admin', 'analyst'],
+    label: fixed('Data collection templates'),
+    intro: fixed('The workbook each business object is collected in.'),
+    crumb: () => ['Data collection templates'],
+    phase: 1,
   },
   {
     id: 'hdl-library',
