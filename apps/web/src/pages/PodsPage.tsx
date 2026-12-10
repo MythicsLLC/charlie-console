@@ -45,7 +45,6 @@ import { usePageShortcuts } from '../lib/shortcuts';
 import { FIND, isFound, scrollToFound, useFound } from '../lib/useFound';
 
 const ENVIRONMENTS: PodEnv[] = ['Production', 'UAT', 'Development', 'Test'];
-const PHASE_2 = 'Transformation files arrive with Customer Data uploads (Phase 2)';
 
 function PodForm({ pod, onClose }: { pod?: Pod; onClose: () => void }) {
   const create = useCreatePod();
@@ -621,19 +620,6 @@ function PodCard({
       )}
       <div className="ref-grid">
         <ReferencePanel pod={pod} admin={admin} />
-        {admin && (
-          <div className="ref-section">
-            <div className="ref-head">
-              <span className="ref-label">Transformation file</span>
-            </div>
-            <div className="ref-meta">No transformation file uploaded yet</div>
-            <div className="ref-overview-actions">
-              <Button size="sm" variant="primary" blockedReason={PHASE_2}>
-                Upload transformation file
-              </Button>
-            </div>
-          </div>
-        )}
       </div>
     </article>
   );

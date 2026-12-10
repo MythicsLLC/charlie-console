@@ -676,29 +676,6 @@ textarea.code-block {
   margin-top: 18px;
 }
 
-.ref-section {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  min-width: 0;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
-}
-
-.ref-tile {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  min-width: 0;
-  padding: 14px 16px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  transition:
-    border-color 0.2s,
-    background 0.2s;
-}
 .ref-head {
   display: flex;
   align-items: baseline;
@@ -715,9 +692,6 @@ textarea.code-block {
 .ref-meta {
   font-size: 11.5px;
   color: var(--text-tertiary);
-}
-.ref-tile .btn {
-  margin-top: auto;
 }
 
 /* Choosing several reports to load as one batch: a checkbox column, and the
@@ -812,13 +786,8 @@ textarea.code-block {
   display: inline-flex;
 }
 
-.ref-tile.is-fresh,
 .catalog-card.is-fresh {
   animation: ref-fresh 1.6s ease-out;
-}
-
-.ref-tile.is-loading {
-  animation: ref-pulse 1s ease-in-out infinite;
 }
 
 .jr-blocked {
@@ -3596,33 +3565,6 @@ button.dash-pod:hover {
   grid-column: 1 / -1;
 }
 
-/* One report's tile while its batch runs. */
-.ref-tile.is-running {
-  position: relative;
-  overflow: hidden;
-  border-style: solid;
-  border-color: var(--accent);
-}
-
-.ref-tile.is-running::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(100deg, transparent 30%, var(--accent-soft) 50%, transparent 70%);
-  background-size: 300% 100%;
-  animation: ref-shimmer 2.4s linear infinite;
-}
-
-.ref-tile.is-waiting {
-  opacity: 0.65;
-}
-
-.ref-tile.is-failed {
-  border-style: solid;
-  border-color: var(--danger);
-}
-
 /* The phase, in the tile. The wording is the honest part - "Running on the
    pod" says what is happening without implying it knows how long is left. */
 .ref-phase {
@@ -3684,15 +3626,6 @@ button.dash-pod:hover {
   }
 }
 
-@keyframes ref-shimmer {
-  from {
-    background-position: 150% 0;
-  }
-  to {
-    background-position: -150% 0;
-  }
-}
-
 /* A table that has just arrived, settling in. */
 @keyframes ref-fresh {
   from {
@@ -3716,8 +3649,7 @@ button.dash-pod:hover {
      segment sitting part-way along the track, which reads as a progress
      figure that was never meant to exist. */
   .ref-batch.is-running .ref-batch-fill::after,
-  .ref-batch.is-running.is-single .ref-batch-bar::after,
-  .ref-tile.is-running::after {
+  .ref-batch.is-running.is-single .ref-batch-bar::after {
     display: none;
   }
   /* With no sweep, a batch of one shows a quiet full bar: dimmed, so it is
@@ -3727,9 +3659,7 @@ button.dash-pod:hover {
     width: 100% !important;
     opacity: 0.35;
   }
-  .ref-tile.is-fresh,
-  .catalog-card.is-fresh,
-  .ref-tile.is-loading {
+  .catalog-card.is-fresh {
     animation: none;
   }
 }
