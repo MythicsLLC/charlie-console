@@ -395,7 +395,7 @@ describe('what the island says about a batch of reports', () => {
 
     expect(state.type).toBe('success');
     expect(state.title).toBe('Loaded 9 reports from Acme DEV');
-    expect(state.detail).toBe('1204 rows');
+    expect(state.detail).toBe('1,204 rows');
     expect(state.done).toBe(LOAD.key);
   });
 
@@ -430,7 +430,7 @@ describe('what the island says about a batch of reports', () => {
 
     expect(state.type).toBe('warning');
     expect(state.title).toBe('1 report did not arrive from Acme DEV');
-    expect(state.detail).toBe('1204 rows loaded by the rest');
+    expect(state.detail).toBe('1,204 rows loaded by the rest');
   });
 
   it('carries the reason a batch failed, the pod’s own or the report’s', () => {
@@ -453,7 +453,7 @@ describe('what the island says about a batch of reports', () => {
 
     expect(state.type).toBe('info');
     expect(state.title).toBe('Stopped: Reference data');
-    expect(state.detail).toBe('1204 rows loaded first · Acme DEV');
+    expect(state.detail).toBe('1,204 rows loaded first · Acme DEV');
   });
 
   it('writes a batch down, so a reload picks it back up', () => {

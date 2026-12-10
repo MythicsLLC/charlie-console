@@ -108,7 +108,7 @@ export function ReportPicker({
         <span className="field-hint">
           {chosen.length
             ? `${plural(chosen.length, 'report')} chosen — they load as one batch, so the tables they fill are in step.`
-            : 'Choose the reports to load. Several at once load as one batch.'}
+            : 'Pick the reports to load. Anything picked together loads as one batch.'}
         </span>
       }
       foot={
@@ -210,13 +210,18 @@ export function ReportPicker({
                       )}
                     </td>
                     {admin && (
-                      <td className="rl-actions">
-                        <Button size="sm" onClick={() => setEditing(report)}>
-                          Edit
-                        </Button>
-                        <Button size="sm" variant="danger" onClick={() => setRemoving(report)}>
-                          Delete
-                        </Button>
+                      // The flex box goes inside the cell, not on it: a td
+                      // told to be a flex container stops being a table cell,
+                      // so the row's background no longer paints behind it.
+                      <td className="right">
+                        <div className="rl-actions">
+                          <Button size="sm" onClick={() => setEditing(report)}>
+                            Edit
+                          </Button>
+                          <Button size="sm" variant="danger" onClick={() => setRemoving(report)}>
+                            Delete
+                          </Button>
+                        </div>
                       </td>
                     )}
                   </tr>

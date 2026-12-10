@@ -414,10 +414,9 @@ function ReferencePanel({ pod, admin }: { pod: Pod; admin: boolean }) {
 
   return (
     <>
-      <div className="ref-tile ref-overview">
+      <div className="ref-overview">
         <div className="ref-head">
           <span className="ref-label">Reference data</span>
-          {held.length > 0 && <span className="mono dim">{plural(rows, 'row')}</span>}
         </div>
         {!fillers?.length ? (
           <div className="ref-meta">No reports in the Report Library yet</div>
@@ -425,7 +424,7 @@ function ReferencePanel({ pod, admin }: { pod: Pod; admin: boolean }) {
           <>
             <div className="ref-meta">
               {held.length
-                ? `${held.length} of ${plural(fillers.length, 'table')} loaded · newest ${relTime(newest)}`
+                ? `${held.length} of ${plural(fillers.length, 'table')} loaded · ${plural(rows, 'row')} · newest ${relTime(newest)}`
                 : `Nothing loaded yet · ${plural(fillers.length, 'report')} in the library`}
             </div>
             <div className="ref-meta dim">
@@ -459,7 +458,7 @@ function ReferencePanel({ pod, admin }: { pod: Pod; admin: boolean }) {
         </div>
       </div>
       {load && (
-        <div className="ref-tile ref-progress">
+        <div className="ref-progress">
           <LoadPanel pod={pod} load={load} />
         </div>
       )}
@@ -467,7 +466,7 @@ function ReferencePanel({ pod, admin }: { pod: Pod; admin: boolean }) {
           record of what happened rather than a row of buttons. During a
           batch each report says where it has got to. */}
       {Boolean(fillers?.length) && (
-        <div className="ref-tile ref-list">
+        <div className="ref-list">
           <div className="ref-head">
             <span className="ref-label">Tables</span>
           </div>
@@ -495,7 +494,7 @@ function ReferencePanel({ pod, admin }: { pod: Pod; admin: boolean }) {
                     {item && (state || item.status === 'Failed') ? (
                       <span className={cx('ref-phase', item.status === 'Failed' && 'is-failed')}>
                         {state === 'Running' && <span className="ref-dot" aria-hidden="true" />}
-                        {item.error || PHASE[item.status]}
+                        {item.error && item.error !== load?.error ? item.error : PHASE[item.status]}
                       </span>
                     ) : have ? (
                       <>
@@ -615,14 +614,16 @@ function PodCard({
       <div className="ref-grid">
         <ReferencePanel pod={pod} admin={admin} />
         {admin && (
-          <div className="ref-tile">
+          <div className="ref-section">
             <div className="ref-head">
               <span className="ref-label">Transformation file</span>
             </div>
             <div className="ref-meta">No transformation file uploaded yet</div>
-            <Button size="sm" variant="primary" blockedReason={PHASE_2}>
-              Upload transformation file
-            </Button>
+            <div className="ref-overview-actions">
+              <Button size="sm" variant="primary" blockedReason={PHASE_2}>
+                Upload transformation file
+              </Button>
+            </div>
           </div>
         )}
       </div>

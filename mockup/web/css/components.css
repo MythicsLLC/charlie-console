@@ -483,7 +483,7 @@ textarea.code-block{border:1px solid var(--code-border);}
 .pod-note{margin-top:12px;padding:9px 12px;border-radius:var(--radius-sm);
   background:var(--warning-soft);color:var(--warning);font-size:12px;}
 
-.ref-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin-top:16px;}
+.ref-grid{display:flex;flex-direction:column;gap:16px;margin-top:18px;}
 .ref-tile{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-width:0;
   padding:14px 16px;border:1px dashed var(--border-strong);border-radius:var(--radius-sm);
   transition:border-color .2s,background .2s;}
@@ -508,9 +508,6 @@ textarea.code-block{border:1px solid var(--code-border);}
 .ref-tile.is-loading{animation:ref-pulse 1s ease-in-out infinite;}
 @keyframes ref-pulse{50%{opacity:.55;}}
 
-@media (max-width:720px){
-  .ref-grid{grid-template-columns:1fr;}
-}
 @media (prefers-reduced-motion:reduce){
   .ref-tile.is-fresh,.ref-tile.is-loading,.catalog-card.is-fresh{animation:none;}
 }
@@ -709,7 +706,7 @@ button.wizard-step:focus-visible{outline:2px solid var(--accent);outline-offset:
 
 /* ------------------------------------------------------- Report Library */
 .rl-name{font-weight:600;}
-.rl-path{font-size:11px;color:var(--text-tertiary);margin-top:2px;word-break:break-all;}
+.rl-path{font-size:11px;color:var(--text-tertiary);margin-top:2px;word-break:normal;overflow-wrap:anywhere;}
 .rl-actions{display:flex;gap:6px;justify-content:flex-end;}
 .rl-run-link{display:inline-flex;align-items:center;gap:8px;cursor:pointer;}
 .rl-run-link:hover .dim{text-decoration:underline;}

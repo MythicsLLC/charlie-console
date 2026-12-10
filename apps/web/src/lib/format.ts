@@ -1,7 +1,12 @@
 /* Wording helpers shared by pages (from the mockup's util.js). */
 
 export function plural(count: number, one: string, many?: string): string {
-  return `${count} ${count === 1 ? one : (many ?? `${one}s`)}`;
+  // Grouped, because a reference table runs to six figures and "126123 rows"
+  // has to be counted rather than read. Interpolated when it is not a number
+  // to format: this is a wording helper on a page, and a field a response
+  // left out should not take the page down with it.
+  const shown = Number.isFinite(count) ? count.toLocaleString() : `${count}`;
+  return `${shown} ${count === 1 ? one : (many ?? `${one}s`)}`;
 }
 
 /** "just now", "5 min ago", "2 hrs ago", "3 days ago", then the date. */
