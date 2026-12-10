@@ -26,15 +26,7 @@ import {
 } from '../api/core';
 import { duration, plural, relTime } from '../lib/format';
 import { spanSeconds, useElapsed } from '../lib/useElapsed';
-import {
-  useLatestLoad,
-  useLoad,
-  useLoadActions,
-  usePodReference,
-  useReports,
-  type ItemStatus,
-  type Load,
-} from '../api/reports';
+import { useLatestLoad, useLoad, useLoadActions, usePodReference, useReports, type Load } from '../api/reports';
 import { PageState } from '../lib/Loading';
 import { SaveLine } from '../lib/SaveLine';
 import { useAutosave } from '../lib/useAutosave';
@@ -219,14 +211,6 @@ function testBlocked(pod: Pod): string | undefined {
   if (!pod.serviceAccount || !pod.secretSet) return 'Set the service account and its password first';
   return undefined;
 }
-
-const PHASE: Record<ItemStatus, string> = {
-  Queued: 'Waiting its turn',
-  Running: 'Running on the pod',
-  Succeeded: 'Loaded',
-  Failed: 'Failed',
-  Cancelled: 'Cancelled',
-};
 
 /* Hand the batch to the island (`app/island.ts`).
  *
@@ -459,62 +443,6 @@ function ReferencePanel({ pod, admin }: { pod: Pod; admin: boolean }) {
       {load && (
         <div className="ref-progress">
           <LoadPanel pod={pod} load={load} />
-        </div>
-      )}
-      {/* What the pod holds, report by report: compact, because this is a
-          record of what happened rather than a row of buttons. During a
-          batch each report says where it has got to. */}
-      {Boolean(fillers?.length) && (
-        <div className="ref-list">
-          <div className="ref-head">
-            <span className="ref-label">Tables</span>
-          </div>
-          <div className="table-wrap ref-table">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Report</th>
-                  <th>Table</th>
-                  <th className="right">Rows</th>
-                  <th>State</th>
-                </tr>
-              </thead>
-              <tbody>
-                {fillers!.map((report) => {
-                  const have = held.find((r) => r.table === report.tableName);
-                  const item = load?.items.find((i) => i.reportId === report.id);
-                  const state = busy ? item?.status : undefined;
-                  return (
-                    <tr
-                      key={report.id}
-                      className={cx(
-                        state === 'Running' && 'is-running',
-                        state === 'Queued' && 'is-waiting',
-                        item?.status === 'Failed' && 'is-failed',
-                        !busy && together !== null && have?.loadId === together && 'is-fresh',
-                      )}
-                    >
-                      <td>{report.name}</td>
-                      <td className="mono dim">{report.tableName}</td>
-                      <td className="right mono">{have ? have.rows.toLocaleString() : '—'}</td>
-                      <td>
-                        {item && (state || item.status === 'Failed') ? (
-                          <span className={cx('ref-phase', item.status === 'Failed' && 'is-failed')}>
-                            {state === 'Running' && <span className="ref-dot" aria-hidden="true" />}
-                            {item.error && item.error !== load?.error ? item.error : PHASE[item.status]}
-                          </span>
-                        ) : have ? (
-                          <span className="dim">{relTime(have.loadedAt)}</span>
-                        ) : (
-                          <span className="dim">Not loaded</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
         </div>
       )}
       {choosing && (

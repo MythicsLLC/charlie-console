@@ -713,13 +713,10 @@ textarea.code-block {
 
 /* The pod's reference data, redesigned around several reports rather than
    one of each kind: an overview that says what the pod holds and opens the
-   chooser, the running batch under it, then the tables as a record. The
-   first two span the grid because they are about the pod, not about one
-   table. */
-/* Three plain sections, so the card reads down the page in one column. */
+   chooser, with the running batch under it. What each report filled is in
+   the chooser, beside the report that fills it, rather than listed twice. */
 .ref-overview,
-.ref-progress,
-.ref-list {
+.ref-progress {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -728,12 +725,6 @@ textarea.code-block {
 
 .ref-overview {
   gap: 6px;
-}
-
-.ref-list {
-  gap: 10px;
-  padding-top: 16px;
-  border-top: 1px solid var(--border);
 }
 
 .ref-overview-actions {
@@ -755,35 +746,6 @@ textarea.code-block {
 .ref-progress {
   align-self: stretch;
   align-items: stretch;
-}
-
-/* What the pod holds, as a table. It was a list of two spans, which could
-   line nothing up: a pod card is as wide as the window, so the name sat at
-   one edge and its state at the other. Four columns, capped at a readable
-   measure, and the counts right-aligned so they compare. */
-.ref-table {
-  align-self: stretch;
-  max-width: 960px;
-}
-.ref-table .table th,
-.ref-table .table td {
-  padding: 9px 14px;
-}
-.ref-table .table td {
-  font-size: 12px;
-}
-.ref-table .table tbody tr.is-running > td {
-  background: var(--accent-soft);
-}
-.ref-table .table tbody tr.is-failed > td {
-  background: var(--danger-soft);
-}
-.ref-table .table tbody tr.is-fresh > td {
-  animation: ref-fresh 1.6s ease-out;
-}
-/* The state cell keeps the dot beside its word. */
-.ref-table .ref-phase {
-  display: inline-flex;
 }
 
 .catalog-card.is-fresh {
@@ -3563,24 +3525,6 @@ button.dash-pod:hover {
    is about to fill. */
 .ref-batch-start {
   grid-column: 1 / -1;
-}
-
-/* The phase, in the tile. The wording is the honest part - "Running on the
-   pod" says what is happening without implying it knows how long is left. */
-.ref-phase {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 11.5px;
-  color: var(--text-secondary);
-}
-
-.ref-phase.is-failed {
-  color: var(--danger);
-}
-
-.ref-phase.is-done {
-  color: var(--success);
 }
 
 /* Tables loaded in one batch are in step with each other; the badge says so. */
