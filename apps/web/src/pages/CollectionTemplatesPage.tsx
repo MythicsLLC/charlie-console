@@ -1,5 +1,5 @@
-/* Data collection templates: the workbook each business object is collected
- * in, and the one place to get the current one.
+/* Data collection templates: the tree the customer is asked to fill in, and
+ * the one place to get the current workbook for any of it.
  *
  * An implementation starts before there is any data. The consultant sends
  * the customer a workbook per business object - one for Worker, one for
@@ -7,11 +7,12 @@
  * Customer Data upload inside a workspace. Those workbooks lived in email,
  * so the newest one was whoever's inbox you asked.
  *
- * The tree is the HDL Library's, as far as the business object and no
- * further. It is read from the catalog rather than kept again, so an object
- * added there is an object waiting for a template here. It stops at the
- * object because that is how a template is sent and how it comes back: one
- * workbook for the whole object, with the components under it as its sheets.
+ * The tree is the HDL Library's shape - modules holding business objects -
+ * as far as the object and no further, because that is how a template is
+ * sent and how it comes back: one workbook for the whole object. It is this
+ * page's own tree, copied from the catalog once and maintained here
+ * (a0049), so an administrator adds what the customer is asked for without
+ * adding an HDL component nobody loads.
  *
  * Which is why this page is a table and not the Library's map. There is no
  * shape to read - no nesting, no sub-components - only a column of objects
@@ -20,14 +21,14 @@
  * administrator how to change it.
  */
 
-import { Button, ConfirmModal, cx, PageHeader, Panel, PanelHeader, StatCard, TableWrap } from '@charlie/ui';
-import { useRef, useState } from 'react';
+import { Button, ConfirmModal, cx, Modal, PageHeader, Panel, PanelHeader, StatCard, TableWrap } from '@charlie/ui';
+import { type FormEvent, useRef, useState } from 'react';
 
 import { useSignedIn } from '../api/auth';
 import {
   flattenCollection,
+  useCollectionActions,
   useCollectionTemplates,
-  useCollectionTemplateActions,
   type CollectionModule,
   type CollectionObject,
 } from '../api/collection';
@@ -47,14 +48,141 @@ const TABS: Array<{ id: Show; label: string }> = [
   { id: 'waiting', label: 'Waiting' },
 ];
 
+/** A module or a business object, being added or renamed. A name is all
+ *  either of them is, so one dialog does both for both. */
+type Naming =
+  { kind: 'module'; module?: CollectionModule } | { kind: 'object'; module: CollectionModule; bo?: CollectionObject };
+
+/** What a delete is about to take, and what it would take with it. */
+type Removal =
+  | { kind: 'module'; module: CollectionModule }
+  | { kind: 'object'; module: CollectionModule; bo: CollectionObject }
+  | { kind: 'template'; module: CollectionModule; bo: CollectionObject };
+
+function NameModal({ naming, onClose }: { naming: Naming; onClose: () => void }) {
+  const { addModule, renameModule, addObject, updateObject } = useCollectionActions();
+  const run = useRun();
+  const existing = naming.kind === 'module' ? naming.module : naming.bo;
+  const noun = naming.kind === 'module' ? 'module' : 'business object';
+  const [name, setName] = useState(existing?.name ?? '');
+  const trimmed = name.trim();
+
+  function submit(event?: FormEvent) {
+    event?.preventDefault();
+    if (!trimmed) return;
+    const save = () => {
+      if (naming.kind === 'module') {
+        return naming.module
+          ? renameModule.mutateAsync({ id: naming.module.id, name: trimmed })
+          : addModule.mutateAsync(trimmed);
+      }
+      return naming.bo
+        ? updateObject.mutateAsync({ id: naming.bo.id, name: trimmed })
+        : addObject.mutateAsync({ moduleId: naming.module.id, name: trimmed });
+    };
+    quietly(run(save, existing ? `Renamed to ${trimmed}` : `Added ${trimmed}`).then(onClose));
+  }
+
+  return (
+    <Modal
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={existing ? `Rename ${existing.name}` : `New ${noun}`}
+      foot={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={!trimmed} onClick={() => submit()}>
+            {existing ? 'Save' : `Add ${noun}`}
+          </Button>
+        </>
+      }
+    >
+      <form className="form-grid" onSubmit={submit}>
+        {naming.kind === 'object' && !naming.bo && (
+          <p className="pick-intro">
+            A business object the customer fills a workbook in for, under <b>{naming.module.name}</b>. It is this
+            page&rsquo;s own — adding it here does not add anything to the HDL Library.
+          </p>
+        )}
+        <div className="form-field full">
+          <label htmlFor="col_name">{naming.kind === 'module' ? 'Module name' : 'Business object name'}</label>
+          <input id="col_name" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+        </div>
+        <button type="submit" hidden />
+      </form>
+    </Modal>
+  );
+}
+
+/** What a delete takes, said plainly before it happens. Three different
+ *  sentences, because a module, an object and a workbook are three
+ *  different losses. */
+function RemoveModal({
+  removal,
+  onConfirm,
+  onClose,
+}: {
+  removal: Removal;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  const said =
+    removal.kind === 'module'
+      ? {
+          title: `Delete ${removal.module.name}`,
+          confirmLabel: 'Delete module',
+          body: 'The module goes off this page. Nothing in the HDL Library changes.',
+        }
+      : removal.kind === 'object'
+        ? {
+            title: `Delete ${removal.bo.name}`,
+            confirmLabel: 'Delete business object',
+            body: (
+              <>
+                {removal.bo.name} is not collected any more
+                {removal.bo.template ? (
+                  <>
+                    , and its workbook <span className="mono">{removal.bo.template.fileName}</span> goes with it
+                  </>
+                ) : null}
+                . Nothing in the HDL Library changes, and anyone who has already downloaded it keeps their copy.
+              </>
+            ),
+          }
+        : {
+            title: `Delete the template for ${removal.bo.name}`,
+            confirmLabel: 'Delete',
+            body: (
+              <p>
+                <span className="mono">{removal.bo.template?.fileName}</span> goes out of the library. {removal.bo.name}{' '}
+                stays, waiting for another — and anyone who has already downloaded this one keeps their copy.
+              </p>
+            ),
+          };
+
+  return (
+    <ConfirmModal
+      open
+      onOpenChange={(isOpen) => !isOpen && onClose()}
+      danger
+      title={said.title}
+      confirmLabel={said.confirmLabel}
+      onConfirm={onConfirm}
+    >
+      {said.body}
+    </ConfirmModal>
+  );
+}
+
 export function CollectionTemplatesPage() {
   const me = useSignedIn();
   const admin = me.role === 'admin';
   const templates = useCollectionTemplates();
-  const { remove } = useCollectionTemplateActions();
+  const { removeModule, removeObject, removeTemplate } = useCollectionActions();
   const run = useRun();
   const [open, setOpen] = useState<{ module: CollectionModule; bo: CollectionObject } | null>(null);
-  const [deleting, setDeleting] = useState<{ module: CollectionModule; bo: CollectionObject } | null>(null);
+  const [naming, setNaming] = useState<Naming | null>(null);
+  const [removal, setRemoval] = useState<Removal | null>(null);
   const [show, setShow] = useState<Show>('all');
   const [text, setText] = useState('');
   const filterBox = useRef<HTMLInputElement | null>(null);
@@ -81,7 +209,9 @@ export function CollectionTemplatesPage() {
   const needle = text.trim().toLowerCase();
   /* Modules keep their place and their heading; what the filter takes out is
      rows. A module with nothing left to show is left out altogether, because
-     an empty heading reads as a module with no business objects. */
+     an empty heading reads as a module with no business objects - except for
+     an administrator looking at everything, who is the one person who needs
+     to see an empty module, to put something in it or take it away. */
   const shown = modules
     .map((module) => ({
       module,
@@ -91,12 +221,28 @@ export function CollectionTemplatesPage() {
           (!needle || `${module.name} ${bo.name}`.toLowerCase().includes(needle)),
       ),
     }))
-    .filter(({ objects }) => objects.length);
+    .filter(
+      ({ module, objects }) => objects.length || (admin && show === 'all' && !needle && !module.businessObjects.length),
+    );
 
   /** Why a consultant cannot open an object that has nothing yet: the dialog
    *  would have nothing in it and nothing to offer them. */
   const blocked = (bo: CollectionObject) =>
     !admin && bo.template === null ? 'No template yet — an administrator adds it' : undefined;
+
+  function confirmRemoval() {
+    if (!removal) return;
+    const gone =
+      removal.kind === 'module'
+        ? run(() => removeModule.mutateAsync(removal.module.id), `${removal.module.name} is off the page`)
+        : removal.kind === 'object'
+          ? run(() => removeObject.mutateAsync(removal.bo.id), `${removal.bo.name} is not collected any more`)
+          : run(
+              () => removeTemplate.mutateAsync(removal.bo.id),
+              `${removal.bo.name} has no data collection template now`,
+            );
+    quietly(gone.then(() => setRemoval(null)));
+  }
 
   return (
     <div className="page">
@@ -104,8 +250,15 @@ export function CollectionTemplatesPage() {
         title="Data collection templates"
         intro={
           admin
-            ? 'One workbook per business object, for consultants to send the customer. You add, replace and delete them.'
+            ? 'One workbook per business object, for consultants to send the customer. You keep the list and the files.'
             : 'One workbook per business object, to send the customer. Download the current one here.'
+        }
+        actions={
+          admin ? (
+            <Button variant="primary" onClick={() => setNaming({ kind: 'module' })}>
+              New module
+            </Button>
+          ) : undefined
         }
       />
 
@@ -149,59 +302,96 @@ export function CollectionTemplatesPage() {
           <Panel key={module.id}>
             <PanelHeader
               title={module.name}
-              intro={`${covered} of ${plural(module.businessObjects.length, 'business object')} with a template`}
+              intro={
+                module.businessObjects.length
+                  ? `${covered} of ${plural(module.businessObjects.length, 'business object')} with a template`
+                  : 'Nothing collected under this module yet'
+              }
+              actions={
+                admin ? (
+                  <div className="rl-actions">
+                    <Button size="sm" onClick={() => setNaming({ kind: 'object', module })}>
+                      Add business object
+                    </Button>
+                    <Button size="sm" onClick={() => setNaming({ kind: 'module', module })}>
+                      Rename
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      blockedReason={module.businessObjects.length ? 'Delete its business objects first' : undefined}
+                      onClick={() => setRemoval({ kind: 'module', module })}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                ) : undefined
+              }
             />
-            <TableWrap label={`${module.name} business objects`}>
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Business object</th>
-                    <th>Template</th>
-                    <th>Added</th>
-                    <th>
-                      <span className="visually-hidden">Actions</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {objects.map((bo) => (
-                    <tr key={bo.id}>
-                      <td>
-                        <div className="rl-name">{bo.name}</div>
-                        <div className="rl-path dim">
-                          {bo.componentCount
-                            ? `${plural(bo.componentCount, 'component')} to collect`
-                            : 'No components yet'}
-                        </div>
-                      </td>
-                      <td>
-                        {bo.template ? (
-                          <>
-                            <div className="mono">{bo.template.fileName}</div>
-                            <div className="rl-path dim">{fileSize(bo.template.size)}</div>
-                          </>
-                        ) : (
-                          <span className="dim">None yet</span>
-                        )}
-                      </td>
-                      <td className="dim">
-                        {bo.template ? `${relTime(bo.template.uploadedAt)} · ${bo.template.uploadedBy}` : '—'}
-                      </td>
-                      <td className="right">
-                        <Button
-                          size="sm"
-                          variant={bo.template ? 'primary' : 'default'}
-                          blockedReason={blocked(bo)}
-                          onClick={() => setOpen({ module, bo })}
-                        >
-                          {bo.template ? 'Template' : admin ? 'Add template' : 'Template'}
-                        </Button>
-                      </td>
+            {objects.length > 0 && (
+              <TableWrap label={`${module.name} business objects`}>
+                <table className="table">
+                  <thead>
+                    <tr>
+                      <th>Business object</th>
+                      <th>Template</th>
+                      <th>Added</th>
+                      <th>
+                        <span className="visually-hidden">Actions</span>
+                      </th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </TableWrap>
+                  </thead>
+                  <tbody>
+                    {objects.map((bo) => (
+                      <tr key={bo.id}>
+                        <td>
+                          <div className="rl-name">{bo.name}</div>
+                        </td>
+                        <td>
+                          {bo.template ? (
+                            <>
+                              <div className="mono">{bo.template.fileName}</div>
+                              <div className="rl-path dim">{fileSize(bo.template.size)}</div>
+                            </>
+                          ) : (
+                            <span className="dim">None yet</span>
+                          )}
+                        </td>
+                        <td className="dim">
+                          {bo.template ? `${relTime(bo.template.uploadedAt)} · ${bo.template.uploadedBy}` : '—'}
+                        </td>
+                        <td className="right">
+                          <div className="rl-actions">
+                            <Button
+                              size="sm"
+                              variant={bo.template ? 'primary' : 'default'}
+                              blockedReason={blocked(bo)}
+                              onClick={() => setOpen({ module, bo })}
+                            >
+                              {bo.template ? 'Template' : admin ? 'Add template' : 'Template'}
+                            </Button>
+                            {admin && (
+                              <>
+                                <Button size="sm" onClick={() => setNaming({ kind: 'object', module, bo })}>
+                                  Rename
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="danger"
+                                  onClick={() => setRemoval({ kind: 'object', module, bo })}
+                                >
+                                  Delete
+                                </Button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </TableWrap>
+            )}
           </Panel>
         );
       })}
@@ -211,7 +401,9 @@ export function CollectionTemplatesPage() {
           <div className="empty-note">
             {every.length
               ? 'No business object matches that filter.'
-              : 'The catalog has no business objects yet. They are added in the HDL Library.'}
+              : admin
+                ? 'Nothing is collected yet. Start a module, then add the business objects the customer fills in.'
+                : 'Nothing is collected yet. An administrator sets the list up.'}
           </div>
         </Panel>
       )}
@@ -222,35 +414,16 @@ export function CollectionTemplatesPage() {
           bo={open.bo}
           admin={admin}
           onDelete={() => {
-            setDeleting(open);
+            setRemoval({ kind: 'template', module: open.module, bo: open.bo });
             setOpen(null);
           }}
           onClose={() => setOpen(null)}
         />
       )}
 
-      {deleting && (
-        <ConfirmModal
-          open
-          onOpenChange={(isOpen) => !isOpen && setDeleting(null)}
-          title={`Delete the template for ${deleting.bo.name}`}
-          confirmLabel="Delete"
-          danger
-          onConfirm={() =>
-            quietly(
-              run(
-                () => remove.mutateAsync(deleting.bo.id),
-                `${deleting.bo.name} has no data collection template now`,
-              ).then(() => setDeleting(null)),
-            )
-          }
-        >
-          <p>
-            <span className="mono">{deleting.bo.template?.fileName}</span> goes out of the library. {deleting.bo.name}{' '}
-            stays, waiting for another — and anyone who has already downloaded this one keeps their copy.
-          </p>
-        </ConfirmModal>
-      )}
+      {naming && <NameModal naming={naming} onClose={() => setNaming(null)} />}
+
+      {removal && <RemoveModal removal={removal} onConfirm={confirmRemoval} onClose={() => setRemoval(null)} />}
     </div>
   );
 }

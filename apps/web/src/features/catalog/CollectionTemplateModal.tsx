@@ -15,7 +15,7 @@
 import { AlertIcon, Button, Modal, SheetIcon, UploadIcon } from '@charlie/ui';
 import { useRef, useState } from 'react';
 
-import { collectionTemplateUrl, useCollectionTemplateActions, type CollectionObject } from '../../api/collection';
+import { collectionTemplateUrl, useCollectionActions, type CollectionObject } from '../../api/collection';
 import { fileSize, relTime } from '../../lib/format';
 import { quietly, useRun } from '../../lib/useRun';
 
@@ -35,7 +35,7 @@ export function CollectionTemplateModal({
   onDelete: () => void;
   onClose: () => void;
 }) {
-  const { upload } = useCollectionTemplateActions();
+  const { upload } = useCollectionActions();
   const run = useRun();
   const picker = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -105,8 +105,8 @@ export function CollectionTemplateModal({
           (`.modal-body:has(> .cd)`). */}
       <div className="cd">
         <p className="cd-intro">
-          One workbook for all of <b>{bo.name}</b> in {moduleName}, with a sheet per component. Send it to the customer
-          to fill in; what comes back is the Customer Data upload inside a workspace.
+          One workbook for all of <b>{bo.name}</b> in {moduleName}. Send it to the customer to fill in; what comes back
+          is the Customer Data upload inside a workspace.
         </p>
 
         {/* What is there now, and the way to get it. First, and in the same

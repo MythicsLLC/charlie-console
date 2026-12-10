@@ -103,21 +103,38 @@ class CollectionTemplateOut(ApiModel):
 class CollectionObjectOut(ApiModel):
     """One business object on the Data collection templates page.
 
-    `component_count` is what the workbook has to cover, which is the one
-    thing about the object worth saying on a page that is otherwise about
-    its file.
+    The page's own object, not the catalog's: it is named here, ordered
+    here, and deleted here, and nothing about it is read from the HDL
+    Library (`charlie.models.collection`).
     """
 
     id: int
+    module_id: int
     name: str
-    component_count: int = 0
+    position: int = 0
     template: CollectionTemplateOut | None = None
 
 
 class CollectionModuleOut(ApiModel):
     id: int
     name: str
+    position: int = 0
     business_objects: list[CollectionObjectOut]
+
+
+class CollectionNameIn(ApiModel):
+    """A module's or a business object's name, on the way in.
+
+    The same body adds one and renames it: a name is all either of them is.
+    """
+
+    name: str = Field(min_length=1, max_length=120)
+
+
+class CollectionObjectIn(CollectionNameIn):
+    """A business object, which may also be moved to another module."""
+
+    module_id: int | None = None
 
 
 class ComponentOut(ApiModel):

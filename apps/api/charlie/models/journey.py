@@ -67,36 +67,6 @@ class ComponentTemplate(AppBase):
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
-class BusinessObjectTemplate(AppBase):
-    """The data collection template for one business object: the workbook a
-    consultant sends the customer to collect this object's data in.
-
-    Not the golden template beside it (`ComponentTemplate`), which is a
-    component's .dat and is read for its attributes. This one is never
-    parsed - it is handed over as it was uploaded, whatever it is, because
-    what makes a collection template good is how it reads to the person
-    filling it in. So it carries no attribute or record counts: there is
-    nothing the console knows about its contents, and a count it could not
-    stand behind would be a claim.
-
-    One per business object, by primary key: an object is collected in one
-    workbook, and a second file would leave whoever downloads it choosing.
-    Replacing it is an upload over the top, which is why nothing here says
-    which revision it is.
-    """
-
-    __tablename__ = "business_object_templates"
-
-    business_object_id: Mapped[int] = mapped_column(
-        ForeignKey("catalog_business_objects.id", ondelete="CASCADE"), primary_key=True
-    )
-    file_name: Mapped[str] = mapped_column(String(255))
-    file_key: Mapped[str] = mapped_column(String(255))
-    size: Mapped[int] = mapped_column(Integer, default=0)
-    uploaded_by: Mapped[str] = mapped_column(String(120), default="")
-    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
-
-
 class AttributeOverride(AppBase):
     """A workspace's own load decision for one attribute (None = catalog default)."""
 

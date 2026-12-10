@@ -2,6 +2,11 @@
 each Alembic tree sees its full metadata."""
 
 from charlie.models.base import AppBase, IdentityBase
+from charlie.models.collection import (
+    CollectionBusinessObject,
+    CollectionModule,
+    CollectionTemplate,
+)
 from charlie.models.core import (
     AuditEvent,
     CatalogBusinessObject,
@@ -25,7 +30,6 @@ from charlie.models.core import (
 from charlie.models.customer_data import MAPPED, RAW, customer_data_rows
 from charlie.models.journey import (
     AttributeOverride,
-    BusinessObjectTemplate,
     ComponentAttribute,
     ComponentProgress,
     ComponentTemplate,
@@ -86,11 +90,13 @@ __all__ = [
     "AttributeOverride",
     "AuditEvent",
     "AuthSession",
-    "BusinessObjectTemplate",
     "CatalogBusinessObject",
     "CatalogComponent",
     "CatalogModule",
     "CheckStatus",
+    "CollectionBusinessObject",
+    "CollectionModule",
+    "CollectionTemplate",
     "ComponentAttribute",
     "ComponentProgress",
     "ComponentTemplate",

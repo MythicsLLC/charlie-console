@@ -1,11 +1,11 @@
-/* Data collection templates: the catalog's business objects as a table, and
- * one dialog per object.
+/* Data collection templates: the page's own tree as a table, and one dialog
+ * per business object.
  *
  * What is worth testing here is who can do what. The file itself is never
  * read by the console, so there is nothing to assert about its contents -
  * but a consultant must be able to download the current workbook and must
- * not be offered the controls that change it, and an administrator's upload
- * has to reach the one path the API takes it on.
+ * not be offered the controls that change it or the tree, and an
+ * administrator's upload has to reach the one path the API takes it on.
  */
 
 import { ToastProvider } from '@charlie/ui';
@@ -31,15 +31,17 @@ const MODULES = [
   {
     id: 1,
     name: 'Core HR',
+    position: 0,
     businessObjects: [
-      { id: 10, name: 'Worker', componentCount: 5, template: WORKER_TEMPLATE },
-      { id: 11, name: 'Organization', componentCount: 2, template: null },
+      { id: 10, moduleId: 1, name: 'Worker', position: 0, template: WORKER_TEMPLATE },
+      { id: 11, moduleId: 1, name: 'Organization', position: 1, template: null },
     ],
   },
   {
     id: 2,
     name: 'Recruiting',
-    businessObjects: [{ id: 20, name: 'JobRequisition', componentCount: 0, template: null }],
+    position: 1,
+    businessObjects: [{ id: 20, moduleId: 2, name: 'JobRequisition', position: 0, template: null }],
   },
 ];
 
@@ -91,17 +93,14 @@ afterEach(() => {
 });
 
 describe('the data collection templates page', () => {
-  it('is the catalog as far as the business object, and says which have a workbook', async () => {
+  it('is modules and business objects, and says which have a workbook', async () => {
     show();
 
     const table = await coreHr();
     expect(within(table).getByRole('row', { name: /Worker/ })).toHaveTextContent('Worker collection.xlsx');
     expect(within(table).getByRole('row', { name: /Worker/ })).toHaveTextContent('48 KB');
-    // Components are the sheets in the workbook, not rows of their own: the
-    // count says what it has to cover and that is all.
-    expect(within(table).getByRole('row', { name: /Worker/ })).toHaveTextContent('5 components to collect');
     expect(within(table).getByRole('row', { name: /Organization/ })).toHaveTextContent('None yet');
-    // Every module in the catalog, each counting its own.
+    // Every module on the tree, each counting its own.
     expect(await screen.findByRole('region', { name: 'Recruiting business objects' })).toBeInTheDocument();
     expect(screen.getByText('1 of 2 business objects with a template')).toBeInTheDocument();
     // "Waiting" is both a count and the tab that narrows to it: the same
@@ -128,12 +127,64 @@ describe('the data collection templates page', () => {
 
     const dialog = await screen.findByRole('dialog', { name: /Worker/ });
     const download = within(dialog).getByRole('link', { name: 'Download' });
-    expect(download).toHaveAttribute('href', '/api/collection-templates/10/file');
+    expect(download).toHaveAttribute('href', '/api/collection-templates/business-objects/10/template/file');
     expect(download).toHaveAttribute('download', 'Worker collection.xlsx');
     expect(within(dialog).getByText(/added by admin/)).toBeInTheDocument();
     // Nothing a consultant presses can change it.
     expect(within(dialog).queryByRole('button', { name: /Upload|Replace|Delete/ })).not.toBeInTheDocument();
     expect(within(dialog).queryByRole('button', { name: 'Choose file' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the tree itself out of a consultant’s hands', async () => {
+    role = 'analyst';
+    show();
+    await coreHr();
+
+    // The list is an administrator's to keep: no way in to add, rename or
+    // delete any part of it.
+    expect(screen.queryByRole('button', { name: 'New module' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add business object' })).not.toBeInTheDocument();
+    expect(within(await rowFor('Worker')).queryByRole('button', { name: /Rename|Delete/ })).not.toBeInTheDocument();
+  });
+
+  it('adds a business object to the module it was asked from', async () => {
+    show();
+    await coreHr();
+
+    const header = screen.getByText('Core HR').closest('.panel-header')!;
+    await userEvent.click(within(header as HTMLElement).getByRole('button', { name: 'Add business object' }));
+
+    const dialog = await screen.findByRole('dialog', { name: 'New business object' });
+    expect(dialog).toHaveTextContent('does not add anything to the HDL Library');
+    await userEvent.type(within(dialog).getByLabelText('Business object name'), 'Joiners and leavers');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add business object' }));
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({
+      method: 'POST',
+      url: '/api/collection-templates/modules/1/business-objects',
+      isForm: false,
+    });
+  });
+
+  it('says what goes with a business object before it goes', async () => {
+    show();
+
+    await userEvent.click(within(await rowFor('Worker')).getByRole('button', { name: 'Delete' }));
+
+    const confirm = await screen.findByRole('dialog', { name: 'Delete Worker' });
+    // The workbook is named, because deleting the object is the one way it
+    // goes without anybody saying "delete template".
+    expect(confirm).toHaveTextContent('Worker collection.xlsx');
+    expect(confirm).toHaveTextContent('Nothing in the HDL Library changes');
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Delete business object' }));
+
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toEqual({
+      method: 'DELETE',
+      url: '/api/collection-templates/business-objects/10',
+      isForm: false,
+    });
   });
 
   it('does not send a consultant into an empty dialog', async () => {
@@ -161,7 +212,11 @@ describe('the data collection templates page', () => {
 
     await waitFor(() => expect(sent).toHaveLength(1));
     // Multipart, on the object's own path: the bytes never go through JSON.
-    expect(sent[0]).toEqual({ method: 'PUT', url: '/api/collection-templates/11', isForm: true });
+    expect(sent[0]).toEqual({
+      method: 'PUT',
+      url: '/api/collection-templates/business-objects/11/template',
+      isForm: true,
+    });
   });
 
   it('confirms a delete away from the dialog, naming the file that goes', async () => {
@@ -177,6 +232,10 @@ describe('the data collection templates page', () => {
     await userEvent.click(within(confirm).getByRole('button', { name: 'Delete' }));
 
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]).toEqual({ method: 'DELETE', url: '/api/collection-templates/10', isForm: false });
+    expect(sent[0]).toEqual({
+      method: 'DELETE',
+      url: '/api/collection-templates/business-objects/10/template',
+      isForm: false,
+    });
   });
 });
