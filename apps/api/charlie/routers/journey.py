@@ -59,6 +59,7 @@ from charlie.schemas.journey import (
 from charlie.services import (
     audit,
     binds,
+    common_rules,
     customer_data,
     dat_files,
     failures,
@@ -1351,13 +1352,22 @@ def _reaches(
 
 
 def _fits(rule: Rule, attrs: list[AttributeOut]) -> bool:
-    """Whether a built-in common rule has anything to check on this component."""
+    """Whether a built-in common rule has anything to check on this component.
+
+    The lookup check is about a binding rather than a flag: an attribute takes
+    a lookup, and a value of it has to be one that lookup permits. Whether the
+    pod has *loaded* the permitted values is a question for the run, not for
+    the library - a report nobody has run yet is a reason to check nothing on
+    the day, not a reason to withhold the rule from a component whose
+    attributes are bound to lookups (`routers/runs.py::_lookups`).
+    """
     loaded = [a for a in attrs if a.included]
     return {
         "required_populated": any(a.required for a in loaded),
         "keys_unique": any(a.key for a in loaded),
         "no_surrounding_whitespace": any(a.data_type == "VARCHAR" for a in loaded),
         "dates_not_future": any(a.data_type == "DATE" for a in loaded),
+        common_rules.LOOKUP_KIND: any(a.lookups and a.data_type == "VARCHAR" for a in loaded),
     }.get(rule.kind, False)
 
 

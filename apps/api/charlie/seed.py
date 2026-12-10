@@ -33,6 +33,7 @@ from charlie.models import (
     Role,
     Rule,
     RuleScope,
+    RuleSeverity,
     RuleStatus,
     User,
     UserLoadPod,
@@ -195,9 +196,18 @@ def seed_core(
             db.add(CustomerPod(user_id=uid, pod_id=pods[pid].id))
 
     rules: dict[int, Rule] = {}
+    # The built-in kinds the library already holds. A migration ships one of
+    # them (a0047) and the mockup's data names it too, so seeding a database
+    # that has just been migrated would otherwise give it the rule twice. A
+    # built-in is its kind: there is no second rule of one.
+    built_in = set(
+        db.scalars(select(Rule.kind).where(Rule.scope == RuleScope.common, Rule.kind != ""))
+    )
     for r in data["rules"]:
         common = r.get("scope") == "common"
         author = r.get("created_by", "")
+        if common and r.get("kind", "") in built_in:
+            continue
         rule = Rule(
             name=r["name"],
             description=r.get("description", ""),
@@ -205,6 +215,12 @@ def seed_core(
             component_id=None if common else components[r["component"]].id,
             sql=r.get("sql", "") or "",
             conditions=r.get("conditions") or [],
+            # What a finding means, and whether the records it flags still go
+            # into the .dat. Both left to the column defaults where the data
+            # does not say - an error that keeps its records, which is what
+            # every rule the mockup carries was seeded as.
+            severity=RuleSeverity(r.get("severity", "error")),
+            include_in_dat=r.get("includeInDat", True),
             kind=r.get("kind", ""),
             generated_by=r.get("generated_by", "manual"),
             status=RuleStatus(r.get("status", "draft")),

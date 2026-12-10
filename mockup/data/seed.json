@@ -779,6 +779,19 @@
       "review_note": ""
     },
     {
+      "id": 14,
+      "name": "Lookup Validation",
+      "scope": "common",
+      "kind": "lookup_values",
+      "description": "Every value must be one the pod's lookup permits for that attribute. Checked per attribute the pod binds to a lookup; a blank is left to Required Values.",
+      "created_by": "system",
+      "status": "approved",
+      "severity": "error",
+      "includeInDat": false,
+      "reviewed_by": "admin",
+      "review_note": ""
+    },
+    {
       "id": 12,
       "name": "Assignment number format",
       "scope": "component",
