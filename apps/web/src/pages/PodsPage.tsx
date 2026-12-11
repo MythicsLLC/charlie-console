@@ -348,9 +348,11 @@ function LoadPanel({ pod, load }: { pod: Pod; load: Load }) {
  * fill claim to be in step with one another, so two batches is the one
  * outcome worth making hard to reach.
  *
- * So: the pod says what it holds, and the choosing happens in a dialog over
- * the library (`ReportPicker`), where several reports go into one batch and
- * the library can be corrected without leaving the page. */
+ * So: the pod says what it holds, and every way of loading is in the dialog
+ * over the library (`ReportPicker`) - the picked set, the whole set, and one
+ * report on its own. The card keeps the summary and the way in. Two load
+ * buttons on the card, one of which started a batch of everything on a
+ * single click, was the one way to load the wrong thing by accident. */
 function ReferencePanel({ pod, admin }: { pod: Pod; admin: boolean }) {
   const reports = useReports();
   const loaded = usePodReference(pod.id);
@@ -428,16 +430,6 @@ function ReferencePanel({ pod, admin }: { pod: Pod; admin: boolean }) {
           >
             {busy ? 'Loading…' : 'Choose reports…'}
           </Button>
-          {Boolean(fillers?.length) && (
-            <Button
-              size="sm"
-              blockedReason={reason}
-              disabled={busy}
-              onClick={() => quietly(started(actions.start.mutateAsync(undefined)))}
-            >
-              Load lookups and mandatory fields
-            </Button>
-          )}
         </div>
       </div>
       {load && (
@@ -454,6 +446,7 @@ function ReferencePanel({ pod, admin }: { pod: Pod; admin: boolean }) {
           busy={busy}
           blockedReason={reason}
           onLoad={(ids) => started(actions.start.mutateAsync(ids))}
+          onLoadAll={() => started(actions.start.mutateAsync(undefined))}
           onClear={(reportId) => actions.clear.mutateAsync(reportId)}
           onClose={() => setChoosing(false)}
         />

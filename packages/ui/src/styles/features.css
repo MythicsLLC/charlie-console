@@ -3332,6 +3332,16 @@ button.dash-pod:hover {
   gap: 6px;
   justify-content: flex-end;
 }
+/* The chooser's footer: three actions, one of them a sentence long. They
+ * wrap onto a second line on a narrow screen rather than squeezing the hint
+ * that shares the row with them. */
+.rp-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  justify-content: flex-end;
+}
 /* Category tabs. */
 .rl-cats {
   margin-left: auto;

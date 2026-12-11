@@ -41,6 +41,7 @@ export function ReportPicker({
   busy,
   blockedReason,
   onLoad,
+  onLoadAll,
   onClear,
   onClose,
 }: {
@@ -51,7 +52,10 @@ export function ReportPicker({
   admin: boolean;
   busy: boolean;
   blockedReason?: string;
+  /** Starts a batch. The caller reports how it went, so this does not. */
   onLoad: (reportIds: number[]) => Promise<Load>;
+  /** Every lookup and mandatory-fields report, as one batch. */
+  onLoadAll: () => Promise<Load>;
   /** Throws away what this pod holds from one report. */
   onClear: (reportId: number) => Promise<unknown>;
   onClose: () => void;
@@ -94,16 +98,10 @@ export function ReportPicker({
       return next;
     });
 
-  function load() {
-    const ids = chosen.map((r) => r.id);
-    if (!ids.length) return;
-    quietly(
-      run<Load>(
-        () => onLoad(ids),
-        (next) => `Loading ${plural(next.total, 'report')} into ${podName}`,
-      ).then(onClose),
-    );
-  }
+  /* Every way of starting a batch ends the same: the dialog closes and the
+   * pod's page shows the batch running. The toast is the caller's - wrapping
+   * these in `run` as well announced one load twice. */
+  const starting = (batch: Promise<Load>) => quietly(batch.then(onClose));
 
   return (
     <Modal
@@ -119,12 +117,26 @@ export function ReportPicker({
         </span>
       }
       foot={
-        <>
+        <div className="rp-foot">
+          {/* The whole set, without picking it: the pod's reference data as
+           * one batch, which is what most loads are. */}
+          <Button
+            onClick={() => starting(onLoadAll())}
+            disabled={busy || !reports.length}
+            blockedReason={blockedReason}
+          >
+            Load lookups and mandatory fields
+          </Button>
           <Button onClick={onClose}>Close</Button>
-          <Button variant="primary" onClick={load} disabled={busy || !chosen.length} blockedReason={blockedReason}>
+          <Button
+            variant="primary"
+            onClick={() => chosen.length && starting(onLoad(chosen.map((r) => r.id)))}
+            disabled={busy || !chosen.length}
+            blockedReason={blockedReason}
+          >
             {busy ? 'Loading…' : chosen.length ? `Load ${plural(chosen.length, 'report')}` : 'Load'}
           </Button>
-        </>
+        </div>
       }
     >
       <div className="cloud-toolbar">
@@ -217,6 +229,18 @@ export function ReportPicker({
                       // so the row's background no longer paints behind it.
                       <td className="right">
                         <div className="rl-actions">
+                          {/* One report, run now: what the row says it holds
+                           * is a moment in the past, and this is how it
+                           * catches up without picking anything. */}
+                          <Button
+                            size="sm"
+                            onClick={() => starting(onLoad([report.id]))}
+                            disabled={busy}
+                            blockedReason={blockedReason}
+                            title={have ? `Run ${report.name} again and replace what this pod holds` : undefined}
+                          >
+                            Sync
+                          </Button>
                           <Button size="sm" onClick={() => setEditing(report)}>
                             Edit
                           </Button>
