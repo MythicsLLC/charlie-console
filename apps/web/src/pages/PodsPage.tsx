@@ -454,6 +454,7 @@ function ReferencePanel({ pod, admin }: { pod: Pod; admin: boolean }) {
           busy={busy}
           blockedReason={reason}
           onLoad={(ids) => started(actions.start.mutateAsync(ids))}
+          onClear={(reportId) => actions.clear.mutateAsync(reportId)}
           onClose={() => setChoosing(false)}
         />
       )}

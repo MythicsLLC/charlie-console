@@ -1,5 +1,5 @@
-/* Choosing which of the library's reports to load into one pod, and keeping
- * the library itself while you are there.
+/* Choosing which of the library's reports to load into one pod, and fixing
+ * one of them while you are there.
  *
  * A pod loads reference data from several reports, and a customer holds more
  * than one of some kinds: two lookup reports written by two consultants is
@@ -9,15 +9,21 @@
  * tables they fill claim to be in step with each other. So the choice is
  * made here, for all of them at once, and handed to one batch.
  *
- * The library's own CRUD is here rather than only on the Report Library page
- * because this is where somebody discovers a report is missing, misnamed or
- * pointed at the wrong catalog path: at the moment they are trying to load
- * it. Sending them to another page to fix it and come back loses the
- * selection they had made. The form is the Report Library's own
- * (`ReportForm`), so there is one idea of what a report is.
+ * Editing a report is here rather than only on the Report Library page
+ * because this is where somebody discovers a report is misnamed or pointed
+ * at the wrong catalog path: at the moment they are trying to load it.
+ * Sending them to another page to fix it and come back loses the selection
+ * they had made. The form is the Report Library's own (`ReportForm`), so
+ * there is one idea of what a report is. Adding a report belongs to the
+ * library itself: this dialog chooses among the reports that exist.
+ *
+ * Delete here is the pod's, not the library's: it throws away the rows this
+ * pod holds from that report, which is what somebody looking at a stale or
+ * wrongly-loaded table wants. The report itself, and every other pod's copy
+ * of it, is untouched.
  */
 
-import { Button, cx, EmptyNote, Modal, TableWrap } from '@charlie/ui';
+import { Button, ConfirmModal, cx, EmptyNote, Modal, TableWrap } from '@charlie/ui';
 import { useMemo, useState } from 'react';
 
 import { type Load, type Reference, type Report, type ReportCategory } from '../../api/reports';
@@ -35,6 +41,7 @@ export function ReportPicker({
   busy,
   blockedReason,
   onLoad,
+  onClear,
   onClose,
 }: {
   podName: string;
@@ -45,6 +52,8 @@ export function ReportPicker({
   busy: boolean;
   blockedReason?: string;
   onLoad: (reportIds: number[]) => Promise<Load>;
+  /** Throws away what this pod holds from one report. */
+  onClear: (reportId: number) => Promise<unknown>;
   onClose: () => void;
 }) {
   const run = useRun();
@@ -52,7 +61,7 @@ export function ReportPicker({
   const [filter, setFilter] = useState('');
   const [tab, setTab] = useState<ReportCategory | 'all'>('all');
   const [editing, setEditing] = useState<Report | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [clearing, setClearing] = useState<Report | null>(null);
 
   const held = useMemo(() => new Map((loaded ?? []).map((r) => [r.table, r])), [loaded]);
   const shown = useMemo(() => {
@@ -141,18 +150,13 @@ export function ReportPicker({
             </button>
           ))}
         </div>
-        {admin && (
-          <Button size="sm" onClick={() => setAdding(true)}>
-            Add report
-          </Button>
-        )}
       </div>
 
       {shown.length === 0 ? (
         <EmptyNote>
           {reports.length === 0
             ? 'No reports in the Report Library yet.'
-            : 'No report matches. Clear the filter, or add one.'}
+            : 'No report matches. Clear the filter to see the rest.'}
         </EmptyNote>
       ) : (
         <TableWrap label={`Reports to load into ${podName}`}>
@@ -216,6 +220,11 @@ export function ReportPicker({
                           <Button size="sm" onClick={() => setEditing(report)}>
                             Edit
                           </Button>
+                          {have && (
+                            <Button size="sm" variant="danger" onClick={() => setClearing(report)}>
+                              Delete
+                            </Button>
+                          )}
                         </div>
                       </td>
                     )}
@@ -227,8 +236,22 @@ export function ReportPicker({
         </TableWrap>
       )}
 
-      {adding && <ReportForm category={tab === 'all' ? 'lookup' : tab} onClose={() => setAdding(false)} />}
       {editing && <ReportForm report={editing} onClose={() => setEditing(null)} />}
+      {clearing && (
+        <ConfirmModal
+          open
+          onOpenChange={(open) => !open && setClearing(null)}
+          title="Delete loaded data"
+          confirmLabel="Delete the data"
+          danger
+          // It throws on failure, so the dialog stays open and says why.
+          onConfirm={() => run(() => onClear(clearing.id), `Deleted what ${podName} held from ${clearing.name}`)}
+        >
+          Throw away the {plural(held.get(clearing.tableName)?.rows ?? 0, 'row')} <b>{podName}</b> holds in{' '}
+          <b>{clearing.tableName}</b>? The report stays in the library and other pods keep theirs; loading it again on
+          this pod brings the data back.
+        </ConfirmModal>
+      )}
     </Modal>
   );
 }

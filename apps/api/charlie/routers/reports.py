@@ -376,3 +376,32 @@ def load_reference(
     single report and loading the set behave and look the same."""
     pod = _pod(db, user, pod_id)
     return _queue(db, pod, [_report(db, report_id)], user, request=request)
+
+
+@router.delete("/pods/{pod_id}/reference/{report_id}", status_code=status.HTTP_204_NO_CONTENT)
+def clear_reference(pod_id: int, report_id: int, db: Db, user: AdminUser, request: Request) -> None:
+    """Throws away what this pod holds from one report.
+
+    The report stays in the library and every other pod keeps its own rows:
+    this is one pod's copy of one table, for when it was loaded from the
+    wrong place or is stale enough to be worse than nothing. Loading the
+    report again brings it back.
+    """
+    pod = _pod(db, user, pod_id)
+    report = _report(db, report_id)
+    table = reports.table_of(report)
+    held = db.get(PodReferenceData, (pod.id, table))
+    if held is None:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND, f"{pod.name} holds nothing from {report.name}"
+        )
+    audit.record(
+        db,
+        user,
+        "clear reference data",
+        "pod",
+        pod.id,
+        before={"report": report.name, "table": table, "rows": held.row_count},
+        request=request,
+    )
+    db.delete(held)
