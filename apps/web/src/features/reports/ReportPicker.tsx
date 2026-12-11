@@ -65,7 +65,7 @@ export function ReportPicker({
   const [filter, setFilter] = useState('');
   const [tab, setTab] = useState<ReportCategory | 'all'>('all');
   const [editing, setEditing] = useState<Report | null>(null);
-  const [clearing, setClearing] = useState<Report | null>(null);
+  const [clearing, setClearing] = useState<Report[] | null>(null);
 
   const held = useMemo(() => new Map((loaded ?? []).map((r) => [r.table, r])), [loaded]);
   const shown = useMemo(() => {
@@ -81,6 +81,9 @@ export function ReportPicker({
   // choosing must not quietly load a report nobody can see.
   const chosen = shown.filter((r) => picked.has(r.id));
   const allShown = shown.length > 0 && chosen.length === shown.length;
+  // The ticked reports this pod actually holds something from: the only
+  // ones a delete has anything to do.
+  const chosenHeld = chosen.filter((r) => held.has(r.tableName));
 
   const toggle = (id: number) =>
     setPicked((was) => {
@@ -102,6 +105,29 @@ export function ReportPicker({
    * pod's page shows the batch running. The toast is the caller's - wrapping
    * these in `run` as well announced one load twice. */
   const starting = (batch: Promise<Load>) => quietly(batch.then(onClose));
+  // The one report being cleared, when it is one: the confirm names its
+  // table rather than counting to one.
+  const clearingOne = clearing?.length === 1 ? clearing[0] : undefined;
+
+  /* One report or a ticked set, by the same path: deleted one at a time, so
+   * a failure half way through leaves the rest of them where they are. Each
+   * one that goes loses its tick, which is how far it got - what stays
+   * ticked is what the pod still holds. */
+  function clear(going: Report[]) {
+    const [first] = going;
+    const done: Report[] = [];
+    return run(
+      async () => {
+        for (const report of going) {
+          await onClear(report.id);
+          done.push(report);
+        }
+      },
+      first && going.length === 1
+        ? `Deleted what ${podName} held from ${first.name}`
+        : `Deleted what ${podName} held from ${plural(going.length, 'report')}`,
+    ).finally(() => setPicked((was) => new Set([...was].filter((id) => !done.some((r) => r.id === id)))));
+  }
 
   return (
     <Modal
@@ -113,28 +139,34 @@ export function ReportPicker({
         <span className="field-hint">
           {chosen.length
             ? `${plural(chosen.length, 'report')} chosen — they load as one batch, so the tables they fill are in step.`
-            : 'Pick the reports to load. Anything picked together loads as one batch.'}
+            : 'Tick the reports to load, or load every lookup and mandatory-fields report as one batch.'}
         </span>
       }
       foot={
         <div className="rp-foot">
-          {/* The whole set, without picking it: the pod's reference data as
-           * one batch, which is what most loads are. */}
+          {/* What the ticks are for, beyond loading: the pod's copy of every
+           * one of them, gone in a single confirmation. */}
+          {chosenHeld.length > 0 && (
+            <Button variant="danger" onClick={() => setClearing(chosenHeld)}>
+              Delete loaded data ({chosenHeld.length})
+            </Button>
+          )}
+          <Button onClick={onClose}>Close</Button>
+          {/* One load button. With nothing ticked it loads the set a pod
+           * normally wants - every lookup and mandatory-fields report, as
+           * one batch - and with ticks it loads those. The label says
+           * which, so neither is a surprise. */}
           <Button
-            onClick={() => starting(onLoadAll())}
+            variant="primary"
+            onClick={() => starting(chosen.length ? onLoad(chosen.map((r) => r.id)) : onLoadAll())}
             disabled={busy || !reports.length}
             blockedReason={blockedReason}
           >
-            Load lookups and mandatory fields
-          </Button>
-          <Button onClick={onClose}>Close</Button>
-          <Button
-            variant="primary"
-            onClick={() => chosen.length && starting(onLoad(chosen.map((r) => r.id)))}
-            disabled={busy || !chosen.length}
-            blockedReason={blockedReason}
-          >
-            {busy ? 'Loading…' : chosen.length ? `Load ${plural(chosen.length, 'report')}` : 'Load'}
+            {busy
+              ? 'Loading…'
+              : chosen.length
+                ? `Load ${plural(chosen.length, 'report')}`
+                : 'Load lookups and mandatory fields'}
           </Button>
         </div>
       }
@@ -245,7 +277,7 @@ export function ReportPicker({
                             Edit
                           </Button>
                           {have && (
-                            <Button size="sm" variant="danger" onClick={() => setClearing(report)}>
+                            <Button size="sm" variant="danger" onClick={() => setClearing([report])}>
                               Delete
                             </Button>
                           )}
@@ -265,15 +297,20 @@ export function ReportPicker({
         <ConfirmModal
           open
           onOpenChange={(open) => !open && setClearing(null)}
-          title="Delete loaded data"
+          title={clearingOne ? 'Delete loaded data' : `Delete loaded data from ${clearing.length} reports`}
           confirmLabel="Delete the data"
           danger
           // It throws on failure, so the dialog stays open and says why.
-          onConfirm={() => run(() => onClear(clearing.id), `Deleted what ${podName} held from ${clearing.name}`)}
+          onConfirm={() => clear(clearing)}
         >
-          Throw away the {plural(held.get(clearing.tableName)?.rows ?? 0, 'row')} <b>{podName}</b> holds in{' '}
-          <b>{clearing.tableName}</b>? The report stays in the library and other pods keep theirs; loading it again on
-          this pod brings the data back.
+          Throw away the{' '}
+          {plural(
+            clearing.reduce((rows, r) => rows + (held.get(r.tableName)?.rows ?? 0), 0),
+            'row',
+          )}{' '}
+          <b>{podName}</b> holds in <b>{clearingOne ? clearingOne.tableName : plural(clearing.length, 'table')}</b>?{' '}
+          {clearingOne ? 'The report stays' : 'The reports stay'} in the library and other pods keep theirs; loading{' '}
+          {clearingOne ? 'it' : 'them'} again on this pod brings the data back.
         </ConfirmModal>
       )}
     </Modal>
