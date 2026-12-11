@@ -47,6 +47,15 @@ depends_on: str | Sequence[str] | None = None
 
 Json = sa.JSON().with_variant(postgresql.JSONB(astext_type=sa.Text()), "postgresql")
 
+# `scope`, `status` and `severity` are enum types in PostgreSQL (`rule_scope`
+# from a0002 and a0033, `rule_status` from a0002, `rule_severity` from a0024)
+# and plain text in SQLite. Named here for the same reason as `binds` above:
+# handed a bare string, PostgreSQL casts the parameter to varchar, and a
+# varchar is not the enum the column holds, so the insert is refused.
+Scope = sa.Enum("component", "common", "business_object", "global", "module", name="rule_scope")
+Status = sa.Enum("draft", "configured", "approved", name="rule_status")
+Severity = sa.Enum("error", "warning", name="rule_severity")
+
 # The kind the generator is registered under (`common_rules.LOOKUP_KIND`).
 # Spelt here rather than imported: a migration is read against the database it
 # ran on, and the application it was shipped with may have moved on since.
@@ -61,16 +70,16 @@ rules = sa.table(
     sa.column("id", sa.Integer),
     sa.column("name", sa.String),
     sa.column("description", sa.Text),
-    sa.column("scope", sa.String),
+    sa.column("scope", Scope),
     sa.column("sql", sa.Text),
     sa.column("binds", Json),
     sa.column("conditions", Json),
-    sa.column("severity", sa.String),
+    sa.column("severity", Severity),
     sa.column("include_in_dat", sa.Boolean),
     sa.column("reason", sa.Text),
     sa.column("kind", sa.String),
     sa.column("generated_by", sa.String),
-    sa.column("status", sa.String),
+    sa.column("status", Status),
     sa.column("author_name", sa.String),
     sa.column("reviewed_by", sa.String),
     sa.column("review_note", sa.Text),
