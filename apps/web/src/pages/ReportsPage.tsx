@@ -333,7 +333,7 @@ export function ReportsPage() {
           danger
           onConfirm={() => run(() => remove.mutateAsync(deleting.id), `Deleted ${deleting.name}`)}
         >
-          Delete <b>{deleting.name}</b>? Reference data already loaded from it stays with each pod.
+          Delete <b>{deleting.name}</b>? The reference data every pod loaded from it goes too.
         </ConfirmModal>
       )}
     </div>

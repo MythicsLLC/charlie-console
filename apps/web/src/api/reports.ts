@@ -240,5 +240,11 @@ export function useLoadActions(pod: number) {
       mutationFn: (id: number) => api<Load>(`/api/pods/${pod}/reference/loads/${id}/cancel`, { method: 'POST' }),
       onSuccess: settled,
     }),
+    /* Throws away what this pod holds from one report. The library keeps the
+     * report and other pods keep their rows: only this pod's copy goes. */
+    clear: useMutation({
+      mutationFn: (reportId: number) => api<void>(`/api/pods/${pod}/reference/${reportId}`, { method: 'DELETE' }),
+      onSuccess: () => client.invalidateQueries({ queryKey: [...keys.reference(pod)] }),
+    }),
   };
 }

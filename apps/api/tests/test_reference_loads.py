@@ -513,3 +513,72 @@ def test_the_rows_a_batch_wrote_carry_the_batch_and_its_moment(
         app_db.scalars(select(ReferenceLoadItem).where(ReferenceLoadItem.load_id == load["id"]))
     )
     assert sorted(i.rows for i in items) == [1, 2]
+
+
+# ------------------------------- throwing one pod's copy of a table away
+def test_deleting_a_pods_reference_data_leaves_the_report_and_the_other_tables(
+    login: Callable[[str], Api],
+    ctx: Ctx,  # noqa: F811
+    maker: sessionmaker[Session],
+    library: dict[str, dict[str, Any]],
+) -> None:
+    """What the chooser's Delete does: the rows this pod holds from one
+    report go, the report stays in the library, and the pod's other tables
+    are untouched. Loading it again brings the rows back."""
+    admin = login("admin")
+    pod_id = ctx.workspace["podId"]
+    pod = answering()
+    admin.send("POST", f"/api/pods/{pod_id}/reference/loads", {})
+    drain(maker, pod)
+    assert sorted(r["table"] for r in admin.get(f"/api/pods/{pod_id}/reference").json()) == [
+        "ref_legislation",
+        "rpt_mandatory",
+    ]
+
+    gone = admin.send("DELETE", f"/api/pods/{pod_id}/reference/{library['lookup']['id']}")
+    assert gone.status_code == 204, gone.text
+    assert [r["table"] for r in admin.get(f"/api/pods/{pod_id}/reference").json()] == [
+        "rpt_mandatory"
+    ]
+    # The library is untouched, so the report can simply be loaded again.
+    assert [r["name"] for r in admin.get("/api/reports").json()] == [
+        "Legislations",
+        "Mandatory fields",
+    ]
+    admin.send("POST", f"/api/pods/{pod_id}/reference/{library['lookup']['id']}")
+    drain(maker, pod)
+    assert sorted(r["table"] for r in admin.get(f"/api/pods/{pod_id}/reference").json()) == [
+        "ref_legislation",
+        "rpt_mandatory",
+    ]
+
+
+def test_deleting_reference_data_the_pod_does_not_hold_says_so(
+    login: Callable[[str], Api],
+    ctx: Ctx,  # noqa: F811
+    library: dict[str, dict[str, Any]],
+) -> None:
+    admin = login("admin")
+    pod_id = ctx.workspace["podId"]
+    refused = admin.send("DELETE", f"/api/pods/{pod_id}/reference/{library['lookup']['id']}")
+    assert refused.status_code == 404
+    assert "holds nothing from Legislations" in refused.text
+
+
+def test_only_an_administrator_deletes_a_pods_reference_data(
+    login: Callable[[str], Api],
+    ctx: Ctx,  # noqa: F811
+    maker: sessionmaker[Session],
+    library: dict[str, dict[str, Any]],
+) -> None:
+    """An analyst allowed to load may replace the rows; throwing them away
+    and leaving the pod with none is the administrator's."""
+    admin, analyst = login("admin"), login("user")
+    pod_id = ctx.workspace["podId"]
+    pod = answering()
+    admin.send("POST", f"/api/pods/{pod_id}/reference/loads", {})
+    drain(maker, pod)
+
+    refused = analyst.send("DELETE", f"/api/pods/{pod_id}/reference/{library['lookup']['id']}")
+    assert refused.status_code == 403, refused.text
+    assert len(admin.get(f"/api/pods/{pod_id}/reference").json()) == 2
