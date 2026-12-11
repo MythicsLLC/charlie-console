@@ -103,9 +103,11 @@ class CollectionTemplateOut(ApiModel):
 class CollectionObjectOut(ApiModel):
     """One business object on the Data collection templates page.
 
-    The page's own object, not the catalog's: it is named here, ordered
-    here, and deleted here, and nothing about it is read from the HDL
-    Library (`charlie.models.collection`).
+    The catalog's own business object (a0050): there is one list of them,
+    and the workbook is a column on it. What this shape leaves out is
+    everything the HDL Library draws - components, their nesting, their
+    golden templates - because the two pages are standalone and neither
+    shows the other's side of the row.
     """
 
     id: int
@@ -113,9 +115,16 @@ class CollectionObjectOut(ApiModel):
     name: str
     position: int = 0
     template: CollectionTemplateOut | None = None
+    # How many components the HDL Library holds for it. Not drawn as a count
+    # - this page says nothing about HDL - but it is what makes an object
+    # undeletable here, and the page needs to know before offering a button
+    # the server is going to refuse.
+    component_count: int = 0
 
 
 class CollectionModuleOut(ApiModel):
+    """A catalog module, carrying only what the collection page reads."""
+
     id: int
     name: str
     position: int = 0

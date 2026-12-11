@@ -1,11 +1,15 @@
-/* Data collection templates: the page's own tree as a table, and one dialog
- * per business object.
+/* Data collection templates: the business objects as cards, and one dialog
+ * per card.
  *
  * What is worth testing here is who can do what. The file itself is never
  * read by the console, so there is nothing to assert about its contents -
  * but a consultant must be able to download the current workbook and must
  * not be offered the controls that change it or the tree, and an
  * administrator's upload has to reach the one path the API takes it on.
+ *
+ * The cards are a list, one labelled card per business object, which is what
+ * the queries below scope to: a module's list by name, a card inside it by
+ * the object's.
  */
 
 import { ToastProvider } from '@charlie/ui';
@@ -33,15 +37,18 @@ const MODULES = [
     name: 'Core HR',
     position: 0,
     businessObjects: [
-      { id: 10, moduleId: 1, name: 'Worker', position: 0, template: WORKER_TEMPLATE },
-      { id: 11, moduleId: 1, name: 'Organization', position: 1, template: null },
+      /* Worker is loaded by the HDL Library, Organization is not: it is one
+         list of business objects now (a0050), and `componentCount` is the
+         only thing this page is told about the other side of the row. */
+      { id: 10, moduleId: 1, name: 'Worker', position: 0, template: WORKER_TEMPLATE, componentCount: 6 },
+      { id: 11, moduleId: 1, name: 'Organization', position: 1, template: null, componentCount: 0 },
     ],
   },
   {
     id: 2,
     name: 'Recruiting',
     position: 1,
-    businessObjects: [{ id: 20, moduleId: 2, name: 'JobRequisition', position: 0, template: null }],
+    businessObjects: [{ id: 20, moduleId: 2, name: 'JobRequisition', position: 0, template: null, componentCount: 0 }],
   },
 ];
 
@@ -79,8 +86,8 @@ function show() {
   );
 }
 
-const coreHr = () => screen.findByRole('region', { name: 'Core HR business objects' });
-const rowFor = async (name: string) => within(await coreHr()).getByRole('row', { name: new RegExp(name) });
+const coreHr = () => screen.findByRole('list', { name: 'Core HR business objects' });
+const cardFor = async (name: string) => within(await coreHr()).getByRole('listitem', { name });
 
 beforeEach(() => {
   sent = [];
@@ -96,12 +103,15 @@ describe('the data collection templates page', () => {
   it('is modules and business objects, and says which have a workbook', async () => {
     show();
 
-    const table = await coreHr();
-    expect(within(table).getByRole('row', { name: /Worker/ })).toHaveTextContent('Worker collection.xlsx');
-    expect(within(table).getByRole('row', { name: /Worker/ })).toHaveTextContent('48 KB');
-    expect(within(table).getByRole('row', { name: /Organization/ })).toHaveTextContent('None yet');
+    const cards = await coreHr();
+    expect(within(cards).getByRole('listitem', { name: 'Worker' })).toHaveTextContent('Worker collection.xlsx');
+    expect(within(cards).getByRole('listitem', { name: 'Worker' })).toHaveTextContent('48 KB');
+    // The card says it in a word as well as in a file name.
+    expect(within(cards).getByRole('listitem', { name: 'Worker' })).toHaveTextContent('Ready');
+    expect(within(cards).getByRole('listitem', { name: 'Organization' })).toHaveTextContent('None yet');
+    expect(within(cards).getByRole('listitem', { name: 'Organization' })).toHaveTextContent('Waiting');
     // Every module on the tree, each counting its own.
-    expect(await screen.findByRole('region', { name: 'Recruiting business objects' })).toBeInTheDocument();
+    expect(await screen.findByRole('list', { name: 'Recruiting business objects' })).toBeInTheDocument();
     expect(screen.getByText('1 of 2 business objects with a template')).toBeInTheDocument();
     // "Waiting" is both a count and the tab that narrows to it: the same
     // word for the same thing.
@@ -114,16 +124,16 @@ describe('the data collection templates page', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Waiting' }));
 
-    const table = await coreHr();
-    expect(within(table).queryByRole('row', { name: /Worker/ })).not.toBeInTheDocument();
-    expect(within(table).getByRole('row', { name: /Organization/ })).toBeInTheDocument();
+    const cards = await coreHr();
+    expect(within(cards).queryByRole('listitem', { name: 'Worker' })).not.toBeInTheDocument();
+    expect(within(cards).getByRole('listitem', { name: 'Organization' })).toBeInTheDocument();
   });
 
   it('offers the current workbook to anyone on staff, and the controls to nobody else', async () => {
     role = 'analyst';
     show();
 
-    await userEvent.click(within(await rowFor('Worker')).getByRole('button', { name: 'Template' }));
+    await userEvent.click(within(await cardFor('Worker')).getByRole('button', { name: 'Template' }));
 
     const dialog = await screen.findByRole('dialog', { name: /Worker/ });
     const download = within(dialog).getByRole('link', { name: 'Download' });
@@ -144,7 +154,7 @@ describe('the data collection templates page', () => {
     // delete any part of it.
     expect(screen.queryByRole('button', { name: 'New module' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add business object' })).not.toBeInTheDocument();
-    expect(within(await rowFor('Worker')).queryByRole('button', { name: /Rename|Delete/ })).not.toBeInTheDocument();
+    expect(within(await cardFor('Worker')).queryByRole('button', { name: /Rename|Delete/ })).not.toBeInTheDocument();
   });
 
   it('adds a business object to the module it was asked from', async () => {
@@ -155,7 +165,8 @@ describe('the data collection templates page', () => {
     await userEvent.click(within(header as HTMLElement).getByRole('button', { name: 'Add business object' }));
 
     const dialog = await screen.findByRole('dialog', { name: 'New business object' });
-    expect(dialog).toHaveTextContent('does not add anything to the HDL Library');
+    // One list of business objects, so the dialog says the Library gets it.
+    expect(dialog).toHaveTextContent('the HDL Library gets it too');
     await userEvent.type(within(dialog).getByLabelText('Business object name'), 'Joiners and leavers');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add business object' }));
 
@@ -170,28 +181,40 @@ describe('the data collection templates page', () => {
   it('says what goes with a business object before it goes', async () => {
     show();
 
-    await userEvent.click(within(await rowFor('Worker')).getByRole('button', { name: 'Delete' }));
+    await userEvent.click(within(await cardFor('Organization')).getByRole('button', { name: 'Delete' }));
 
-    const confirm = await screen.findByRole('dialog', { name: 'Delete Worker' });
-    // The workbook is named, because deleting the object is the one way it
-    // goes without anybody saying "delete template".
-    expect(confirm).toHaveTextContent('Worker collection.xlsx');
-    expect(confirm).toHaveTextContent('Nothing in the HDL Library changes');
+    const confirm = await screen.findByRole('dialog', { name: 'Delete Organization' });
+    // It is one list of business objects, so the confirmation says the HDL
+    // Library's tree loses it too.
+    expect(confirm).toHaveTextContent('is not collected any more');
+    expect(confirm).toHaveTextContent('HDL Library');
     await userEvent.click(within(confirm).getByRole('button', { name: 'Delete business object' }));
 
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toEqual({
       method: 'DELETE',
-      url: '/api/collection-templates/business-objects/10',
+      url: '/api/collection-templates/business-objects/11',
       isForm: false,
     });
+  });
+
+  it('will not delete a business object the HDL Library loads', async () => {
+    show();
+
+    // One row, two pages: deleting Worker here would take its HDL
+    // components with it, and this page cannot show them to you first.
+    const remove = within(await cardFor('Worker')).getByRole('button', { name: 'Delete' });
+    expect(remove).toBeDisabled();
+    expect(remove).toHaveAttribute('title', expect.stringContaining('HDL Library'));
+    // The workbook is still this page's own to take off.
+    expect(within(await cardFor('Worker')).getByRole('button', { name: 'Template' })).toBeEnabled();
   });
 
   it('does not send a consultant into an empty dialog', async () => {
     role = 'analyst';
     show();
 
-    const button = within(await rowFor('Organization')).getByRole('button', { name: 'Template' });
+    const button = within(await cardFor('Organization')).getByRole('button', { name: 'Template' });
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute('title', 'No template yet — an administrator adds it');
   });
@@ -199,7 +222,7 @@ describe('the data collection templates page', () => {
   it('puts an administrator’s chosen file on the object it was opened from', async () => {
     show();
 
-    await userEvent.click(within(await rowFor('Organization')).getByRole('button', { name: 'Add template' }));
+    await userEvent.click(within(await cardFor('Organization')).getByRole('button', { name: 'Add template' }));
     const dialog = await screen.findByRole('dialog', { name: /Organization/ });
     // Nothing to upload until something is chosen, and the button says so.
     const upload = within(dialog).getByRole('button', { name: 'Upload template' });
@@ -222,7 +245,7 @@ describe('the data collection templates page', () => {
   it('confirms a delete away from the dialog, naming the file that goes', async () => {
     show();
 
-    await userEvent.click(within(await rowFor('Worker')).getByRole('button', { name: 'Template' }));
+    await userEvent.click(within(await cardFor('Worker')).getByRole('button', { name: 'Template' }));
     const dialog = await screen.findByRole('dialog', { name: /Worker/ });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete template' }));
 

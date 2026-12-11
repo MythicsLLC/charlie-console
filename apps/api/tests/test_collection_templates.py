@@ -1,10 +1,16 @@
-"""Data collection templates: the page's own tree, and one workbook per
-business object on it.
+"""Data collection templates: the console's business objects, and one
+workbook per object on it.
 
-The tree starts as a clone of the HDL catalog and is its own from then on,
-which is the thing most worth holding down here: a rename on one side must
-not reach the other. Everyone on staff downloads a workbook; only an
-administrator shapes the tree or changes a file.
+It is the catalog's own list of business objects, with the workbook as a
+column on it (a0050) - so the thing most worth holding down here is that
+the two pages stay standalone on one shared row. A rename reaches both,
+because it is one object; what each page draws does not, because neither
+reads the other's side. And a business object the HDL Library holds
+components for is not deleted from here, where what would go with it cannot
+be seen.
+
+Everyone on staff downloads a workbook; only an administrator shapes the
+tree or changes a file.
 """
 
 from collections.abc import Callable
@@ -33,11 +39,12 @@ def template_path(bo: dict[str, Any]) -> str:
     return f"/api/collection-templates/business-objects/{bo['id']}/template"
 
 
-def test_the_tree_opens_as_a_clone_of_the_catalog_and_stops_at_the_object(
+def test_the_tree_is_the_catalogs_objects_and_stops_at_the_object(
     login: Callable[[str], Api],
 ) -> None:
     """The same modules and objects in the same order, with no components
-    under them - the page stops where a workbook stops."""
+    under them - the page stops where a workbook stops. Not a copy of the
+    catalog: the same rows, read for what this page draws."""
     admin = login("admin")
     catalog = admin.get("/api/catalog").json()
 
@@ -52,20 +59,22 @@ def test_the_tree_opens_as_a_clone_of_the_catalog_and_stops_at_the_object(
     assert all(bo["template"] is None for m in shown for bo in m["businessObjects"])
 
 
-def test_the_two_trees_are_separate_once_the_copy_is_made(login: Callable[[str], Api]) -> None:
-    """The reason it is a copy. An object renamed for HDL reasons must not
-    rename the workbook being sent to a customer, and an object collected
-    here need not be anything the console loads."""
+def test_it_is_one_list_of_objects_seen_from_two_pages(login: Callable[[str], Api]) -> None:
+    """One row, two pages. A rename reaches both because it is the same
+    business object; an object added here is addable because it is the same
+    list. What does not cross is what each page draws."""
     admin = login("admin")
     worker = object_named(admin, "Worker")
     from_catalog = next(bo for m in admin.get("/api/catalog").json() for bo in m["businessObjects"])
+    assert from_catalog["id"] == worker["id"]
 
     renamed = admin.send(
         "PATCH", f"/api/catalog/business-objects/{from_catalog['id']}", {"name": "Renamed HDL"}
     )
     assert renamed.status_code == 200, renamed.text
-    # Same id, same name, same place: nothing here followed.
-    assert object_named(admin, worker["name"])["id"] == worker["id"]
+    # Same id, new name: this page is looking at that object, not a copy.
+    assert object_named(admin, "Renamed HDL")["id"] == worker["id"]
+    assert not any(bo["name"] == "Worker" for m in tree(admin) for bo in m["businessObjects"])
 
     core_hr = module_named(admin, "Core HR")
     added = admin.send(
@@ -75,12 +84,17 @@ def test_the_two_trees_are_separate_once_the_copy_is_made(login: Callable[[str],
     )
     assert added.status_code == 201, added.text
     assert "Joiners and leavers" in [bo["name"] for m in tree(admin) for bo in m["businessObjects"]]
-    # And it is not an HDL object: nobody loads it, it is only collected.
-    assert not any(
-        bo["name"] == "Joiners and leavers"
+    # It is the console's one list, so the Library has it too - with nothing
+    # under it, which is the Library's to add if anybody ever loads it.
+    from_hdl = next(
+        bo
         for m in admin.get("/api/catalog").json()
         for bo in m["businessObjects"]
+        if bo["name"] == "Joiners and leavers"
     )
+    assert from_hdl["components"] == []
+    # And this page still says nothing about components, on any object.
+    assert all("components" not in bo for m in tree(admin) for bo in m["businessObjects"])
 
 
 def test_an_administrator_shapes_the_tree(login: Callable[[str], Api]) -> None:
@@ -219,7 +233,7 @@ def test_replacing_leaves_one_template_and_the_newest_file(login: Callable[[str]
 
     # The trail says what went and what came, so "which workbook did we send
     # in March" has an answer.
-    events = admin.get("/api/audit/events?entity=collection_business_object").json()
+    events = admin.get("/api/audit/events?entity=catalog_business_object").json()
     actions = [e["action"] for e in events]
     assert actions.count("upload collection template") == 1
     assert actions.count("replace collection template") == 1
@@ -241,17 +255,59 @@ def test_deleting_the_template_leaves_the_object_waiting_for_another(
     assert admin.send("DELETE", template_path(worker)).status_code == 404
 
 
-def test_deleting_the_object_takes_its_workbook_with_it(login: Callable[[str], Api]) -> None:
-    """The one place a template goes without anybody saying "delete
-    template": the object is not being collected any more."""
+def test_an_object_the_library_loads_is_not_deleted_from_here(
+    login: Callable[[str], Api],
+) -> None:
+    """One row means deleting it here would take the HDL components,
+    workspace links and rules hanging off it - none of which this page can
+    show you before you agree. The Library deletes it; here you delete the
+    workbook and leave the object standing."""
     admin = login("admin")
     worker = object_named(admin, "Worker")
     upload(admin, template_path(worker), WORKBOOK, "Worker.xlsx")
 
-    gone = admin.send("DELETE", f"/api/collection-templates/business-objects/{worker['id']}")
+    refused = admin.send("DELETE", f"/api/collection-templates/business-objects/{worker['id']}")
+    assert refused.status_code == 409
+    detail = refused.json()["detail"]
+    assert "HDL" in detail and "data collection template" in detail
+    # Nothing moved: the object is there and the workbook still downloads.
+    assert object_named(admin, "Worker")["template"]["fileName"] == "Worker.xlsx"
+    assert admin.get(f"{template_path(worker)}/file").content == WORKBOOK
+
+    # The workbook alone goes, and the object waits for another.
+    assert admin.send("DELETE", template_path(worker)).status_code == 204
+    assert object_named(admin, "Worker")["template"] is None
+
+
+def test_deleting_the_object_takes_its_workbook_with_it(login: Callable[[str], Api]) -> None:
+    """The one place a template goes without anybody saying "delete
+    template": the object is not being collected any more.
+
+    An object added for collection, which the Library holds nothing for -
+    the only kind this page deletes.
+    """
+    admin = login("admin")
+    core_hr = module_named(admin, "Core HR")
+    admin.send(
+        "POST",
+        f"/api/collection-templates/modules/{core_hr['id']}/business-objects",
+        {"name": "Joiners and leavers"},
+    )
+    joiners = object_named(admin, "Joiners and leavers")
+    upload(admin, template_path(joiners), WORKBOOK, "Joiners.xlsx")
+
+    gone = admin.send("DELETE", f"/api/collection-templates/business-objects/{joiners['id']}")
     assert gone.status_code == 204, gone.text
-    assert not any(bo["name"] == "Worker" for m in tree(admin) for bo in m["businessObjects"])
-    assert admin.get(f"{template_path(worker)}/file").status_code == 404
+    assert not any(
+        bo["name"] == "Joiners and leavers" for m in tree(admin) for bo in m["businessObjects"]
+    )
+    assert admin.get(f"{template_path(joiners)}/file").status_code == 404
+    # Off the one list, so off the Library's tree as well.
+    assert not any(
+        bo["name"] == "Joiners and leavers"
+        for m in admin.get("/api/catalog").json()
+        for bo in m["businessObjects"]
+    )
 
 
 def test_whatever_the_team_collects_in_is_taken(login: Callable[[str], Api]) -> None:

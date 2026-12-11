@@ -2,11 +2,6 @@
 each Alembic tree sees its full metadata."""
 
 from charlie.models.base import AppBase, IdentityBase
-from charlie.models.collection import (
-    CollectionBusinessObject,
-    CollectionModule,
-    CollectionTemplate,
-)
 from charlie.models.core import (
     AuditEvent,
     CatalogBusinessObject,
@@ -94,9 +89,6 @@ __all__ = [
     "CatalogComponent",
     "CatalogModule",
     "CheckStatus",
-    "CollectionBusinessObject",
-    "CollectionModule",
-    "CollectionTemplate",
     "ComponentAttribute",
     "ComponentProgress",
     "ComponentTemplate",

@@ -1,5 +1,5 @@
-/* Data collection templates: the tree the customer is asked to fill in, and
- * the one place to get the current workbook for any of it.
+/* Data collection templates: the business objects the customer is asked to
+ * fill in, and the one place to get the current workbook for any of them.
  *
  * An implementation starts before there is any data. The consultant sends
  * the customer a workbook per business object - one for Worker, one for
@@ -7,22 +7,28 @@
  * Customer Data upload inside a workspace. Those workbooks lived in email,
  * so the newest one was whoever's inbox you asked.
  *
- * The tree is the HDL Library's shape - modules holding business objects -
- * as far as the object and no further, because that is how a template is
- * sent and how it comes back: one workbook for the whole object. It is this
- * page's own tree, copied from the catalog once and maintained here
- * (a0049), so an administrator adds what the customer is asked for without
- * adding an HDL component nobody loads.
+ * The tree is the console's own business objects, grouped by module, as far
+ * as the object and no further - because that is how a template is sent and
+ * how it comes back: one workbook for the whole object. One list of business
+ * objects for the console, with the workbook a column on it (a0050), and two
+ * standalone pages reading it. The HDL Library draws what loads: components,
+ * their nesting, their golden templates. This page draws what is collected.
+ * Neither shows the other's side, and nothing on this page mentions a
+ * component - the only thing it is told is whether the Library holds any,
+ * because an object the Library loads is not deleted from here.
  *
- * Which is why this page is a table and not the Library's map. There is no
- * shape to read - no nesting, no sub-components - only a column of objects
- * and whether each has its file. Everything about one object is in the
- * dialog behind its row: what is there, how to get it, and for an
- * administrator how to change it.
+ * Cards rather than a table. A table answers "compare this column down the
+ * list", and there is no column here worth reading down - the file names
+ * are unrelated, the sizes mean nothing next to each other. The question is
+ * one object at a time: has this one got its workbook, and how do I get it.
+ * So each object is a card that answers it on its face, tinted along its
+ * spine by that answer, and everything else about it is in the dialog
+ * behind the card: what is there, how to get it, and for an administrator
+ * how to change it.
  */
 
-import { Button, ConfirmModal, cx, Modal, PageHeader, Panel, PanelHeader, StatCard, TableWrap } from '@charlie/ui';
-import { type FormEvent, useRef, useState } from 'react';
+import { Button, ConfirmModal, cx, Modal, PageHeader, Panel, PanelHeader, Pill, StatCard } from '@charlie/ui';
+import { type CSSProperties, type FormEvent, useRef, useState } from 'react';
 
 import { useSignedIn } from '../api/auth';
 import {
@@ -100,8 +106,9 @@ function NameModal({ naming, onClose }: { naming: Naming; onClose: () => void })
       <form className="form-grid" onSubmit={submit}>
         {naming.kind === 'object' && !naming.bo && (
           <p className="pick-intro">
-            A business object the customer fills a workbook in for, under <b>{naming.module.name}</b>. It is this
-            page&rsquo;s own — adding it here does not add anything to the HDL Library.
+            A business object the customer fills a workbook in for, under <b>{naming.module.name}</b>. It is the
+            console&rsquo;s one list of business objects, so the HDL Library gets it too &mdash; with nothing under it
+            until somebody there adds a component.
           </p>
         )}
         <div className="form-field full">
@@ -131,7 +138,7 @@ function RemoveModal({
       ? {
           title: `Delete ${removal.module.name}`,
           confirmLabel: 'Delete module',
-          body: 'The module goes off this page. Nothing in the HDL Library changes.',
+          body: 'The module goes off the console, here and in the HDL Library. It is empty, so nothing goes with it.',
         }
       : removal.kind === 'object'
         ? {
@@ -145,7 +152,9 @@ function RemoveModal({
                     , and its workbook <span className="mono">{removal.bo.template.fileName}</span> goes with it
                   </>
                 ) : null}
-                . Nothing in the HDL Library changes, and anyone who has already downloaded it keeps their copy.
+                . It is the console&rsquo;s one list of business objects, so it goes off the HDL Library&rsquo;s tree as
+                well &mdash; it has nothing under it there. Anyone who has already downloaded the workbook keeps their
+                copy.
               </>
             ),
           }
@@ -208,7 +217,7 @@ export function CollectionTemplatesPage() {
 
   const needle = text.trim().toLowerCase();
   /* Modules keep their place and their heading; what the filter takes out is
-     rows. A module with nothing left to show is left out altogether, because
+     cards. A module with nothing left to show is left out altogether, because
      an empty heading reads as a module with no business objects - except for
      an administrator looking at everything, who is the one person who needs
      to see an empty module, to put something in it or take it away. */
@@ -229,6 +238,14 @@ export function CollectionTemplatesPage() {
    *  would have nothing in it and nothing to offer them. */
   const blocked = (bo: CollectionObject) =>
     !admin && bo.template === null ? 'No template yet — an administrator adds it' : undefined;
+
+  /** Why this page will not delete some business objects: it is the one list,
+   *  so the HDL Library's components, workspace links and rules would go with
+   *  the object - and this page cannot show you any of them first. */
+  const undeletable = (bo: CollectionObject) =>
+    bo.componentCount > 0
+      ? `${bo.name} is loaded by the HDL Library — delete it there, or delete its template here`
+      : undefined;
 
   function confirmRemoval() {
     if (!removal) return;
@@ -329,68 +346,69 @@ export function CollectionTemplatesPage() {
               }
             />
             {objects.length > 0 && (
-              <TableWrap label={`${module.name} business objects`}>
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th>Business object</th>
-                      <th>Template</th>
-                      <th>Added</th>
-                      <th>
-                        <span className="visually-hidden">Actions</span>
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {objects.map((bo) => (
-                      <tr key={bo.id}>
-                        <td>
-                          <div className="rl-name">{bo.name}</div>
-                        </td>
-                        <td>
-                          {bo.template ? (
-                            <>
-                              <div className="mono">{bo.template.fileName}</div>
-                              <div className="rl-path dim">{fileSize(bo.template.size)}</div>
-                            </>
-                          ) : (
-                            <span className="dim">None yet</span>
-                          )}
-                        </td>
-                        <td className="dim">
-                          {bo.template ? `${relTime(bo.template.uploadedAt)} · ${bo.template.uploadedBy}` : '—'}
-                        </td>
-                        <td className="right">
-                          <div className="rl-actions">
-                            <Button
-                              size="sm"
-                              variant={bo.template ? 'primary' : 'default'}
-                              blockedReason={blocked(bo)}
-                              onClick={() => setOpen({ module, bo })}
-                            >
-                              {bo.template ? 'Template' : admin ? 'Add template' : 'Template'}
-                            </Button>
-                            {admin && (
-                              <>
-                                <Button size="sm" onClick={() => setNaming({ kind: 'object', module, bo })}>
-                                  Rename
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="danger"
-                                  onClick={() => setRemoval({ kind: 'object', module, bo })}
-                                >
-                                  Delete
-                                </Button>
-                              </>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </TableWrap>
+              <ul className="dct-grid" aria-label={`${module.name} business objects`}>
+                {objects.map((bo, index) => (
+                  /* `--i` staggers the reveal: the cards come in along the
+                     grid rather than all at once, which is the one moment on
+                     this page worth animating. Capped so a long module does
+                     not keep somebody waiting for the last card. */
+                  <li
+                    key={bo.id}
+                    aria-label={bo.name}
+                    className={cx('dct-card', bo.template ? 'is-held' : 'is-waiting')}
+                    style={{ '--i': Math.min(index, 11) } as CSSProperties}
+                  >
+                    <div className="dct-card-top">
+                      <h3 className="dct-name">{bo.name}</h3>
+                      <Pill tone={bo.template ? 'success' : 'warning'} dot>
+                        {bo.template ? 'Ready' : 'Waiting'}
+                      </Pill>
+                    </div>
+
+                    {bo.template ? (
+                      <div className="dct-file">
+                        <span className="dct-file-name mono">{bo.template.fileName}</span>
+                        <span className="dct-file-meta">
+                          {fileSize(bo.template.size)} · {relTime(bo.template.uploadedAt)} · {bo.template.uploadedBy}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="dct-file is-empty">
+                        <span className="dct-file-name">None yet</span>
+                        <span className="dct-file-meta">
+                          {admin ? 'Add the workbook the customer fills in' : 'An administrator adds it'}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="dct-card-actions">
+                      <Button
+                        size="sm"
+                        variant={bo.template ? 'primary' : 'default'}
+                        blockedReason={blocked(bo)}
+                        onClick={() => setOpen({ module, bo })}
+                      >
+                        {bo.template ? 'Template' : admin ? 'Add template' : 'Template'}
+                      </Button>
+                      {admin && (
+                        <>
+                          <Button size="sm" onClick={() => setNaming({ kind: 'object', module, bo })}>
+                            Rename
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="danger"
+                            blockedReason={undeletable(bo)}
+                            onClick={() => setRemoval({ kind: 'object', module, bo })}
+                          >
+                            Delete
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
             )}
           </Panel>
         );

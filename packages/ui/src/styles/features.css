@@ -4782,3 +4782,148 @@ button.dash-pod:hover {
     margin-left: auto;
   }
 }
+
+/* ------------------------------------- data collection templates, as cards
+   One card per business object, inside its module's panel.
+
+   Not a table, because there is no column here worth reading down the list:
+   the file names are unrelated to each other and the sizes mean nothing side
+   by side. The question is one object at a time - has this one got its
+   workbook - so the card answers it twice over: a pill that says it in a
+   word, and a spine down the left edge in the colour of the answer, which is
+   what you actually read when scanning a grid of twenty.
+
+   The grid is `auto-fill`, not `auto-fit`: a module holding one business
+   object gets one card at the column width, not one card stretched across
+   the panel looking like a banner. The track is capped at 360px and the
+   row packed from the left for the same reason - past that width a card
+   stops reading as a card and starts reading as a row with a border. */
+.dct-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(268px, 360px));
+  justify-content: start;
+  gap: 14px;
+  margin: 0;
+  padding: 4px 22px 22px;
+  list-style: none;
+}
+.dct-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px 16px 20px;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-sm);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    transform 0.15s ease;
+}
+/* The spine. A pseudo-element rather than a border-left, so the card keeps
+   one border all the way round and the tint sits inside it. */
+.dct-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 4px;
+  background: var(--border-strong);
+}
+.dct-card.is-held::before {
+  background: var(--success);
+}
+.dct-card.is-waiting::before {
+  background: var(--warning);
+}
+.dct-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
+}
+.dct-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.dct-name {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.1px;
+  /* A long business object name wraps rather than pushing the pill off the
+     card: the pill is the thing being scanned for. */
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dct-card-top .pill {
+  flex-shrink: 0;
+}
+/* The file, on its own sunken strip: it is the one thing on the card that
+   came from outside the console, and the strip says so. */
+.dct-file {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  padding: 9px 11px;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+}
+.dct-file-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.dct-file.is-empty .dct-file-name {
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+.dct-file-meta {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.dct-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* The one that does the thing takes the room; Rename and Delete take what
+   they need. A card is narrow enough that three equal buttons would each be
+   too small to read. */
+.dct-card-actions .btn:first-child {
+  flex: 1 1 auto;
+}
+
+/* The load: the cards rise into the grid in order rather than appearing at
+   once, which is the only moment on this page worth animating. `--i` is set
+   per card and capped, so the last card of a long module is not a wait. */
+@media (prefers-reduced-motion: no-preference) {
+  .dct-card {
+    animation: dct-rise 0.32s cubic-bezier(0.22, 0.7, 0.3, 1) backwards;
+    animation-delay: calc(var(--i, 0) * 35ms);
+  }
+}
+@keyframes dct-rise {
+  from {
+    opacity: 0;
+    transform: translateY(7px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .dct-grid {
+    grid-template-columns: 1fr;
+    padding: 4px 16px 18px;
+  }
+}

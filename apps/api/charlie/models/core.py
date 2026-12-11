@@ -117,6 +117,18 @@ class CatalogModule(Timestamped, AppBase):
 
 
 class CatalogBusinessObject(Timestamped, AppBase):
+    """A business object: what the HDL Library loads, and what the customer
+    is asked to fill a data collection workbook in for.
+
+    One table for both (a0050). a0048 had put the collection workbook here,
+    a0049 moved it out to a tree of its own, and this is the move back: there
+    is one list of business objects, and the workbook is a column on it.
+
+    The two pages stay standalone - the HDL Library draws components and
+    golden templates, the Data collection templates page the workbooks - and
+    neither shows the other's. What they share is this row.
+    """
+
     __tablename__ = "catalog_business_objects"
     __table_args__ = (UniqueConstraint("module_id", "name"),)
 
@@ -126,6 +138,39 @@ class CatalogBusinessObject(Timestamped, AppBase):
     )
     name: Mapped[str] = mapped_column(String(120))
     position: Mapped[int] = mapped_column(Integer, default=0)
+
+    # ------------------------------------------- the data collection workbook
+    # The one file the customer is asked to fill this object in, as columns
+    # rather than a table of its own: it is one workbook per object, so a
+    # second row could only ever leave whoever downloads it choosing.
+    #
+    # Never parsed. Whatever makes a collection template good is how it reads
+    # to the person filling it in, which is not something this console can
+    # check, so it is stored as uploaded and handed back byte for byte and
+    # `collection_size` is all that can honestly be said about it.
+    #
+    # `collection_file_key` is the marker: NULL means no workbook yet, and
+    # every other column here is NULL with it. Replacing one is an upload
+    # over the top, which is why nothing here says which revision it is.
+    collection_file_name: Mapped[str | None] = mapped_column(String(255))
+    collection_file_key: Mapped[str | None] = mapped_column(String(255))
+    collection_size: Mapped[int | None] = mapped_column(Integer)
+    collection_uploaded_by: Mapped[str | None] = mapped_column(String(120))
+    collection_uploaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def has_collection_template(self) -> bool:
+        """Whether a data collection workbook is held for this object."""
+        return self.collection_file_key is not None
+
+    def clear_collection_template(self) -> None:
+        """Forget the workbook. The bytes are the caller's to delete first:
+        this only stops the row pointing at them."""
+        self.collection_file_name = None
+        self.collection_file_key = None
+        self.collection_size = None
+        self.collection_uploaded_by = None
+        self.collection_uploaded_at = None
 
     module: Mapped[CatalogModule] = relationship(back_populates="business_objects")
     components: Mapped[list["CatalogComponent"]] = relationship(

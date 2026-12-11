@@ -24,8 +24,6 @@ from charlie.models import (
     CatalogBusinessObject,
     CatalogComponent,
     CatalogModule,
-    CollectionBusinessObject,
-    CollectionModule,
     ComponentAttribute,
     ComponentTemplate,
     CustomerPod,
@@ -108,19 +106,6 @@ def seed_core(
                 components[name] = component
             module.business_objects.append(bo)
         db.add(module)
-    db.flush()
-
-    # The data collection tree opens as a clone of the catalog, the same
-    # copy a0049 makes for a console that already has one. From here the two
-    # are maintained apart: what the console loads and what the customer is
-    # asked to fill in are different lists (`charlie.models.collection`).
-    for m_pos, (module_name, objects) in enumerate(data["catalogLibrary"].items()):
-        collected = CollectionModule(name=module_name, position=m_pos)
-        for b_pos, bo_name in enumerate(objects):
-            collected.business_objects.append(
-                CollectionBusinessObject(name=bo_name, position=b_pos)
-            )
-        db.add(collected)
     db.flush()
 
     # The nesting, once every component exists to be pointed at. Oracle's own

@@ -1,9 +1,14 @@
-/* Data collection templates: the tree the customer is asked to fill in, and
- * the workbook each business object on it is collected in. Types mirror the
- * `Collection*` models in apps/api/charlie/schemas/core.py.
+/* Data collection templates: the business objects the customer is asked to
+ * fill in, and the workbook each is collected in. Types mirror the
+ * `Collection*` schemas in apps/api/charlie/schemas/core.py.
  *
- * Its own tree, not the HDL catalog's: it starts as a copy of it and is
- * maintained here from then on, so nothing in this file reads `catalog.ts`. */
+ * The catalog's own business objects, with the workbook as a column on them
+ * (a0050) - one list for the console, two standalone pages on it. This file
+ * still does not read `catalog.ts`: what the HDL Library draws (components,
+ * their nesting, their golden templates) is not on this shape, and this page
+ * never asks for it. The one thing it is told about the other side is
+ * `componentCount`, and only so it knows which objects it may offer to
+ * delete. */
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
@@ -25,6 +30,11 @@ export interface CollectionObject {
   name: string;
   position: number;
   template: CollectionTemplate | null;
+  /** How many components the HDL Library holds for it. Never drawn - this
+   *  page says nothing about HDL - but an object the Library loads is not
+   *  deleted from here, and the button has to say so before it is pressed
+   *  rather than after the server refuses. */
+  componentCount: number;
 }
 
 export interface CollectionModule {

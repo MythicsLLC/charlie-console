@@ -7,17 +7,24 @@ for Department - and gets it back filled in, which is what later becomes the
 Customer Data upload inside a workspace. Those workbooks were passed around
 in email, so the newest one was whoever's inbox you asked.
 
-They live here instead, on a tree of this page's own: modules holding
-business objects, the HDL Library's shape as far as the object and no
-further, because a collection template is one workbook for the whole object
-- that is how it is sent and how it comes back.
+They live here instead, on the catalog's own business objects: there is one
+list of them for the whole console, and the workbook is a column on it
+(a0050). a0048 had it this way, a0049 split the page off onto a tree of its
+own, and this is the move back - one business object, one row, whichever
+page you are looking at it from.
 
-Its own tree rather than a reading of the catalog (a0049). What the console
-loads and what the customer is asked to fill in are two lists, kept by
-different people for different reasons: a team collects joiners and leavers
-in one workbook across two HDL objects, or asks for something no HDL
-component covers. It starts as a copy of the catalog so nobody retypes it,
-and it is maintained here from then on.
+The two pages stay standalone. The HDL Library draws modules, business
+objects, the components under them and their golden templates; this page
+draws modules, business objects and the workbook each is collected in.
+Neither shows the other's side of the row, and nothing here reads or writes
+a component. What is shared is the row, not the page.
+
+Which has one consequence worth saying out loud, because it is the reason
+a0049 existed: a business object renamed here is renamed for HDL too, and
+one deleted here would take its components with it. So this page will not
+delete an object the HDL Library holds components for - that delete belongs
+to the Library, where what goes with it can be seen. Deleting the workbook
+is always offered: that is this page's own.
 
 Everyone on staff may download a template - that is the point of keeping it,
 and a consultant who cannot reach one is back to asking in email. Only an
@@ -38,7 +45,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from charlie.auth.deps import AdminUser, Db, StaffUser
-from charlie.models import CollectionBusinessObject, CollectionModule, CollectionTemplate
+from charlie.models import CatalogBusinessObject, CatalogComponent, CatalogModule
 from charlie.models.base import utcnow
 from charlie.routers.catalog import plural
 from charlie.schemas.core import (
@@ -63,15 +70,15 @@ def _conflict(message: str) -> HTTPException:
     return HTTPException(status.HTTP_409_CONFLICT, message)
 
 
-def _module(db: Session, module_id: int) -> CollectionModule:
-    module = db.get(CollectionModule, module_id)
+def _module(db: Session, module_id: int) -> CatalogModule:
+    module = db.get(CatalogModule, module_id)
     if module is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Module not found")
     return module
 
 
-def _object(db: Session, bo_id: int) -> CollectionBusinessObject:
-    bo = db.get(CollectionBusinessObject, bo_id)
+def _object(db: Session, bo_id: int) -> CatalogBusinessObject:
+    bo = db.get(CatalogBusinessObject, bo_id)
     if bo is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Business object not found")
     return bo
@@ -81,14 +88,18 @@ def _next_position(db: Session, column: Any, *where: Any) -> int:
     return int(db.scalar(select(func.coalesce(func.max(column), -1)).where(*where)) or 0) + 1
 
 
-def _template_out(template: CollectionTemplate | None) -> CollectionTemplateOut | None:
-    if template is None:
+def _template_out(bo: CatalogBusinessObject) -> CollectionTemplateOut | None:
+    """The workbook on this object, read off its own columns."""
+    if not bo.has_collection_template:
         return None
     return CollectionTemplateOut(
-        file_name=template.file_name,
-        size=template.size,
-        uploaded_by=template.uploaded_by,
-        uploaded_at=template.uploaded_at,
+        file_name=bo.collection_file_name or "",
+        size=bo.collection_size or 0,
+        uploaded_by=bo.collection_uploaded_by or "",
+        # Held together with the key by the upload, so this is never None
+        # while there is a template; `utcnow` is the honest fallback for a
+        # row an older migration left half-filled.
+        uploaded_at=bo.collection_uploaded_at or utcnow(),
     )
 
 
@@ -98,12 +109,24 @@ def collection_tree(db: Session) -> list[CollectionModuleOut]:
     One answer for the page to hold rather than a patch for it to apply: the
     tree is short - modules and objects, nothing under them - and a rename
     that moves an object between modules changes two places at once.
+
+    Components are counted, never listed. The count is not drawn: it is what
+    tells the page which objects it may offer to delete, and asking the
+    server one question beforehand beats offering a button that is refused.
     """
     db.flush()
     db.expire_all()
-    modules = db.scalars(
-        select(CollectionModule).order_by(CollectionModule.position, CollectionModule.id)
+    counts = dict(
+        db.execute(
+            select(CatalogBusinessObject.id, func.count(CatalogComponent.id))
+            .outerjoin(
+                CatalogComponent,
+                CatalogComponent.business_object_id == CatalogBusinessObject.id,
+            )
+            .group_by(CatalogBusinessObject.id)
+        ).all()
     )
+    modules = db.scalars(select(CatalogModule).order_by(CatalogModule.position, CatalogModule.id))
     return [
         CollectionModuleOut(
             id=m.id,
@@ -115,7 +138,8 @@ def collection_tree(db: Session) -> list[CollectionModuleOut]:
                     module_id=bo.module_id,
                     name=bo.name,
                     position=bo.position,
-                    template=_template_out(bo.template),
+                    template=_template_out(bo),
+                    component_count=int(counts.get(bo.id, 0)),
                 )
                 for bo in m.business_objects
             ],
@@ -126,7 +150,7 @@ def collection_tree(db: Session) -> list[CollectionModuleOut]:
 
 @router.get("")
 def get_collection_tree(db: Db, user: StaffUser) -> list[CollectionModuleOut]:
-    """The data collection tree, each object with the workbook it has."""
+    """The business objects, each with the workbook it is collected in."""
     return collection_tree(db)
 
 
@@ -135,20 +159,18 @@ def get_collection_tree(db: Db, user: StaffUser) -> list[CollectionModuleOut]:
 def create_module(
     body: CollectionNameIn, db: Db, user: AdminUser, request: Request
 ) -> list[CollectionModuleOut]:
-    if db.scalar(select(CollectionModule).where(CollectionModule.name == body.name)):
-        raise _conflict(f"{body.name} is already a module here")
-    module = CollectionModule(
-        name=body.name, position=_next_position(db, CollectionModule.position)
-    )
+    if db.scalar(select(CatalogModule).where(CatalogModule.name == body.name)):
+        raise _conflict(f"{body.name} is already a module")
+    module = CatalogModule(name=body.name, position=_next_position(db, CatalogModule.position))
     db.add(module)
     db.flush()
     audit.record(
         db,
         user,
         "create",
-        "collection_module",
+        "catalog_module",
         module.id,
-        after={"name": module.name},
+        after={"name": module.name, "from": "data collection templates"},
         request=request,
     )
     return collection_tree(db)
@@ -159,18 +181,18 @@ def rename_module(
     module_id: int, body: CollectionNameIn, db: Db, user: AdminUser, request: Request
 ) -> list[CollectionModuleOut]:
     module = _module(db, module_id)
-    clash = db.scalar(select(CollectionModule).where(CollectionModule.name == body.name))
+    clash = db.scalar(select(CatalogModule).where(CatalogModule.name == body.name))
     if clash and clash.id != module.id:
-        raise _conflict(f"{body.name} is already a module here")
+        raise _conflict(f"{body.name} is already a module")
     before, module.name = module.name, body.name
     audit.record(
         db,
         user,
         "rename",
-        "collection_module",
+        "catalog_module",
         module.id,
         before={"name": before},
-        after={"name": body.name},
+        after={"name": body.name, "from": "data collection templates"},
         request=request,
     )
     return collection_tree(db)
@@ -193,9 +215,10 @@ def delete_module(module_id: int, db: Db, user: AdminUser, request: Request) -> 
         db,
         user,
         "delete",
-        "collection_module",
+        "catalog_module",
         module.id,
         before={"name": module.name},
+        after={"from": "data collection templates"},
         request=request,
     )
     db.delete(module)
@@ -206,14 +229,20 @@ def delete_module(module_id: int, db: Db, user: AdminUser, request: Request) -> 
 def create_business_object(
     module_id: int, body: CollectionNameIn, db: Db, user: AdminUser, request: Request
 ) -> list[CollectionModuleOut]:
+    """Add a business object to collect.
+
+    It is the console's one list of business objects, so it is the HDL
+    Library's object too - with no components, which is the Library's to
+    add if anybody ever loads it.
+    """
     module = _module(db, module_id)
     if any(bo.name == body.name for bo in module.business_objects):
         raise _conflict(f"{module.name} already has {body.name}")
-    bo = CollectionBusinessObject(
+    bo = CatalogBusinessObject(
         module_id=module.id,
         name=body.name,
         position=_next_position(
-            db, CollectionBusinessObject.position, CollectionBusinessObject.module_id == module.id
+            db, CatalogBusinessObject.position, CatalogBusinessObject.module_id == module.id
         ),
     )
     db.add(bo)
@@ -222,9 +251,9 @@ def create_business_object(
         db,
         user,
         "create",
-        "collection_business_object",
+        "catalog_business_object",
         bo.id,
-        after={"module": module.name, "name": bo.name},
+        after={"module": module.name, "name": bo.name, "from": "data collection templates"},
         request=request,
     )
     return collection_tree(db)
@@ -236,15 +265,17 @@ def update_business_object(
 ) -> list[CollectionModuleOut]:
     """Rename a business object, or move it to another module.
 
-    The template goes with it either way: it is the object's workbook, and
-    renaming the object is not a reason to stop sending it.
+    The workbook goes with it either way: it is a column on the object, and
+    renaming the object is not a reason to stop sending it. The components
+    under it go with it too, because this is that object - the rename shows
+    up in the HDL Library.
     """
     bo = _object(db, bo_id)
     module = _module(db, body.module_id) if body.module_id is not None else bo.module
     clash = db.scalar(
-        select(CollectionBusinessObject).where(
-            CollectionBusinessObject.module_id == module.id,
-            CollectionBusinessObject.name == body.name,
+        select(CatalogBusinessObject).where(
+            CatalogBusinessObject.module_id == module.id,
+            CatalogBusinessObject.name == body.name,
         )
     )
     if clash and clash.id != bo.id:
@@ -253,17 +284,17 @@ def update_business_object(
     if module.id != bo.module_id:
         bo.module_id = module.id
         bo.position = _next_position(
-            db, CollectionBusinessObject.position, CollectionBusinessObject.module_id == module.id
+            db, CatalogBusinessObject.position, CatalogBusinessObject.module_id == module.id
         )
     bo.name = body.name
     audit.record(
         db,
         user,
         "move" if before["module"] != module.name else "rename",
-        "collection_business_object",
+        "catalog_business_object",
         bo.id,
         before=before,
-        after={"module": module.name, "name": bo.name},
+        after={"module": module.name, "name": bo.name, "from": "data collection templates"},
         request=request,
     )
     return collection_tree(db)
@@ -271,26 +302,39 @@ def update_business_object(
 
 @router.delete("/business-objects/{bo_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_business_object(bo_id: int, db: Db, user: AdminUser, request: Request) -> None:
-    """Take a business object off the tree, template and all.
+    """Stop collecting a business object, workbook and all.
 
-    The one place a template goes without anybody saying "delete template":
+    The one place a workbook goes without anybody saying "delete template":
     the object is not being collected any more, so neither is its workbook.
     The bytes go with it rather than being left in the store unreachable.
+
+    Refused while the HDL Library holds components for it. It is one row
+    now, so this would be the Library's object going too, and the components,
+    workspace links and rules hanging off it are not something this page can
+    show you before you agree to it. The Library deletes it, where they can
+    be seen - or delete the workbook here and leave the object standing.
     """
     bo = _object(db, bo_id)
-    if bo.template is not None:
-        files.delete(bo.template.file_key)
+    if bo.components:
+        count = plural(len(bo.components), "HDL component")
+        raise _conflict(
+            f"{bo.name} has {count} in the HDL Library. Delete it there, or delete"
+            " its data collection template here and leave the business object."
+        )
+    if bo.has_collection_template and bo.collection_file_key:
+        files.delete(bo.collection_file_key)
     audit.record(
         db,
         user,
         "delete",
-        "collection_business_object",
+        "catalog_business_object",
         bo.id,
         before={
             "module": bo.module.name,
             "name": bo.name,
-            "file": bo.template.file_name if bo.template else "",
+            "file": bo.collection_file_name or "",
         },
+        after={"from": "data collection templates"},
         request=request,
     )
     db.delete(bo)
@@ -318,20 +362,17 @@ def upload_collection_template(
     data = files.read_upload(file, MAX_COLLECTION_TEMPLATE_BYTES)
     suffix = "." + name.rsplit(".", 1)[1][:10] if "." in name else ""
     stored = files.save_bytes(data, f"collection-templates/{bo.id}", suffix)
-    current = bo.template
-    replaced = current.file_name if current is not None else ""
-    if current is not None:
-        files.delete(current.file_key)
-    else:
-        current = CollectionTemplate(business_object_id=bo.id)
-        db.add(current)
-    current.file_name, current.file_key, current.size = name, stored.key, stored.size
-    current.uploaded_by, current.uploaded_at = admin.username, utcnow()
+    replaced = bo.collection_file_name or ""
+    if bo.collection_file_key:
+        files.delete(bo.collection_file_key)
+    bo.collection_file_name, bo.collection_file_key = name, stored.key
+    bo.collection_size = stored.size
+    bo.collection_uploaded_by, bo.collection_uploaded_at = admin.username, utcnow()
     audit.record(
         db,
         admin,
         "replace collection template" if replaced else "upload collection template",
-        "collection_business_object",
+        "catalog_business_object",
         bo.id,
         before={"file": replaced} if replaced else None,
         after={"file": name, "size": stored.size},
@@ -349,39 +390,39 @@ def download_collection_template(bo_id: int, db: Db, user: StaffUser) -> Respons
     as text in a tab.
     """
     bo = _object(db, bo_id)
-    current = bo.template
-    if current is None:
+    if not bo.has_collection_template or not bo.collection_file_key:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND, f"{bo.name} has no data collection template yet"
         )
+    name = bo.collection_file_name or f"{bo.name}.xlsx"
     return Response(
-        content=files.path_of(current.file_key).read_bytes(),
+        content=files.path_of(bo.collection_file_key).read_bytes(),
         media_type="application/octet-stream",
-        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(current.file_name)}"},
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"},
     )
 
 
 @router.delete("/business-objects/{bo_id}/template", status_code=status.HTTP_204_NO_CONTENT)
 def remove_collection_template(bo_id: int, db: Db, admin: AdminUser, request: Request) -> None:
-    """Take the template off the object, and its bytes out of the store.
+    """Take the workbook off the object, and its bytes out of the store.
 
     The object itself stays, waiting for another: deleting a template is
     saying this is not the workbook, not that the object is not collected.
     """
     bo = _object(db, bo_id)
-    current = bo.template
-    if current is None:
+    if not bo.has_collection_template or not bo.collection_file_key:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND, f"{bo.name} has no data collection template to delete"
         )
-    files.delete(current.file_key)
-    db.delete(current)
+    gone = bo.collection_file_name or ""
+    files.delete(bo.collection_file_key)
+    bo.clear_collection_template()
     audit.record(
         db,
         admin,
         "delete collection template",
-        "collection_business_object",
+        "catalog_business_object",
         bo.id,
-        before={"file": current.file_name},
+        before={"file": gone},
         request=request,
     )
