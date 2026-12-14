@@ -1603,58 +1603,9 @@ body.is-col-resizing {
   margin: 0;
 }
 .bo-push-body {
-  /* The 22px gutter the panel header and the components list below both
-     keep, so the three line up down the page. */
+  /* The 22px gutter the panel header keeps, so the two line up down the
+     page. */
   padding: 18px 22px 22px;
-}
-.bo-comps {
-  margin: 0;
-}
-.bo-comp-list {
-  display: flex;
-  flex-direction: column;
-}
-.bo-comp {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 190px 110px 14px;
-  align-items: center;
-  gap: 16px;
-  width: 100%;
-  padding: 12px 22px 12px calc(22px + var(--depth, 0) * 20px);
-  border-bottom: 1px solid var(--border);
-  text-align: left;
-  color: var(--text);
-  font-size: 13px;
-}
-.bo-comp:last-child {
-  border-bottom: none;
-}
-.bo-comp:hover {
-  background: var(--surface-2);
-}
-.bo-comp-name {
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.bo-req {
-  color: var(--warning);
-  font-weight: 700;
-}
-.bo-comp-progress {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-.bo-comp .pill {
-  justify-self: start;
-}
-.bo-comp-chev {
-  color: var(--text-tertiary);
-  font-size: 16px;
 }
 .bo-card-actions a.btn {
   text-decoration: none;
@@ -3182,14 +3133,6 @@ button.dash-pod:hover {
   }
   .jr-compact {
     display: flex;
-  }
-}
-@media (max-width: 760px) {
-  .bo-comp {
-    grid-template-columns: minmax(0, 1fr) auto 14px;
-  }
-  .bo-comp-progress {
-    display: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {

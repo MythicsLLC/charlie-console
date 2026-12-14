@@ -1,7 +1,13 @@
 /* The business-object screen (§B4): clicking a business object in the tree
  * opens this in place of a component's steps. Three cards — Upload Customer
  * Data, Create DAT file, Push to cloud — then Upload to Cloud in place
- * under them, and the components with progress.
+ * under them.
+ *
+ * It does not list the components. The tree beside it is a list of them
+ * already, with the same mandatory mark and the same progress on every one,
+ * and the two sat on screen together saying the same thing twice. Which
+ * components are in the file is decided in Choose components, and the card
+ * that makes the file counts the ones left out.
  *
  * Which components take part is a choice made here: a component the customer
  * has nothing for yet, or one being handled separately, is left out of the
@@ -9,7 +15,7 @@
  * keeps its rows, its runs and its rules. The choice sits on the card for
  * the file it decides. */
 
-import { Button, Checkbox, cx, EmptyNote, Modal, Panel, PanelHeader, Pill, StatePill, Tag } from '@charlie/ui';
+import { Button, Checkbox, cx, Modal, Pill, StatePill, Tag } from '@charlie/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { BusinessObject, Component, Module, Pod } from '../../api/core';
@@ -21,15 +27,14 @@ import {
   type DatFile,
   type Journey,
 } from '../../api/journey';
-import { cssVar, widthPct } from '../../lib/css';
+import { widthPct } from '../../lib/css';
 import { plural, relTime } from '../../lib/format';
 import { quietly, useRun } from '../../lib/useRun';
 import { PushActions, PushPanel } from './CloudUpload';
 import { usePushState } from './usePush';
 import { resultLine } from './pushText';
-import { factsFor, stateOf, treeOrder, workbookOf } from './model';
+import { stateOf, treeOrder, workbookOf } from './model';
 import { generateBlocked, inFile } from './datGate';
-import { progress } from './status';
 
 function Card({
   icon,
@@ -197,7 +202,6 @@ export function BoScreen({
   pod,
   focusUpload,
   onUpload,
-  onPickComponent,
 }: {
   workspaceId: number;
   module: Module;
@@ -210,7 +214,6 @@ export function BoScreen({
    *  the fold on a business object with many components. */
   focusUpload?: boolean;
   onUpload: () => void;
-  onPickComponent: (id: number) => void;
 }) {
   const book = workbookOf(journey, bo.id);
   const matched = components.filter((c) => stateOf(journey, c.id)?.sheet).length;
@@ -406,61 +409,6 @@ export function BoScreen({
           onClose={() => setChoosing(false)}
         />
       )}
-
-      <Panel className="bo-comps">
-        <PanelHeader title="Components" intro="Open one to see its steps." />
-        <div className="bo-comp-list">
-          {components.length ? (
-            treeOrder(components).map(({ component, depth }) => {
-              const { done, total } = progress(factsFor(component, bo.id, journey));
-              const ok = !!stateOf(journey, component.id)?.validatedAt;
-              return (
-                <button
-                  type="button"
-                  key={component.id}
-                  className="bo-comp"
-                  style={cssVar('--depth', depth)}
-                  onClick={() => onPickComponent(component.id)}
-                >
-                  <span className="bo-comp-name">
-                    {component.name}
-                    {component.mandatory && (
-                      <>
-                        {' '}
-                        <span className="bo-req" title="Mandatory">
-                          *
-                        </span>
-                      </>
-                    )}
-                  </span>
-                  <span className="bo-comp-progress">
-                    <span className="bo-meter">
-                      <i style={widthPct(done, total)} />
-                    </span>
-                    <span>
-                      {done} of {total} steps
-                    </span>
-                  </span>
-                  {!inFile(journey, component) ? (
-                    <Pill>Not in this file</Pill>
-                  ) : ok ? (
-                    <Pill tone="success" dot>
-                      Validated
-                    </Pill>
-                  ) : (
-                    <Pill>In progress</Pill>
-                  )}
-                  <span className="bo-comp-chev" aria-hidden="true">
-                    ›
-                  </span>
-                </button>
-              );
-            })
-          ) : (
-            <EmptyNote>No components in {bo.name} yet.</EmptyNote>
-          )}
-        </div>
-      </Panel>
     </div>
   );
 }

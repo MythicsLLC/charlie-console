@@ -199,7 +199,6 @@ export function WorkspaceDetailPage() {
               pod={pod}
               focusUpload={params.get('push') === '1'}
               onUpload={() => setUploadFor(boEntry.bo.id)}
-              onPickComponent={pickComponent}
             />
           ) : (
             <Panel>

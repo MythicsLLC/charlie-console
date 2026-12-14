@@ -32,7 +32,9 @@ test('an analyst uploads Customer Data and works PersonName through to Review', 
 
     // PersonName opens on its first to-do, Attributes, pinned in the URL so
     // finishing the step doesn't move the page.
-    await page.locator('.bo-comp', { hasText: 'PersonName' }).click();
+    // From the tree: the business-object screen no longer lists the
+    // components the tree beside it is already a list of.
+    await page.locator('.tree-node', { hasText: 'PersonName' }).click();
     await expect(page).toHaveURL(new RegExp(`/workspaces/${ws.id}\\?c=${ws.personName}&step=2$`));
     await expect(page.getByRole('heading', { name: 'Check the attributes' })).toBeVisible();
     await page.getByRole('button', { name: 'Looks right' }).click();
