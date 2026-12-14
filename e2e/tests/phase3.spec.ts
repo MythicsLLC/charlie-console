@@ -7,7 +7,17 @@ import { readFileSync } from 'node:fs';
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { csrf, dropWorkspace, makeWorkspace, openRule, pickRows, signIn, WORKBOOK, type Made } from './helpers';
+import {
+  csrf,
+  dropWorkspace,
+  makeWorkspace,
+  openRule,
+  pickRows,
+  signIn,
+  stageFirstWorkspace,
+  WORKBOOK,
+  type Made,
+} from './helpers';
 
 /** Customer Data uploaded, PersonName keyed and transformed, and (optionally)
  *  every rule that fits PersonName attached. */
@@ -155,7 +165,13 @@ test('a passing validation marks the component, and transforming again clears it
   }
 });
 
-test("the library's Test runs the SQL, so a wrong column is caught before approval", async ({ page }) => {
+test("the library's Test runs the SQL, so a wrong column is caught before approval", async ({ page, browser }) => {
+  // As phase1's: the trial reads a workspace's staged rows, and the seed
+  // ships none.
+  const staging = await browser.newPage();
+  await signIn(staging, 'admin');
+  await stageFirstWorkspace(staging);
+  await staging.close();
   await signIn(page, 'analyst');
   await page.goto('/rules');
   const name = `E2E typo ${test.info().project.name} ${Date.now().toString(36)}`;

@@ -4,7 +4,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { openRule, pickRows, signIn } from './helpers';
+import { openRule, pickRows, signIn, stageFirstWorkspace } from './helpers';
 
 const unique = (label: string) => `${label} ${test.info().project.name} ${Date.now().toString(36)}`;
 
@@ -120,6 +120,13 @@ test.describe('administrator', () => {
 test.describe('rules workflow', () => {
   test('an analyst drafts and tests a rule; an administrator approves it', async ({ page, browser }) => {
     const name = unique('E2E rule');
+    /* The workspace this rule is tried against needs rows to read, and the
+       seed ships none: the trial transforms the component first, and a
+       transform without a workbook is refused. */
+    const staging = await browser.newPage();
+    await signIn(staging, 'admin');
+    await stageFirstWorkspace(staging);
+    await staging.close();
     await signIn(page, 'analyst');
     await page.goto('/rules');
     await page.getByRole('button', { name: '+ New rule' }).click();

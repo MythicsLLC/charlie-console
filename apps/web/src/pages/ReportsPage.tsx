@@ -266,11 +266,11 @@ export function ReportsPage() {
                       // The one the console's search was looking for, where
                       // the page was opened that way: marked, and scrolled to.
                       <tr key={r.id} className={cx(marked && 'is-found')} ref={scrollToFound(marked)}>
-                        <td>
+                        <td className="rl-report">
                           <div className="rl-name">{r.name}</div>
                           <div className="rl-path mono">{r.catalogPath}</div>
                         </td>
-                        <td>{r.moduleName || <span className="dim">No module</span>}</td>
+                        <td>{r.moduleName || <span className="dim rl-no-module">No module</span>}</td>
                         <td>
                           <span className={cx('rl-type', `is-${r.category}`)}>
                             {CATEGORY_TABS.find((c) => c.id === r.category)?.one}

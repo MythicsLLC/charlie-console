@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
@@ -118,4 +119,59 @@ export async function pickRows(dialog: Locator): Promise<void> {
     await expect.poll(async () => picker.locator('option').count()).toBeGreaterThan(1);
     await picker.selectOption({ index: 1 });
   }
+}
+
+/** The ids a seeded workspace's Worker and PersonName are known by here. */
+interface Seeded {
+  id: number;
+  worker: number;
+  personName: number;
+}
+
+/* The first workspace the picker in a rule's test dialog offers, with
+ * Customer Data uploaded and PersonName staged.
+ *
+ * Trying a rule against a workspace transforms the component first, and a
+ * transform needs a workbook: without one the API answers 409 "Upload the
+ * Customer Data workbook first" and the dialog goes quiet. The seed ships no
+ * workbook, so the two tests that try a rule used to pass only on a database
+ * where some earlier run had uploaded one - green on a machine that had run
+ * the suite before, and red on a clean one. This makes them carry their own.
+ *
+ * Idempotent: a workspace already staged is left as it is, so running the
+ * suite twice over one database does not transform what the first run
+ * validated.
+ */
+export async function stageFirstWorkspace(admin: Page): Promise<Seeded> {
+  const token = await csrf(admin.request);
+  const workspaces = (await (await admin.request.get('/api/workspaces')).json()) as Array<{
+    id: number;
+  }>;
+  const id = workspaces[0]!.id;
+  const base = `/api/workspaces/${id}`;
+  // From the catalog, as `makeWorkspace` reads them: a workspace's journey
+  // answers with its own progress, not with the tree's names.
+  const catalog = (await (await admin.request.get('/api/catalog')).json()) as Array<{
+    businessObjects: Array<{ id: number; name: string; components: Array<{ id: number; name: string }> }>;
+  }>;
+  const worker = catalog.flatMap((m) => m.businessObjects).find((b) => b.name === 'Worker')!;
+  const personName = worker.components.find((c) => c.name === 'PersonName')!;
+
+  const upload = await admin.request.post(`${base}/business-objects/${worker.id}/workbook`, {
+    headers: { 'X-CSRF-Token': token },
+    multipart: {
+      file: {
+        name: 'Worker_customer_data.xlsx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        buffer: readFileSync(WORKBOOK),
+      },
+    },
+  });
+  // 409 means a workbook is already there, which is the state this wanted.
+  expect([201, 409], await upload.text()).toContain(upload.status());
+  await admin.request.patch(`${base}/components/${personName.id}/progress`, {
+    headers: { 'X-CSRF-Token': token },
+    data: { sourceKeys: [{ key: 'PersonNumber', value: 'P{PersonNumber}' }] },
+  });
+  return { id, worker: worker.id, personName: personName.id };
 }

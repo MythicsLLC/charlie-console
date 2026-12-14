@@ -3142,6 +3142,21 @@ button.dash-pod:hover {
 }
 
 /* ------------------------------------------------------- Report Library */
+/* The report's own cell keeps its width.
+   A table laid out by its contents gives width to whichever column asks
+   loudest, and `rpt_a_long_report_name` has no spaces to break at, so the
+   table column took it and the report's name - which does break - was
+   squeezed to one word a line. The name is what the page is read by, so it
+   is the column that gets a floor; the Module column added beside it is what
+   made the squeeze visible. */
+.rl-report {
+  min-width: 240px;
+}
+/* A module's name may be long and wrap; the words standing in for one that
+   is not set should not, because "No" over "module" reads like two columns. */
+.rl-no-module {
+  white-space: nowrap;
+}
 .rl-name {
   font-weight: 600;
 }
