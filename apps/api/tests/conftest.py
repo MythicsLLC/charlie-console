@@ -80,6 +80,35 @@ def identity_db(engines: dict[migrate.Tree, Engine]) -> Iterator[Session]:
     _wipe(engines["identity"], IdentityBase)
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _sealed_settings() -> Iterator[None]:
+    """`Settings` reads nothing but its own defaults and each test's kwargs.
+
+    Every test builds a `Settings` naming only the fields it cares about, and
+    pydantic-settings fills the rest from `apps/api/.env` and the process
+    environment. A developer who has followed the README and copied
+    `.env.example` therefore runs a different configuration than CI does: the
+    production-guard tests failed on COOKIE_SECURE before reaching the field
+    they were written for, and nothing said why. Sealed for the whole session,
+    so a `.env` beside the code is for running the server and not for the
+    tests of what the server refuses.
+    """
+    env_file = Settings.model_config.get("env_file")
+    leaked = {
+        name: value
+        for name, value in os.environ.items()
+        if name.lower() in Settings.model_fields and name.upper() == name
+    }
+    Settings.model_config["env_file"] = None
+    for name in leaked:
+        del os.environ[name]
+    try:
+        yield
+    finally:
+        Settings.model_config["env_file"] = env_file
+        os.environ.update(leaked)
+
+
 @pytest.fixture
 def settings() -> Settings:
     # No user cache by default, so tests see identity changes at once;

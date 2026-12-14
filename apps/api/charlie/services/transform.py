@@ -28,6 +28,7 @@ from typing import Any
 from openpyxl import Workbook
 
 from charlie.services import iterators as counting
+from charlie.services import workbook
 from charlie.services.workbook import SheetData, bad, exact
 
 TOKEN = re.compile(r"\{([^{}]+)\}")
@@ -759,9 +760,11 @@ def transform(
 def to_xlsx(component: str, result: Result) -> bytes:
     book = Workbook(write_only=True)
     sheet = book.create_sheet(title=re.sub(r"[\[\]:*?/\\]", "_", component)[:31] or "Sheet1")
-    sheet.append(result.headers)
+    # Every value here came out of the customer's own sheet, so none of it is
+    # written as a formula (`charlie.services.workbook.cell`).
+    sheet.append(workbook.row(sheet, result.headers))
     for row in result.rows:
-        sheet.append(row)
+        sheet.append(workbook.row(sheet, row))
     buffer = io.BytesIO()
     book.save(buffer)
     return buffer.getvalue()

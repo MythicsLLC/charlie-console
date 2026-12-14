@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from openpyxl import Workbook
 
 from charlie.oracle.hdl import Message
+from charlie.services import workbook
 
 SHEET = "Load messages"
 HEADERS = (
@@ -76,27 +77,32 @@ def build(
     """
     book = Workbook(write_only=True)
     sheet = book.create_sheet(title=SHEET)
-    sheet.append([f"{business_object} · HDL data set {request_id}"])
+    # Oracle quotes the customer's own keys back in these messages, so the
+    # rows go in as values and never as formulas (`workbook.cell`).
+    sheet.append(workbook.row(sheet, [f"{business_object} · HDL data set {request_id}"]))
     sheet.append([])
-    sheet.append(list(HEADERS))
+    sheet.append(workbook.row(sheet, HEADERS))
 
     errors = warnings = 0
     for message in sorted(messages, key=_order):
         errors += 1 if message.is_error else 0
         warnings += 1 if message.is_warning else 0
         sheet.append(
-            [
-                message.dat_file,
-                message.line or "",
-                message.business_object,
-                message.kind,
-                message.text,
-                message.details,
-                message.user_key,
-                message.source_system_owner,
-                message.source_system_id,
-                message.process,
-            ]
+            workbook.row(
+                sheet,
+                [
+                    message.dat_file,
+                    message.line or "",
+                    message.business_object,
+                    message.kind,
+                    message.text,
+                    message.details,
+                    message.user_key,
+                    message.source_system_owner,
+                    message.source_system_id,
+                    message.process,
+                ],
+            )
         )
     if not messages:
         sheet.append(["Oracle raised no messages for this data set."])

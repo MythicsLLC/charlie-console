@@ -34,14 +34,13 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from openpyxl import Workbook
-from openpyxl.cell import WriteOnlyCell
 from openpyxl.styles import Alignment
 from openpyxl.utils import get_column_letter
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from charlie.models import CatalogComponent, CheckStatus, Run, RunKind, RunResult
-from charlie.services import reasons, rule_schema, staging
+from charlie.services import reasons, rule_schema, staging, workbook
 
 # Appended after the record's own columns, so what comes first is the sheet
 # the customer sent and what follows is what the console has to say about it.
@@ -219,9 +218,11 @@ def _row(tab: Any, values: list[Any], wrap_from: int) -> list[Any]:
     """
     cells = []
     for at, value in enumerate(values):
-        cell = WriteOnlyCell(tab, value=value)
-        cell.alignment = WRAPPED if at >= wrap_from else TOP
-        cells.append(cell)
+        # The cells before `wrap_from` are the customer's own, so they go in
+        # as values and never as formulas (`charlie.services.workbook.cell`).
+        made = workbook.cell(tab, value)
+        made.alignment = WRAPPED if at >= wrap_from else TOP
+        cells.append(made)
     return cells
 
 
@@ -232,18 +233,18 @@ def book(sheets: list[Sheet]) -> bytes:
         title = SHEET.sub("_", sheet.component)[:31] or "Sheet1"
         tab = out.create_sheet(title=title)
         if sheet.empty:
-            tab.append(["Nothing was flagged for this component."])
+            tab.append(workbook.row(tab, ["Nothing was flagged for this component."]))
             continue
         # A width belongs to the sheet rather than to a cell, and a
         # write-only sheet takes one only before its first row is written.
         reasons_at = len(sheet.headers) - REASONS
         for at in range(reasons_at, len(sheet.headers)):
             tab.column_dimensions[get_column_letter(at + 1)].width = REASON_WIDTH
-        tab.append(sheet.headers)
+        tab.append(workbook.row(tab, sheet.headers))
         for failure in sheet.failures:
             tab.append(_row(tab, failure.cells(), reasons_at))
         for name in sheet.partial:
-            tab.append([f"{name} flagged more records than this file can name."])
+            tab.append(workbook.row(tab, [f"{name} flagged more records than this file can name."]))
     if not out.sheetnames:
         out.create_sheet(title="Sheet1").append(["Nothing was flagged."])
     buffer = io.BytesIO()

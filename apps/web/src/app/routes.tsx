@@ -25,6 +25,7 @@ import { UsersPage } from '../pages/UsersPage';
 import { WorkspaceDetailPage } from '../pages/WorkspaceDetailPage';
 import { WorkspacesPage } from '../pages/WorkspacesPage';
 import { homeFor, PAGES, type PageDef } from './pages';
+import { RouteError } from './RouteError';
 import { Shell, type RouteHandle } from './Shell';
 
 /** Pages built so far; the rest show their roadmap phase. */
@@ -97,10 +98,13 @@ export const routes: RouteObject[] = [
      people to sign in, and signed in it means the role's home page as it
      always has (pages/HomePage). A page that has to explain itself to
      somebody who is not signed in cannot sit behind the session. */
-  { index: true, element: <HomePage /> },
-  { path: '/login', element: <LoginPage /> },
+  { index: true, element: <HomePage />, errorElement: <RouteError /> },
+  { path: '/login', element: <LoginPage />, errorElement: <RouteError /> },
   {
     element: <RequireSession />,
+    // One for the shell itself, so a throw in the sidebar or the session
+    // check still lands somewhere a person can read and act on.
+    errorElement: <RouteError />,
     children: [
       ...PAGES.map((page): RouteObject => {
         const handle: RouteHandle = { page };
@@ -109,8 +113,20 @@ export const routes: RouteObject[] = [
           path: page.path,
           element: <Outlet />,
           children: [
-            { index: true, element: <Guarded page={page} />, handle },
-            ...(detail ? [{ path: detail, element: <Guarded page={page} detail />, handle }] : []),
+            /* On the page route rather than on the shell: react-router shows
+               the nearest errorElement in place of the route that threw, so
+               the shell around it stays and only the broken page goes. */
+            { index: true, element: <Guarded page={page} />, errorElement: <RouteError />, handle },
+            ...(detail
+              ? [
+                  {
+                    path: detail,
+                    element: <Guarded page={page} detail />,
+                    errorElement: <RouteError />,
+                    handle,
+                  },
+                ]
+              : []),
           ],
         };
       }),

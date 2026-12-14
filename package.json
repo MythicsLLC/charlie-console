@@ -28,8 +28,9 @@
   "type": "module",
   "pnpm": {
     "overrides": {
-      "minimatch@<11.0.1": ">=11.0.1"
+      "minimatch@<11.0.10": ">=11.0.10",
+      "cross-spawn@<7.1.1": ">=7.1.1"
     },
-    "overrideComment": "typescript-estree pins minimatch 10, which GHSA-pc96-cvxr-2gmf (glob-parts amplification) covers. The globs minimatch sees here are our own tsconfig paths, never a user's, so this is lint-time hygiene rather than exposure - but the API the plugin uses is unchanged in 11, and `pnpm lint` proves it."
+    "overrideComment": "typescript-estree pins minimatch 10, which GHSA-pc96-cvxr-2gmf (glob-parts amplification) and GHSA-3924-r96c-gp9w (a cache-key bypass, fixed in 11.0.10) cover. The globs minimatch sees here are our own tsconfig paths, never a user's, so this is lint-time hygiene rather than exposure - but the API the plugin uses is unchanged in 11, and `pnpm lint` proves it. eslint pins cross-spawn 7.0.6, which three Windows command-injection advisories cover (GHSA-ghv9-86vm-4v8m critical, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f): it spawns nothing but eslint's own plugin resolution, and nothing it is handed comes from a request - but the plan's CI gate refuses a high or critical CVE whatever the path, and `pnpm lint` proves 7.1.1 behaves."
   }
 }

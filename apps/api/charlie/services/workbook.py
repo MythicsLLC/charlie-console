@@ -1,4 +1,4 @@
-"""Reading Customer Data workbooks (.xlsx).
+"""Reading Customer Data workbooks (.xlsx), and writing cells back safely.
 
 Customer workbooks hold personal data from outside Mythics, so they are
 treated as untrusted:
@@ -17,12 +17,14 @@ extract has them on row 1 (`_header_row`).
 import io
 import re
 import zipfile
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
 import defusedxml  # noqa: F401  (openpyxl hardens its XML parsing when this is importable)
 from fastapi import HTTPException, status
 from openpyxl import load_workbook
+from openpyxl.cell import WriteOnlyCell
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 MAX_EXPANDED_BYTES = 250 * 1024 * 1024
@@ -38,6 +40,33 @@ SCAN_ROWS = 10
 
 def bad(message: str) -> HTTPException:
     return HTTPException(status.HTTP_400_BAD_REQUEST, message)
+
+
+def cell(sheet: Any, value: Any = None) -> Any:
+    """A cell for a write-only sheet that Excel will not run as a formula.
+
+    openpyxl reads a leading `=` as the author's intent and writes the cell
+    as `<f>`, which Excel evaluates on open. Every workbook this server
+    builds is made of values that came from a customer's own spreadsheet -
+    the failed records, the transformed sheet, the transformation template,
+    the error report - and all four are downloaded and sent back to that
+    customer. A cell holding `=cmd|' /C calc'!A0` therefore arrived as text
+    and left as a live formula, in a file carrying Mythics' name.
+
+    The value is kept exactly as it was typed and the cell is declared a
+    string, so the customer still reads what they wrote. CSV exports take
+    the same care in `charlie.routers.audit`, where a leading apostrophe is
+    the only way to say it.
+    """
+    made = WriteOnlyCell(sheet, value=value)
+    if made.data_type == "f":
+        made.data_type = "s"
+    return made
+
+
+def row(sheet: Any, values: Iterable[Any]) -> list[Any]:
+    """One row of such cells, for `sheet.append`."""
+    return [cell(sheet, value) for value in values]
 
 
 def normalize(name: str) -> str:

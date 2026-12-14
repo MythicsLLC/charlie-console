@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 
 from charlie.models import PodTransformation
 from charlie.models.base import utcnow
+from charlie.services import workbook
 from charlie.services.workbook import SheetData
 
 SHEET = "Transformations"
@@ -99,9 +100,9 @@ def template(bo_name: str, component_name: str, attributes: Sequence[str]) -> by
     """
     book = Workbook(write_only=True)
     out = book.create_sheet(title=SHEET)
-    out.append(list(HEADERS))
+    out.append(workbook.row(out, HEADERS))
     for name in attributes:
-        out.append([bo_name, component_name, name, "", ""])
+        out.append(workbook.row(out, [bo_name, component_name, name, "", ""]))
     buffer = io.BytesIO()
     book.save(buffer)
     return buffer.getvalue()
