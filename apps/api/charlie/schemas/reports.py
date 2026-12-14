@@ -50,6 +50,8 @@ class ReportIn(ApiModel):
     name: Name
     catalog_path: Path
     category: ReportCategory
+    # The HDL Library module this belongs to. None means it says which.
+    module_id: int | None = None
     attribute_format: Literal["xlsx", "csv"] = "xlsx"
     # Left out: named after the report ("Lookup values" -> rpt_lookup_values).
     table_name: TableName | None = None
@@ -63,6 +65,10 @@ class ReportPatch(ApiModel):
     name: Name | None = None
     catalog_path: Path | None = None
     category: ReportCategory | None = None
+    # Both "leave it alone" and "take the module off" have to be sayable, and
+    # None is already the first: `unset` is the second, and the router tells
+    # them apart by whether the field was in the body at all.
+    module_id: int | None = None
     attribute_format: Literal["xlsx", "csv"] | None = None
     table_name: TableName | None = None
     params: dict[str, str] | None = None
@@ -82,6 +88,10 @@ class ReportOut(ApiModel):
     name: str
     catalog_path: str
     category: ReportCategory
+    module_id: int | None
+    # Sent with the id so the library can show and group by module without
+    # fetching the catalog to do it.
+    module_name: str
     attribute_format: Literal["xlsx", "csv"]
     table_name: str
     columns: list[ReportColumn]

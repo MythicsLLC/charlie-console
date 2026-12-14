@@ -12,7 +12,9 @@
 import { Button, EmptyNote, Modal } from '@charlie/ui';
 import { useState, type FormEvent } from 'react';
 
-import { usePods } from '../../api/core';
+// The HDL Library's modules. Aliased because `useCatalog` already means
+// the pod's BI Publisher folders in this file, which is a different tree.
+import { useCatalog as useHdlCatalog, usePods } from '../../api/core';
 import {
   useCatalog,
   useReportActions,
@@ -95,12 +97,16 @@ export function ReportForm({
   onClose: () => void;
 }) {
   const targets = useTargets();
+  const modules = useHdlCatalog();
   const { save } = useReportActions();
   const run = useRun();
   const [form, setForm] = useState({
     name: report?.name ?? '',
     catalogPath: report?.catalogPath ?? '',
     category: report?.category ?? category ?? ('lookup' as ReportCategory),
+    // '' is "no module": kept as a string because that is what a <select>
+    // holds, and turned back into null on the way out.
+    moduleId: report?.moduleId == null ? '' : String(report.moduleId),
     attributeFormat: report?.attributeFormat ?? 'xlsx',
     tableName: report?.tableName ?? '',
     params: paramsText(report?.params ?? {}),
@@ -114,6 +120,7 @@ export function ReportForm({
   const body = (values: typeof form): ReportInput & { id?: number } => ({
     ...values,
     tableName: values.tableName.trim() || null,
+    moduleId: values.moduleId === '' ? null : Number(values.moduleId),
     params: parseParams(values.params),
     id: report?.id,
   });
@@ -199,6 +206,28 @@ export function ReportForm({
               <option key={c}>{c}</option>
             ))}
           </select>
+        </div>
+        <div className="form-field">
+          <label htmlFor="rep_module">Module</label>
+          {/* The HDL Library's own modules, not a word typed here: the two
+              cannot drift apart, and a module renamed there is renamed on
+              every report that names it. */}
+          <select
+            id="rep_module"
+            value={form.moduleId}
+            onChange={(e) => {
+              set('moduleId')(e);
+              keep({ moduleId: e.target.value });
+            }}
+          >
+            <option value="">No module</option>
+            {(modules.data ?? []).map((m) => (
+              <option key={m.id} value={String(m.id)}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+          {modules.data?.length === 0 && <span className="field-hint">The HDL Library has no modules yet.</span>}
         </div>
         <div className="form-field">
           <label htmlFor="rep_format">Attribute format</label>

@@ -50,6 +50,10 @@ const PROPERTY_DEVIATIONS: Record<string, string> = {
   '|.tree-panel width':
     'the pane is dragged wider, so the width is var(--tree-w) and the mockup’s 250px is its fallback',
   '|.ctx-menu position': 'Radix positions the wrapper around the menu; the menu itself must not position itself',
+  // The library narrows by module as well as by category now, and the module
+  // picker sits before the tabs. `margin-left: auto` on the tabs pushed them
+  // apart; the picker carries it instead (`styles/features.css`).
+  '|.rl-cats margin-left': 'the module picker before it takes the free space now',
   // The mockup's four transitions, and a fifth. Collapsed, the sidebar is
   // `visibility: hidden` as well as `opacity: 0` - otherwise it is off the
   // screen and nowhere else: find-in-page still matched its words, and a

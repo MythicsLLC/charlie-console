@@ -9,7 +9,7 @@ from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, Integer, Stri
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from charlie.models.base import AppBase, utcnow
-from charlie.models.core import Json
+from charlie.models.core import CatalogModule, Json
 
 
 class ReportCategory(enum.StrEnum):
@@ -37,6 +37,18 @@ class Report(AppBase):
         Enum(ReportCategory, name="report_category", values_callable=lambda e: [m.value for m in e])
     )
     attribute_format: Mapped[str] = mapped_column(String(8), default="xlsx", server_default="xlsx")
+    # Which part of the HDL Library this report belongs to (Core HR, Absence,
+    # Payroll). The catalog's module rather than a word typed here, so the
+    # library and the reports cannot drift apart and a rename reaches both;
+    # RESTRICT, as a module-scoped rule's is, so a module cannot be deleted
+    # out from under the reports that name it.
+    #
+    # Nullable because every report that already exists has no module and
+    # none can be invented for it: a report without one is shown and filtered
+    # as exactly that, not quietly filed under the first module in the list.
+    module_id: Mapped[int | None] = mapped_column(
+        ForeignKey("catalog_modules.id", ondelete="RESTRICT"), index=True
+    )
     # The table this report fills, and the name rules read it by. Nullable
     # only so that a build one release back can still add a report (plan §9):
     # nothing here leaves it unset, and `reports.table_of` names one for a row
@@ -52,6 +64,10 @@ class Report(AppBase):
     params: Mapped[dict[str, Any]] = mapped_column(Json, default=dict)
     created_by: Mapped[str] = mapped_column(String(120))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    # Joined, not lazy: the library lists every report with its module, and
+    # one query for the list plus one per row is how a page gets slow quietly.
+    module: Mapped["CatalogModule | None"] = relationship(lazy="joined")
 
 
 class PodReferenceData(AppBase):

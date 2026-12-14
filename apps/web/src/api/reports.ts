@@ -21,6 +21,10 @@ export interface Report {
   name: string;
   catalogPath: string;
   category: ReportCategory;
+  /** The HDL Library module it belongs to; null when it says which. */
+  moduleId: number | null;
+  /** Sent with the id, so the library can show it without the catalog. */
+  moduleName: string;
   attributeFormat: ReportAttributeFormat;
   /** The table it fills, and the name rules read it by. */
   tableName: string;
@@ -32,7 +36,10 @@ export interface Report {
   createdAt: string;
 }
 
-export type ReportInput = Omit<Report, 'id' | 'createdBy' | 'createdAt' | 'columns' | 'columnsAt' | 'tableName'> & {
+export type ReportInput = Omit<
+  Report,
+  'id' | 'createdBy' | 'createdAt' | 'columns' | 'columnsAt' | 'tableName' | 'moduleName'
+> & {
   /** Left empty, the table is named after the report (`rpt_lookup_values`). */
   tableName: string | null;
 };

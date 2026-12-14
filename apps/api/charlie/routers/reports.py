@@ -13,6 +13,7 @@ from charlie.auth.directory import Account
 from charlie.config import Settings, get_settings
 from charlie.models import (
     LOAD_FINISHED,
+    CatalogModule,
     LoadKind,
     Pod,
     PodReferenceData,
@@ -79,6 +80,8 @@ def _out(report: Report) -> ReportOut:
         name=report.name,
         catalog_path=report.catalog_path,
         category=report.category,
+        module_id=report.module_id,
+        module_name=report.module.name if report.module else "",
         attribute_format=report.attribute_format,
         table_name=reports.table_of(report),
         columns=[ReportColumn.model_validate(c) for c in report.columns or []],
@@ -87,6 +90,19 @@ def _out(report: Report) -> ReportOut:
         created_by=report.created_by,
         created_at=report.created_at,
     )
+
+
+def _module_exists(db: Session, module_id: int | None) -> None:
+    """A report may name a module of the HDL Library, and only one of those.
+
+    Checked here rather than left to the foreign key: the key would raise on
+    commit, which reaches the caller as a 500 and says nothing about what was
+    wrong with the request.
+    """
+    if module_id is None:
+        return
+    if not db.scalar(select(CatalogModule.id).where(CatalogModule.id == module_id)):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "That module is not in the HDL Library")
 
 
 @router.get("/reports")
@@ -138,6 +154,7 @@ def _free_table(db: Session, table_name: str, report_id: int | None = None) -> s
 def create_report(body: ReportIn, db: Db, user: AdminUser, request: Request) -> ReportOut:
     if db.scalar(select(Report.id).where(Report.name == body.name)):
         raise HTTPException(status.HTTP_409_CONFLICT, f"{body.name} is already in the library")
+    _module_exists(db, body.module_id)
     fields = body.model_dump()
     chosen = fields.pop("table_name", None)
     table_name = (
@@ -166,6 +183,10 @@ def update_report(
 ) -> ReportOut:
     report = _report(db, report_id)
     changes = body.model_dump(exclude_unset=True)
+    # `exclude_unset` is what separates "leave the module alone" from "take it
+    # off": only a body that named the field at all reaches this.
+    if "module_id" in changes:
+        _module_exists(db, changes["module_id"])
     table_name = changes.pop("table_name", None)
     for field, value in changes.items():
         setattr(report, field, value)
@@ -173,6 +194,12 @@ def update_report(
         # The rows pods already loaded move with it, so none are orphaned.
         reports.rename_table(db, report, _free_table(db, table_name, report.id))
     db.flush()
+    if "module_id" in changes:
+        # Setting the column does not move the object the relationship is
+        # already holding: without this the answer carries the module the
+        # report was in a moment ago, which is the one thing the caller just
+        # changed. Expiring it makes the next read fetch the new one.
+        db.expire(report, ["module"])
     audit.record(
         db,
         user,

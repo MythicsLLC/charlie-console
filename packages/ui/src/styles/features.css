@@ -3170,9 +3170,17 @@ button.dash-pod:hover {
   align-items: center;
   justify-content: flex-end;
 }
-/* Category tabs. */
-.rl-cats {
+/* The module a report belongs to: the widest of the library's three
+   narrowings, so it sits first, and it takes the space the category tabs
+   leave rather than pushing them off the end on a narrow window. */
+.rl-module {
   margin-left: auto;
+  max-width: 220px;
+}
+/* Category tabs. The module has already taken the free space, so these sit
+   straight after it. */
+.rl-cats {
+  margin-left: 8px;
 }
 .rl-cat-n {
   margin-left: 4px;

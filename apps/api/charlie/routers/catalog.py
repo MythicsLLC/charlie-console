@@ -19,6 +19,7 @@ from charlie.models import (
     CatalogModule,
     ComponentAttribute,
     ComponentTemplate,
+    Report,
     Rule,
     Workspace,
     WorkspaceComponent,
@@ -196,6 +197,15 @@ def delete_module(module_id: int, db: Db, user: AdminUser, request: Request) -> 
         names = ", ".join(bo.name for bo in module.business_objects)
         count = plural(len(module.business_objects), "business object")
         raise _conflict(f"{module.name} still has {count}: {names}. Delete them first.")
+    # Reports name a module too, with a RESTRICT key behind them. Without
+    # this the delete reaches the database and comes back as a 500 that says
+    # nothing; with it, it says which reports are in the way.
+    named = list(db.scalars(select(Report.name).where(Report.module_id == module.id)))
+    if named:
+        raise _conflict(
+            f"{module.name} is the module of {plural(len(named), 'report')} in the Report "
+            f"Library: {', '.join(named)}. Move them to another module first."
+        )
     audit.record(
         db,
         user,
