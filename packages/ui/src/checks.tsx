@@ -167,7 +167,27 @@ export function CheckMenu({
     // ends inside is still a click elsewhere, and waiting for the click lets
     // a box be ticked by the gesture that was closing the panel.
     document.addEventListener('pointerdown', away);
-    return () => document.removeEventListener('pointerdown', away);
+
+    /* Escape closes the panel and stops there.
+
+       On `window`, in the capture phase, which is the only place early
+       enough: a Radix dialog listens for Escape on `document` capturing,
+       and this field is often inside one. Left to bubble, one Escape shut
+       the panel AND the dialog holding it - somebody closing a dropdown
+       lost the form they were filling in, and the combination they had
+       half-picked with it. Capture on `window` runs before `document`'s,
+       so the stop lands before the dialog is told. */
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      shut(true);
+    };
+    window.addEventListener('keydown', escape, true);
+
+    return () => {
+      document.removeEventListener('pointerdown', away);
+      window.removeEventListener('keydown', escape, true);
+    };
   });
 
   const held = new Set(chosen);
@@ -187,11 +207,7 @@ export function CheckMenu({
   const shown = options.filter((o) => (o.label ?? o.value).toLowerCase().includes(filter.trim().toLowerCase()));
 
   return (
-    <div
-      className={cx('check-menu', open && 'is-open', className)}
-      ref={box}
-      onKeyDown={(e) => e.key === 'Escape' && open && shut(true)}
-    >
+    <div className={cx('check-menu', open && 'is-open', className)} ref={box}>
       <button
         type="button"
         ref={trigger}

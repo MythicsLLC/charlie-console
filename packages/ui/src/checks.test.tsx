@@ -105,6 +105,31 @@ describe('CheckMenu', () => {
     expect(onClosed).toHaveBeenCalledTimes(3);
   });
 
+  it('closes on Escape and lets nothing behind it hear the key', async () => {
+    /* The field is usually inside a dialog, and a dialog closes on Escape
+       too. One Escape used to close both, so shutting a dropdown took the
+       form with it and whatever had not been saved. */
+    const user = userEvent.setup();
+    const behind = vi.fn();
+    render(
+      <div onKeyDown={behind}>
+        <Field />
+      </div>,
+    );
+    const trigger = screen.getByRole('button', { name: 'Starts again at 1 on' });
+    await user.click(trigger);
+    await user.click(screen.getByRole('checkbox', { name: 'PersonNumber' }));
+    behind.mockClear();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(behind).not.toHaveBeenCalled();
+
+    // Closed, the key is nobody's business but the page's again.
+    await user.keyboard('{Escape}');
+    expect(behind).toHaveBeenCalled();
+  });
+
   it('clears the lot', async () => {
     const user = userEvent.setup();
     render(<Field initial={['PersonNumber']} />);

@@ -536,9 +536,16 @@ export function RuleList({
       )}
 
       {shown.length ? (
+        /* A grid rather than a listbox, because a row has a tick in it and
+           a tick is a control: a control inside a listbox option is a control
+           inside a control, which no screen reader reaches and axe refuses
+           (nested-interactive). A grid row's children are cells, and a cell
+           may hold a control. Everything else is as it was - one tab stop,
+           the arrows walking the selection through aria-activedescendant,
+           and Space ticking the row that is selected. */
         <div
           className="rule-list"
-          role="listbox"
+          role="grid"
           aria-label="Rules"
           aria-activedescendant={selected === null ? undefined : `rule-item-${selected}`}
           tabIndex={0}
@@ -630,11 +637,11 @@ function RuleListItem({
        library looked like before it was a list. Opening it also selects the
        rule, so what is being acted on is what is on the right. */
     <ContextMenu label={`${rule.name} — what to do with it`} actions={menu} onClosed={onMenuClosed}>
-      {/* A row of a listbox, not a button: it selects, it does not act. */}
+      {/* A row of a grid, not a button: it selects, it does not act. */}
       <div
         id={`rule-item-${rule.id}`}
         data-rule={rule.id}
-        role="option"
+        role="row"
         aria-selected={chosen}
         className={cx('rule-item', chosen && 'is-selected')}
         onClick={onSelect}
@@ -648,23 +655,25 @@ function RuleListItem({
             twelve rules twelve trips through somebody else's SQL. A
             built-in gets the same width in nothing, so the names line up. */}
         {canExport(rule) ? (
-          <Checkbox
-            className="rule-pick"
-            aria-label={`Pick ${rule.name} to export`}
-            checked={picked}
-            // Out of the tab order on purpose: four hundred rules would
-            // otherwise be four hundred tab stops between the search box and
-            // the rule beside them. The list is the one stop, and Space on
-            // the selected row is what ticks it.
-            tabIndex={-1}
-            onClick={(e) => e.stopPropagation()}
-            onChange={onPick}
-          />
+          <span className="rule-pick-cell" role="gridcell">
+            <Checkbox
+              className="rule-pick"
+              aria-label={`Pick ${rule.name} to export`}
+              checked={picked}
+              // Out of the tab order on purpose: four hundred rules would
+              // otherwise be four hundred tab stops between the search box and
+              // the rule beside them. The list is the one stop, and Space on
+              // the selected row is what ticks it.
+              tabIndex={-1}
+              onClick={(e) => e.stopPropagation()}
+              onChange={onPick}
+            />
+          </span>
         ) : (
           <span className="rule-pick-gap" aria-hidden="true" />
         )}
         <span className={cx('rule-dot', state.tone)} aria-hidden="true" />
-        <div className="rule-item-main">
+        <div className="rule-item-main" role="gridcell">
           <div className="rule-item-name">{rule.name}</div>
           <div className="rule-item-desc">{rule.description || 'No description'}</div>
           <div className="rule-item-meta">

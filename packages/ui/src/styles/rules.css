@@ -252,6 +252,15 @@
    picked. The tick is the second of those, so it sits where a second
    thing can: its own column at the head of the row, clear of the status
    dot that says what the rule is. */
+/* The tick's own cell. The row is a grid row and the tick is a cell of it,
+   because a control inside a listbox option is a control inside a control
+   (axe: nested-interactive) - so the tick gained a wrapper, and the wrapper
+   is what the row lays out. */
+.rule-pick-cell {
+  display: flex;
+  flex-shrink: 0;
+}
+
 .rule-pick {
   flex-shrink: 0;
   margin-top: 1px;

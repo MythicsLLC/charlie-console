@@ -156,7 +156,7 @@ function folded() {
   localStorage.setItem('charlie-rules-collapsed', '1');
 }
 
-const shown = () => screen.queryByRole('listbox', { name: 'Rules' });
+const shown = () => screen.queryByRole('grid', { name: 'Rules' });
 
 beforeEach(() => {
   localStorage.clear();
@@ -315,7 +315,7 @@ describe('what a row offers on a right-click', () => {
   async function rightClick(name: RegExp | string, over: Partial<Parameters<typeof Harness>[0]> = {}) {
     const actions = noActions();
     render(<Harness onSelect={vi.fn()} actions={actions} {...over} />);
-    await userEvent.pointer({ keys: '[MouseRight]', target: screen.getByRole('option', { name }) });
+    await userEvent.pointer({ keys: '[MouseRight]', target: screen.getByRole('row', { name }) });
     return actions;
   }
 
@@ -361,7 +361,7 @@ describe('what a row offers on a right-click', () => {
     // browser to aim its own menu at, and the Menu key has to say where.
     const actions = noActions();
     render(<Harness onSelect={vi.fn()} actions={actions} selected={2} />);
-    const rules = screen.getByRole('listbox', { name: 'Rules' });
+    const rules = screen.getByRole('grid', { name: 'Rules' });
     rules.focus();
     await userEvent.keyboard('{ContextMenu}');
     await userEvent.click(within(menu()).getByRole('menuitem', { name: 'Run test' }));
@@ -433,7 +433,7 @@ describe('picking rules to export', () => {
     // is the one stop, the arrows walk it, and Space ticks where they got to.
     const onPicked = vi.fn();
     render(<Harness onSelect={vi.fn()} selected={2} onPicked={onPicked} />);
-    screen.getByRole('listbox', { name: 'Rules' }).focus();
+    screen.getByRole('grid', { name: 'Rules' }).focus();
     await userEvent.keyboard(' ');
     expect([...(onPicked.mock.calls[0]?.[0] as Set<number>)]).toEqual([2]);
   });
