@@ -1,8 +1,9 @@
 """Identity (Neon): who people are, what role they have, their preferences."""
 
 import enum
+from datetime import datetime
 
-from sqlalchemy import Boolean, Enum, String
+from sqlalchemy import Boolean, DateTime, Enum, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from charlie.models.base import IdentityBase, Timestamped
@@ -30,5 +31,11 @@ class User(Timestamped, IdentityBase):
     idp_subject: Mapped[str | None] = mapped_column(String(255), unique=True)
     role: Mapped[Role] = mapped_column(Enum(Role, name="user_role"))
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Clerk's id for the invitation that brought this person in (inv_...), so
+    # it can be withdrawn when the account goes and so the Users page can tell
+    # "asked, not yet arrived" from "signed in". Null for anybody who was
+    # never invited: the seeded accounts, and SSO or dev sign-ins.
+    invite_id: Mapped[str | None] = mapped_column(String(255))
+    invited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # None follows the operating system's preference.
     theme: Mapped[Theme | None] = mapped_column(Enum(Theme, name="theme"))

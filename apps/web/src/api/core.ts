@@ -200,6 +200,8 @@ export interface UserRow {
   role: Role;
   active: boolean;
   ssoLinked: boolean;
+  /** Invited through Clerk and not yet arrived. */
+  invited: boolean;
   workspaceIds: number[];
   loadPodIds: number[];
   customerPodIds: number[];
@@ -571,6 +573,9 @@ export const useUpdateUser = () =>
   );
 export const useDeleteUser = () =>
   useChange((id: number) => api<void>(`/api/users/${id}`, { method: 'DELETE' }), usersChanged);
+/** Send the invitation again, for the mail that never arrived. */
+export const useResendInvite = () =>
+  useChange((id: number) => api<UserRow>(`/api/users/${id}/invite`, { method: 'POST' }), usersChanged);
 
 // ------------------------------------------------------------------ rules
 const rulesChanged = [keys.rules, keys.catalog, keys.overview];

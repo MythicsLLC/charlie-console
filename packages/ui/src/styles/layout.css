@@ -391,6 +391,40 @@
 .signin-card .form-field + .btn {
   margin-top: 16px;
 }
+/* Accepting an invitation (pages/AcceptPage). The sign-in card says nothing
+   above the form because Clerk's own form says it; this one is charlie's, so
+   it has to say what the page is for before it asks for anything. */
+.accept-title {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.2px;
+}
+.accept-lead {
+  margin: 0 0 18px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+/* The way back to the sign-in form, in the console's own accent rather than
+   the browser's blue. */
+.signin-card .field-hint a {
+  color: var(--accent);
+  text-decoration: none;
+  font-weight: 550;
+}
+.signin-card .field-hint a:hover {
+  text-decoration: underline;
+}
+/* The address the invitation was for: shown, never typed. */
+.accept-email {
+  display: block;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
 .signin-error {
   margin: 0 0 14px;
   font-size: 12.5px;

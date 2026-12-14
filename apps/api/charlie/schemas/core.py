@@ -271,6 +271,9 @@ class UserOut(ApiModel):
     role: Role
     active: bool
     sso_linked: bool
+    # Invited through Clerk and not yet arrived. False once they sign in, and
+    # false for anybody who was never invited (the seeded and SSO accounts).
+    invited: bool = False
     workspace_ids: list[int]
     load_pod_ids: list[int]
     customer_pod_ids: list[int]

@@ -26,10 +26,13 @@ export function ClerkRoot({ children }: { children: ReactNode }) {
       afterSignOutUrl={withBase('/login')}
       signInFallbackRedirectUrl={withBase('/login')}
       signUpFallbackRedirectUrl={withBase('/login')}
-      /* Nobody signs themselves up: an administrator provisions the account.
-       * Pointing Clerk's sign-up URL back at sign-in means a link we failed to
-       * hide leads here rather than to Clerk's hosted sign-up page. */
-      signUpUrl={withBase('/login')}
+      /* Nobody signs themselves up: an administrator provisions the account,
+       * and that is what invites it. The one sign-up there is finishes an
+       * invitation, so Clerk's sign-up URL is charlie's accept page - which
+       * says what to do when it is reached without a ticket - and never
+       * Clerk's hosted sign-up, which asks an invited person for everything
+       * an administrator has already entered. */
+      signUpUrl={withBase('/accept')}
     >
       <ProvideSignOut>{children}</ProvideSignOut>
     </ClerkProvider>

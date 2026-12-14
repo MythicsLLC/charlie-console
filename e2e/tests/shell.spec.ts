@@ -358,3 +358,22 @@ test('the hidden sidebar is hidden from the keyboard too', async ({ page }) => {
     await expect(page.locator('.sidebar :focus')).toHaveCount(0);
   }
 });
+
+/* ------------------------------------------------------ accepting an invite
+ *
+ * The console under test signs in with dev login, not Clerk, so what can be
+ * checked here is the half that does not need a Clerk instance: that the page
+ * exists outside the session, and that somebody arriving without a ticket is
+ * told what to do rather than shown a form they cannot finish. The flow
+ * itself is `apps/web/src/pages/AcceptPage.test.tsx`.
+ */
+
+test('an invitation link with no ticket says so, and offers the way back', async ({ page }) => {
+  await page.context().clearCookies();
+  await page.goto('/accept');
+  await expect(page.getByRole('heading', { name: 'Set a password' })).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('invitation');
+  // Not a dead end: there is one link, and it goes to sign in.
+  await page.getByRole('link', { name: 'Go to sign in' }).click();
+  await expect(page).toHaveURL(/\/login$/);
+});

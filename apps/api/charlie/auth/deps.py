@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from charlie.auth.directory import Account, UserDirectory, revision_of
 from charlie.auth.sessions import COOKIE_NAME, load_session
+from charlie.config import Settings, get_settings
 from charlie.db import get_db, get_identity_db
 from charlie.models import AuthSession, Role
 
@@ -24,6 +25,7 @@ UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 # follow-up request can read the data from before the change.
 Db = Annotated[Session, Depends(get_db, scope="function")]
 IdentityDb = Annotated[Session, Depends(get_identity_db, scope="function")]
+SettingsDep = Annotated[Settings, Depends(get_settings)]
 
 
 def get_directory(request: Request) -> UserDirectory:

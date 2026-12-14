@@ -10,18 +10,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from charlie.auth.clerk import ClerkError, ClerkProfile, get_clerk
-from charlie.auth.deps import CurrentPrincipal, Db, Directory, IdentityDb
+from charlie.auth.deps import CurrentPrincipal, Db, Directory, IdentityDb, SettingsDep
 from charlie.auth.directory import Account, UserDirectory
 from charlie.auth.oidc import claims_of, get_oauth
 from charlie.auth.sessions import end_session, start_session
-from charlie.config import Settings, get_settings
+from charlie.config import Settings
 from charlie.models import AuthSession, Role, User
 from charlie.schemas.auth import AuthConfig, DevLogin, DevUser, Me, Preferences
 from charlie.services.throttle import login_throttle
 
 router = APIRouter(prefix="/api", tags=["auth"])
-
-SettingsDep = Annotated[Settings, Depends(get_settings)]
 
 
 def _me(account: Account, session: AuthSession) -> Me:

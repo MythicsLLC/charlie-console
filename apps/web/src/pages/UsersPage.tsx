@@ -5,11 +5,12 @@
 import { Badge, Button, Checkbox, ConfirmModal, cx, Modal, PageHeader, Panel, Pill, TableWrap } from '@charlie/ui';
 import { useState, type FormEvent, type ReactNode } from 'react';
 
-import { useSignedIn, type Role } from '../api/auth';
+import { useAuthConfig, useSignedIn, type Role } from '../api/auth';
 import {
   useCreateUser,
   useDeleteUser,
   usePods,
+  useResendInvite,
   useUpdateUser,
   useUsers,
   useWorkspaces,
@@ -165,6 +166,7 @@ function AccessFields({
 
 function AddUser({ workspaces, pods, onClose }: { workspaces: Workspace[]; pods: Pod[]; onClose: () => void }) {
   const create = useCreateUser();
+  const mode = useAuthConfig().data?.mode;
   const run = useRun();
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -191,7 +193,7 @@ function AddUser({ workspaces, pods, onClose }: { workspaces: Workspace[]; pods:
         <>
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" onClick={() => submit()} disabled={create.isPending}>
-            Add user
+            {mode === 'clerk' ? 'Add and invite' : 'Add user'}
           </Button>
         </>
       }
@@ -225,7 +227,9 @@ function AddUser({ workspaces, pods, onClose }: { workspaces: Workspace[]; pods:
             placeholder="name@company.com"
           />
           <span className="field-hint">
-            They sign in with SSO as this address; the first sign-in links their account.
+            {mode === 'clerk'
+              ? 'They are emailed an invitation to this address. All they do is set a password.'
+              : 'They sign in with SSO as this address; the first sign-in links their account.'}
           </span>
         </div>
         <button type="submit" hidden />
@@ -301,6 +305,7 @@ export function UsersPage() {
   const workspaces = useWorkspaces();
   const pods = usePods();
   const remove = useDeleteUser();
+  const resend = useResendInvite();
   const run = useRun();
   const [dialog, setDialog] = useState<{ kind: 'add' } | { kind: 'access' | 'delete'; user: UserRow } | null>(null);
   // The person the console's search was looking for, if it opened this page.
@@ -352,7 +357,11 @@ export function UsersPage() {
                 return (
                   <tr key={user.id} className={cx(marked && 'is-found')} ref={scrollToFound(marked)}>
                     <td>
-                      <b>{user.username}</b> {!user.active && <Pill tone="danger">Inactive</Pill>}
+                      <b>{user.username}</b> {!user.active && <Pill tone="danger">Inactive</Pill>}{' '}
+                      {/* Added and emailed, but they have not set a password
+                          yet: worth seeing, because the answer to "why can
+                          they not get in" is usually here. */}
+                      {user.invited && <Pill tone="warning">Invited</Pill>}
                       {user.email && <div className="dim">{user.email}</div>}
                     </td>
                     <td>{ROLE_NAMES[user.role]}</td>
@@ -381,6 +390,19 @@ export function UsersPage() {
                       )}
                     </td>
                     <td className="right">
+                      {user.invited && (
+                        <>
+                          <Button
+                            size="sm"
+                            disabled={resend.isPending}
+                            onClick={() =>
+                              quietly(run(() => resend.mutateAsync(user.id), `Invitation sent to ${user.email}`))
+                            }
+                          >
+                            Resend invite
+                          </Button>{' '}
+                        </>
+                      )}
                       <Button size="sm" onClick={() => setDialog({ kind: 'access', user })}>
                         Access
                       </Button>{' '}

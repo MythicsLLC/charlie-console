@@ -53,6 +53,27 @@ class ClerkError(Exception):
     """The token is missing, forged, expired or for another site."""
 
 
+class InviteError(Exception):
+    """Clerk would not take the invitation.
+
+    `already` separates the one case the caller can act on - this address is
+    already invited or already signed up - from Clerk being unreachable or
+    refusing for a reason we cannot fix here.
+    """
+
+    def __init__(self, message: str, *, already: bool = False) -> None:
+        super().__init__(message)
+        self.already = already
+
+
+@dataclass(frozen=True)
+class Invitation:
+    id: str
+    email: str
+    status: str  # pending, accepted, revoked, expired
+    url: str | None  # Clerk's accept link, for an administrator to pass on
+
+
 @dataclass(frozen=True)
 class ClerkProfile:
     subject: str  # Clerk's user id (user_...), stable for the person's lifetime
@@ -149,6 +170,60 @@ class Clerk:
         subject: str = decoded.claims["sub"]
         return subject
 
+    def _post(self, path: str, body: dict[str, Any] | None = None) -> Any:
+        response = httpx.post(
+            f"{BACKEND_API}{path}",
+            headers={"Authorization": f"Bearer {self.secret_key}"},
+            json=body or {},
+            timeout=10,
+        )
+        return response
+
+    def invite(self, email: str, redirect_url: str, metadata: dict[str, Any]) -> Invitation:
+        """Invite an address, and have Clerk mail it the link.
+
+        The invitation is what links the two halves: an administrator adds
+        somebody in charlie, and that same act is what lets them into Clerk.
+        Without it a new person met Clerk's own sign-up form and filled in by
+        hand what charlie already knew.
+
+        `public_metadata` travels with the invitation onto the Clerk user, so
+        the account can be traced back to the charlie row that asked for it.
+        It is public: it holds the username and role, which the person may see
+        and which tell nobody anything they do not already know. Nothing
+        secret goes here.
+        """
+        response = self._post(
+            "/invitations",
+            {
+                "email_address": email,
+                "redirect_url": redirect_url,
+                "public_metadata": metadata,
+                "notify": True,
+            },
+        )
+        if response.status_code == 429:
+            # Clerk allows 100 an hour per instance.
+            raise InviteError("Clerk is rate-limiting invitations; try again shortly")
+        if response.status_code >= 400:
+            errors = (response.json() or {}).get("errors") or [{}]
+            code = errors[0].get("code", "")
+            message = errors[0].get("message") or errors[0].get("long_message") or "refused it"
+            already = code in ("duplicate_record", "form_identifier_exists")
+            raise InviteError(f"Clerk {message}", already=already)
+        return _invitation_from(response.json())
+
+    def revoke(self, invitation_id: str) -> None:
+        """Withdraw an invitation that has not been accepted.
+
+        Clerk refuses to revoke one that is already accepted or revoked, which
+        is not a failure here: the point is only that no unused link is left
+        working, and an accepted one is not unused.
+        """
+        response = self._post(f"/invitations/{invitation_id}/revoke")
+        if response.status_code >= 400 and response.status_code != 400:
+            raise InviteError(f"Clerk would not revoke the invitation ({response.status_code})")
+
     def profile(self, subject: str) -> ClerkProfile:
         response = httpx.get(
             f"{BACKEND_API}/users/{subject}",
@@ -168,6 +243,15 @@ def _claims_for_log(token: str) -> dict[str, Any]:
         return {"shape": "not a JWT"}
     keep = ("iss", "azp", "iat", "nbf", "exp", "v")
     return {k: claims[k] for k in keep if k in claims} | {"now": int(time.time())}
+
+
+def _invitation_from(body: dict[str, Any]) -> Invitation:
+    return Invitation(
+        id=body["id"],
+        email=str(body.get("email_address") or "").strip().lower(),
+        status=body.get("status") or "pending",
+        url=body.get("url"),
+    )
 
 
 def profile_from(user: dict[str, Any]) -> ClerkProfile:

@@ -13,6 +13,7 @@ import { CollectionTemplatesPage } from '../pages/CollectionTemplatesPage';
 import { DashboardPage } from '../pages/DashboardPage';
 import { HdlLibraryPage } from '../pages/HdlLibraryPage';
 import { HomePage } from '../pages/home/HomePage';
+import AcceptPage from '../pages/AcceptPage';
 import { LoginPage } from '../pages/LoginPage';
 import { LogsPage } from '../pages/LogsPage';
 import { OverviewPage } from '../pages/OverviewPage';
@@ -100,6 +101,9 @@ export const routes: RouteObject[] = [
      somebody who is not signed in cannot sit behind the session. */
   { index: true, element: <HomePage />, errorElement: <RouteError /> },
   { path: '/login', element: <LoginPage />, errorElement: <RouteError /> },
+  /* Where an invitation's mail lands. Outside the session by necessity:
+     nobody arriving here has one yet (pages/AcceptPage). */
+  { path: '/accept', element: <AcceptPage />, errorElement: <RouteError /> },
   {
     element: <RequireSession />,
     // One for the shell itself, so a throw in the sidebar or the session
