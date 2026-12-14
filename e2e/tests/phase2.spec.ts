@@ -30,18 +30,17 @@ test('an analyst uploads Customer Data and works PersonName through to Review', 
     );
     await expect(page.locator('.bo-card', { hasText: 'Upload Customer Data' })).toContainText('Uploaded');
 
-    // PersonName opens on its first to-do, Attributes, pinned in the URL so
-    // finishing the step doesn't move the page.
+    // PersonName opens on its first to-do, pinned in the URL so finishing
+    // the step doesn't move the page. That is Source keys: Attributes asks
+    // nothing and confirms nothing - the grid says how this workspace loads
+    // the component and writes down every switch as it is thrown - so there
+    // is no step there for anybody to be waiting on.
     // From the tree: the business-object screen no longer lists the
     // components the tree beside it is already a list of.
     await page.locator('.tree-node', { hasText: 'PersonName' }).click();
-    await expect(page).toHaveURL(new RegExp(`/workspaces/${ws.id}\\?c=${ws.personName}&step=2$`));
-    await expect(page.getByRole('heading', { name: 'Check the attributes' })).toBeVisible();
-    await page.getByRole('button', { name: 'Looks right' }).click();
-    await expect(page.locator('.step-done-tag')).toContainText('Reviewed by user');
+    await expect(page).toHaveURL(new RegExp(`/workspaces/${ws.id}\\?c=${ws.personName}&step=3$`));
 
     // Keys.
-    await page.getByRole('button', { name: /^Next: Source key mapping/ }).click();
     await page.getByRole('button', { name: 'Open source keys editor' }).click();
     const editor = page.getByRole('dialog', { name: 'Source Keys Editor' });
     await editor.getByLabel('Select source key attribute').selectOption('PersonNumber');
@@ -49,11 +48,14 @@ test('an analyst uploads Customer Data and works PersonName through to Review', 
     await editor.getByRole('button', { name: '{PersonNumber}', exact: true }).click();
     await editor.getByRole('button', { name: 'Save' }).click();
     await editor.getByRole('button', { name: 'Done' }).click();
-    await expect(page.locator('.step-done-tag')).toContainText('1 attribute mapped');
+    // Two: the one just mapped, and the component's own line, which the
+    // editor writes down on the way out as the fallback it always was.
+    await expect(page.locator('.step-done-tag')).toContainText('2 attributes mapped');
 
     // Transform.
     await page.getByRole('button', { name: /^Next: Transformation Excel/ }).click();
-    await page.getByRole('button', { name: 'Transform customer Excel' }).click();
+    // Step 4 is four sub-steps now, and this is the third of them.
+    await page.getByRole('button', { name: 'Transform', exact: true }).click();
     await expect(page.locator('.toast')).toContainText('Transformed 6 rows');
     await expect(page.getByRole('region', { name: 'Transformed rows preview' })).toContainText('P100023');
 
@@ -64,7 +66,9 @@ test('an analyst uploads Customer Data and works PersonName through to Review', 
     else for (let step = 4; step < 8; step++) await page.getByRole('button', { name: /^Next: / }).click();
     const dat = page.getByLabel('PersonName.dat preview');
     await expect(dat).toContainText('METADATA|PersonName|LegislationCode');
-    await expect(dat).toContainText('MERGE|PersonName|GB|GLOBAL|P100023|2024-01-15|Whitfield');
+    // The date is YYYY/MM/DD, which is the format HDL expects - not the
+    // ISO form the workbook carries it in.
+    await expect(dat).toContainText('MERGE|PersonName|GB|GLOBAL|P100023|2024/01/15|Whitfield');
     const download = page.waitForEvent('download');
     await page.getByRole('link', { name: 'Download .dat' }).click();
     expect((await download).suggestedFilename()).toBe('PersonName.dat');
@@ -155,7 +159,8 @@ test('Validate lists what it is waiting on, with links to each step', async ({ p
   const ws = await makeWorkspace(admin);
   try {
     await signIn(page, 'analyst');
-    await page.goto(`/workspaces/${ws.id}?c=${ws.personName}&step=8`);
+    // Step 7: Validate. Step 8 is Review, which has a blocked note of its own.
+    await page.goto(`/workspaces/${ws.id}?c=${ws.personName}&step=7`);
     const blocked = page.locator('.jr-blocked');
     await expect(blocked).toContainText('Customer Data upload');
     await expect(blocked).toContainText('Source key mapping');
@@ -232,7 +237,7 @@ test('someone who is not a member cannot open the workspace', async ({ page, bro
   }
 });
 
-test('the lookup and transform cells open what is behind them', async ({ page, browser }) => {
+test('the lookup cell opens what is behind it', async ({ page, browser }) => {
   const admin = await browser.newPage();
   await signIn(admin, 'admin');
   const ws = await makeWorkspace(admin);
@@ -258,29 +263,15 @@ test('the lookup and transform cells open what is behind them', async ({ page, b
     await values.getByRole('button', { name: 'Close' }).last().click();
     await expect(values).toBeHidden();
 
-    // The transform cell is generated from the type the loader will format
-    // by, so it is filled for every typed attribute rather than only where a
-    // report happens to have been loaded.
-    const chip = page.getByRole('button', { name: 'Formatted as a date, YYYY/MM/DD' });
-    await expect(chip).toHaveAttribute('title', 'What loading a DATE value does');
-    await chip.click();
+    // The type the loader will format by is the grid's own column now - a
+    // date reads as `date` - so there is no second cell repeating it.
+    const row = page.getByRole('row').filter({ has: page.getByText('EffectiveStartDate', { exact: true }) });
+    await expect(row).toContainText('date');
 
-    const transform = page.getByRole('dialog', { name: 'Transformation for EffectiveStartDate' });
-    await expect(transform).toBeVisible();
-    await expect(transform).toContainText('Formatted as a date, YYYY/MM/DD');
-    // It names the component the transform runs for, and when.
-    await expect(transform).toContainText('Applied while transforming');
-    await expect(transform).toContainText('PersonName');
-    // With no report loaded there is nothing of the pod's to report beside it.
-    await expect(transform).not.toContainText('Its type on the pod is');
-    await expect(transform).not.toContainText('User key');
-    await transform.getByRole('button', { name: 'Close' }).last().click();
-    await expect(transform).toBeHidden();
-
-    // An attribute with neither a lookup nor a transformation offers nothing
-    // to open, and says so in both cells rather than leaving them blank.
-    const row = page.getByRole('row').filter({ has: page.getByText('MiddleNames', { exact: true }) });
-    await expect(row.getByText('–', { exact: true })).toHaveCount(2);
+    // An attribute with no lookup behind it offers nothing to open, and says
+    // so rather than leaving the cell blank.
+    const plain = page.getByRole('row').filter({ has: page.getByText('MiddleNames', { exact: true }) });
+    await expect(plain.getByText('–', { exact: true })).toHaveCount(1);
   } finally {
     await dropWorkspace(admin, ws.id);
     await admin.close();

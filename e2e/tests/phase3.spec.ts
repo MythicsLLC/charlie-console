@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { csrf, dropWorkspace, makeWorkspace, signIn, WORKBOOK, type Made } from './helpers';
+import { csrf, dropWorkspace, makeWorkspace, openRule, pickRows, signIn, WORKBOOK, type Made } from './helpers';
 
 /** Customer Data uploaded, PersonName keyed and transformed, and (optionally)
  *  every rule that fits PersonName attached. */
@@ -55,7 +55,8 @@ test('an analyst validates a component, reads the results and finds the run agai
   const ws = await readyToValidate(admin, true);
   try {
     await signIn(page, 'analyst');
-    await page.goto(`/workspaces/${ws.id}?c=${ws.personName}&step=8`);
+    // Step 7: Validate. Step 8 is Review, which is where the .dat is read.
+    await page.goto(`/workspaces/${ws.id}?c=${ws.personName}&step=7`);
     await expect(page.locator('.jr-blocked')).toHaveCount(0);
 
     // Validate: the run opens in a dialog with every check listed.
@@ -68,7 +69,12 @@ test('an analyst validates a component, reads the results and finds the run agai
     await expect(results).toContainText('Key attributes must be unique');
     await expect(results).not.toContainText('User keys are unique');
     await expect(results).toContainText('Dates and numbers are readable');
-    // The legislation rule reads reference data the pod hasn't supplied yet.
+    // The legislation rule reads reference data the pod hasn't supplied yet,
+    // so it is skipped - and the results group the checks by the kind of
+    // validation they report under, so why is one click in.
+    const legislation = results.getByRole('row', { name: /Legislation Code Must Exist/ });
+    await expect(legislation).toContainText('Skipped');
+    await legislation.getByRole('button', { name: /^Show the checks in / }).click();
     await expect(results).toContainText("reference data from the pod isn't loaded yet");
     const title = (await results.getByRole('heading').textContent()) ?? '';
     const runId = /#(\d+)/.exec(title)![1]!;
@@ -121,7 +127,7 @@ test('a passing validation marks the component, and transforming again clears it
   const ws = await readyToValidate(admin, false); // no rules: the HDL checks only
   try {
     await signIn(page, 'analyst');
-    await page.goto(`/workspaces/${ws.id}?c=${ws.personName}&step=8`);
+    await page.goto(`/workspaces/${ws.id}?c=${ws.personName}&step=7`);
     await page.getByRole('button', { name: 'Validate', exact: true }).click();
     const results = page.getByRole('dialog', { name: /^Validation results/ });
     await expect(results.getByRole('status')).toContainText(/Validation successful|Needs attention/);
@@ -134,10 +140,14 @@ test('a passing validation marks the component, and transforming again clears it
       await page.goto(`/workspaces/${ws.id}?c=${ws.personName}&step=4`);
       await page.getByRole('button', { name: 'Transform again' }).click();
       await expect(page.locator('.toast')).toContainText('Transformed');
-      await page.goto(`/workspaces/${ws.id}?c=${ws.personName}&step=8`);
-      await expect(page.getByRole('button', { name: 'Validate', exact: true })).toBeVisible();
+      await page.goto(`/workspaces/${ws.id}?c=${ws.personName}&step=7`);
+      // The mark is gone and the step is waiting again. "Validate again",
+      // not "Validate": the component has been through a run, and the
+      // button says so rather than pretending this is the first.
+      await expect(page.locator('.jr-step', { hasText: 'Validate' })).not.toHaveClass(/is-done/);
+      await expect(page.getByRole('button', { name: 'Validate again', exact: true })).toBeVisible();
     } else {
-      await expect(page.getByRole('button', { name: 'Validate', exact: true })).toBeVisible();
+      await expect(page.getByRole('button', { name: /^Validate( again)?$/ })).toBeVisible();
     }
   } finally {
     await dropWorkspace(admin, ws.id);
@@ -159,34 +169,45 @@ test("the library's Test runs the SQL, so a wrong column is caught before approv
   await expect(editor.getByRole('button', { name: 'Describe it' })).toHaveCount(0);
   await expect(editor.getByRole('button', { name: 'Copy prompt' })).toHaveCount(0);
   await editor.getByLabel('Rule name').fill(name);
-  await editor.getByLabel('Component', { exact: true }).selectOption({ label: 'Core HR › Worker › PersonName' });
+  await editor.getByLabel('Component', { exact: true }).selectOption({ label: 'PersonName (mandatory)' });
   // The column is `"LastName"`, and PostgreSQL folds the unquoted `lastname`
   // to something the table has not got: the check says which spelling it is
   // rather than letting the rule through to fail in a run.
   await editor.getByLabel('SQL').fill('SELECT line_number FROM "PersonName" WHERE lastname IS NULL');
-  await editor.getByRole('button', { name: 'Check SQL' }).click();
-  await expect(editor.getByRole('status')).toContainText('lastname is spelt "LastName"');
+  // Typing in the SQL box offers what can come next; close that before
+  // reaching for a button behind it.
+  await page.keyboard.press('Escape');
+  await editor.getByRole('button', { name: 'Test SQL' }).click();
+  const check = page.getByRole('dialog', { name: /Test the SQL/ });
+  await expect(check).toContainText('lastname is spelt "LastName"');
+  await check.getByRole('button', { name: 'Close' }).last().click();
+  await expect(check).toBeHidden();
   await editor.getByRole('button', { name: 'Show tables' }).click();
   // The columns as a rule has to write them, quotes and all.
   await expect(page.getByRole('dialog', { name: /^Columns/ })).toContainText('"PersonNumber"');
   await page
     .getByRole('dialog', { name: /^Columns/ })
     .getByRole('button', { name: 'Close' })
+    .last()
     .click();
   await editor.getByRole('button', { name: 'Add rule' }).click();
   await expect(page.locator('.toast')).toContainText(`Added "${name}" as a draft`);
 
-  const row = page.locator('.row-item', { hasText: name });
-  await row.getByRole('button', { name: 'Test' }).click();
+  // The library is a list beside a panel: what can be done to a rule is on
+  // the right, on the rule that is open.
+  const panel = await openRule(page, name);
+  await panel.getByRole('button', { name: 'Run test' }).click();
   const result = page.getByRole('dialog', { name: `${name} — test` });
+  await pickRows(result);
+  await result.getByRole('button', { name: 'Test against these rows' }).click();
   await expect(result).toContainText('Did not pass');
   await expect(result).toContainText("It doesn't run");
   await result.getByRole('button', { name: 'Close' }).last().click();
 
   // Tidy up.
-  await row.getByRole('button', { name: 'Delete' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click();
-  await expect(page.locator('.row-item', { hasText: name })).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Delete' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete rule' }).click();
+  await expect(page.locator('.rule-item', { hasText: name })).toHaveCount(0);
 });
 
 test('the AI assistant page says what it needs, and only administrators see it', async ({ page, browser }) => {
@@ -198,12 +219,65 @@ test('the AI assistant page says what it needs, and only administrators see it',
   // card points at the active model rather than at the server's .env.
   await expect(page.getByText('Set one on the active model')).toBeVisible();
   const models = page.getByRole('table');
+
+  /* Nothing is seeded: a console used to open with three models nobody
+     there had added, and `a0021_drop_seeded_models` took them away. So the
+     models this test reads are the ones it adds.
+
+     It cannot take both away again: the active model is never deletable,
+     because deleting it would turn the assistant off without saying so. So
+     the end of this test makes the throwaway one active and deletes
+     everything that is not - which clears up after the run before it too. */
+  const run = `${test.info().project.name}-${Date.now().toString(36)}`;
+  const author = `E2E author ${run}`;
+  const quick = `E2E quick ${run}`;
+
+  const add = async (name: string, modelId: string) => {
+    await page.getByRole('button', { name: '+ Add model' }).click();
+    const form = page.getByRole('dialog', { name: 'Add model' });
+    await form.getByLabel('Name').fill(name);
+    await form.getByLabel('Model id').fill(modelId);
+    await form.getByRole('button', { name: 'Add model' }).click();
+    await expect(form).toBeHidden();
+  };
+  /* The id carries the stamp too: a model id is unique in the library, and
+     the run before this one leaves its active model behind (below). What
+     the id has to be is only its first word - a `claude-haiku-...` takes no
+     effort setting and everything else does. */
+  await add(author, `claude-opus-5-e2e-${run}`);
+  await add(quick, `claude-haiku-5-5-e2e-${run}`);
+
   await expect(models).toContainText('claude-opus-5');
-  await expect(models.getByRole('row', { name: /SQL Author/ })).toContainText('Active');
-  // Haiku takes no effort setting.
-  await expect(models.getByLabel('Effort for Fast Drafter')).toHaveCount(0);
-  await models.getByLabel('Effort for Deep Reviewer').selectOption('high');
+  const row = models.getByRole('row', { name: new RegExp(author) });
+  const use = row.getByRole('button', { name: `Use ${author}` });
+  if (await use.count()) await use.click();
+  await expect(row).toContainText('Active');
+
+  // Haiku takes no effort setting; Opus does.
+  await expect(models.getByLabel(`Effort for ${quick}`)).toHaveCount(0);
+  await models.getByLabel(`Effort for ${author}`).selectOption('high');
   await expect(page.locator('.toast')).toContainText('Effort set to high');
+
+  // Clear up: the throwaway becomes the active one, and everything that is
+  // not active goes.
+  await models
+    .getByRole('row', { name: new RegExp(quick) })
+    .getByRole('button', { name: `Use ${quick}` })
+    .click();
+  await expect(models.getByRole('row', { name: new RegExp(quick) })).toContainText('Active');
+  for (;;) {
+    const remove = models.getByRole('button', { name: 'Delete' }).and(page.locator(':not([disabled])')).first();
+    if (!(await remove.count())) break;
+    await remove.click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: /^Delete/ })
+      .last()
+      .click();
+    await expect(page.locator('.toast')).toBeVisible();
+    await page.waitForTimeout(250);
+  }
+  await expect(models.getByRole('row', { name: new RegExp(author) })).toHaveCount(0);
 
   const analyst = await browser.newPage();
   await signIn(analyst, 'analyst');
@@ -262,8 +336,7 @@ test('a rule compares against a named value, picked from the brace that holds it
 
   // What the rule says it compares against, where somebody asks what they
   // would have to change for the next customer.
-  const row = page.locator('.rule-item', { hasText: name });
-  await row.click();
+  await openRule(page, name);
   const details = page.getByRole('tabpanel');
   await expect(details).toContainText(/values it compares against/i);
   await expect(details).toContainText('UNKNOWN, N/A');

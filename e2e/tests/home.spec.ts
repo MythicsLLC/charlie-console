@@ -1,131 +1,121 @@
-/* The product page at `/`, which is one band of stops read sideways.
+/* The product page at `/`.
  *
- * What is worth holding on to is not the motion but what it must never cost:
- * the page has to read with the motion turned off, the track has to be
- * reachable without a wheel, and the one thing on it you can touch has to do
- * what it says. */
+ * It is a long page of anchored sections, read downward. What is worth
+ * holding on to is not the motion but what it must never cost: the page has
+ * to read in full with motion turned off, it has to be navigable from the
+ * keyboard, and the things on it you can press have to do what they say.
+ *
+ * This file used to test a different page - a band of stops dragged sideways
+ * by the scroll, with an opening over it. That design is gone, and every
+ * test here went on failing against the page that replaced it, which is
+ * worse than having no test: a spec that cannot pass stops being read.
+ */
 
 import { expect, test, type Page } from '@playwright/test';
 
 import { signIn } from './helpers';
 
-/** The page is behind `/api/me`: until that answers, `/` is the opening, and
- *  a test that goes looking for a stop before then finds nothing. */
+/** The page is behind `/api/me`: until that answers there is nothing on it. */
 async function landed(page: Page) {
   await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('charlie');
-  // The opening plays over the page for a couple of seconds. It takes no
-  // clicks, but a test that starts poking before it has gone is testing the
-  // opening.
-  const boot = page.locator('[data-boot]');
-  if (await boot.count()) await expect(boot).toBeHidden({ timeout: 8000 });
+  // By the id the hero names itself with, not by its words: the headline is
+  // marketing copy and has been rewritten once already, which left every
+  // test in this file failing on a page that was working.
+  await expect(page.locator('#hm-h1')).toBeVisible();
   await page.waitForTimeout(300);
-}
-
-/** Where in the scroll a stop sits. The band is pinned at the top of the page
- *  and dragged sideways by exactly the distance it overflows, so a stop's
- *  offset along the band is its offset down the scroll. */
-async function goToStop(page: Page, id: string) {
-  await page.evaluate((sel) => {
-    const stop = document.querySelector(sel) as HTMLElement;
-    window.scrollTo({ top: stop.offsetLeft, behavior: 'instant' as ScrollBehavior });
-  }, id);
-  await page.waitForTimeout(1400);
 }
 
 test('reads in full with reduced motion, and never goes sideways', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await landed(page);
 
-  // Nothing waiting at opacity 0 for a scroll that will never come.
-  const faded = await page.evaluate(
-    () =>
-      Array.from(document.querySelectorAll('.stop h2, .stop p, .held, .kept li')).filter(
-        (el) => Number(getComputedStyle(el).opacity) < 0.99,
-      ).length,
+  // Nothing left waiting at opacity 0 for a scroll that will never come.
+  // Every section of the page is checked, not the ones above the fold.
+  const faded = await page.evaluate(() =>
+    Array.from(document.querySelectorAll('[data-reveal], [data-rise]'))
+      .filter((el) => Number(getComputedStyle(el).opacity) < 0.99)
+      .map((el) => el.className || el.tagName),
   );
-  expect(faded).toBe(0);
+  expect(faded).toEqual([]);
 
-  // The band stays a column, so the page reads downward like any other
-  // document, and the opening is never in it at all.
-  await expect(page.locator('[data-band]')).not.toHaveClass(/is-across/);
-  await expect(page.locator('[data-boot]')).toHaveCount(0);
+  // A page read downward never asks for a sideways scrollbar.
+  const sideways = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(sideways).toBeLessThanOrEqual(1);
 });
 
-test('the key the page builds is the key the transform would build', async ({ page }) => {
+test('every section of the page is a landmark with a heading', async ({ page }) => {
   await landed(page);
-  await goToStop(page, '#keys');
+  const sections = await page.locator('main section[id]').all();
+  expect(sections.length).toBeGreaterThan(0);
+  for (const section of sections) {
+    await expect(section.getByRole('heading', { level: 2 })).toBeVisible();
+  }
 
-  // A person number on its own gives one worker's two work relationships the
-  // same key twice, which is the whole reason a component counts anything.
-  const keys = page.locator('[data-keys-out] span');
-  await expect(keys.nth(0)).toHaveText('P100294');
-  await expect(keys.nth(1)).toHaveText('P100294');
-
-  // `force`, because the track is still easing under the chip and Playwright
-  // will not click a target it considers to be moving.
-  await page.locator('[data-chip="iter"]').click({ force: true });
-  await expect(keys.nth(0)).toHaveText('P100294_1');
-  await expect(keys.nth(1)).toHaveText('P100294_2');
-  await expect(page.locator('[data-slot] .chip')).toHaveCount(2);
+  // The nav across the top is one way in. It is not offered on a phone,
+  // where the page is read down and a row of section links would be a
+  // second navigation above the first.
+  const nav = page.getByRole('navigation', { name: 'Sections of this page' });
+  if (!(await nav.count())) return;
+  const links = await nav.getByRole('link').all();
+  expect(links.length).toBeGreaterThan(0);
+  for (const link of links) {
+    const href = await link.getAttribute('href');
+    expect(href).toMatch(/^#/);
+    await expect(page.locator(`main section${href}`)).toHaveCount(1);
+  }
 });
 
-test('the track runs sideways, and the strip says where you are', async ({ page }) => {
+test('the hero sends a visitor to sign in', async ({ page }) => {
+  await page.context().clearCookies();
   await landed(page);
-  const where = () => page.locator('[data-band]').evaluate((el) => el.getBoundingClientRect().left);
-  const start = await where();
-
-  await goToStop(page, '#rules');
-  expect(await where()).toBeLessThan(start - 400);
-  await expect(page.locator('[data-at]')).toContainText('the rules');
+  // The hero's own, not the one at the foot: the page says it twice.
+  await page.locator('.hm-hero-text .hm-cta').getByRole('link', { name: 'Sign in', exact: true }).click();
+  await expect(page).toHaveURL(/\/login$/);
 });
 
-test('the row arrives at the pod', async ({ page }) => {
+test('the questions open to their answers', async ({ page }) => {
   await landed(page);
-  const stations = page.locator('[data-station]');
-  const at = async (where: number) => {
-    await page.evaluate((f) => {
-      const stop = document.querySelector('#route') as HTMLElement;
-      window.scrollTo({
-        top: stop.offsetLeft - window.innerWidth * 0.55 + stop.offsetWidth * f,
-        behavior: 'instant' as ScrollBehavior,
-      });
-    }, where);
-    await page.waitForTimeout(1300);
-  };
+  const faq = page.locator('section#faq details');
+  const count = await faq.count();
+  expect(count).toBeGreaterThan(1);
 
-  // The route is scrubbed by the track, so the row is at the first station as
-  // the stop arrives and at the last as it leaves.
-  await at(0);
-  await expect(stations.first()).toHaveClass(/is-on/);
-  await at(1);
-  await expect(stations.last()).toHaveClass(/is-on/);
+  // The first is open, so nobody meets a column of closed triangles and has
+  // to guess that there is anything behind them.
+  await expect(faq.first()).toHaveAttribute('open', '');
+  const shut = faq.nth(1);
+  await expect(shut).not.toHaveAttribute('open', '');
+  await shut.getByRole('group').or(shut.locator('summary')).first().click();
+  await expect(shut).toHaveAttribute('open', '');
 });
 
-test('the arrow keys walk the track', async ({ page }) => {
+test('the theme can be turned down before anybody has an account', async ({ page }) => {
+  // The one chance to see the product's dark theme without signing in.
+  await page.emulateMedia({ colorScheme: 'light' });
   await landed(page);
-  const start = await page.evaluate(() => window.scrollY);
-  await page.keyboard.press('ArrowRight');
-  await page.waitForTimeout(1300);
-  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(start + 100);
+  const switcher = page.locator('.hm-theme');
+  await expect(switcher).toHaveAttribute('aria-pressed', 'false');
+  await switcher.click();
+  await expect(switcher).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+});
+
+test('the keyboard reaches the content past the header', async ({ page }) => {
+  await landed(page);
+  await page.keyboard.press('Tab');
+  // First in the tab order, because a header and a hero are a long way to
+  // tab through to reach the page itself.
+  await expect(page.locator(':focus')).toHaveClass(/hm-skip/);
 });
 
 test('a signed-in person can look at the page on purpose', async ({ page }) => {
   await signIn(page, 'analyst');
   await page.goto('/?look');
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('charlie');
+  await expect(page.locator('#hm-h1')).toBeVisible();
   await expect(page.getByRole('link', { name: /back to the console/i })).toBeVisible();
 
   // And without asking, `/` still means their own home page.
   await page.goto('/');
   await expect(page).toHaveURL(/\/workspaces$/);
-});
-
-test('opens with the command, and clears it', async ({ page }) => {
-  await page.goto('/');
-  // It is the loading state as well as the opening, so it is on screen before
-  // the page behind it exists.
-  await expect(page.locator('[data-boot]')).toBeVisible();
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('charlie');
-  await expect(page.locator('[data-boot]')).toBeHidden({ timeout: 8000 });
 });

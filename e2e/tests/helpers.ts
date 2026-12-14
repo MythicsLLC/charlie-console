@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 export const ACCOUNTS = {
   admin: { username: 'admin', role: 'Administrator', home: '/overview' },
@@ -88,4 +88,34 @@ export async function makeWorkspace(admin: Page): Promise<Made> {
 
 export async function dropWorkspace(admin: Page, id: number): Promise<void> {
   await admin.request.delete(`/api/workspaces/${id}`, { headers: { 'X-CSRF-Token': await csrf(admin.request) } });
+}
+
+/** Opens a rule in the library and hands back the panel reading it.
+ *
+ * The library is a list beside a panel. On a phone it is one or the other:
+ * adding a rule opens it there and the list goes behind a `‹ All rules`.
+ * So the row is clicked where there is a row to click, and either way what
+ * comes back is the panel the rule's name, standing and actions are on. */
+export async function openRule(page: Page, name: string): Promise<Locator> {
+  const row = page.locator('.rule-item', { hasText: name });
+  const panel = page.locator('.rule-detail');
+  // The list may still be arriving - and on a phone there is no list to
+  // arrive - so wait for whichever of the two this layout offers.
+  await expect
+    .poll(async () => (await row.count()) + (await panel.filter({ hasText: name }).count()))
+    .toBeGreaterThan(0);
+  if (await row.count()) await row.click();
+  await expect(panel).toContainText(name);
+  return panel;
+}
+
+/** Answers the "which rows" question a rule test asks, in whatever dialog
+ *  is asking it: the Run button stays blocked until every picker in front
+ *  of it has been told, and the lists behind them arrive over the network,
+ *  so each is waited for rather than read once. */
+export async function pickRows(dialog: Locator): Promise<void> {
+  for (const picker of await dialog.locator('select').all()) {
+    await expect.poll(async () => picker.locator('option').count()).toBeGreaterThan(1);
+    await picker.selectOption({ index: 1 });
+  }
 }

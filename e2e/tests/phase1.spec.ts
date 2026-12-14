@@ -4,7 +4,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { signIn } from './helpers';
+import { openRule, pickRows, signIn } from './helpers';
 
 const unique = (label: string) => `${label} ${test.info().project.name} ${Date.now().toString(36)}`;
 
@@ -30,7 +30,9 @@ test.describe('administrator', () => {
       page.getByRole('navigation', { name: 'Modules and business objects' }).getByText('Core HR'),
     ).toBeVisible();
     await page.goto('/rules');
-    await expect(page.getByText('Person Number Required')).toBeVisible();
+    // In the list: the library opens with a rule selected, so its name is on
+    // the page twice - once in the list and once on the panel reading it.
+    await expect(page.locator('.rule-item-name', { hasText: 'Person Number Required' })).toBeVisible();
   });
 
   test('creates a workspace with the wizard, then deletes it', async ({ page }) => {
@@ -129,22 +131,38 @@ test.describe('rules workflow', () => {
     await editor.getByRole('button', { name: 'Add rule' }).click();
     await expect(page.locator('.toast.error')).toContainText('SQL rejected');
 
-    await editor.getByLabel('SQL').fill('SELECT line_number FROM "PersonName" WHERE "FirstName" IS NULL');
+    // A column every workspace maps, so the rule has rows to read in
+    // whichever one the test picks below.
+    const sql = 'SELECT line_number FROM "PersonName" WHERE "PersonNumber" IS NULL';
+    await editor.getByLabel('SQL').fill(sql);
+    // Wait for the replacement to have landed, rather than sending the
+    // rejected query a second time: the box is not an `input`, so what it
+    // holds is read off the element rather than asserted as a value.
+    await expect
+      .poll(async () => editor.getByLabel('SQL').evaluate((el: HTMLElement) => el.textContent ?? ''))
+      .toContain('PersonNumber');
     await editor.getByRole('button', { name: 'Add rule' }).click();
-    const row = page.locator('.row-item', { hasText: name });
-    await expect(row).toContainText('Draft');
-
-    await row.getByRole('button', { name: 'Test' }).click();
-    await expect(page.getByRole('dialog')).toContainText('Now awaiting approval');
-    await page.getByRole('dialog').getByRole('button', { name: 'Close' }).first().click();
-    await expect(row).toContainText('Configured');
+    /* The library is a list beside a panel: the row says what the rule is,
+       and what can be done to it is on the panel, on the rule that is open.
+       It used to be a row of five buttons per rule. */
+    const panel = await openRule(page, name);
+    await expect(panel).toContainText('Draft');
+    await panel.getByRole('button', { name: 'Run test' }).click();
+    const tried = page.getByRole('dialog', { name: `${name} — test` });
+    await pickRows(tried);
+    await tried.getByRole('button', { name: 'Test against these rows' }).click();
+    await expect(tried).toContainText('Now awaiting approval');
+    await tried.getByRole('button', { name: 'Close' }).last().click();
+    await expect(panel).toContainText('Awaiting approval');
 
     const admin = await browser.newPage();
     await signIn(admin, 'admin');
     await admin.goto('/rules');
-    const adminRow = admin.locator('.row-item', { hasText: name });
-    await adminRow.getByRole('button', { name: 'Approve' }).click();
-    await expect(adminRow).toContainText('Approved');
+    const adminPanel = await openRule(admin, name);
+    await adminPanel.getByRole('button', { name: 'Approve' }).click();
+    const asking = admin.getByRole('dialog');
+    await asking.getByRole('button', { name: 'Approve', exact: true }).click();
+    await expect(adminPanel).toContainText('Approved');
 
     // Clean up through the API, as an administrator.
     const rules = (await (await admin.request.get('/api/rules')).json()) as Array<{ id: number; name: string }>;
@@ -166,7 +184,9 @@ test.describe('rules as a file', () => {
   test('a rule is exported, changed, and imported again as a draft', async ({ page }) => {
     await signIn(page, 'admin');
     await page.goto('/rules');
-    const row = page.getByRole('option', { name: /Person Number Required/ }).first();
+    // A row of the library's grid: the list used to be a listbox, which put
+    // the export tick inside an option and so out of a screen reader's reach.
+    const row = page.getByRole('row', { name: /Person Number Required/ }).first();
     await expect(row).toBeVisible();
 
     // Ticking a rule is not opening it: the bar says what is picked and
