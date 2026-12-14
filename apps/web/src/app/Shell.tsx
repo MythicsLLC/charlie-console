@@ -2,8 +2,8 @@
  * scrolling underneath. Rendered only for a signed-in account. */
 
 import { cx, IconButton, useToast } from '@charlie/ui';
-import { useEffect, useMemo, useState } from 'react';
-import { Link, NavLink, Outlet, useMatches, useNavigate } from 'react-router';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation, useMatches, useNavigate } from 'react-router';
 
 import { useSetTheme, useSignOut, type Me } from '../api/auth';
 import { BrandLogo } from './BrandLogo';
@@ -13,6 +13,7 @@ import type { ShellKeys } from '../lib/shortcuts';
 import { ShortcutsProvider } from '../lib/ShortcutsProvider';
 import { CrumbProvider, useCrumbOverride } from './crumbs';
 import { LiveIsland } from './LiveIsland';
+import { PageTitle } from './PageTitle';
 import { goKeys, homeFor, navSections, ROLE_NAMES, type PageDef } from './pages';
 import { Search } from './Search';
 import { applyTheme, effectiveTheme, toggled, useSystemDark } from './theme';
@@ -109,6 +110,26 @@ export function Shell({ me }: { me: Me }) {
     ],
   };
 
+  /* Where a keyboard lands when the page changes.
+
+     Following a link in a single-page app moves nothing: the focus stays on
+     a link that has been replaced, and a screen reader goes on reading the
+     page that has gone. So the content gets the focus, once per arrival -
+     and the first load is left alone, because the browser has just put the
+     focus where it belongs and taking it is how a page steals the keyboard
+     from somebody who was already typing.
+
+     On `.content` rather than the heading: it is the top of what arrived,
+     so the next Tab is the page's first control rather than its second. */
+  const content = useRef<HTMLElement>(null);
+  const { pathname } = useLocation();
+  const landed = useRef(pathname);
+  useEffect(() => {
+    if (pathname === landed.current) return;
+    landed.current = pathname;
+    content.current?.focus({ preventScroll: true });
+  }, [pathname]);
+
   return (
     <CrumbProvider>
       {/* The page's own keys, listened for once here rather than once per
@@ -116,7 +137,20 @@ export function Shell({ me }: { me: Me }) {
           neither can ever be what a page meant by `t` or `n`. */}
       <ShortcutsProvider shell={keyboard}>
         <div className={cx('shell', collapsed && 'nav-collapsed')}>
-          <aside className="sidebar" aria-hidden={collapsed || undefined}>
+          {/* First in the tab order, and the only way past a sidebar of
+              twelve links, a breadcrumb, a search box and three buttons -
+              twenty stops between the keyboard and the page, on every page
+              (WCAG 2.4.1, Bypass Blocks). Seen only when it has the focus. */}
+          <a className="skip-link" href="#content">
+            Skip to the page
+          </a>
+          {/* Hidden, the sidebar is `inert`: out of the tab order and out of
+              the accessibility tree, in one word and for everything in it.
+              It used to be `aria-hidden` with a `tabIndex` of -1 on each
+              control, which is the same thing said four times and missed
+              the wordmark - so a keyboard landed on a link that screen
+              readers had been told was not there. */}
+          <aside className="sidebar" inert={collapsed}>
             <div className="brand">
               {/* A wordmark in the corner promises a way back, so it is one:
                   this role's home page, the same place `homeFor` sends anyone
@@ -149,7 +183,6 @@ export function Shell({ me }: { me: Me }) {
                           key={page.id}
                           to={page.path}
                           className={({ isActive }) => cx('nav-item', isActive && 'active')}
-                          tabIndex={collapsed ? -1 : undefined}
                         >
                           <span className="nav-icon">
                             {/* Decorative: the label beside it says where this goes. */}
@@ -175,13 +208,12 @@ export function Shell({ me }: { me: Me }) {
               </div>
               {/* The way in for anybody who has not pressed `?` - which is
                   anybody who does not already know the console has keys. */}
-              <KeyboardReference shell={keyboard} collapsed={collapsed} role={me.role} />
+              <KeyboardReference shell={keyboard} role={me.role} />
               <button
                 type="button"
                 className="btn btn-ghost btn-sm btn-block sign-out"
                 onClick={handleSignOut}
                 disabled={signOut.isPending}
-                tabIndex={collapsed ? -1 : undefined}
               >
                 Sign out
               </button>
@@ -211,7 +243,9 @@ export function Shell({ me }: { me: Me }) {
                 </IconButton>
               </div>
             </header>
-            <main className="content" id="content">
+            {/* `tabIndex={-1}`: not a tab stop, but somewhere the skip
+                link and the arrival above can put the focus. */}
+            <main className="content" id="content" ref={content} tabIndex={-1}>
               <Outlet />
             </main>
             {/* Beside the Outlet, not inside it: what Oracle is still doing
@@ -219,6 +253,10 @@ export function Shell({ me }: { me: Me }) {
                 page inside is replaced. It draws nothing itself. */}
             <LiveIsland />
           </div>
+
+          {/* The tab's name, and the one line a screen reader hears on
+              arriving somewhere new. Draws nothing anybody can see. */}
+          <PageTitle me={me} />
         </div>
       </ShortcutsProvider>
     </CrumbProvider>

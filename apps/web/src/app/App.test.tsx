@@ -562,7 +562,9 @@ describe('the Audit page', () => {
       ['With errors', '1'],
       ['Failed', '0'],
     ] as const) {
-      expect(screen.getByRole('heading', { level: 3, name: title }).parentElement).toHaveTextContent(title + value);
+      // A tile is a group named by its word, not a heading: four headings
+      // that lead nowhere is not an outline (`ui/components.tsx`).
+      expect(screen.getByRole('group', { name: title })).toHaveTextContent(title + value);
     }
     expect(screen.queryByRole('region', { name: 'Activity' })).not.toBeInTheDocument();
   });

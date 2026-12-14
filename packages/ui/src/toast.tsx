@@ -27,14 +27,31 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => () => clearTimeout(timer.current), []);
 
+  const said = toast.visible ? toast.message : '';
   return (
     <ToastContext.Provider value={show}>
       {children}
-      <div
-        className={cx('toast', toast.visible && 'show', toast.kind !== 'default' && toast.kind)}
-        role={toast.kind === 'error' ? 'alert' : 'status'}
-      >
+      {/* What is seen. Faded out it is still on the page, so it is hidden
+          from assistive technology rather than left holding the last
+          message for anybody browsing the page to find. */}
+      <div className={cx('toast', toast.visible && 'show', toast.kind !== 'default' && toast.kind)} aria-hidden="true">
         {toast.message}
+      </div>
+
+      {/* What is heard: one region, there from the start, so it is
+          registered once and every message lands in a region that is
+          already being watched. It used to be the visible toast itself,
+          with a `role` that flipped between `status` and `alert` - a
+          change several screen readers answer by dropping the region. The
+          politeness moves instead, which is read when something is said
+          rather than when the region is registered: an error interrupts,
+          anything else waits its turn.
+
+          No role at all, because it needs none: `aria-live` is the whole
+          of what it is for, and a `status` landmark on every page of the
+          console is one more thing in everybody's way. */}
+      <div className="visually-hidden" aria-live={toast.kind === 'error' ? 'assertive' : 'polite'} aria-atomic="true">
+        {said}
       </div>
     </ToastContext.Provider>
   );

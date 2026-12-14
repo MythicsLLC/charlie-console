@@ -48,20 +48,58 @@ describe('Toast', () => {
     return <button onClick={() => toast('Generated Worker.dat', 'success')}>go</button>;
   }
 
-  it('shows and then hides the message', () => {
+  it('shows and then hides the message, and says it once to a screen reader', () => {
     vi.useFakeTimers();
-    render(
+    const { container } = render(
       <ToastProvider>
         <Trigger />
       </ToastProvider>,
     );
+    // What is seen is hidden from assistive technology: it stays on the
+    // page faded out, and a live region of its own is what announces.
+    const seen = container.querySelector('.toast')!;
+    const heard = container.querySelector('[aria-live]')!;
+    expect(seen).toHaveAttribute('aria-hidden', 'true');
+
     act(() => screen.getByText('go').click());
-    const toast = screen.getByRole('status');
-    expect(toast).toHaveTextContent('Generated Worker.dat');
-    expect(toast).toHaveClass('toast show success');
+    expect(seen).toHaveTextContent('Generated Worker.dat');
+    expect(seen).toHaveClass('toast show success');
+    expect(heard).toHaveTextContent('Generated Worker.dat');
+    // Not an error, so it waits its turn.
+    expect(heard).toHaveAttribute('aria-live', 'polite');
+
     act(() => {
       vi.advanceTimersByTime(3000);
     });
-    expect(toast).not.toHaveClass('show');
+    expect(seen).not.toHaveClass('show');
+    // And the region lets go of it: a message nobody can see is not one
+    // left for a screen reader to find by browsing the page.
+    expect(heard).toBeEmptyDOMElement();
+  });
+
+  it('interrupts for an error and waits its turn for anything else', () => {
+    vi.useFakeTimers();
+    function Two() {
+      const toast = useToast();
+      return (
+        <>
+          <button onClick={() => toast('Saved')}>ok</button>
+          <button onClick={() => toast('SQL rejected', 'error')}>bad</button>
+        </>
+      );
+    }
+    render(
+      <ToastProvider>
+        <Two />
+      </ToastProvider>,
+    );
+    const heard = () => document.querySelector('[aria-live]')!;
+    act(() => screen.getByText('bad').click());
+    expect(heard()).toHaveTextContent('SQL rejected');
+    expect(heard()).toHaveAttribute('aria-live', 'assertive');
+
+    act(() => screen.getByText('ok').click());
+    expect(heard()).toHaveTextContent('Saved');
+    expect(heard()).toHaveAttribute('aria-live', 'polite');
   });
 });

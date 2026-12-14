@@ -30,8 +30,18 @@
     width 0.18s ease,
     opacity 0.18s ease,
     padding 0.18s ease,
-    border-width 0.18s ease;
+    border-width 0.18s ease,
+    visibility 0s;
 }
+/* Hidden, and hidden to everything.
+
+   `opacity: 0` takes it off the screen and leaves it everywhere else: the
+   browser's own find-in-page still matched the nav's words, and a tool
+   reading the page still measured its text against a background it no
+   longer had. `visibility: hidden` is what means gone, and it is delayed
+   by the length of the fade so the fade is still seen. The `inert` on the
+   element itself (`app/Shell`) is the other half: out of the tab order and
+   out of the accessibility tree. */
 .shell.nav-collapsed .sidebar {
   width: 0;
   min-width: 0;
@@ -39,6 +49,8 @@
   padding: 0;
   border-width: 0;
   pointer-events: none;
+  visibility: hidden;
+  transition-delay: 0s, 0s, 0s, 0s, 0.18s;
 }
 .brand {
   display: flex;
@@ -264,11 +276,41 @@
   justify-content: flex-end;
 }
 
+/* The way past the shell for a keyboard: twelve nav links, a breadcrumb, a
+   search box and three buttons otherwise stand between Tab and the page,
+   on every page. Off the top until it has the focus, and then over
+   everything, because what it is for is being the first thing found. */
+.skip-link {
+  position: fixed;
+  top: 10px;
+  left: 10px;
+  z-index: 200;
+  padding: 10px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--accent-contrast);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: var(--shadow-md);
+  transform: translateY(-150%);
+  transition: transform 0.18s ease;
+}
+.skip-link:focus-visible {
+  transform: translateY(0);
+}
 .content {
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
   padding-bottom: 24px;
+}
+/* The skip link and a new page both put the focus here, and a ring round
+   the whole scrolling area says nothing about where that is - the page
+   under it is what arrived. The focus is real either way: the next Tab is
+   the page's own first control, and a screen reader reads from here. */
+.content:focus {
+  outline: none;
 }
 /* Ordinary pages flow: they grow past the viewport and .content scrolls. */
 .page {

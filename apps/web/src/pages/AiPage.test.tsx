@@ -93,7 +93,9 @@ function show() {
   );
 }
 
-const keyBox = () => screen.getByLabelText('API key');
+// The field, not the tile: a stat tile is a group named by its word now,
+// and one of the words on this page is "API key" (`ui/components.tsx`).
+const keyBox = () => screen.getByLabelText('API key', { selector: 'input' });
 
 /** The one write the page made, once it has made it. */
 /** What the page last sent. The last rather than the only one: a form that

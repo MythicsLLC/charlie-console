@@ -21,6 +21,7 @@ const DEVIATIONS: Record<string, string> = {
   '|.tree-node.active .tree-bo-progress': 'the count chip on the highlighted business object failed contrast',
   '|.segmented': 'margin-top: the mockup zeroes it inline at every use; the port never sets it',
   '|.dash': 'max-width: none undoes a cap the port never adds',
+  '|.stat-card h3': 'the same rule on .stat-card .stat-title: a tile labels a number and is not a heading of the page',
   '|.dash-kpi b i': 'a unit beside a KPI: no KPI shows one',
   // Overridden further down the mockup's own stylesheet by its container queries.
   '@media(max-width:1100px)|.dash-kpis': 'dead in the mockup',
@@ -49,6 +50,12 @@ const PROPERTY_DEVIATIONS: Record<string, string> = {
   '|.tree-panel width':
     'the pane is dragged wider, so the width is var(--tree-w) and the mockup’s 250px is its fallback',
   '|.ctx-menu position': 'Radix positions the wrapper around the menu; the menu itself must not position itself',
+  // The mockup's four transitions, and a fifth. Collapsed, the sidebar is
+  // `visibility: hidden` as well as `opacity: 0` - otherwise it is off the
+  // screen and nowhere else: find-in-page still matched its words, and a
+  // contrast checker still measured its text. The delay is what keeps the
+  // fade (`styles/layout.css`).
+  '|.sidebar transition': 'visibility 0s is added, delayed by the fade, so hidden means hidden',
   '|.ctx-menu display': 'the menu is mounted while it is open rather than hidden with display: none',
   '|.excel-icon font-size':
     'the strip’s glyph is a drawn <svg> sized by its own attribute, not an emoji sized by font-size',

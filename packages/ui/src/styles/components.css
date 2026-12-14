@@ -256,7 +256,9 @@
   height: 3px;
   background: var(--accent);
 }
-.stat-card h3 {
+/* The mockup's `.stat-card h3`, moved to a class: a tile's word labels the
+   number under it and is not a section of the page (`ui/components.tsx`). */
+.stat-card .stat-title {
   margin: 2px 0 0;
   font-size: 11px;
   font-weight: 600;

@@ -62,7 +62,7 @@ function Meter({ label, value, total, tone }: { label: string; value: number; to
 function Archived({ uploadId, archive, className }: { uploadId: number; archive: Archive; className?: string }) {
   return (
     <section className={className}>
-      <h4 className="push-h">What this load kept</h4>
+      <h3 className="push-h">What this load kept</h3>
       {archive.parts.map((part) => (
         <div key={part.kind} className={cx('push-ready', !part.available && 'is-empty')}>
           <span className="push-ready-icon" aria-hidden="true">
@@ -118,14 +118,14 @@ function WhatOracleSaid({ upload }: { upload: Upload }) {
   };
   return (
     <section className="push-said">
-      <h4 className="push-h">
+      <h3 className="push-h">
         What Oracle said
         <span className="push-said-counts">
           {page.errors > 0 && <span className="push-said-tally is-bad">{plural(page.errors, 'error')}</span>}
           {page.warnings > 0 && <span className="push-said-tally is-warn">{plural(page.warnings, 'warning')}</span>}
           <span className="push-said-tally">{plural(page.total, 'message')}</span>
         </span>
-      </h4>
+      </h3>
       <div className="push-said-bar">
         {/* The Logs page's own filter, so the two read the same. */}
         <div className="view-toggle" role="group" aria-label="Which messages to show">
@@ -254,7 +254,7 @@ export function StatusPanel({
         <Meter label="In error" value={c.errors} total={c.records} tone="is-bad" />
       </div>
       <section>
-        <h4 className="push-h">
+        <h3 className="push-h">
           What&apos;s happening{' '}
           {live && (
             <span className="push-live">
@@ -262,7 +262,7 @@ export function StatusPanel({
               Live
             </span>
           )}
-        </h4>
+        </h3>
         {line ? (
           /* A push that is running, or that landed with nothing refused,
              drawn by smoui's `ToolSteps`: the step in hand turns a spinner,
@@ -377,7 +377,7 @@ export function PushPanel({
       />
       <div className="bo-push-body">
         <section className="push-waiting">
-          <h4 className="push-h">Ready to push</h4>
+          <h3 className="push-h">Ready to push</h3>
           {dat && !dat.outOfDate ? (
             <div className="push-ready">
               <span className="push-ready-icon" aria-hidden="true">
@@ -402,7 +402,7 @@ export function PushPanel({
 
         {push.canLoad && push.shown && (
           <section className="push-waiting">
-            <h4 className="push-h">Imported, waiting to be loaded</h4>
+            <h3 className="push-h">Imported, waiting to be loaded</h3>
             <div className="push-ready">
               <span className="push-ready-icon" aria-hidden="true">
                 ⇪
@@ -458,7 +458,7 @@ export function PushPanel({
 
         {push.uploads && push.uploads.length > 1 && (
           <section className="push-history">
-            <h4 className="push-h">Earlier pushes</h4>
+            <h3 className="push-h">Earlier pushes</h3>
             <div className="push-history-list">
               {push.uploads.map((u) => (
                 <button

@@ -128,17 +128,18 @@ export function RuleOverview({
                 <ul className="rule-ov-rows">
                   {queue.map((q) => (
                     <li key={q.id}>
-                      <button
-                        type="button"
-                        className="rule-ov-row"
-                        onClick={() => onNarrow(q.filters)}
-                        aria-label={`${q.label}: ${q.count} — show them`}
-                      >
+                      <button type="button" className="rule-ov-row" onClick={() => onNarrow(q.filters)}>
                         <span className={cx('rule-ov-n', q.tone)}>{q.count}</span>
                         <span className="rule-ov-row-text">
                           <b>{q.label}</b>
                           <span className="dim">{q.note}</span>
                         </span>
+                        {/* What the button does, added to the name rather
+                            than replacing it. An `aria-label` here named it
+                            something other than the words on it, and a name
+                            that does not contain them is a name a speech
+                            user cannot say (WCAG 2.5.3, Label in Name). */}
+                        <span className="visually-hidden"> — show them</span>
                         <span className="rule-ov-go" aria-hidden="true">
                           ›
                         </span>
@@ -159,14 +160,12 @@ export function RuleOverview({
                 <ul className="rule-ov-chips">
                   {cover.map((c) => (
                     <li key={c.name}>
-                      <button
-                        type="button"
-                        className="rule-ov-chip"
-                        onClick={() => onNarrow(c.filters)}
-                        aria-label={`${c.name}: ${plural(c.count, 'rule')} — show them`}
-                      >
+                      <button type="button" className="rule-ov-chip" onClick={() => onNarrow(c.filters)}>
                         {c.name}
                         <span className="rule-ov-chip-n">{c.count}</span>
+                        {/* As the rows above: the name is the words on the
+                            chip, then what pressing it does. */}
+                        <span className="visually-hidden"> {plural(c.count, 'rule')} — show them</span>
                       </button>
                     </li>
                   ))}
@@ -231,13 +230,11 @@ function Key({
     return <span className={cx('rule-ov-key', 'is-none', quiet && 'is-quiet')}>{inside}</span>;
   }
   return (
-    <button
-      type="button"
-      className={cx('rule-ov-key', quiet && 'is-quiet')}
-      onClick={() => onNarrow(count.filters)}
-      aria-label={`${count.count} ${said} — show them`}
-    >
+    <button type="button" className={cx('rule-ov-key', quiet && 'is-quiet')} onClick={() => onNarrow(count.filters)}>
       {inside}
+      {/* As above: the name is the words on it, and then what pressing it
+          does. Named outright, the two disagreed. */}
+      <span className="visually-hidden"> — show them</span>
     </button>
   );
 }

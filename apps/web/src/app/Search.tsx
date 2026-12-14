@@ -52,10 +52,16 @@ export function Search({ me }: { me: Me }) {
       <button
         type="button"
         className="palette-btn"
-        /* Named, not left to its contents. Narrow screens hide the word and
-           both the icon and the key are decorative, which left the button
-           with no name at all for anyone not looking at it. */
-        aria-label="Search"
+        /* Named by what is in it. The icon and the key are decorative and
+           hidden, so the name is the word - and on a narrow screen, where
+           the word is taken off the screen, it is clipped rather than
+           removed so the name survives (`styles/palette.css`).
+
+           It used to carry `aria-label="Search"`, which named it but made
+           the name disagree with the words beside it: `⌕ Search Ctrl K` is
+           read out by a speech-input user as what they see, and a name of
+           just "Search" is not what they said (WCAG 2.5.3, Label in
+           Name). A name taken from the contents cannot disagree with them. */
         onClick={() => {
           setWoken(true);
           setOpen(true);

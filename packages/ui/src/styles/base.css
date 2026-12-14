@@ -60,6 +60,13 @@ h3 {
   *::after {
     animation-duration: 0.001ms !important;
     transition-duration: 0.001ms !important;
+    /* The delays as well. A transition that takes no time but waits a fifth
+       of a second before it starts is still a fifth of a second of nothing
+       happening, which is the wait this media query exists to remove - the
+       sidebar's `visibility` is delayed by the length of its own fade
+       (`styles/layout.css`), and that fade is not being drawn here. */
+    animation-delay: 0s !important;
+    transition-delay: 0s !important;
   }
 }
 .dim {

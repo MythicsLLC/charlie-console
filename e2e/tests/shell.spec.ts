@@ -80,12 +80,29 @@ for (const theme of ['light', 'dark'] as const) {
           // it, which is how light's three status colours went on failing on
           // their own soft tints (3.63:1, 3.84:1, 3.91:1) with the scan that
           // would have said so turned off.
-          const axe = new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']);
+          /* `wcag21a` was missing from this list, and with it the whole of
+           what WCAG 2.1 added at level A. One of those is 2.5.3, Label in
+           Name - a serious violation that was on every page of the
+           console, on the search box in the top bar, while this scan
+           said the page was clean.
+
+           `best-practice` is in too, and the gate is every impact rather
+           than serious and critical: what it was letting through was a
+           broken heading outline and a column of cells belonging to no
+           header, neither of which is a WCAG failure and both of which
+           are worth knowing about. */
+          const axe = new AxeBuilder({ page }).withTags([
+            'wcag2a',
+            'wcag2aa',
+            'wcag21a',
+            'wcag21aa',
+            'wcag22aa',
+            'best-practice',
+          ]);
           const { violations } = await axe.analyze();
-          const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
           // Name the elements too, so a failure says what to fix.
           expect(
-            serious.map(
+            violations.map(
               (v) =>
                 `${path}: ${v.id} — ${v.help} — ${v.nodes
                   .slice(0, 3)
@@ -94,6 +111,27 @@ for (const theme of ['light', 'dark'] as const) {
             ),
           ).toEqual([]);
         }
+
+        /* And once with the sidebar hidden. The same sidebar is on every
+           page, so this is one scan rather than a second pass over all of
+           them - but it is a state nothing used to scan at all, and it was
+           broken: a wordmark left in the tab order inside a subtree that
+           screen readers had been told was not there. */
+        await page.goto(pages[0]![0]);
+        await expect(page.getByRole('heading', { name: pages[0]![1], level: 1 })).toBeVisible();
+        await page.getByRole('button', { name: 'Hide navigation' }).click();
+        await expect(page.locator('.sidebar')).toHaveAttribute('inert', '');
+        // `visibility` waits out the fade, so the scan reads the sidebar
+        // hidden rather than halfway there and failing on its own contrast.
+        await expect
+          .poll(() => page.locator('.sidebar').evaluate((el) => getComputedStyle(el).visibility))
+          .toBe('hidden');
+        const hidden = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
+          .analyze();
+        expect(hidden.violations.map((v) => `nav hidden: ${v.id} — ${v.help}`)).toEqual([]);
+        await page.getByRole('button', { name: 'Show navigation' }).click();
+
         clean();
       });
     }
@@ -234,4 +272,89 @@ test('the sidebar opens the whole keyboard, for anyone who has not pressed ?', a
 
   await page.keyboard.press('Escape');
   await expect(sheet).toBeHidden();
+});
+
+/* ------------------------------------------------- the keyboard's way in
+ *
+ * Everything below is about reaching the page rather than reading it, which
+ * is the half an axe scan cannot see: a scan says the links are named, not
+ * that there are twenty of them between Tab and the thing you came for.
+ */
+
+test('a keyboard reaches the page past the shell, and knows where it landed', async ({ page }) => {
+  await signIn(page, 'admin');
+  await page.goto('/workspaces');
+  await expect(page.getByRole('heading', { name: 'Workspaces', level: 1 })).toBeVisible();
+
+  // First in the tab order, and seen only once it has the focus.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('Tab');
+  const skip = page.getByRole('link', { name: 'Skip to the page' });
+  await expect(skip).toBeFocused();
+  // It slides down from off the top, so this waits for it to arrive.
+  await expect.poll(async () => (await skip.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(0);
+
+  // And it lands: the next Tab is the page's own first control, not the
+  // thirteenth link of the sidebar.
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(page.locator('#content :focus')).toHaveCount(1);
+});
+
+test('moving between pages moves the focus, and says where to a screen reader', async ({ page }) => {
+  await signIn(page, 'admin');
+  await page.goto('/workspaces');
+  await expect(page.getByRole('heading', { name: 'Workspaces', level: 1 })).toBeVisible();
+
+  /* Nothing reloads in a single-page app, so nothing is announced and the
+     focus stays on a link that has been replaced. Both are put right here:
+     the content takes the focus, and the page's name is said once. */
+  await page.getByRole('link', { name: 'Rule library' }).click();
+  await expect(page.getByRole('heading', { name: 'Rule library', level: 1 })).toBeVisible();
+  await expect(page.locator('main#content')).toBeFocused();
+  await expect(page.locator('[aria-live="polite"]').first()).toHaveText('Rule library');
+});
+
+test('every page says which one it is, in the tab and to a screen reader', async ({ page }) => {
+  await signIn(page, 'admin');
+  // Deepest part first: a tab is read from its left edge, and that is where
+  // the one word telling two of them apart has to be.
+  for (const [path, title] of [
+    ['/overview', 'Overview · charlie'],
+    ['/rules', 'Rule library · charlie'],
+    ['/pods', 'Pods · charlie'],
+  ] as const) {
+    await page.goto(path);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page).toHaveTitle(title);
+  }
+
+  // A page that loads its own name says that, not the route's.
+  await page.goto('/workspaces/1?c=1&step=2');
+  await expect(page).toHaveTitle(/^PersonName · Worker · /);
+});
+
+test('the hidden sidebar is hidden from the keyboard too', async ({ page }) => {
+  await signIn(page, 'admin');
+  await page.goto('/workspaces');
+  await expect(page.getByRole('heading', { name: 'Workspaces', level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: 'Hide navigation' }).click();
+  await expect(page.locator('.sidebar')).toHaveAttribute('inert', '');
+
+  // Not reachable by Tab, and not reachable by asking for it either: the
+  // wordmark used to take the focus inside a subtree that screen readers
+  // had been told was not there.
+  const took = await page.evaluate(() => {
+    const link = document.querySelector<HTMLElement>('.sidebar .brand-home');
+    link?.focus();
+    return document.activeElement === link;
+  });
+  expect(took, 'nothing inside a hidden sidebar can hold the focus').toBe(false);
+
+  // Nor does Tab find its way in.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  for (let press = 0; press < 8; press += 1) {
+    await page.keyboard.press('Tab');
+    await expect(page.locator('.sidebar :focus')).toHaveCount(0);
+  }
 });

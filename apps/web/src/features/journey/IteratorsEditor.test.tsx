@@ -160,7 +160,9 @@ it('refuses two iterators called the same thing, and writes neither', async () =
   await user.click(screen.getByRole('button', { name: /Add an iterator/ }));
   await user.type(screen.getByLabelText('Label for iterator 2'), 'relationship');
   await user.tab();
-  expect(await screen.findByText(/Two iterators are both called relationship/)).toBeInTheDocument();
+  // The toast is said twice over - once where it is seen and once in the
+  // live region that announces it - so this asks for the one on screen.
+  expect(await screen.findByText(/Two iterators are both called relationship/, { selector: '.toast' })).toBeVisible();
   expect(onSave).not.toHaveBeenCalled();
 });
 

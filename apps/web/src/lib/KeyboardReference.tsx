@@ -42,7 +42,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 /** The sidebar's own row, and the dialog behind it. */
-export function KeyboardReference({ shell, collapsed, role }: { shell: ShellKeys; collapsed: boolean; role: Role }) {
+export function KeyboardReference({ shell, role }: { shell: ShellKeys; role: Role }) {
   const [open, setOpen] = useState(false);
   const registry = useContext(Keys);
   const here = registry?.shortcuts ?? [];
@@ -60,12 +60,7 @@ export function KeyboardReference({ shell, collapsed, role }: { shell: ShellKeys
 
   return (
     <>
-      <button
-        type="button"
-        className="btn btn-ghost btn-sm btn-block keyboard-row"
-        onClick={() => setOpen(true)}
-        tabIndex={collapsed ? -1 : undefined}
-      >
+      <button type="button" className="btn btn-ghost btn-sm btn-block keyboard-row" onClick={() => setOpen(true)}>
         Keyboard shortcuts
         {/* The key that does the same thing, so the dialog teaches its own
             way in rather than being the only one. */}

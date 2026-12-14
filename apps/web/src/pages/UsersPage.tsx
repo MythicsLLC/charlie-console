@@ -336,7 +336,12 @@ export function UsersPage() {
                 <th>Role</th>
                 <th>Can open</th>
                 <th>Can load from</th>
-                <th />
+                {/* The actions column. Named for a screen reader and for
+                    nobody else: a header with nothing in it leaves the
+                    cells under it belonging to no column. */}
+                <th>
+                  <span className="visually-hidden">Actions</span>
+                </th>
               </tr>
             </thead>
             <tbody>

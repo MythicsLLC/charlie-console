@@ -151,9 +151,21 @@
   .palette-btn {
     min-width: 0;
   }
-  .palette-btn-text,
   .palette-btn kbd {
     display: none;
+  }
+  /* Clipped rather than removed: the word is what names the button, and a
+     `display: none` here left the search with no name at all on a phone -
+     or, when the name was written out as an `aria-label` instead, with a
+     name that did not contain the words beside it, which is what speech
+     input asks for (WCAG 2.5.3, Label in Name). */
+  .palette-btn-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 

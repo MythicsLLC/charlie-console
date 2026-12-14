@@ -63,7 +63,11 @@ function Card({
         </div>
         {corner}
       </div>
-      <h3 className="bo-card-title">{title}</h3>
+      {/* `h2`: a card is a section of this screen, under the business
+          object's own name, and the three of them are the outline somebody
+          moving by heading is looking for. It was an `h3`, which skipped a
+          level and made the outline unreadable to anybody navigating it. */}
+      <h2 className="bo-card-title">{title}</h2>
       <p className="bo-card-body">{body}</p>
       <div className="bo-card-status">{status}</div>
       <div className="bo-card-actions">{actions}</div>

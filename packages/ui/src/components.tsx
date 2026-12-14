@@ -1,7 +1,7 @@
 /* Thin React wrappers over the mockup's class names (§B4). The CSS is the
  * source of truth; these only make the variants typed. */
 
-import { useEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
 
 export function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(' ');
@@ -103,10 +103,23 @@ export function PageHeader({ title, intro, actions }: { title: ReactNode; intro?
   );
 }
 
+/* A number with a word over it.
+ *
+ * The word is not a heading. It used to be an `h3`, which put four false
+ * sections - "Workspaces", "Succeeded", "With errors", "Failed" - into the
+ * outline of every page carrying tiles, and skipped a level getting there
+ * (the page's own `h1` is the only heading above them). Somebody moving
+ * by heading landed on four labels that led nowhere.
+ *
+ * It is a group named by its word instead, so the tile is read as the one
+ * thing it is: "Workspaces, 4". */
 export function StatCard({ title, value, sub }: { title: string; value: ReactNode; sub?: ReactNode }) {
+  const label = useId();
   return (
-    <div className="stat-card">
-      <h3>{title}</h3>
+    <div className="stat-card" role="group" aria-labelledby={label}>
+      <p className="stat-title" id={label}>
+        {title}
+      </p>
       <div className="val">{value}</div>
       {sub && <div className="sub">{sub}</div>}
     </div>
