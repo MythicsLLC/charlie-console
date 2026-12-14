@@ -92,7 +92,7 @@ function AccessFields({
             <b>{who}</b> is an administrator and can open every workspace.
           </>
         ) : (
-          'Administrators can open every workspace, including ones created later.'
+          'Administrators can open every workspace.'
         )}
       </p>
     );

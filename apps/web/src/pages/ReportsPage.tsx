@@ -88,10 +88,7 @@ function TryDialog({ report, onClose }: { report: Report; onClose: () => void })
             </option>
           ))}
         </select>
-        <span className="field-hint">
-          Runs the report and shows its first rows, as the table it fills. No rows are stored. A report can take ten to
-          fifteen minutes.
-        </span>
+        <span className="field-hint">A test run: the first rows, nothing stored. Ten to fifteen minutes.</span>
       </div>
       {running && (
         <div className="ref-batch is-running is-single">
@@ -103,10 +100,7 @@ function TryDialog({ report, onClose }: { report: Report; onClose: () => void })
           <div className="ref-batch-bar" role="progressbar" aria-label={`Running ${report.name} on the pod`}>
             <div className="ref-batch-fill" style={{ width: '100%' }} />
           </div>
-          <div className="ref-batch-note">
-            BI Publisher says nothing until the report is done, so there is no progress to show — only how long it has
-            been going. You can close this and come back.
-          </div>
+          <div className="ref-batch-note">BI Publisher reports no progress until it is done. You can close this.</div>
         </div>
       )}
       {!running && failed && <div className="jr-blocked">{failed}</div>}

@@ -107,10 +107,7 @@ function TemplateModal({ component, onClose }: { component: Component; onClose: 
         </>
       }
     >
-      <p className="pick-intro">
-        The .dat Oracle gives for {component.name}. Its METADATA line is where the component&apos;s attributes come
-        from, so uploading it is what makes the component ready to use.
-      </p>
+      <p className="pick-intro">Oracle&apos;s own .dat for {component.name}. Its METADATA line gives the attributes.</p>
       <div className="hdl-action-row">
         <Button onClick={() => picker.current?.click()}>Choose file</Button>
         <span className={cx('dim', file && 'mono')}>{file ? file.name : 'No file chosen'}</span>
@@ -213,12 +210,7 @@ function EditModal({ edit, onClose }: { edit: Edit; onClose: () => void }) {
       }
     >
       <form className="form-grid" onSubmit={submit}>
-        {nesting && (
-          <p className="pick-intro">
-            A sub-component: it is drawn inside its parent on the map, the way Oracle nests Work Terms inside a Work
-            Relationship.
-          </p>
-        )}
+        {nesting && <p className="pick-intro">A child component, the way Work Terms nests inside Work Relationship.</p>}
         <div className="form-field full">
           <label htmlFor="cat_name">{noun.charAt(0).toUpperCase() + noun.slice(1)} name</label>
           <input id="cat_name" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => keep()} autoFocus />
@@ -238,8 +230,8 @@ function EditModal({ edit, onClose }: { edit: Edit; onClose: () => void }) {
             </div>
             <span className="field-hint">
               {mandatory
-                ? "Counted in its business object's validated indicator in the workspace sidebar. Never blocks cloud upload."
-                : "Not counted in its business object's validated indicator in the workspace sidebar."}
+                ? "Counted in the business object's validated mark. Never blocks a push."
+                : "Not counted in the business object's validated mark."}
             </span>
           </div>
         )}
@@ -429,12 +421,11 @@ export function HdlLibraryPage() {
         title="HDL Library"
         intro={
           <>
-            The Oracle HCM structures every workspace loads. Choose a business object on the left and its components are
-            drawn as they nest.{' '}
+            The HDL business objects every workspace loads.{' '}
             <b>
               {ready} of {components.length}
             </b>{' '}
-            ready.
+            components ready.
           </>
         }
       />

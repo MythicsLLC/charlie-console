@@ -106,18 +106,15 @@ export function FlexfieldDialog({
       }
     >
       <p className="pick-intro">
-        Columns in <b>{found.data?.sheet || component}</b> that the golden template does not carry. The template is the
-        HDL shape, so a column outside it has nowhere to go — unless it is put in one of this component&apos;s fifteen
-        flexfield slots, which is what this does.
+        Columns in <b>{found.data?.sheet || component}</b> that the HDL template does not carry. Each one needs a
+        flexfield slot to load in.
         {!admin && ' Only an administrator can change this.'}
       </p>
 
       {!found.data ? (
         <Loading>Loading the sheet…</Loading>
       ) : !found.data.sheet ? (
-        <EmptyNote>
-          No workbook has been uploaded for this business object yet. Upload one and its extra columns are listed here.
-        </EmptyNote>
+        <EmptyNote>No workbook yet. Upload one and its extra columns are listed here.</EmptyNote>
       ) : !columns.length ? (
         <EmptyNote>
           Every column in <span className="mono">{found.data.sheet}</span> is one the template carries, so there is
@@ -175,9 +172,7 @@ export function FlexfieldDialog({
           </div>
           <p className="field-hint hint-gap">
             {plural(columns.length, 'extra column')} · {plural(Object.values(slots).filter(Boolean).length, 'slot')} of{' '}
-            {Object.keys(slots).length} in use. A slot carries one column; the slot itself holds text for every
-            workspace, so the type here is how this one reads the values — a date is written YYYY/MM/DD in the .dat, and
-            anything that will not read as one is reported by the transform rather than loaded as it stands.
+            {Object.keys(slots).length} in use. One column a slot; the type says how this workspace reads its values.
           </p>
           <p className="field-hint">
             <Tag>note</Tag> Mapping a column sends the component back through Transform: what was transformed was built

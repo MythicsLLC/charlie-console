@@ -138,7 +138,7 @@ function RemoveModal({
       ? {
           title: `Delete ${removal.module.name}`,
           confirmLabel: 'Delete module',
-          body: 'The module goes off the console, here and in the HDL Library. It is empty, so nothing goes with it.',
+          body: 'It goes off the console, here and in the HDL Library. It is empty, so nothing goes with it.',
         }
       : removal.kind === 'object'
         ? {
@@ -262,11 +262,10 @@ export function CollectionTemplatesPage() {
         title="Data collection templates"
         intro={
           admin
-            ? `One workbook per business object, for consultants to send the customer. ${held.length} of ${plural(
-                every.length,
-                'business object',
-              )} ${held.length === 1 ? 'has' : 'have'} one.`
-            : 'One workbook per business object, to send the customer. Download the current one here.'
+            ? `One workbook per business object. ${held.length} of ${plural(every.length, 'business object')} ${
+                held.length === 1 ? 'has' : 'have'
+              } one.`
+            : 'One workbook per business object, to send the customer.'
         }
         actions={
           admin ? (

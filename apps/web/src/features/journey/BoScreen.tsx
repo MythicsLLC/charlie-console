@@ -120,9 +120,8 @@ function ChooseComponents({
       }
     >
       <p className="pick-intro">
-        The ones that go into <span className="mono">{bo.name.replace(/\s+/g, '')}.dat</span> and into the error report.
-        A component left out keeps its rows, its runs and its rules — it takes no part in this load, so the file does
-        not wait for it to be validated either.
+        The ones that go into <span className="mono">{bo.name.replace(/\s+/g, '')}.dat</span>. One left out keeps its
+        rows, its runs and its rules.
       </p>
       <div className="row-list picker-list">
         {treeOrder(components).map(({ component }) => {

@@ -262,10 +262,7 @@ export function RuleImport({ onClose }: { onClose: (created?: Rule[]) => void })
               </ul>
               {/* Said once, under the list, because it is true of every rule
                   in it and a badge per row saying "draft" would be noise. */}
-              <p className="field-hint">
-                Imported rules arrive as drafts of yours, whatever they were where they came from: a test here is what
-                makes one configured, and an administrator here is what approves it.
-              </p>
+              <p className="field-hint">They arrive as drafts of yours, to be tested and approved here.</p>
             </>
           )}
         </>

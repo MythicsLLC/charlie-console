@@ -81,15 +81,11 @@ export function BindVariablesDialog({
       }
     >
       <p className="pick-intro">
-        A rule that looks for &lsquo;HIRE&rsquo; has one customer&apos;s word written into it. Give the word a name
-        here, write the name in the SQL, and the next customer&apos;s word is a value to change rather than a rule to
-        copy &mdash; changed here, where the check itself is written and approved.
+        A rule that looks for &lsquo;HIRE&rsquo; has one customer&apos;s word written into it. Name the word here and
+        write the name in the SQL, so the next customer is a value to change rather than a rule to copy.
       </p>
       <BindVariables binds={binds} sql={sql} onChange={onChange} onCommit={onCommit} onInsert={onInsert} />
-      <p className="field-hint">
-        A value goes into the query as a value, never as SQL, so changing one is never changing the rule: it stays
-        approved, and it does not go back to draft.
-      </p>
+      <p className="field-hint">A value is never SQL, so changing one leaves the rule approved.</p>
     </Modal>
   );
 }

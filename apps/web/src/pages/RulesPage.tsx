@@ -113,12 +113,12 @@ const SEVERITIES: { id: RuleSeverity; title: string; note: string }[] = [
   {
     id: 'error',
     title: 'Error — leave the record out',
-    note: 'The flagged record is kept out of the .dat and listed on the error report as an error. The rest of the component still loads, and validation passes, saying how many it left out.',
+    note: 'Kept out of the .dat and on the error report as an error. The rest of the component still loads.',
   },
   {
     id: 'warning',
     title: 'Warning — load it anyway',
-    note: 'The flagged record loads, and is listed on the error report as information. Validation passes.',
+    note: 'Loads anyway, and is on the error report as information.',
   },
 ];
 
@@ -744,8 +744,7 @@ function RuleEditor({
               </span>
               {moved && (
                 <span className="field-hint is-warn">
-                  Moving it is as material as changing the SQL — the same query reads other rows — so the rule goes back
-                  to draft, to be tested and approved again.
+                  The same query over other rows, so the rule goes back to draft.
                 </span>
               )}
             </div>
@@ -815,10 +814,7 @@ function RuleEditor({
                     <div className="ref-batch-bar" role="progressbar" aria-label="Writing and testing the SQL">
                       <div className="ref-batch-fill" style={{ width: '100%' }} />
                     </div>
-                    <div className="ref-batch-note">
-                      Each attempt is a round trip to the model and a run in the sandbox, so this can take a minute or
-                      two. How many attempts it gets is the model&apos;s own setting, on the AI assistant page.
-                    </div>
+                    <div className="ref-batch-note">A round trip and a sandbox run per attempt — a minute or two.</div>
                   </div>
                 )}
 
@@ -942,7 +938,7 @@ function RuleEditor({
                       size="sm"
                       onClick={copyPrompt}
                       disabled={!schema.data?.prompt}
-                      title="Copy a brief describing these tables — paste it into ChatGPT, Claude or Gemini, and paste the SQL it writes back here"
+                      title="Copy a brief of these tables, to paste into your own assistant"
                     >
                       Copy prompt
                     </Button>
@@ -1010,10 +1006,8 @@ function RuleEditor({
             </div>
             <span className="field-hint">
               The <span className="mono">{WILDCARD}</span> chip stands for{' '}
-              <span className="mono">{tableSql || 'staging'}</span> — the table of whichever component the rule runs
-              against — so moving or widening the rule needs no edit here. Typing a name offers the columns here, quotes
-              and capitals as the table has them; <span className="mono">Ctrl</span>+<span className="mono">Space</span>{' '}
-              offers them without one.
+              <span className="mono">{tableSql || 'staging'}</span>, the table of whichever component the rule runs
+              against. <span className="mono">Ctrl</span>+<span className="mono">Space</span> offers the columns.
               {reach.scope !== 'component' &&
                 assistant &&
                 ' Claude writes SQL for one component, so this one is yours.'}
@@ -1080,9 +1074,8 @@ function RuleEditor({
             )}
             {rule && rule.severity === 'error' && rule.includeInDat && (
               <span className="field-hint">
-                This rule was saved when the two were separate choices, and still loads the records it flags — which is
-                why it stops the component being validated at all. Saving now leaves them out, which is what Error
-                means, and the rest of the load goes ahead.
+                Saved when these were two choices, so it still loads what it flags and blocks validation. Saving now
+                leaves those records out instead.
               </span>
             )}
           </div>
@@ -1106,9 +1099,7 @@ function RuleEditor({
             />
             <span className="field-hint">
               Optional, and shown against each flagged record. Typing <span className="mono">{'{'}</span> offers the
-              columns the SQL above returns — those are the only values the run has in hand for a flagged record — and
-              the one you pick is filled in per record. <span className="mono">Ctrl</span>+
-              <span className="mono">Space</span> offers them without a brace.
+              columns the SQL returns, filled in per record.
             </span>
             {tokens.length > 0 ? (
               // Chips rather than buttons: they put a token into the sentence
@@ -1356,9 +1347,7 @@ function SchemaTablesBox({
           ))}
         </select>
         <span className="field-hint">
-          It names the flexfield slots — <span className="mono">flex1</span> reads as{' '}
-          <span className="mono">flex1 (Cost Centre)</span> where that is what it carries — and it names the pod, which
-          is whose lookup values a rule written here is checked against.
+          It names the flexfield slots and the pod whose lookup values a rule is checked against.
           {podName && (
             <>
               {' '}
@@ -1379,10 +1368,8 @@ function SchemaTablesBox({
             <>
               <h3 className="schema-heading">What the pod holds</h3>
               <p className="field-hint">
-                Reference tables: the instance&apos;s own data, which a rule joins against the records being validated.{' '}
-                <span className="mono">{LOOKUP_TABLE}</span> is every lookup report the pod has loaded in one shape,
-                whatever headers each of those reports came back under — so a lookup rule joins one table rather than
-                reconciling them itself.
+                The instance&apos;s own data, joined against the records being validated.{' '}
+                <span className="mono">{LOOKUP_TABLE}</span> is every lookup report the pod has loaded, in one shape.
                 {workspaceId === null && ' Choose a workspace above to see which of these its pod has loaded.'}
               </p>
               <SchemaTables tables={references} stagingTable={stagingTable} />
@@ -1474,7 +1461,7 @@ function SchemaTableView({ table, wildcard, where = '' }: { table: SchemaTable; 
         {table.loaded === false && (
           <>
             {' '}
-            This pod has nothing for it, so a rule that reads it is skipped whole — not partly — until it is loaded.
+            This pod holds nothing for it, so a rule that reads it is skipped whole.
             {table.report ? (
               <>
                 {' '}
@@ -1637,10 +1624,7 @@ function SqlTrialBox({
         </Button>
       }
     >
-      <p className="pick-intro">
-        Choose the workspace whose rows to run this against. What it flags there is what it would flag in a validation
-        run.
-      </p>
+      <p className="pick-intro">The workspace whose rows to run this against.</p>
       <BindValues
         binds={binds.filter((bind) => bind.name.trim())}
         values={values}
@@ -2035,10 +2019,7 @@ function RuleTrial({
             tested" is not a sentence. What it says instead is what approving
             it will actually do. */}
         {mode === 'approve' && !rule.testedAt ? (
-          <>
-            It has never been run against a workspace&apos;s rows, so approving it checks the query against the schema
-            it is written for — which is the one check a rule can pass with no data behind it.
-          </>
+          <>Never run against a workspace&apos;s rows, so approving it checks the query against its schema alone.</>
         ) : (
           <>
             Last <LastTested rule={rule} />.
@@ -2061,7 +2042,7 @@ function RuleTrial({
                 label="this test"
                 hint={
                   mode === 'approve'
-                    ? 'What this rule is approved on is its logic. Try it with another customer’s words here — nothing is saved.'
+                    ? 'Approval is of the logic. Try other words here — nothing is saved.'
                     : 'Just for this test — the rule keeps the values it was configured with.'
                 }
               />
@@ -2082,7 +2063,7 @@ function RuleTrial({
               <button type="button" className="link-btn" onClick={() => setAgain(true)}>
                 try it against a workspace&apos;s rows
               </button>{' '}
-              first. Either way nothing about the rule changes until you approve it.
+              first. Nothing changes until you approve it.
             </p>
           )}
         </>
@@ -2523,8 +2504,8 @@ export function RulesPage() {
         >
           Approve <b>{named(dialog.rules)}</b>?{' '}
           {dialog.rules.length === 1
-            ? 'It has passed a test and is waiting for approval, and every workspace that uses it starts running it.'
-            : 'Each has passed a test and is waiting for approval, and every workspace that uses one starts running it.'}
+            ? 'Every workspace that uses it starts running it.'
+            : 'Every workspace that uses one starts running it.'}
         </ConfirmModal>
       )}
       {dialog?.kind === 'deleteMany' && (

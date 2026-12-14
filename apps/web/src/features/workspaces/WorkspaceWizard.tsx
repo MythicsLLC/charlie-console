@@ -111,18 +111,14 @@ export function WorkspaceWizard({ source, onClose }: { source?: Workspace; onClo
             </option>
           ))}
         </select>
-        <span className="field-hint">
-          A pod is the customer and its HCM instance together. The workspace inherits both.
-        </span>
+        <span className="field-hint">The customer and its Fusion environment. The workspace inherits both.</span>
       </div>
     </div>,
 
     // 2. HDL structure
     <div key="structure">
       <p className="pick-intro">
-        Pick the HDL catalog entries this workspace should carry. The chosen modules, business objects and components
-        become its structure tree — only these are loadable and validatable here.{' '}
-        <b>{plural(counts.components, 'component')} selected.</b>
+        The business objects this workspace loads. <b>{plural(counts.components, 'component')} selected.</b>
       </p>
       {unavailable.length > 0 && (
         <div className="verdict warn">
@@ -130,8 +126,7 @@ export function WorkspaceWizard({ source, onClose }: { source?: Workspace; onClo
             {plural(unavailable.length, 'component')} cannot be taken: {unavailable.join(', ')}
           </b>
           <p>
-            {unavailable.length === 1 ? 'It has' : 'They have'} no template in the HDL Library, and a component&apos;s
-            attributes come from its template — so there would be nothing for this workspace to load.{' '}
+            No template in the HDL Library, so there are no attributes to load.{' '}
             {cloning ? 'The rest of the clone comes across as it is.' : 'Upload the .dat file in the library first.'}
           </p>
         </div>
@@ -141,9 +136,7 @@ export function WorkspaceWizard({ source, onClose }: { source?: Workspace; onClo
 
     // 3. Access
     <div key="access">
-      <p className="pick-intro">
-        Grant analysts access to this workspace. Administrators reach every workspace by default.
-      </p>
+      <p className="pick-intro">Analysts with access. Administrators reach every workspace.</p>
       <div className="row-list picker-list">
         <div className="row-item">
           <div className="row-main">

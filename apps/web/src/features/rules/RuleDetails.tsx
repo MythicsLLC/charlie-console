@@ -257,10 +257,7 @@ function Binds({ rule }: { rule: Rule }) {
   return (
     <section className="rule-binds" aria-label="Bind variables">
       <h3>Values it compares against</h3>
-      <p className="field-hint">
-        Named in the SQL instead of written into it, so the same rule runs for a customer who calls these things
-        something else. Configured here, and read by every workspace the rule runs in.
-      </p>
+      <p className="field-hint">Named in the SQL, set here, read by every workspace the rule runs in.</p>
       <dl className="rule-facts">
         {rule.binds.map((bind) => (
           <Fact key={bind.name} label={braced(bind.name)}>

@@ -308,7 +308,7 @@ export function CustomerDataModal({
           </select>
           <p className="cd-field-hint">
             {dateFormat
-              ? 'Read exactly as written, separator and all, and written out as YYYY/MM/DD. A date in another shape is reported rather than read another way round.'
+              ? 'Read exactly as written and loaded as YYYY/MM/DD. Any other shape is reported, not guessed.'
               : 'Each column is read from its own values, falling back to day first.'}
           </p>
         </div>
@@ -396,10 +396,7 @@ export function CustomerDataModal({
             count beside a name says there is something to map, and the
             button's own tooltip says what. What is left is the disclosure,
             which nothing on the screen can show. */}
-        <p className="cd-note">
-          Customer workbooks contain personal data — kept only on the Mythics server, used only to prepare this load,
-          never written to logs.
-        </p>
+        <p className="cd-note">Personal data: kept on the Mythics server for this load only, never written to logs.</p>
       </div>
       {mapping && (
         <FlexfieldDialog

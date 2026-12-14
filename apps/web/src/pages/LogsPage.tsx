@@ -78,8 +78,8 @@ function ResponseRow({ call }: { call: ApiCall }) {
             <div className="log-body-note">{body.error.message}</div>
           ) : body.data?.wiped ? (
             <div className="log-body-note">
-              This load finished, so the customer’s records — and the answers that quoted them — were taken out of the
-              database. What Oracle said about each record is under the upload, and in its error report.
+              The load finished, so the customer’s records and these answers were cleared. Oracle’s verdict per record
+              is under the upload and in its error report.
             </div>
           ) : text ? (
             <pre className="code-block log-body-text">{text}</pre>

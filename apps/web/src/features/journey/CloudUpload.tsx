@@ -366,7 +366,7 @@ export function PushPanel({
             Upload to Cloud · {bo.name} → {podName}
           </span>
         }
-        intro="The .dat goes to the pod through HCM Data Loader. Every call made to the pod is on the Logs page."
+        intro="Import and Load Data, run on the pod through HCM Data Loader."
         actions={
           push.shown ? (
             <Link className="btn btn-sm" to={`/logs/${push.shown.id}`}>
@@ -413,9 +413,9 @@ export function PushPanel({
                   &apos;s staging tables
                 </b>
                 <span>
-                  Nothing has reached the customer&apos;s records yet. Read what Oracle said on{' '}
-                  <Link to={`/audit?upload=${push.shown.id}`}>Audit</Link>, then either load this data set or leave it
-                  and build the file again — the workspace still has its rows.
+                  Nothing is in the customer&apos;s records yet. Read Oracle&apos;s reply on{' '}
+                  <Link to={`/audit?upload=${push.shown.id}`}>Audit</Link>, then load the data set or build the file
+                  again.
                 </span>
               </div>
               <Button variant="primary" disabled={push.loadingNow} onClick={push.loadNow}>

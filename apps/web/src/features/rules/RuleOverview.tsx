@@ -57,8 +57,7 @@ export function RuleOverview({
             </Button>
           }
         >
-          No rules yet. A rule is a check that runs over staged rows before they load — write one by hand, or describe
-          it and let Claude write the SQL.
+          No rules yet. A rule checks the staged records before they load.
         </EmptyNote>
       </section>
     );

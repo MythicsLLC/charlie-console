@@ -76,7 +76,7 @@ export const CAPABILITIES = [
   {
     icon: 'library',
     name: 'HDL library',
-    said: 'Modules, business objects and components, each with the golden template a load is built from.',
+    said: 'Modules, business objects and components, each with the template .dat a load is built from.',
   },
   {
     icon: 'rules',
@@ -167,7 +167,7 @@ export const FAQ = [
   },
   {
     q: 'Which business objects are supported?',
-    a: 'Everything in the HDL library: modules, business objects and components, each with a golden template. Worker is the busiest — 31 sheets in a single workbook — and the same pipeline runs for the rest.',
+    a: 'Everything in the HDL library: modules, business objects and components, each with a template .dat. Worker is the busiest — 31 sheets in a single workbook — and the same pipeline runs for the rest.',
   },
   {
     q: 'How do we get an account?',

@@ -276,10 +276,7 @@ function ModelForm({ model, onClose }: { model?: AiModel; onClose: () => void })
               </option>
             ))}
           </select>
-          <span className="field-hint">
-            How often this model is handed its own errors and asked again when it writes a rule. Each pass is a round
-            trip, so four can take a minute or two.
-          </span>
+          <span className="field-hint">Retries after a failed check. Four can take a minute or two.</span>
         </div>
         <div className="form-field full">
           <label htmlFor="m_base">Endpoint</label>
@@ -315,10 +312,7 @@ function ModelForm({ model, onClose }: { model?: AiModel; onClose: () => void })
             maxLength={400}
           />
           <span className="field-hint secret-state">{model?.keySet ? 'Stored' : 'No key stored'}</span>
-          <span className="field-hint">
-            This model&apos;s own key. Stored encrypted on this server, never shown again, and used for the SQL it
-            writes while it is the active model.
-          </span>
+          <span className="field-hint">Stored encrypted on this server and never shown again.</span>
         </div>
       </form>
     </Modal>
@@ -348,7 +342,7 @@ function Offers({ status }: { status: AiStatus }) {
     <Panel>
       <PanelHeader
         title="What the rule editor offers"
-        intro="Two ways to have a rule written instead of typing the SQL. Each appears in the Rule library as soon as it is turned on here."
+        intro="Two ways to have a rule written instead of typing the SQL."
       />
       <div className="panel-pad form-grid">
         <div className="form-field full">
@@ -362,10 +356,8 @@ function Offers({ status }: { status: AiStatus }) {
             />
           </div>
           <span className="field-hint">
-            A tab in the rule editor: the author says what the rule has to catch, and the active model writes the SQL.
-            What comes back is checked against the component&apos;s schema, tested and approved like any other rule.
-            Every attempt spends that model&apos;s API key.
-            {!status.configured && ' The tab stays hidden until a model with a key is active.'}
+            A tab in the rule editor. Spends the active model&apos;s key on every attempt.
+            {!status.configured && ' Hidden until a model with a key is active.'}
           </span>
         </div>
         <div className="form-field full">
@@ -379,9 +371,8 @@ function Offers({ status }: { status: AiStatus }) {
             />
           </div>
           <span className="field-hint">
-            A button in the rule editor that copies a brief describing the component&apos;s tables, spelt the way a rule
-            has to spell them, to paste into whichever assistant the author already has open. Nothing leaves this
-            server, no key is spent, and the SQL that comes back is pasted in and verified like any other.
+            A button in the rule editor that copies the component&apos;s tables as a brief, to paste into the
+            author&apos;s own assistant. Nothing leaves this server and no key is spent.
           </span>
         </div>
       </div>
@@ -659,10 +650,8 @@ export function AiPage() {
           </table>
         </TableWrap>
         <div className="tab-note">
-          Generated SQL is checked against the component&apos;s schema before it can be saved: unknown tables and
-          anything that writes are refused. It is saved as a draft, tested in the sandbox and approved like any other
-          rule. Every request, and its answer, is kept in the audit trail. Each person may make {s.requestsPerHour}{' '}
-          requests an hour.
+          Generated SQL is checked against the component&apos;s schema, then saved as a draft like any other rule.{' '}
+          {s.requestsPerHour} requests an hour per person, all audited.
         </div>
       </Panel>
 

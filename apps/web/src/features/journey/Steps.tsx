@@ -62,10 +62,8 @@ export interface StepProps {
    brought with it. Both are placeholders in the mockup as well, and neither
    has a design yet, so the reason names what is missing rather than a phase
    that has shipped. */
-const NO_DELTA_REPORT =
-  "Comparing with what the pod already holds has not been built yet. The pod's reference data is on the Report Library page.";
-const NO_COLUMN_MAPPING =
-  "Mapping a report's columns to attributes has not been built yet. The reports themselves are on the Report Library page.";
+const NO_DELTA_REPORT = "Not built yet. The pod's reference data is on the Report Library page.";
+const NO_COLUMN_MAPPING = 'Not built yet. The reports are on the Report Library page.';
 
 // ------------------------------------------------------------ Customer Data
 export function CustomerDataStep({
@@ -250,8 +248,7 @@ function AttributesTable({
         )}
       {all.length === 0 ? (
         <EmptyNote>
-          {component.name} has no attributes yet. An administrator adds them by uploading its golden template in the HDL
-          Library.
+          {component.name} has no attributes yet. An administrator uploads its template .dat in the HDL Library.
         </EmptyNote>
       ) : (
         <>
@@ -473,9 +470,7 @@ function SyncDialog({
         <DriftLines drift={drift} />
       </div>
       <p className="field-hint">
-        Every decision this workspace has made about an attribute both of them carry — required, key, include — is kept.
-        Rows already staged stay where they are and stop counting as a transform, so {component} goes back through
-        Transform before it can be validated again.
+        Required, key and include are kept for every attribute both carry. {component} goes back through Transform.
       </p>
     </Modal>
   );
@@ -1165,16 +1160,14 @@ export function ValidateStep({ blockers, goStep, state, workspaceId, component }
       <p className="field-hint hint-gap">
         {validated
           ? `Validated ${relTime(state?.validatedAt)}. Transforming again clears it.`
-          : "Validate checks your data against HDL requirements and this component's rules. Run rules runs only the rules."}
-        {flagged &&
-          ' Failed records (.xlsx) is every record the last validation flagged, with the error and warning reasons beside it — the file that goes back to the customer.'}
+          : "Validate checks the records against HDL and this component's rules. Run rules runs only the rules."}
+        {flagged && ' Failed records (.xlsx) is every flagged record with its reason — the file for the customer.'}
       </p>
       {changed.length > 0 && (
         <div className="verdict warn" role="status">
           <b>{changed.length === 1 ? 'A rule has changed' : `${changed.length} rules have changed`}</b>
-          {changed.join(', ')} {changed.length === 1 ? 'was' : 'were'} edited after this validation ran, so what the run
-          decided is still what counts — including which records stay out of the .dat. Validate again to apply the
-          change.
+          {changed.join(', ')} {changed.length === 1 ? 'was' : 'were'} edited after this run, so the run&apos;s verdict
+          still stands. Validate again to apply the change.
         </div>
       )}
 
@@ -1255,8 +1248,7 @@ export function ReviewStep({ workspaceId, component, state, goStep }: StepProps)
       </div>
       {excluded > 0 && (
         <p className="field-hint">
-          {plural(excluded, 'record')} left out: the validation rejected them. The rest of the file loads without them,
-          and every one of them is on the Failed records workbook with the reason it was rejected.
+          {plural(excluded, 'record')} left out by validation. Each is on the Failed records workbook with its reason.
         </p>
       )}
       <div className="hdl-action-row">

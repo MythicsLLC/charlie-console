@@ -108,7 +108,7 @@ describe('what the pod answered', () => {
     await screen.findByText('ContentId UCMFA04447998');
 
     await user.click(screen.getByRole('button', { name: /44 B/ }));
-    expect(await screen.findByText(/taken out of the database/)).toBeInTheDocument();
+    expect(await screen.findByText(/records and these answers were cleared/)).toBeInTheDocument();
   });
 
   it('does not offer a body for a call that never got one', async () => {

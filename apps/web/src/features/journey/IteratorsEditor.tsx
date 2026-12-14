@@ -161,11 +161,9 @@ export function IteratorsEditor({
       }
     >
       <p className="pick-intro iter-note">
-        A count of its own for each thing {component} holds more than one of per person — a work relationship, an
-        assignment, a salary. Name it, say which attribute decides it, list the values that move it on, and tick what
-        starts it again at 1; a source key then names it as <span className="mono">{'{Iterator:Label}'}</span>. Tick
-        more than one and it is the combination that starts it again, so PersonNumber with LegalEmployer gives each
-        person a count of their own inside each legal employer.
+        A count per person for anything {component} holds more than one of — a work relationship, an assignment, a
+        salary. A source key names it as <span className="mono">{'{Iterator:Label}'}</span>. Tick more than one column
+        and the combination is what starts the count again.
       </p>
       {drafts.length === 0 ? (
         <EmptyNote>
@@ -296,10 +294,8 @@ export function IteratorsEditor({
       )}
       {named.length > 0 && (
         <p className="field-hint hint-gap iter-note">
-          More than one value for the same thing is fine — separate them with commas; case and spacing do not matter.
-          Changing the table clears the transformed file, because every key built from a count was filled by the old
-          answer. The transform says which column it read each one in, which listed values the sheet never held, and
-          what it could not start a count again on.
+          Separate several values with commas; case and spacing do not matter. Changing the table clears the transformed
+          file.
         </p>
       )}
     </Modal>

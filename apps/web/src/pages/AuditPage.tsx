@@ -224,7 +224,7 @@ export function AuditPage() {
     ? 'No uploads match that filter.'
     : all.length
       ? 'No uploads with that status.'
-      : "Nothing has been pushed yet. Create a DAT file on a business object's screen, then push it from its Push to cloud card.";
+      : 'Nothing has been pushed yet. Create a DAT file on a business object, then push it to the pod.';
 
   return (
     <div className="page">

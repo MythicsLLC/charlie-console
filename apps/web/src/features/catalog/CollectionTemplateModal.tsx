@@ -105,8 +105,7 @@ export function CollectionTemplateModal({
           (`.modal-body:has(> .cd)`). */}
       <div className="cd">
         <p className="cd-intro">
-          One workbook for all of <b>{bo.name}</b> in {moduleName}. Send it to the customer to fill in; what comes back
-          is the Customer Data upload inside a workspace.
+          One workbook for all of <b>{bo.name}</b> in {moduleName}, for the customer to fill in.
         </p>
 
         {/* What is there now, and the way to get it. First, and in the same
@@ -136,7 +135,7 @@ export function CollectionTemplateModal({
         ) : (
           <p className="field-hint">
             {admin
-              ? 'No template yet. Upload the workbook consultants should send for this business object.'
+              ? 'No template yet. Upload the workbook to send the customer.'
               : 'No template yet. An administrator adds it, and it appears here.'}
           </p>
         )}

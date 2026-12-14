@@ -28,10 +28,9 @@ describe('how a rule arrives', () => {
     open();
     expect(screen.getByRole('button', { name: /Write it here/ })).toBeInTheDocument();
     const file = screen.getByRole('button', { name: /Import from a file/ });
-    // Somebody who has never exported one has to be told what the file is
-    // and what it carries, or the choice reads as two words.
-    expect(file).toHaveTextContent('.json file of rules exported from a Charlie console');
-    expect(file).toHaveTextContent('bind variables');
+    // Somebody who has never exported one has to be told what the file is,
+    // or the choice reads as two words.
+    expect(file).toHaveTextContent('.json file exported from a Charlie console');
   });
 
   it('writes nothing itself: it says which of the two is next', async () => {

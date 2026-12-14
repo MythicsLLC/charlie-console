@@ -129,8 +129,8 @@ export function StructureEditor({ workspace, onClose }: { workspace: Workspace; 
       }
     >
       <p className="pick-intro">
-        What <b>{workspace.name}</b> carries. A tick goes in as you make it; an untick asks first, because a component
-        that leaves takes its transformed rows with it. <b>{plural(counts.components, 'component')} selected.</b>
+        What <b>{workspace.name}</b> carries. Removing a component takes its transformed rows with it.{' '}
+        <b>{plural(counts.components, 'component')} selected.</b>
       </p>
 
       {others.length > 0 && (
@@ -231,13 +231,11 @@ export function StructureEditor({ workspace, onClose }: { workspace: Workspace; 
             write(next);
           }}
         >
-          <b>{leaving.ids.map(nameOf).join(', ')}</b> leaves {workspace.name} and takes everything this workspace held
-          for it: the rows transformed into its staging table, how this workspace loaded its attributes, and where it
-          stood in the journey.
+          <b>{leaving.ids.map(nameOf).join(', ')}</b> leaves {workspace.name}, taking its transformed rows, its
+          attributes and its place in the journey.
           {leavingRules > 0 &&
             ` ${plural(leavingRules, 'rule')} attached to it ${leavingRules === 1 ? 'is' : 'are'} detached.`}{' '}
-          The customer&apos;s uploaded workbook stays. Adding it back later starts it again from the library&apos;s
-          template as it stands then.
+          The customer&apos;s workbook stays.
         </ConfirmModal>
       )}
     </Modal>

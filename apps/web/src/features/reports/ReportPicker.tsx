@@ -138,8 +138,8 @@ export function ReportPicker({
       footLeft={
         <span className="field-hint">
           {chosen.length
-            ? `${plural(chosen.length, 'report')} chosen — they load as one batch, so the tables they fill are in step.`
-            : 'Tick the reports to load, or load every lookup and mandatory-fields report as one batch.'}
+            ? `${plural(chosen.length, 'report')} chosen — one batch, so their tables are in step.`
+            : 'Tick the reports to load, or load every lookup and mandatory-fields report.'}
         </span>
       }
       foot={

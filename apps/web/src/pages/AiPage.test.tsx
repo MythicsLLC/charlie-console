@@ -277,6 +277,6 @@ describe('what the rule editor offers', () => {
     STATUS = { ...STATUS, configured: false, apiKeySet: false };
     show();
     await screen.findByText('SQL Author');
-    expect(screen.getByText(/stays hidden until a model with a key is active/)).toBeInTheDocument();
+    expect(screen.getByText(/Hidden until a model with a key is active/)).toBeInTheDocument();
   });
 });

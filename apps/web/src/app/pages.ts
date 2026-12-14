@@ -154,7 +154,7 @@ export const PAGES: readonly PageDef[] = [
     group: 'Libraries',
     roles: ['admin'],
     label: fixed('HDL Library'),
-    intro: fixed('Modules, business objects and components, with their golden templates.'),
+    intro: fixed('Modules, business objects and components, with their template .dat files.'),
     crumb: () => ['HDL Library'],
     phase: 1,
   },

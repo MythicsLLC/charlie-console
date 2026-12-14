@@ -33,13 +33,13 @@ export function RuleStart({ onPick, onClose }: { onPick: (how: RuleStartHow) => 
           label="Write it here"
           autofocus
           onPick={() => onPick('write')}
-          note="Choose what it runs against, write the query - or describe the check and let Claude write the SQL - and say what a finding means."
+          note="Say what it runs against, write the query, and say what a finding means."
         />
         <Choice
           glyph="⭱"
           label="Import from a file"
           onPick={() => onPick('file')}
-          note="A .json file of rules exported from a Charlie console, whole: the query, its bind variables, the reason each finding shows, and what happens to the record. You see what every rule in it would do before anything is created."
+          note="A .json file exported from a Charlie console. You see what every rule in it would do first."
         />
       </div>
     </Modal>

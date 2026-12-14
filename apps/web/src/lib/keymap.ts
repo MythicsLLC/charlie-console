@@ -128,7 +128,7 @@ export const KEYMAP: readonly PageNotes[] = [
       { press: 'b', does: 'New business object in the open module' },
       { press: 'n', does: 'New component in the open business object' },
       { press: 'e', does: 'Rename what is selected' },
-      { press: 't', does: 'The selected component’s golden template' },
+      { press: 't', does: 'The selected component’s template .dat' },
       { press: 's', does: 'Hide or show the catalog' },
     ],
   },

@@ -980,8 +980,8 @@ Page intros are **one short sentence**. For example:
 
 - Logs: "Every call made to your pods' instances."
 - Audit: "Every push to a pod, and how it went."
-- HDL Library: "Modules, business objects and components, with their golden
-  templates."
+- HDL Library: "Modules, business objects and components, with their template
+  .dat files."
 - Report Library: "BI Publisher reports, shared by every pod."
 - Rule library: "Checks that run before data loads. Tested and approved
   before use."
