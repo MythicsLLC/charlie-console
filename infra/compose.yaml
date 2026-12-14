@@ -59,6 +59,12 @@ services:
     environment: *api-env
     command: ['python', '-m', 'charlie.workers']
     volumes: [files:/data/files]
+    # The API image's healthcheck asks port 8000 whether it is ready. The
+    # worker shares the image and serves no HTTP, so that check can only ever
+    # fail: it reported the worker unhealthy from the moment it started, which
+    # is worse than not checking, because a reading that is always red says
+    # nothing on the day something is really wrong.
+    healthcheck: { disable: true }
     depends_on:
       migrate: { condition: service_completed_successfully }
 
