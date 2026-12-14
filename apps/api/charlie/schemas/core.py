@@ -52,6 +52,10 @@ class PodOut(ApiModel):
     check_detail: str = ""
     checked_by: str = ""
     workspace_count: int = 0
+    # The HDL Library modules this environment runs. Empty means nobody has
+    # said which, not that it runs none.
+    module_ids: list[int] = Field(default_factory=list)
+    module_names: list[str] = Field(default_factory=list)
     transformation_file: FileSummary | None = None
     # Whether the caller may load lookups and mandatory fields from it.
     can_load: bool = False
@@ -63,6 +67,7 @@ class PodIn(ApiModel):
     env: PodEnv = PodEnv.uat
     base_url: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
     service_account: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = ""
+    module_ids: list[int] = Field(default_factory=list)
 
 
 class PodSecretIn(ApiModel):
@@ -77,6 +82,10 @@ class PodPatch(ApiModel):
     service_account: (
         Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] | None
     ) = None
+    # The whole set, or left out to leave it alone: a pod's modules are
+    # chosen together, and sending half of them would read as the rest
+    # having been turned off.
+    module_ids: list[int] | None = None
 
 
 # -------------------------------------------------------------------- catalog

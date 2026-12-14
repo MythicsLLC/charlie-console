@@ -88,7 +88,15 @@ export async function makeWorkspace(admin: Page): Promise<Made> {
 }
 
 export async function dropWorkspace(admin: Page, id: number): Promise<void> {
-  await admin.request.delete(`/api/workspaces/${id}`, { headers: { 'X-CSRF-Token': await csrf(admin.request) } });
+  const response = await admin.request.delete(`/api/workspaces/${id}`, {
+    headers: { 'X-CSRF-Token': await csrf(admin.request) },
+  });
+  /* Checked, because a refused delete is silent otherwise and the workspace
+     outlives the run. Every one of these also makes the analyst a member, so
+     one left behind is one more workspace they can see for as long as the
+     database lives - which is how a test that cleans up after itself ends up
+     breaking a different test days later. */
+  expect(response.status(), await response.text()).toBe(204);
 }
 
 /** Opens a rule in the library and hands back the panel reading it.

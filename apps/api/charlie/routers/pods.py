@@ -3,17 +3,21 @@ them; an analyst sees the pods behind their workspaces plus any they were
 allowed to load from."""
 
 from collections import Counter
+from collections.abc import Sequence
 from typing import Annotated
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
 
 from charlie.auth.deps import AdminUser, Db, StaffUser
 from charlie.auth.directory import Account
 from charlie.config import Settings, get_settings
 from charlie.models import (
+    CatalogModule,
     Pod,
+    PodModule,
     PodStatus,
     PodTransformationFile,
     Role,
@@ -24,6 +28,7 @@ from charlie.models import (
 from charlie.models.base import utcnow
 from charlie.oracle.client import Handshake, OracleClient, handshake
 from charlie.oracle.net import UnsafeTarget
+from charlie.routers.catalog import plural
 from charlie.schemas.core import (
     FileSummary,
     PodIn,
@@ -39,10 +44,37 @@ router = APIRouter(prefix="/api/pods", tags=["pods"])
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 
 
-def _out(pod: Pod, workspace_count: int, can_load: bool = True) -> PodOut:
+def _modules_of(db: Session, pod_ids: Sequence[int]) -> dict[int, list[tuple[int, str]]]:
+    """Every listed pod's modules, in one query rather than one each.
+
+    Ordered by name, so the chips on a row read the same way every time and
+    the filter above them lines up with what is under it.
+    """
+    if not pod_ids:
+        return {}
+    rows = db.execute(
+        select(PodModule.pod_id, CatalogModule.id, CatalogModule.name)
+        .join(CatalogModule, CatalogModule.id == PodModule.module_id)
+        .where(PodModule.pod_id.in_(pod_ids))
+        .order_by(CatalogModule.name)
+    ).all()
+    found: dict[int, list[tuple[int, str]]] = {}
+    for pod_id, module_id, name in rows:
+        found.setdefault(pod_id, []).append((module_id, name))
+    return found
+
+
+def _out(
+    pod: Pod,
+    workspace_count: int,
+    can_load: bool = True,
+    modules: Sequence[tuple[int, str]] = (),
+) -> PodOut:
     out = PodOut.model_validate(pod)
     out.workspace_count = workspace_count
     out.can_load = can_load
+    out.module_ids = [module_id for module_id, _ in modules]
+    out.module_names = [name for _, name in modules]
     if pod.secret is not None:
         out.secret_set_at, out.secret_set_by = pod.secret.set_at, pod.secret.set_by
     file = pod.transformation_file
@@ -71,6 +103,43 @@ def _visible_pod_ids(db: Db, account: Account) -> set[int] | None:
     return set(db.scalars(via_workspaces)) | set(db.scalars(loadable))
 
 
+def _check_modules(db: Session, module_ids: Sequence[int]) -> list[int]:
+    """The modules a pod runs, as given, refusing any that is not a module.
+
+    Checked here rather than left to the foreign key: the key would raise on
+    commit, which reaches the caller as a 500 and says nothing about what was
+    wrong with the request. Duplicates are dropped rather than refused - the
+    same module twice is the same claim, and the primary key would call it a
+    conflict the caller cannot act on.
+    """
+    wanted = list(dict.fromkeys(module_ids))
+    if not wanted:
+        return []
+    known = set(db.scalars(select(CatalogModule.id).where(CatalogModule.id.in_(wanted))))
+    missing = [m for m in wanted if m not in known]
+    if missing:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"{plural(len(missing), 'module')} not in the HDL Library: "
+            f"{', '.join(str(m) for m in missing)}",
+        )
+    return wanted
+
+
+def _set_modules(db: Session, pod: Pod, module_ids: Sequence[int]) -> None:
+    """Replace a pod's modules with exactly these.
+
+    The whole set at once: a pod's modules are chosen together in one group
+    of checkboxes, so what arrives is the answer, and anything not in it was
+    unticked.
+    """
+    wanted = _check_modules(db, module_ids)
+    db.execute(delete(PodModule).where(PodModule.pod_id == pod.id))
+    for module_id in wanted:
+        db.add(PodModule(pod_id=pod.id, module_id=module_id))
+    db.flush()
+
+
 def _get(db: Db, pod_id: int) -> Pod:
     pod = db.get(Pod, pod_id)
     if pod is None:
@@ -78,13 +147,14 @@ def _get(db: Db, pod_id: int) -> Pod:
     return pod
 
 
-def _snapshot(pod: Pod) -> dict[str, object]:
+def _snapshot(db: Session, pod: Pod) -> dict[str, object]:
     return {
         "name": pod.name,
         "customer": pod.customer,
         "env": pod.env.value,
         "baseUrl": pod.base_url,
         "serviceAccount": pod.service_account,
+        "modules": [name for _, name in _modules_of(db, [pod.id]).get(pod.id, [])],
     }
 
 
@@ -98,9 +168,11 @@ def list_pods(db: Db, user: StaffUser) -> list[PodOut]:
     loadable: set[int] | None = None
     if user.role is not Role.admin:
         loadable = set(db.scalars(select(UserLoadPod.pod_id).where(UserLoadPod.user_id == user.id)))
+    pods = list(db.scalars(query))
+    modules = _modules_of(db, [p.id for p in pods])
     return [
-        _out(p, counts.get(p.id, 0), loadable is None or p.id in loadable)
-        for p in db.scalars(query)
+        _out(p, counts.get(p.id, 0), loadable is None or p.id in loadable, modules.get(p.id, []))
+        for p in pods
     ]
 
 
@@ -118,27 +190,32 @@ def create_pod(body: PodIn, db: Db, user: AdminUser, request: Request) -> PodOut
     )
     db.add(pod)
     db.flush()
-    audit.record(db, user, "create", "pod", pod.id, after=_snapshot(pod), request=request)
-    return _out(pod, 0)
+    _set_modules(db, pod, body.module_ids)
+    audit.record(db, user, "create", "pod", pod.id, after=_snapshot(db, pod), request=request)
+    return _out(pod, 0, modules=_modules_of(db, [pod.id]).get(pod.id, []))
 
 
 @router.patch("/{pod_id}")
 def update_pod(pod_id: int, body: PodPatch, db: Db, user: AdminUser, request: Request) -> PodOut:
     pod = _get(db, pod_id)
-    before = _snapshot(pod)
+    before = _snapshot(db, pod)
     changes = body.model_dump(exclude_unset=True, by_alias=False)
     if any(
         field in changes and changes[field] != getattr(pod, field)
         for field in ("base_url", "service_account")
     ):
         _untested(pod)
+    # Its own table, so not a column to set on the pod.
+    module_ids = changes.pop("module_ids", None)
     for field, value in changes.items():
         setattr(pod, field, value)
     db.flush()
+    if module_ids is not None:
+        _set_modules(db, pod, module_ids)
     audit.record(
-        db, user, "update", "pod", pod.id, before=before, after=_snapshot(pod), request=request
+        db, user, "update", "pod", pod.id, before=before, after=_snapshot(db, pod), request=request
     )
-    return _out(pod, _counts(db).get(pod.id, 0))
+    return _out(pod, _counts(db).get(pod.id, 0), modules=_modules_of(db, [pod.id]).get(pod.id, []))
 
 
 @router.delete("/{pod_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -149,7 +226,7 @@ def delete_pod(pod_id: int, db: Db, user: AdminUser, request: Request) -> None:
         raise HTTPException(
             status.HTTP_409_CONFLICT, f"{pod.name} still carries: {', '.join(sorted(using))}"
         )
-    audit.record(db, user, "delete", "pod", pod.id, before=_snapshot(pod), request=request)
+    audit.record(db, user, "delete", "pod", pod.id, before=_snapshot(db, pod), request=request)
     db.delete(pod)
 
 

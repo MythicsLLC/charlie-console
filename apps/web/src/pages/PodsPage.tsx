@@ -12,11 +12,24 @@
  * minutes and runs in the worker, so the page watches the batch rather than
  * waiting on a request (ADR 0008). */
 
-import { Badge, Button, ConfirmModal, cx, EmptyNote, Modal, PageHeader, Panel, StatePill } from '@charlie/ui';
+import {
+  Badge,
+  Button,
+  Checkbox,
+  ConfirmModal,
+  cx,
+  EmptyNote,
+  Modal,
+  PageHeader,
+  Panel,
+  Pill,
+  StatePill,
+} from '@charlie/ui';
 import { useState, type FormEvent } from 'react';
 
 import { useSignedIn } from '../api/auth';
 import {
+  useCatalog,
   useClearPodSecret,
   useCreatePod,
   useDeletePod,
@@ -47,6 +60,8 @@ function PodForm({ pod, onClose }: { pod?: Pod; onClose: () => void }) {
   const update = useUpdatePod();
   const setSecret = useSetPodSecret();
   const clearSecret = useClearPodSecret();
+  // The HDL Library's modules, which is where a pod's come from.
+  const modules = useCatalog();
   const run = useRun();
   // Write-only: empty means "keep what is stored". Never pre-filled.
   const [password, setPassword] = useState('');
@@ -57,6 +72,7 @@ function PodForm({ pod, onClose }: { pod?: Pod; onClose: () => void }) {
     env: pod?.env ?? 'UAT',
     baseUrl: pod?.baseUrl ?? '',
     serviceAccount: pod?.serviceAccount ?? '',
+    moduleIds: pod?.moduleIds ?? [],
   });
   const set = (field: keyof typeof form) => (e: { target: { value: string } }) =>
     setForm({ ...form, [field]: e.target.value });
@@ -159,6 +175,34 @@ function PodForm({ pod, onClose }: { pod?: Pod; onClose: () => void }) {
             ))}
           </select>
         </div>
+        <fieldset className="form-field full pod-modules">
+          {/* A group, not a select: a Fusion instance runs several modules at
+              once, and the one it was set up for is rarely the only one live
+              on it. From the HDL Library, so a module renamed there is
+              renamed on every pod that runs it. */}
+          <legend>Modules live on this pod</legend>
+          {modules.data?.length === 0 ? (
+            <span className="field-hint">The HDL Library has no modules yet.</span>
+          ) : (
+            <div className="pod-module-picks">
+              {(modules.data ?? []).map((m) => (
+                <label className="pod-module-pick" key={m.id}>
+                  <Checkbox
+                    checked={form.moduleIds.includes(m.id)}
+                    onChange={() => {
+                      const next = form.moduleIds.includes(m.id)
+                        ? form.moduleIds.filter((id) => id !== m.id)
+                        : [...form.moduleIds, m.id];
+                      setForm({ ...form, moduleIds: next });
+                      keep({ moduleIds: next });
+                    }}
+                  />
+                  <span>{m.name}</span>
+                </label>
+              ))}
+            </div>
+          )}
+        </fieldset>
         <div className="form-field full">
           <label htmlFor="pod_customer">Customer</label>
           <input
@@ -447,6 +491,15 @@ function PodRow({
           <div className="row-meta">
             {[pod.customer, reference, pod.serviceAccount ? '' : 'no service account yet'].filter(Boolean).join(' · ')}
           </div>
+          {/* What this environment runs. Nothing recorded is not the same as
+              running nothing, so it says which it is. */}
+          <div className="pod-modules-on">
+            {pod.moduleNames.length ? (
+              pod.moduleNames.map((name) => <Pill key={name}>{name}</Pill>)
+            ) : (
+              <span className="dim">No modules recorded</span>
+            )}
+          </div>
         </div>
       </div>
       <div className="row-actions">
@@ -527,9 +580,16 @@ export function PodsPage() {
   // The page's own key: the one button in its header.
   usePageShortcuts(admin ? [{ key: 'n', label: 'Add pod', run: () => setEditing('new') }] : []);
   const [deleting, setDeleting] = useState<Pod | null>(null);
+  const modules = useCatalog();
+  /* The module to narrow by: null is every one of them, and 0 is the pods
+     nobody has recorded a module for. A pod runs several at once, so this
+     asks "which pods run this", not "which pods are this". */
+  const [moduleId, setModuleId] = useState<number | null>(null);
 
   if (!pods.data) return <PageState error={pods.error} />;
-  const shown = admin ? pods.data : pods.data.filter((p) => p.canLoad);
+  const mine = admin ? pods.data : pods.data.filter((p) => p.canLoad);
+  const runs = (pod: Pod, id: number) => (id === 0 ? !pod.moduleIds.length : pod.moduleIds.includes(id));
+  const shown = moduleId === null ? mine : mine.filter((p) => runs(p, moduleId));
 
   return (
     <div className="page">
@@ -548,6 +608,37 @@ export function PodsPage() {
           )
         }
       />
+      {/* Only when there is a choice to make: one pod, or a library with no
+          modules in it, and the control would be furniture. */}
+      {mine.length > 1 && !!modules.data?.length && (
+        <div className="cloud-toolbar pod-filter">
+          {/* The page's one filter, so it is named out loud rather than left
+              to a placeholder: the Report Library's sits beside a search box
+              that gives it context, and this has nothing beside it. */}
+          <label htmlFor="pod_module_filter">Module</label>
+          <select
+            id="pod_module_filter"
+            className="pod-module-filter"
+            value={moduleId === null ? '' : String(moduleId)}
+            onChange={(e) => setModuleId(e.target.value === '' ? null : Number(e.target.value))}
+          >
+            <option value="">Every module</option>
+            {modules.data.map((m) => (
+              <option key={m.id} value={String(m.id)}>
+                {m.name} ({mine.filter((p) => runs(p, m.id)).length})
+              </option>
+            ))}
+            {mine.some((p) => !p.moduleIds.length) && (
+              <option value="0">No modules recorded ({mine.filter((p) => !p.moduleIds.length).length})</option>
+            )}
+          </select>
+          {moduleId !== null && (
+            <span className="pod-filter-count">
+              {plural(shown.length, 'pod')} of {mine.length}
+            </span>
+          )}
+        </div>
+      )}
       {shown.length ? (
         <Panel>
           <div className="row-list">
@@ -566,16 +657,19 @@ export function PodsPage() {
       ) : (
         <EmptyNote
           action={
-            admin && (
+            admin &&
+            !mine.length && (
               <Button variant="primary" onClick={() => setEditing('new')}>
                 + Add pod
               </Button>
             )
           }
         >
-          {admin
-            ? 'No pods yet. Add one to start loading lookups and mandatory fields.'
-            : 'No pods are assigned to you yet. Ask an administrator to give you access to a pod.'}
+          {mine.length
+            ? 'No pod runs that module. Choose another, or every module.'
+            : admin
+              ? 'No pods yet. Add one to start loading lookups and mandatory fields.'
+              : 'No pods are assigned to you yet. Ask an administrator to give you access to a pod.'}
         </EmptyNote>
       )}
 

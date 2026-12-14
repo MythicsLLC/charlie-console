@@ -277,7 +277,16 @@ test.describe('analyst', () => {
     await signIn(page, 'analyst');
     await page.goto('/workspaces');
     await expect(page.getByRole('heading', { name: 'My workspaces' })).toBeVisible();
-    await expect(page.locator('.row-item')).toHaveCount(2);
+    /* By name, not by count. `makeWorkspace` puts this same analyst in every
+       workspace it builds, so any other test running beside this one is
+       entitled to raise the number: a count asserts what the suite is doing
+       elsewhere, which is not what this test is about. Both seeded
+       workspaces are theirs, and the two belonging to other people are what
+       "only theirs" has to exclude. */
+    await expect(page.getByText('ACME UAT Migration')).toBeVisible();
+    await expect(page.getByText('ACME Prod Cutover')).toBeVisible();
+    await expect(page.getByText('Global Payroll Load')).toHaveCount(0);
+    await expect(page.getByText('Stark Sandbox')).toHaveCount(0);
     await expect(page.getByRole('button', { name: '+ New workspace' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Delete' })).toHaveCount(0);
 

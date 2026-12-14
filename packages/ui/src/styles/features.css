@@ -4759,3 +4759,81 @@ button.dash-pod:hover {
     padding: 4px 16px 18px;
   }
 }
+
+/* ------------------------------------------------- a pod's modules
+   Which HDL Library modules a customer environment runs. Many at once,
+   unlike a report's one, so they are chips on the row and checkboxes in
+   the form rather than a single value in a select. */
+.pod-modules-on {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+/* The form's group. A fieldset carries the question as its legend, so the
+   whole set of boxes is named once rather than each box standing alone. */
+.pod-modules {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.pod-modules legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+.pod-module-picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+}
+.pod-module-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+/* `.form-field input` dresses the text boxes around these and out-specifies
+   `.checkbox`'s own: its full width stretched each box across the dialog
+   until the names landed on top of one another, and its 9px radius on a
+   17px box drew a circle, which in this console means a radio - one of
+   these, where several are the point. */
+.pod-modules .checkbox {
+  flex: none;
+  width: 17px;
+  padding: 0;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 5px;
+}
+.pod-modules .checkbox:checked {
+  border-color: var(--accent);
+}
+/* The filter above the list, on the toolbar every other library uses, so
+   the select is drawn the same way here as in the Report Library rather
+   than left for the browser to draw its own. */
+.pod-filter label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.pod-module-filter {
+  min-width: 200px;
+  max-width: 280px;
+}
+/* What is left of the page, pushed to the far end away from the control it
+   describes - it is the answer, not part of the question. */
+.pod-filter-count {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+/* A row's own line, at the scale of the meta line above it rather than the
+   title: it is one more fact about the pod, not a heading. */
+.pod-modules-on .dim {
+  font-size: 12.5px;
+}

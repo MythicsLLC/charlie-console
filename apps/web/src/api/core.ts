@@ -28,6 +28,10 @@ export interface Pod {
   checkedBy: string;
   workspaceCount: number;
   canLoad: boolean;
+  /** The HDL Library modules this environment runs, by id and by name.
+   *  Empty means nobody has said which, not that it runs none. */
+  moduleIds: number[];
+  moduleNames: string[];
 }
 
 export interface PodInput {
@@ -36,6 +40,7 @@ export interface PodInput {
   env: PodEnv;
   baseUrl: string;
   serviceAccount: string;
+  moduleIds: number[];
 }
 
 /** The golden template a component's attributes came from. */

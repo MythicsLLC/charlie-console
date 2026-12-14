@@ -161,7 +161,12 @@ test('an analyst generates Worker.dat and downloads exactly what was stored', as
     expect(book.suggestedFilename()).toBe('Worker_customer_data.xlsx');
     expect(readFileSync((await book.path())!).equals(readFileSync(WORKBOOK))).toBe(true);
   } finally {
-    await admin.request.delete(`/api/workspaces/${ws}`, { headers: { 'X-CSRF-Token': await csrf(admin.request) } });
+    // Checked, as `dropWorkspace` is: a refused delete leaves a workspace
+    // the analyst is a member of behind for as long as the database lives.
+    const dropped = await admin.request.delete(`/api/workspaces/${ws}`, {
+      headers: { 'X-CSRF-Token': await csrf(admin.request) },
+    });
+    expect(dropped.status(), await dropped.text()).toBe(204);
     await admin.close();
   }
 });

@@ -19,6 +19,8 @@ from charlie.models import (
     CatalogModule,
     ComponentAttribute,
     ComponentTemplate,
+    Pod,
+    PodModule,
     Report,
     Rule,
     Workspace,
@@ -205,6 +207,19 @@ def delete_module(module_id: int, db: Db, user: AdminUser, request: Request) -> 
         raise _conflict(
             f"{module.name} is the module of {plural(len(named), 'report')} in the Report "
             f"Library: {', '.join(named)}. Move them to another module first."
+        )
+    # And the pods marked as running it, behind a RESTRICT key of their own.
+    running = list(
+        db.scalars(
+            select(Pod.name)
+            .join(PodModule, PodModule.pod_id == Pod.id)
+            .where(PodModule.module_id == module.id)
+        )
+    )
+    if running:
+        raise _conflict(
+            f"{module.name} is run by {plural(len(running), 'pod')}: {', '.join(running)}. "
+            "Take it off them first."
         )
     audit.record(
         db,

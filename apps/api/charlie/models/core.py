@@ -281,6 +281,30 @@ class WorkspaceMember(AppBase):
     user_id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
 
 
+class PodModule(AppBase):
+    """A module of the HDL Library that this customer environment runs.
+
+    Many to many, unlike a report's single module: a report is about one
+    subject area, and a Fusion pod is an instance with several live at once -
+    Core HR and Absence and Payroll on the same environment. A pod with none
+    recorded is not a pod that runs nothing; it is one nobody has said yet,
+    which is why there is no default and why the page says "not recorded"
+    rather than "none".
+
+    RESTRICT on the module, as a report's is: a module a pod is marked with
+    cannot be deleted out from under it without somebody being told.
+    """
+
+    __tablename__ = "pod_modules"
+
+    pod_id: Mapped[int] = mapped_column(
+        ForeignKey("pods.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    module_id: Mapped[int] = mapped_column(
+        ForeignKey("catalog_modules.id", ondelete="RESTRICT"), primary_key=True, index=True
+    )
+
+
 class UserLoadPod(AppBase):
     """A pod an analyst may load reference data from."""
 
