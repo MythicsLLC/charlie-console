@@ -27,7 +27,7 @@
  * how to change it.
  */
 
-import { Button, ConfirmModal, cx, Modal, PageHeader, Panel, PanelHeader, Pill, StatCard } from '@charlie/ui';
+import { Button, ConfirmModal, cx, Modal, PageHeader, Panel, PanelHeader, Pill } from '@charlie/ui';
 import { type CSSProperties, type FormEvent, useRef, useState } from 'react';
 
 import { useSignedIn } from '../api/auth';
@@ -210,11 +210,6 @@ export function CollectionTemplatesPage() {
 
   const every = flattenCollection(modules);
   const held = every.filter(({ bo }) => bo.template !== null);
-  const newest = held.reduce<{ module: CollectionModule; bo: CollectionObject } | null>(
-    (latest, one) => (!latest || one.bo.template!.uploadedAt > latest.bo.template!.uploadedAt ? one : latest),
-    null,
-  );
-
   const needle = text.trim().toLowerCase();
   /* Modules keep their place and their heading; what the filter takes out is
      cards. A module with nothing left to show is left out altogether, because
@@ -267,7 +262,10 @@ export function CollectionTemplatesPage() {
         title="Data collection templates"
         intro={
           admin
-            ? 'One workbook per business object, for consultants to send the customer. You keep the list and the files.'
+            ? `One workbook per business object, for consultants to send the customer. ${held.length} of ${plural(
+                every.length,
+                'business object',
+              )} ${held.length === 1 ? 'has' : 'have'} one.`
             : 'One workbook per business object, to send the customer. Download the current one here.'
         }
         actions={
@@ -278,17 +276,6 @@ export function CollectionTemplatesPage() {
           ) : undefined
         }
       />
-
-      <div className="stat-grid">
-        <StatCard title="Business objects" value={every.length} />
-        <StatCard title="With a template" value={held.length} />
-        <StatCard title="Waiting" value={every.length - held.length} />
-        <StatCard
-          title="Last added"
-          value={newest ? relTime(newest.bo.template!.uploadedAt) : '—'}
-          sub={newest ? `${newest.bo.name}, by ${newest.bo.template!.uploadedBy}` : undefined}
-        />
-      </div>
 
       <div className="cloud-toolbar">
         <input

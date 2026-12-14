@@ -326,6 +326,12 @@
   margin-bottom: 14px;
 }
 
+/* Two cards, not four: a row of four with two of them dropped leaves half a
+   page of nothing beside them. */
+.stat-grid.is-pair {
+  grid-template-columns: repeat(2, 1fr);
+}
+
 /* Sign-in: not in the mockup (it had no auth); built from the same parts. */
 .signin {
   min-height: 100%;

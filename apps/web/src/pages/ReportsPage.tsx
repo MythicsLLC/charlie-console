@@ -3,7 +3,7 @@
  * report names the reference table it fills; its output must have that
  * table's columns. */
 
-import { Badge, Button, ConfirmModal, cx, Modal, PageHeader, Panel, StatCard, TableWrap } from '@charlie/ui';
+import { Badge, Button, ConfirmModal, cx, Modal, PageHeader, Panel, TableWrap } from '@charlie/ui';
 import { useRef, useState } from 'react';
 
 import { useSignedIn } from '../api/auth';
@@ -173,7 +173,6 @@ export function ReportsPage() {
       (category === null || r.category === category) &&
       (!needle || [r.name, r.catalogPath, r.tableName].join(' ').toLowerCase().includes(needle)),
   );
-  const newest = all.reduce<Report | null>((a, r) => (!a || r.createdAt > a.createdAt ? r : a), null);
 
   return (
     <div className="page">
@@ -190,16 +189,6 @@ export function ReportsPage() {
       />
       {reports.data ? (
         <>
-          <div className="stat-grid">
-            <StatCard title="Reports" value={all.length} />
-            <StatCard title="Parameters" value={all.reduce((n, r) => n + Object.keys(r.params).length, 0)} />
-            <StatCard title="Tables filled" value={new Set(all.map((r) => r.tableName)).size} />
-            <StatCard
-              title="Last added"
-              value={newest ? relTime(newest.createdAt) : '—'}
-              sub={newest ? `${newest.name}, by ${newest.createdBy}` : undefined}
-            />
-          </div>
           <div className="cloud-toolbar">
             <input
               aria-label="Filter the reports"

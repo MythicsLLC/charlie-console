@@ -75,19 +75,19 @@ export function WorkspacesPage() {
                         {workspace.name}{' '}
                         {pod ? <PodChip>{pod.name}</PodChip> : <span className="pod-chip dim">unassigned</span>}
                       </div>
+                      {/* The schema the rows are held in, and a count of
+                          tables holding none, are plumbing: they are on the
+                          workspace's own page, where they are acted on.
+                          Staged rows are said here only once there are
+                          some, because that is when they change what the
+                          workspace is. */}
                       <div className="row-meta">
                         {pod ? `${pod.customer} · ${pod.env} · ` : ''}
                         {plural(workspace.componentIds.length, 'component')} · {plural(workspace.ruleCount, 'rule')}
-                        {workspace.storage && (
-                          <>
-                            {' · '}
-                            <span title="Where this workspace's customer rows are held">
-                              {workspace.storage.schemaName} · {plural(workspace.storage.tables, 'table')} ·{' '}
-                              {workspace.storage.rows.toLocaleString()} staged{' '}
-                              {workspace.storage.rows === 1 ? 'row' : 'rows'}
-                            </span>
-                          </>
-                        )}
+                        {!!workspace.storage?.rows &&
+                          ` · ${workspace.storage.rows.toLocaleString()} staged ${
+                            workspace.storage.rows === 1 ? 'row' : 'rows'
+                          }`}
                       </div>
                     </div>
                   </div>

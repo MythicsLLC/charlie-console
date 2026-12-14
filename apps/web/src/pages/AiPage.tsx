@@ -478,7 +478,6 @@ export function AiPage() {
       (category === null || m.category === category) &&
       (!needle || `${m.name} ${m.modelId} ${m.role}`.toLowerCase().includes(needle)),
   );
-  const newest = [...all].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
 
   return (
     <div className="page">
@@ -492,8 +491,10 @@ export function AiPage() {
         }
       />
 
-      <div className="stat-grid">
-        <StatCard title="Models" value={all.length} sub={s.configured ? 'Assistant is on' : 'Assistant is off'} />
+      {/* Only what is not in the table under it: how many models there are
+          and when the last one was added are both read off the list, so the
+          two cards left are the two that say whether the assistant works. */}
+      <div className="stat-grid is-pair">
         <StatCard
           title="Active model"
           value={s.activeModel || '—'}
@@ -503,11 +504,6 @@ export function AiPage() {
           title="API key"
           value={s.apiKeySet ? 'Set' : 'Not set'}
           sub={s.apiKeySet ? 'On the active model' : 'Set one on the active model'}
-        />
-        <StatCard
-          title="Last added"
-          value={newest ? relTime(newest.createdAt) : '—'}
-          sub={newest ? `${newest.name}, by ${newest.createdBy}` : undefined}
         />
       </div>
 

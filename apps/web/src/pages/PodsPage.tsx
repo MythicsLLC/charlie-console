@@ -3,12 +3,16 @@
  * the server) and Test them against Oracle; analysts see the pods they may
  * load reference data from.
  *
+ * One line a pod, the way the workspace list is: a console with a dozen pods
+ * is read by scanning it, and everything that is only needed while changing
+ * a pod lives in the dialog that changes it.
+ *
  * Lookups and mandatory fields are loaded as one batch, so the tables a pod
  * holds are one set taken at one moment. Each report takes ten to fifteen
  * minutes and runs in the worker, so the page watches the batch rather than
  * waiting on a request (ADR 0008). */
 
-import { Badge, Button, ConfirmModal, cx, EmptyNote, Modal, PageHeader, StatePill } from '@charlie/ui';
+import { Badge, Button, ConfirmModal, cx, EmptyNote, Modal, PageHeader, Panel, StatePill } from '@charlie/ui';
 import { useState, type FormEvent } from 'react';
 
 import { useSignedIn } from '../api/auth';
@@ -90,7 +94,17 @@ function PodForm({ pod, onClose }: { pod?: Pod; onClose: () => void }) {
           return password ? setSecret.mutateAsync({ id: saved.id, password }) : saved;
         },
         pod ? `Password stored for ${pod.name}` : `Added ${name.trim().toUpperCase()}`,
-      ).then(pod ? () => setPassword('') : onClose),
+      ).then(
+        pod
+          ? /* The line under the field is this form's own record of what is
+               stored, so storing one has to move it: it said "No password
+               stored" beside a password that had just been stored. */
+            (saved) => {
+              setPassword('');
+              if (saved.secretSet) setStored({ by: saved.secretSetBy, at: saved.secretSetAt });
+            }
+          : onClose,
+      ),
     );
   }
 
@@ -338,124 +352,28 @@ function LoadPanel({ pod, load }: { pod: Pod; load: Load }) {
   );
 }
 
-/** What this pod holds, and the one place the reports to load are chosen.
+/** One pod, on one line.
  *
- * A tile per report was the whole of this, and it only worked while a
- * customer had one report of each kind. Several lookup reports is ordinary -
- * two consultants, two reports, a table each - and a tile each turned the
- * choice into a row of buttons, where pressing two of them made two batches.
- * Reports in one batch share a `batchAt`, which is what lets the tables they
- * fill claim to be in step with one another, so two batches is the one
- * outcome worth making hard to reach.
+ * The card this replaced carried the endpoint, the service account, the
+ * workspace count, when it was last checked, what that check said, a banner
+ * when there was no service account, and three lines about reference data -
+ * for every pod, repeated down a page that holds a dozen of them. None of it
+ * is read on the way past: the endpoint and the account are in Edit, where
+ * they are changed; what the last check said is in the toast Test raises and
+ * in the pill it leaves behind; and what each report filled is in the
+ * chooser, beside the report that fills it.
  *
- * So: the pod says what it holds, and every way of loading is in the dialog
- * over the library (`ReportPicker`) - the picked set, the whole set, and one
- * report on its own. The card keeps the summary and the way in. Two load
- * buttons on the card, one of which started a batch of everything on a
- * single click, was the one way to load the wrong thing by accident. */
-function ReferencePanel({ pod, admin }: { pod: Pod; admin: boolean }) {
-  const reports = useReports();
-  const loaded = usePodReference(pod.id);
-  const latest = useLatestLoad(pod.id);
-  const [watching, setWatching] = useState<number | null>(null);
-  const [choosing, setChoosing] = useState(false);
-  // Whichever batch is in hand: one just started here, or the one already
-  // running when the page was opened.
-  const id = watching ?? latest.data?.id ?? null;
-  const live = useLoad(pod.id, id);
-  const load = live.data ?? latest.data ?? null;
-  const actions = useLoadActions(pod.id);
-  const run = useRun();
-  const ready = pod.serviceAccount && pod.secretSet && pod.status === 'Connected';
-  const reason = !pod.canLoad
-    ? "You haven't been allowed to load from this pod"
-    : ready
-      ? undefined
-      : 'Set the service account and password, and Test, first';
-  const busy = Boolean(load && !load.finished);
-  const fillers = reports.data;
-  const started = (promise: Promise<Load>) =>
-    run<Load>(
-      async () => {
-        const next = await promise;
-        setWatching(next.id);
-        follow(pod, next);
-        return next;
-      },
-      (next) => `Loading ${plural(next.total, 'report')} from ${pod.name}`,
-    );
-
-  // The batch's stamp, so tables fetched together can say they are in step.
-  const together = load?.status === 'Succeeded' ? load.id : null;
-  const held = loaded.data ?? [];
-  const inStep = held.filter((r) => together !== null && r.loadId === together).length;
-  const rows = held.reduce((sum, r) => sum + r.rows, 0);
-  const newest = held.reduce<string>((at, r) => (!at || r.loadedAt > at ? r.loadedAt : at), '');
-  // Lookup reports are what a lookup rule reads, through the one table a run
-  // assembles from all of them, so the pod says how many it has rather than
-  // leaving it to be counted.
-  const lookups = (fillers ?? []).filter((r) => r.category === 'lookup');
-  const lookupsHeld = lookups.filter((r) => held.some((h) => h.table === r.tableName)).length;
-
-  return (
-    <>
-      <div className="ref-overview">
-        <div className="ref-head">
-          <span className="ref-label">Reference data</span>
-        </div>
-        {!fillers?.length ? (
-          <div className="ref-meta">No reports in the Report Library yet</div>
-        ) : (
-          <>
-            <div className="ref-meta">
-              {held.length
-                ? `${held.length} of ${plural(fillers.length, 'table')} loaded · ${plural(rows, 'row')} · newest ${relTime(newest)}`
-                : `Nothing loaded yet · ${plural(fillers.length, 'report')} in the library`}
-            </div>
-            <div className="ref-meta dim">
-              {lookups.length
-                ? `${lookupsHeld} of ${plural(lookups.length, 'lookup report')} loaded — a lookup rule reads them as one table`
-                : 'No lookup reports in the library yet'}
-            </div>
-            {inStep > 1 && <span className="ref-insync">{plural(inStep, 'table')} in step with one load</span>}
-          </>
-        )}
-        <div className="ref-overview-actions">
-          <Button
-            size="sm"
-            variant="primary"
-            blockedReason={reason}
-            disabled={busy || !fillers?.length}
-            onClick={() => setChoosing(true)}
-          >
-            {busy ? 'Loading…' : 'Choose reports…'}
-          </Button>
-        </div>
-      </div>
-      {load && (
-        <div className="ref-progress">
-          <LoadPanel pod={pod} load={load} />
-        </div>
-      )}
-      {choosing && (
-        <ReportPicker
-          podName={pod.name}
-          reports={fillers ?? []}
-          loaded={loaded.data}
-          admin={admin}
-          busy={busy}
-          blockedReason={reason}
-          onLoad={(ids) => started(actions.start.mutateAsync(ids))}
-          onLoadAll={() => started(actions.start.mutateAsync(undefined))}
-          onClear={(reportId) => actions.clear.mutateAsync(reportId)}
-          onClose={() => setChoosing(false)}
-        />
-      )}
-    </>
-  );
-}
-
-function PodCard({
+ * What is left is what a list of pods is for: which pod this is, whose it
+ * is, whether it answers, whether its reference data is there - and the four
+ * things you came to do to it. A batch in flight still opens a panel under
+ * the row, because that is the one thing here that changes while you watch.
+ *
+ * Every way of loading is in the dialog over the library (`ReportPicker`):
+ * the picked set, the whole set, and one report on its own. Reports in one
+ * batch share a `batchAt`, which is what lets the tables they fill claim to
+ * be in step with one another, so a second way to start a batch from the row
+ * is the one way to load the wrong thing by accident. */
+function PodRow({
   pod,
   admin,
   onEdit,
@@ -470,18 +388,79 @@ function PodCard({
   found?: boolean;
 }) {
   const test = useTestPod();
+  const reports = useReports();
+  const loaded = usePodReference(pod.id);
+  const latest = useLatestLoad(pod.id);
+  const actions = useLoadActions(pod.id);
   const run = useRun();
+  const [watching, setWatching] = useState<number | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  // Whichever batch is in hand: one just started here, or the one already
+  // running when the page was opened.
+  const id = watching ?? latest.data?.id ?? null;
+  const live = useLoad(pod.id, id);
+  const load = live.data ?? latest.data ?? null;
+  const busy = Boolean(load && !load.finished);
+
+  const fillers = reports.data ?? [];
+  const held = loaded.data ?? [];
+  const newest = held.reduce<string>((at, r) => (!at || r.loadedAt > at ? r.loadedAt : at), '');
+  const ready = pod.serviceAccount && pod.secretSet && pod.status === 'Connected';
+  const reason = !pod.canLoad
+    ? "You haven't been allowed to load from this pod"
+    : ready
+      ? undefined
+      : 'Set the service account and password, and Test, first';
+
+  /* One clause, not three lines: is the reference data there, and how old.
+     How many rows, which tables, and which of them came from one batch are
+     all in the chooser, where they are acted on. */
+  const reference = !fillers.length
+    ? 'no reports in the library'
+    : held.length
+      ? `${held.length} of ${plural(fillers.length, 'table')} · ${relTime(newest)}`
+      : 'no reference data';
+
+  const started = (promise: Promise<Load>) =>
+    run<Load>(
+      async () => {
+        const next = await promise;
+        setWatching(next.id);
+        follow(pod, next);
+        return next;
+      },
+      (next) => `Loading ${plural(next.total, 'report')} from ${pod.name}`,
+    );
+
   return (
-    <article className={cx('pod-card', found && 'is-found')} ref={scrollToFound(found)}>
-      <header className="pod-head">
-        <div className="pod-id">
-          <h2 className="pod-name">{pod.name}</h2>
-          <Badge>{pod.env}</Badge>
-          <span className="dim">{pod.customer}</span>
+    <div className={cx('row-item', found && 'is-found')} ref={scrollToFound(found)}>
+      <div className="row-main">
+        <div>
+          <div className="row-title">
+            <span className="pod-name">{pod.name}</span>
+            <Badge>{pod.env}</Badge>
+            {admin && <StatePill label={pod.status} />}
+          </div>
+          {/* The one missing thing that stops everything else is named: Test
+              and Choose reports both say so in their tooltips, but a pod
+              that can do nothing should say so without being hovered. */}
+          <div className="row-meta">
+            {[pod.customer, reference, pod.serviceAccount ? '' : 'no service account yet'].filter(Boolean).join(' · ')}
+          </div>
         </div>
+      </div>
+      <div className="row-actions">
+        <Button
+          size="sm"
+          variant="primary"
+          blockedReason={reason}
+          disabled={busy || !fillers.length}
+          onClick={() => setChoosing(true)}
+        >
+          {busy ? 'Loading…' : 'Choose reports…'}
+        </Button>
         {admin && (
-          <div className="pod-tools">
-            <StatePill label={pod.status} />
+          <>
             <Button
               size="sm"
               disabled={test.isPending}
@@ -508,42 +487,31 @@ function PodCard({
             <Button size="sm" variant="danger" onClick={onDelete}>
               Delete
             </Button>
-          </div>
+          </>
         )}
-      </header>
-      {admin && (
-        <div className="pod-meta">
-          <span className="mono">{pod.baseUrl || 'no endpoint yet'}</span>
-          {pod.serviceAccount && (
-            <span>
-              {pod.serviceAccount}
-              {pod.secretSet ? '' : ' (no password)'}
-            </span>
-          )}
-          <span>{plural(pod.workspaceCount, 'workspace')}</span>
-          <span>
-            {pod.checkedAt
-              ? `Checked ${relTime(pod.checkedAt)}${pod.checkedBy ? ` by ${pod.checkedBy}` : ''}`
-              : 'Never tested'}
-          </span>
-        </div>
-      )}
-      {admin && pod.checkDetail && (
-        <div className="pod-check" role="status">
-          {pod.checkDetail}
-        </div>
-      )}
-      {!pod.serviceAccount && (
-        <div className="pod-note">
-          {admin
-            ? 'No service account yet. Add one with Edit before anything can load from this pod.'
-            : "This pod isn't ready to load from yet. An administrator needs to add a service account."}
-        </div>
-      )}
-      <div className="ref-grid">
-        <ReferencePanel pod={pod} admin={admin} />
       </div>
-    </article>
+      {/* The one thing on this page that moves while you watch, so it gets
+          its own line under the row rather than a number in the meta. */}
+      {load && (!load.finished || load.status === 'Failed' || load.status === 'Completed with errors') && (
+        <div className="pod-row-progress">
+          <LoadPanel pod={pod} load={load} />
+        </div>
+      )}
+      {choosing && (
+        <ReportPicker
+          podName={pod.name}
+          reports={fillers}
+          loaded={loaded.data}
+          admin={admin}
+          busy={busy}
+          blockedReason={reason}
+          onLoad={(ids) => started(actions.start.mutateAsync(ids))}
+          onLoadAll={() => started(actions.start.mutateAsync(undefined))}
+          onClear={(reportId) => actions.clear.mutateAsync(reportId)}
+          onClose={() => setChoosing(false)}
+        />
+      )}
+    </div>
   );
 }
 
@@ -581,18 +549,20 @@ export function PodsPage() {
         }
       />
       {shown.length ? (
-        <div className="pod-list">
-          {shown.map((pod) => (
-            <PodCard
-              key={pod.id}
-              pod={pod}
-              admin={admin}
-              onEdit={() => setEditing(pod)}
-              onDelete={() => setDeleting(pod)}
-              found={isFound(found, pod.name)}
-            />
-          ))}
-        </div>
+        <Panel>
+          <div className="row-list">
+            {shown.map((pod) => (
+              <PodRow
+                key={pod.id}
+                pod={pod}
+                admin={admin}
+                onEdit={() => setEditing(pod)}
+                onDelete={() => setDeleting(pod)}
+                found={isFound(found, pod.name)}
+              />
+            ))}
+          </div>
+        </Panel>
       ) : (
         <EmptyNote
           action={

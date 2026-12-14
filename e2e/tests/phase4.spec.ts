@@ -12,6 +12,10 @@ import { csrf, signIn, WORKBOOK } from './helpers';
 
 const PASSWORD = 'e2e-Pässwörd-not-real';
 
+/** A pod's line on the Pods page. One row a pod, as the workspace list is. */
+const podRow = (page: Page, name: string) =>
+  page.locator('.row-item', { has: page.locator('.pod-name', { hasText: name }) });
+
 async function throwawayPod(admin: Page): Promise<{ id: number; name: string }> {
   const name = `E2E-${test.info().project.name.toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
   const created = await admin.request.post('/api/pods', {
@@ -33,37 +37,37 @@ test('an administrator stores, keeps and clears a pod password', async ({ page }
   const pod = await throwawayPod(page);
   try {
     await page.goto('/pods');
-    const card = page.locator('.pod-card', { has: page.locator('.pod-name', { hasText: pod.name }) });
-    await expect(card).toContainText('SVC_E2E (no password)');
+    const row = podRow(page, pod.name);
 
-    // Store it.
-    await card.getByRole('button', { name: 'Edit' }).click();
+    // Store it. Whether a password is stored is said in the dialog that
+    // stores it, not on the row: the row says what it is, not how it is set
+    // up.
+    await row.getByRole('button', { name: 'Edit' }).click();
     let dialog = page.getByRole('dialog', { name: `Edit ${pod.name}` });
     await expect(dialog.getByText('No password stored')).toBeVisible();
     await dialog.getByLabel('Password').fill(PASSWORD);
-    await dialog.getByRole('button', { name: 'Save pod' }).click();
+    await dialog.getByRole('button', { name: 'Store the password' }).click();
+    await expect(dialog.getByText(/^Stored · set by admin/)).toBeVisible();
+    await dialog.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
     await expect(dialog).toBeHidden();
-    await expect(card).not.toContainText('(no password)');
 
     // Editing something else keeps it; the field never shows it.
-    await card.getByRole('button', { name: 'Edit' }).click();
+    await row.getByRole('button', { name: 'Edit' }).click();
     dialog = page.getByRole('dialog', { name: `Edit ${pod.name}` });
     await expect(dialog.getByText(/^Stored · set by admin/)).toBeVisible();
     await expect(dialog.getByLabel('Password')).toHaveValue('');
     await dialog.getByLabel('Customer').fill('E2E renamed');
-    await dialog.getByRole('button', { name: 'Save pod' }).click();
+    await dialog.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
     await expect(dialog).toBeHidden();
-    await expect(card).toContainText('E2E renamed');
-    await expect(card).not.toContainText('(no password)');
+    await expect(row).toContainText('E2E renamed');
     expect(await page.content()).not.toContain(PASSWORD);
 
     // Clear it.
-    await card.getByRole('button', { name: 'Edit' }).click();
+    await row.getByRole('button', { name: 'Edit' }).click();
     dialog = page.getByRole('dialog', { name: `Edit ${pod.name}` });
     await dialog.getByRole('button', { name: 'Clear stored password' }).click();
     await expect(dialog.getByText('No password stored')).toBeVisible();
-    await dialog.getByRole('button', { name: 'Cancel' }).click();
-    await expect(card).toContainText('SVC_E2E (no password)');
+    await dialog.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
   } finally {
     await page.request.delete(`/api/pods/${pod.id}`, { headers: { 'X-CSRF-Token': await csrf(page.request) } });
   }
@@ -74,8 +78,7 @@ test('Test explains what it needs before calling the pod', async ({ page }) => {
   const pod = await throwawayPod(page);
   try {
     await page.goto('/pods');
-    const card = page.locator('.pod-card', { has: page.locator('.pod-name', { hasText: pod.name }) });
-    const testButton = card.getByRole('button', { name: 'Test' });
+    const testButton = podRow(page, pod.name).getByRole('button', { name: 'Test' });
     await expect(testButton).toBeDisabled();
     await expect(testButton).toHaveAttribute('title', 'Set the service account and its password first');
   } finally {
@@ -233,8 +236,7 @@ test('an administrator adds a report, and pods offer to load it', async ({ page 
   const pod = await throwawayPod(page);
   try {
     await page.goto('/pods');
-    const card = page.locator('.pod-card', { has: page.locator('.pod-name', { hasText: pod.name }) });
-    const load = card.getByRole('button', { name: `Load ${name}` });
+    const load = podRow(page, pod.name).getByRole('button', { name: 'Choose reports…' });
     await expect(load).toBeDisabled();
     await expect(load).toHaveAttribute('title', 'Set the service account and password, and Test, first');
   } finally {
@@ -265,15 +267,15 @@ test('a report with columns of its own is given a table named after itself', asy
   await expect(row).toContainText('rpt_e2_e_custom_');
   await expect(row).toContainText('Not run yet');
 
-  // Its own table, so every pod offers to load it.
-  const pod = await throwawayPod(page);
-  try {
-    await page.goto('/pods');
-    const card = page.locator('.pod-card', { has: page.locator('.pod-name', { hasText: pod.name }) });
-    await expect(card.getByRole('button', { name: `Load ${name}` })).toHaveCount(1);
-  } finally {
-    await page.request.delete(`/api/pods/${pod.id}`, { headers: { 'X-CSRF-Token': await csrf(page.request) } });
-  }
+  /* Its own table, so every pod offers to load it: the chooser a pod opens
+     lists it. A pod that can load is needed to open that chooser at all,
+     which is what the seeded one is for - a throwaway pod has no password,
+     so its button is blocked (the test above is the one that proves that). */
+  await page.goto('/pods');
+  await podRow(page, 'ACME-UAT').getByRole('button', { name: 'Choose reports…' }).click();
+  await expect(page.getByRole('dialog').getByText(name)).toBeVisible();
+  await page.getByRole('dialog').locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
+
   await page.goto('/reports');
   await page
     .getByRole('row', { name: new RegExp(name) })

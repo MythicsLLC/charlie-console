@@ -541,9 +541,6 @@ describe('the Report Library', () => {
     // A report that has not run yet says so rather than showing a shape.
     const delta = within(table).getByRole('row', { name: /Worker Delta Extract/ });
     expect(within(delta).getByText('Not run yet')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 3, name: 'Tables filled' }).parentElement).toHaveTextContent(
-      'Tables filled3',
-    );
   });
 });
 

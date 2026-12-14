@@ -542,57 +542,11 @@ textarea.code-block {
   font-size: 11px;
   color: var(--text-tertiary);
 }
-.pod-list {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.pod-card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sm);
-  padding: 18px 20px;
-}
-
-.pod-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px 16px;
-  flex-wrap: wrap;
-}
-
-.pod-id {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-
 .pod-name {
   margin: 0;
   font-size: 16px;
   font-weight: 700;
   letter-spacing: -0.2px;
-}
-
-.pod-tools {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.pod-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 20px;
-  margin-top: 6px;
-  font-size: 11.5px;
-  color: var(--text-secondary);
 }
 
 /* The stored .dat's checksum and whether it is still current. */
@@ -640,58 +594,11 @@ textarea.code-block {
   background: var(--surface-2);
 }
 
-/* What the last Test found. Plain text colour: the status pill beside Test
- * carries the tone (--success and --warning are under 4.5:1 on white). */
-.pod-check {
-  margin-top: 8px;
-  font-size: 12px;
-  color: var(--text-secondary);
-}
-
 /* "Stored · set by …" with its Clear button, under the password field. */
 .secret-state {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.pod-note {
-  margin-top: 12px;
-  padding: 9px 12px;
-  border-radius: var(--radius-sm);
-  background: var(--warning-soft);
-  color: var(--warning);
-  font-size: 12px;
-}
-
-/* The reference region of a pod card. It is one column, not a tile grid:
-   auto-fit sized each box to its own content, so a pod showed four bordered
-   boxes at four widths down the card. Sections here are told apart by a rule
-   and the space around them, and the only box left is the one that carries
-   information - a batch that is running or has failed. */
-.ref-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  margin-top: 18px;
-}
-
-.ref-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  align-self: stretch;
-}
-
-.ref-label {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-.ref-meta {
-  font-size: 11.5px;
-  color: var(--text-tertiary);
 }
 
 /* Choosing several reports to load as one batch: a checkbox column, and the
@@ -711,41 +618,19 @@ textarea.code-block {
   background: var(--accent-soft);
 }
 
-/* The pod's reference data, redesigned around several reports rather than
-   one of each kind: an overview that says what the pod holds and opens the
-   chooser, with the running batch under it. What each report filled is in
-   the chooser, beside the report that fills it, rather than listed twice. */
-.ref-overview,
-.ref-progress {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  min-width: 0;
+/* The pod code in a row reads at the row's own scale: `.pod-name` is sized
+   for a card heading, and the list is no longer made of cards. */
+.row-title .pod-name {
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
 }
 
-.ref-overview {
-  gap: 6px;
-}
-
-.ref-overview-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: auto;
-  padding-top: 4px;
-}
-/* Already spaced by the row, so the tile's own button margin would push the
-   second button away from the first. */
-.ref-overview-actions .btn {
-  margin-top: 0;
-}
-
-/* The batch panel is a box because a run in flight or a failure is worth
-   boxing. Its children stretch - flex-start sized the panel to its own text,
-   which is why a failure sat at a third of the width of everything else. */
-.ref-progress {
-  align-self: stretch;
-  align-items: stretch;
+/* A batch in flight, under the pod's row: `.row-item` wraps, so a third
+   child with a full basis takes a line of its own. */
+.pod-row-progress {
+  flex: 1 0 100%;
+  margin-top: 10px;
 }
 
 .catalog-card.is-fresh {
@@ -3529,25 +3414,6 @@ button.dash-pod:hover {
 .ref-batch-actions {
   display: flex;
   gap: 8px;
-}
-
-/* The one button that loads the set. Spans the tile grid, above the tiles it
-   is about to fill. */
-.ref-batch-start {
-  grid-column: 1 / -1;
-}
-
-/* Tables loaded in one batch are in step with each other; the badge says so. */
-.ref-insync {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--success-soft);
-  color: var(--success);
-  font-size: 11px;
-  font-weight: 600;
 }
 
 @keyframes ref-pulse {
