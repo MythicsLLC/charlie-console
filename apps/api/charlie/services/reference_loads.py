@@ -78,23 +78,43 @@ def reports_to_run(
     *,
     report_ids: Sequence[int] | None = None,
     categories: Sequence[ReportCategory] | None = None,
+    chosen_by_pod: Sequence[int] | None = None,
 ) -> list[Report]:
     """The reports a batch will run, lookups before mandatory fields.
 
     Named reports are taken as given. Otherwise every report in the asked-for
     categories is taken, which is what "load this pod's reference data" means
     and why the two categories arrive together.
+
+    Either way the pod's own choice is the outer bound. A pod is given the
+    reports it loads from (`pod_reports`), and "every lookup and mandatory
+    fields report" means every one of those, not every one in a library
+    shared with every other customer. Naming a report the pod was not given
+    is refused rather than quietly run: the dialog cannot offer it, so a
+    request for it did not come from somebody looking at the pod.
     """
+    allowed = None if chosen_by_pod is None else set(chosen_by_pod)
     query = select(Report)
     if report_ids is not None:
         query = query.where(Report.id.in_(report_ids))
     elif categories:
         query = query.where(Report.category.in_(categories))
+    if allowed is not None:
+        query = query.where(Report.id.in_(allowed))
     found = list(db.scalars(query))
     if report_ids is not None:
-        missing = set(report_ids) - {r.id for r in found}
+        asked = set(report_ids)
+        missing = asked - {r.id for r in found}
         if missing:
-            raise ReportError(f"No such report: {', '.join(str(m) for m in sorted(missing))}")
+            # Told apart, because they are different mistakes: one report is
+            # gone from the library, the other was never this pod's to run.
+            gone = missing - set(db.scalars(select(Report.id).where(Report.id.in_(missing))))
+            if gone:
+                raise ReportError(f"No such report: {', '.join(str(m) for m in sorted(gone))}")
+            raise ReportError(
+                "Not among this pod's reports: "
+                f"{', '.join(str(m) for m in sorted(missing))}. Add it to the pod first."
+            )
     return sorted(found, key=lambda r: (ORDER.get(r.category, 9), r.name.lower()))
 
 

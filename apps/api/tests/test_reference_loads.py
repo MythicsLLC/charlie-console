@@ -115,9 +115,16 @@ def add_report(admin: Api, name: str, path: str, category: str, table: str) -> d
 @pytest.fixture
 def library(login: Callable[[str], Api]) -> dict[str, dict[str, Any]]:
     """One lookup report and one mandatory-fields report: the pair the batch
-    exists to keep in step."""
+    exists to keep in step.
+
+    Both are then given to every pod. A report in the library is not yet a
+    report any pod runs - the pod is given the ones it loads from, and a
+    batch is bounded by that - so adding them to the library alone would
+    leave every pod here with nothing to run. This is the admin's second
+    step, done once for all of these tests.
+    """
     admin = login("admin")
-    return {
+    made = {
         "lookup": add_report(
             admin, "Legislations", "/Custom/Charlie/Legislations.xdo", "lookup", "ref_legislation"
         ),
@@ -125,6 +132,11 @@ def library(login: Callable[[str], Api]) -> dict[str, dict[str, Any]]:
             admin, "Mandatory fields", "/Custom/Charlie/Mandatory.xdo", "mandatory", "rpt_mandatory"
         ),
     }
+    ids = [r["id"] for r in made.values()]
+    for pod in admin.get("/api/pods").json():
+        given = admin.send("PATCH", f"/api/pods/{pod['id']}", {"reportIds": ids})
+        assert given.status_code == 200, given.text
+    return made
 
 
 def answering() -> Pod:

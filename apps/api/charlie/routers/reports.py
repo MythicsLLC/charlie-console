@@ -17,6 +17,7 @@ from charlie.models import (
     LoadKind,
     Pod,
     PodReferenceData,
+    PodReport,
     ReferenceLoad,
     ReferenceLoadItem,
     Report,
@@ -355,6 +356,9 @@ def start_load(pod_id: int, body: LoadIn, db: Db, user: StaffUser, request: Requ
             db,
             report_ids=body.report_ids,
             categories=body.categories or [ReportCategory.lookup, ReportCategory.mandatory],
+            chosen_by_pod=list(
+                db.scalars(select(PodReport.report_id).where(PodReport.pod_id == pod.id))
+            ),
         )
     except reports.ReportError as err:
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(err)) from err

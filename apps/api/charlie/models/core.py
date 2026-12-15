@@ -281,6 +281,30 @@ class WorkspaceMember(AppBase):
     user_id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
 
 
+class PodReport(AppBase):
+    """A Report Library report this pod loads reference data from.
+
+    Until this existed every pod offered the whole library, which is one
+    list for every customer: an environment that needs six lookup reports
+    was chosen from among all of them, every time. The set is picked once
+    per pod and the pod's own dialog shows only that.
+
+    CASCADE on both sides. Losing the pod is no reason to keep a row saying
+    it loaded something, and a report deleted from the library is not a
+    report any pod can still choose - unlike a module, which is a name the
+    catalog owns and a pod only points at.
+    """
+
+    __tablename__ = "pod_reports"
+
+    pod_id: Mapped[int] = mapped_column(
+        ForeignKey("pods.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    report_id: Mapped[int] = mapped_column(
+        ForeignKey("reports.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+
+
 class PodModule(AppBase):
     """A module of the HDL Library that this customer environment runs.
 

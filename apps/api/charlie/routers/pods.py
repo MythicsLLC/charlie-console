@@ -18,8 +18,10 @@ from charlie.models import (
     CatalogModule,
     Pod,
     PodModule,
+    PodReport,
     PodStatus,
     PodTransformationFile,
+    Report,
     Role,
     UserLoadPod,
     Workspace,
@@ -64,17 +66,32 @@ def _modules_of(db: Session, pod_ids: Sequence[int]) -> dict[int, list[tuple[int
     return found
 
 
+def _reports_of(db: Session, pod_ids: Sequence[int]) -> dict[int, list[int]]:
+    """Every listed pod's chosen reports, in one query rather than one each."""
+    if not pod_ids:
+        return {}
+    rows = db.execute(
+        select(PodReport.pod_id, PodReport.report_id).where(PodReport.pod_id.in_(pod_ids))
+    ).all()
+    found: dict[int, list[int]] = {}
+    for pod_id, report_id in rows:
+        found.setdefault(pod_id, []).append(report_id)
+    return found
+
+
 def _out(
     pod: Pod,
     workspace_count: int,
     can_load: bool = True,
     modules: Sequence[tuple[int, str]] = (),
+    report_ids: Sequence[int] = (),
 ) -> PodOut:
     out = PodOut.model_validate(pod)
     out.workspace_count = workspace_count
     out.can_load = can_load
     out.module_ids = [module_id for module_id, _ in modules]
     out.module_names = [name for _, name in modules]
+    out.report_ids = list(report_ids)
     if pod.secret is not None:
         out.secret_set_at, out.secret_set_by = pod.secret.set_at, pod.secret.set_by
     file = pod.transformation_file
@@ -140,6 +157,29 @@ def _set_modules(db: Session, pod: Pod, module_ids: Sequence[int]) -> None:
     db.flush()
 
 
+def _set_reports(db: Session, pod: Pod, report_ids: Sequence[int]) -> None:
+    """Replace a pod's chosen reports with exactly these.
+
+    Checked here rather than left to the foreign key, for the reason the
+    modules are: the key would raise on commit and reach the caller as a 500
+    that says nothing about what was wrong with the request.
+    """
+    wanted = list(dict.fromkeys(report_ids))
+    if wanted:
+        known = set(db.scalars(select(Report.id).where(Report.id.in_(wanted))))
+        missing = [r for r in wanted if r not in known]
+        if missing:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                f"{plural(len(missing), 'report')} not in the Report Library: "
+                f"{', '.join(str(r) for r in missing)}",
+            )
+    db.execute(delete(PodReport).where(PodReport.pod_id == pod.id))
+    for report_id in wanted:
+        db.add(PodReport(pod_id=pod.id, report_id=report_id))
+    db.flush()
+
+
 def _get(db: Db, pod_id: int) -> Pod:
     pod = db.get(Pod, pod_id)
     if pod is None:
@@ -169,9 +209,16 @@ def list_pods(db: Db, user: StaffUser) -> list[PodOut]:
     if user.role is not Role.admin:
         loadable = set(db.scalars(select(UserLoadPod.pod_id).where(UserLoadPod.user_id == user.id)))
     pods = list(db.scalars(query))
-    modules = _modules_of(db, [p.id for p in pods])
+    ids = [p.id for p in pods]
+    modules, chosen = _modules_of(db, ids), _reports_of(db, ids)
     return [
-        _out(p, counts.get(p.id, 0), loadable is None or p.id in loadable, modules.get(p.id, []))
+        _out(
+            p,
+            counts.get(p.id, 0),
+            loadable is None or p.id in loadable,
+            modules.get(p.id, []),
+            chosen.get(p.id, []),
+        )
         for p in pods
     ]
 
@@ -191,8 +238,14 @@ def create_pod(body: PodIn, db: Db, user: AdminUser, request: Request) -> PodOut
     db.add(pod)
     db.flush()
     _set_modules(db, pod, body.module_ids)
+    _set_reports(db, pod, body.report_ids)
     audit.record(db, user, "create", "pod", pod.id, after=_snapshot(db, pod), request=request)
-    return _out(pod, 0, modules=_modules_of(db, [pod.id]).get(pod.id, []))
+    return _out(
+        pod,
+        0,
+        modules=_modules_of(db, [pod.id]).get(pod.id, []),
+        report_ids=_reports_of(db, [pod.id]).get(pod.id, []),
+    )
 
 
 @router.patch("/{pod_id}")
@@ -205,17 +258,25 @@ def update_pod(pod_id: int, body: PodPatch, db: Db, user: AdminUser, request: Re
         for field in ("base_url", "service_account")
     ):
         _untested(pod)
-    # Its own table, so not a column to set on the pod.
+    # Their own tables, so not columns to set on the pod.
     module_ids = changes.pop("module_ids", None)
+    report_ids = changes.pop("report_ids", None)
     for field, value in changes.items():
         setattr(pod, field, value)
     db.flush()
     if module_ids is not None:
         _set_modules(db, pod, module_ids)
+    if report_ids is not None:
+        _set_reports(db, pod, report_ids)
     audit.record(
         db, user, "update", "pod", pod.id, before=before, after=_snapshot(db, pod), request=request
     )
-    return _out(pod, _counts(db).get(pod.id, 0), modules=_modules_of(db, [pod.id]).get(pod.id, []))
+    return _out(
+        pod,
+        _counts(db).get(pod.id, 0),
+        modules=_modules_of(db, [pod.id]).get(pod.id, []),
+        report_ids=_reports_of(db, [pod.id]).get(pod.id, []),
+    )
 
 
 @router.delete("/{pod_id}", status_code=status.HTTP_204_NO_CONTENT)

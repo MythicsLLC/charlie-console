@@ -272,14 +272,28 @@ test('a report with columns of its own is given a table named after itself', asy
   await expect(row).toContainText('rpt_e2_e_custom_');
   await expect(row).toContainText('Not run yet');
 
-  /* Its own table, so every pod offers to load it: the chooser a pod opens
-     lists it. A pod that can load is needed to open that chooser at all,
-     which is what the seeded one is for - a throwaway pod has no password,
-     so its button is blocked (the test above is the one that proves that). */
+  /* A report in the library is not yet a report any pod runs. The pod is
+     given the ones it loads from, so the new one is on no pod until it is
+     added to one - which is what Add reports is for, and what the pod's own
+     dialog shows afterwards. (A pod that can load is needed to open that
+     dialog at all, which is what the seeded one is for: a throwaway pod has
+     no password, so its button is blocked - the test above proves that.) */
   await page.goto('/pods');
   await podRow(page, 'ACME-UAT').getByRole('button', { name: 'Choose reports…' }).click();
-  await expect(page.getByRole('dialog').getByText(name)).toBeVisible();
-  await page.getByRole('dialog').locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
+  const picker = page.getByRole('dialog', { name: /^Reference data/ });
+  await expect(picker.getByText(name)).toHaveCount(0);
+
+  /* The one on the toolbar. An empty pod offers a second in the middle of
+     the dialog, which is the same button where somebody looking at nothing
+     would reach for it. */
+  await picker.locator('.cloud-toolbar').getByRole('button', { name: '+ Add reports' }).click();
+  const chooser = page.getByRole('dialog', { name: /^Add reports/ });
+  await chooser.getByRole('checkbox', { name: `Add ${name} to ACME-UAT` }).check();
+  await chooser.getByRole('button', { name: 'Save' }).click();
+  await expect(chooser).toBeHidden();
+  // Now the pod has it, so its own dialog offers it.
+  await expect(picker.getByText(name)).toBeVisible();
+  await picker.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
 
   await page.goto('/reports');
   await page

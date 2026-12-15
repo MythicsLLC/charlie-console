@@ -100,6 +100,7 @@ const FIXTURES: Record<string, unknown> = {
       secretSetBy: '',
       moduleIds: [],
       moduleNames: [],
+      reportIds: [],
       status: 'Connected',
       checkedAt: null,
       checkDetail: '',

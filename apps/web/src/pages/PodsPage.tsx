@@ -49,6 +49,7 @@ import { SaveLine } from '../lib/SaveLine';
 import { useAutosave } from '../lib/useAutosave';
 import { batchKey, beginWork } from '../lib/liveWork';
 import { quietly, useRun } from '../lib/useRun';
+import { ReportChooser } from '../features/reports/ReportChooser';
 import { ReportPicker } from '../features/reports/ReportPicker';
 import { usePageShortcuts } from '../lib/shortcuts';
 import { FIND, isFound, scrollToFound, useFound } from '../lib/useFound';
@@ -436,9 +437,12 @@ function PodRow({
   const loaded = usePodReference(pod.id);
   const latest = useLatestLoad(pod.id);
   const actions = useLoadActions(pod.id);
+  // Changing which reports the pod loads from is a change to the pod.
+  const update = useUpdatePod();
   const run = useRun();
   const [watching, setWatching] = useState<number | null>(null);
   const [choosing, setChoosing] = useState(false);
+  const [adding, setAdding] = useState(false);
   // Whichever batch is in hand: one just started here, or the one already
   // running when the page was opened.
   const id = watching ?? latest.data?.id ?? null;
@@ -446,7 +450,12 @@ function PodRow({
   const load = live.data ?? latest.data ?? null;
   const busy = Boolean(load && !load.finished);
 
-  const fillers = reports.data ?? [];
+  /* The library, and this pod's share of it. A pod is given the reports it
+     loads from, so the dialog offers those: the library itself is one list
+     for every customer, and choosing from all of it on every load is the
+     thing the pod's own set exists to stop. */
+  const library = reports.data ?? [];
+  const fillers = library.filter((r) => pod.reportIds.includes(r.id));
   const held = loaded.data ?? [];
   const newest = held.reduce<string>((at, r) => (!at || r.loadedAt > at ? r.loadedAt : at), '');
   const ready = pod.serviceAccount && pod.secretSet && pod.status === 'Connected';
@@ -460,7 +469,7 @@ function PodRow({
      How many rows, which tables, and which of them came from one batch are
      all in the chooser, where they are acted on. */
   const reference = !fillers.length
-    ? 'no reports in the library'
+    ? 'no reports on this pod'
     : held.length
       ? `${held.length} of ${plural(fillers.length, 'table')} · ${relTime(newest)}`
       : 'no reference data';
@@ -507,10 +516,10 @@ function PodRow({
           size="sm"
           variant="primary"
           blockedReason={reason}
-          disabled={busy || !fillers.length}
+          disabled={busy || (!fillers.length && !admin)}
           onClick={() => setChoosing(true)}
         >
-          {busy ? 'Loading…' : 'Choose reports…'}
+          {busy ? 'Syncing…' : 'Choose reports…'}
         </Button>
         {admin && (
           <>
@@ -561,7 +570,23 @@ function PodRow({
           onLoad={(ids) => started(actions.start.mutateAsync(ids))}
           onLoadAll={() => started(actions.start.mutateAsync(undefined))}
           onClear={(reportId) => actions.clear.mutateAsync(reportId)}
+          onAddReports={admin ? () => setAdding(true) : undefined}
           onClose={() => setChoosing(false)}
+        />
+      )}
+      {adding && (
+        <ReportChooser
+          podName={pod.name}
+          reports={library}
+          chosen={pod.reportIds}
+          saving={update.isPending}
+          onSave={(reportIds) =>
+            run<Pod>(
+              () => update.mutateAsync({ id: pod.id, reportIds }),
+              (next) => `${next.name} now loads ${plural(next.reportIds.length, 'report')}`,
+            )
+          }
+          onClose={() => setAdding(false)}
         />
       )}
     </div>

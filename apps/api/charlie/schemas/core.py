@@ -56,6 +56,9 @@ class PodOut(ApiModel):
     # said which, not that it runs none.
     module_ids: list[int] = Field(default_factory=list)
     module_names: list[str] = Field(default_factory=list)
+    # The Report Library reports this pod loads reference data from. Chosen
+    # per pod: the library is shared, and no pod wants all of it.
+    report_ids: list[int] = Field(default_factory=list)
     transformation_file: FileSummary | None = None
     # Whether the caller may load lookups and mandatory fields from it.
     can_load: bool = False
@@ -68,6 +71,7 @@ class PodIn(ApiModel):
     base_url: Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)] = ""
     service_account: Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)] = ""
     module_ids: list[int] = Field(default_factory=list)
+    report_ids: list[int] = Field(default_factory=list)
 
 
 class PodSecretIn(ApiModel):
@@ -84,8 +88,9 @@ class PodPatch(ApiModel):
     ) = None
     # The whole set, or left out to leave it alone: a pod's modules are
     # chosen together, and sending half of them would read as the rest
-    # having been turned off.
+    # having been turned off. Its reports are chosen the same way.
     module_ids: list[int] | None = None
+    report_ids: list[int] | None = None
 
 
 # -------------------------------------------------------------------- catalog

@@ -35,6 +35,7 @@ const POD: Pod = {
   secretSetBy: '',
   moduleIds: [],
   moduleNames: [],
+  reportIds: [],
   status: 'Connected',
   checkedAt: null,
   checkDetail: '',

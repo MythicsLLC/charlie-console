@@ -1,0 +1,190 @@
+/* The two dialogs behind a pod's reference data.
+ *
+ * `ReportPicker` is what a pod does with the reports it has: it offers only
+ * those, and the only thing it does to one is run it again. `ReportChooser`
+ * is where that set is decided, and is the one place the whole library is on
+ * screen for a pod.
+ *
+ * What matters here is that the two stay separate - nothing in the loading
+ * dialog edits or deletes a report, and nothing in the chooser loads one -
+ * and that a pod with an empty set says so rather than showing a blank
+ * table.
+ */
+
+import { ToastProvider } from '@charlie/ui';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import { type Report } from '../../api/reports';
+import { ReportChooser } from './ReportChooser';
+import { ReportPicker } from './ReportPicker';
+
+function report(id: number, name: string, category: string, moduleName = 'Core HR'): Report {
+  return {
+    id,
+    name,
+    catalogPath: `/Custom/Charlie/${name}.xdo`,
+    category,
+    moduleId: moduleName ? 1 : null,
+    moduleName,
+    attributeFormat: 'xlsx',
+    tableName: `rpt_${id}`,
+    columns: [],
+    columnsAt: null,
+    params: {},
+    createdBy: 'admin',
+    createdAt: new Date().toISOString(),
+  } as unknown as Report;
+}
+
+const LIBRARY = [
+  report(1, 'Legislations', 'lookup'),
+  report(2, 'Grades', 'lookup'),
+  report(3, 'Person mandatory', 'mandatory'),
+  report(4, 'Absence lookups', 'lookup', 'Absence'),
+];
+/** What one pod was given: two of the library's four. */
+const ON_POD = [LIBRARY[0]!, LIBRARY[2]!];
+
+function wrap(node: React.ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <ToastProvider>{node}</ToastProvider>
+      </QueryClientProvider>
+    </MemoryRouter>,
+  );
+}
+
+const noop = () => Promise.resolve({}) as Promise<never>;
+
+function picker(over: Partial<React.ComponentProps<typeof ReportPicker>> = {}) {
+  wrap(
+    <ReportPicker
+      podName="ACME-UAT"
+      reports={ON_POD}
+      loaded={[]}
+      admin
+      busy={false}
+      onLoad={noop}
+      onLoadAll={noop}
+      onClear={noop}
+      onAddReports={() => {}}
+      onClose={() => {}}
+      {...over}
+    />,
+  );
+}
+
+class NoResize {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+
+beforeEach(() => vi.stubGlobal('ResizeObserver', NoResize));
+afterEach(() => vi.unstubAllGlobals());
+
+it('offers the reports the pod has, and not the rest of the library', async () => {
+  picker();
+  expect(await screen.findByText('Legislations')).toBeTruthy();
+  expect(screen.getByText('Person mandatory')).toBeTruthy();
+  // On the library, never given to this pod.
+  expect(screen.queryByText('Grades')).toBeNull();
+  expect(screen.queryByText('Absence lookups')).toBeNull();
+});
+
+it('does not edit or delete a report: the only thing a row does is sync it', async () => {
+  picker();
+  await screen.findByText('Legislations');
+  expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  expect(screen.getAllByRole('button', { name: 'Sync' })).toHaveLength(ON_POD.length);
+});
+
+it('says sync, not load, on the button that starts a batch', async () => {
+  picker();
+  await screen.findByText('Legislations');
+  expect(screen.getByRole('button', { name: /^Sync lookups and mandatory fields$/ })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /^Load/ })).toBeNull();
+});
+
+it('offers the library from the top, and says so when the pod has nothing', async () => {
+  const onAddReports = vi.fn();
+  picker({ reports: [], onAddReports });
+  expect(await screen.findByText(/No reports on this pod yet/)).toBeTruthy();
+  await userEvent.click(screen.getAllByRole('button', { name: '+ Add reports' })[0]!);
+  expect(onAddReports).toHaveBeenCalled();
+});
+
+it('tells somebody who cannot change the set who can', async () => {
+  picker({ reports: [], onAddReports: undefined });
+  expect(await screen.findByText(/Ask an administrator/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '+ Add reports' })).toBeNull();
+});
+
+it('the chooser shows the whole library, ticked where the pod already has it', async () => {
+  wrap(
+    <ReportChooser
+      podName="ACME-UAT"
+      reports={LIBRARY}
+      chosen={ON_POD.map((r) => r.id)}
+      saving={false}
+      onSave={noop}
+      onClose={() => {}}
+    />,
+  );
+  for (const r of LIBRARY) expect(await screen.findByText(r.name)).toBeTruthy();
+  const box = (name: string) => screen.getByRole('checkbox', { name: `Add ${name} to ACME-UAT` }) as HTMLInputElement;
+  expect(box('Legislations').checked).toBe(true);
+  expect(box('Person mandatory').checked).toBe(true);
+  expect(box('Grades').checked).toBe(false);
+});
+
+it('the chooser saves the whole set, and says what it changed', async () => {
+  const onSave = vi.fn(() => Promise.resolve({}));
+  wrap(
+    <ReportChooser
+      podName="ACME-UAT"
+      reports={LIBRARY}
+      chosen={[1]}
+      saving={false}
+      onSave={onSave as never}
+      onClose={() => {}}
+    />,
+  );
+  await screen.findByText('Grades');
+  // Nothing changed yet, so there is nothing to save.
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Add Grades to ACME-UAT' }));
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Add Legislations to ACME-UAT' }));
+  expect(await screen.findByText(/1 report added · 1 report removed/)).toBeTruthy();
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+  expect(onSave).toHaveBeenCalledWith([2]);
+});
+
+it('the chooser does not load anything: that is the other dialog', async () => {
+  wrap(
+    <ReportChooser podName="ACME-UAT" reports={LIBRARY} chosen={[]} saving={false} onSave={noop} onClose={() => {}} />,
+  );
+  await screen.findByText('Grades');
+  expect(screen.queryByRole('button', { name: /Sync/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: /Load/ })).toBeNull();
+});
+
+it('the chooser narrows by what is typed, without unticking what it hides', async () => {
+  wrap(
+    <ReportChooser podName="ACME-UAT" reports={LIBRARY} chosen={[1]} saving={false} onSave={noop} onClose={() => {}} />,
+  );
+  await screen.findByText('Grades');
+  await userEvent.type(screen.getByLabelText('Filter the reports'), 'Absence');
+  const table = await screen.findByRole('table');
+  expect(within(table).queryByText('Legislations')).toBeNull();
+  await userEvent.click(screen.getByRole('checkbox', { name: 'Add Absence lookups to ACME-UAT' }));
+  // Legislations is hidden, not unticked: one added, nothing removed.
+  expect(await screen.findByText(/^1 report added$/)).toBeTruthy();
+});

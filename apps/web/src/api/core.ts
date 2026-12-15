@@ -32,6 +32,9 @@ export interface Pod {
    *  Empty means nobody has said which, not that it runs none. */
   moduleIds: number[];
   moduleNames: string[];
+  /** The Report Library reports this pod loads from. The pod's own dialog
+   *  offers these and no others. */
+  reportIds: number[];
 }
 
 export interface PodInput {
@@ -41,6 +44,7 @@ export interface PodInput {
   baseUrl: string;
   serviceAccount: string;
   moduleIds: number[];
+  reportIds?: number[];
 }
 
 /** The golden template a component's attributes came from. */

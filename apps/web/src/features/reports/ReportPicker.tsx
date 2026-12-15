@@ -9,18 +9,18 @@
  * tables they fill claim to be in step with each other. So the choice is
  * made here, for all of them at once, and handed to one batch.
  *
- * Editing a report is here rather than only on the Report Library page
- * because this is where somebody discovers a report is misnamed or pointed
- * at the wrong catalog path: at the moment they are trying to load it.
- * Sending them to another page to fix it and come back loses the selection
- * they had made. The form is the Report Library's own (`ReportForm`), so
- * there is one idea of what a report is. Adding a report belongs to the
- * library itself: this dialog chooses among the reports that exist.
+ * What it offers is the pod's own reports, not the library: the set is
+ * chosen in `ReportChooser`, behind the Add reports button at the top, and
+ * this dialog is for what a pod does with them. The two jobs are separate
+ * on purpose - deciding what an environment is for happens once, loading
+ * what it holds happens every time the customer's data moves on.
  *
- * Delete here is the pod's, not the library's: it throws away the rows this
- * pod holds from that report, which is what somebody looking at a stale or
- * wrongly-loaded table wants. The report itself, and every other pod's copy
- * of it, is untouched.
+ * Nothing here edits or deletes a report. A report belongs to the library
+ * and is changed there, so that one report means one thing wherever it is
+ * seen; this dialog neither renames one nor takes one away. The delete it
+ * does have is the pod's own data - the rows this pod holds from the ticked
+ * reports - which is what somebody looking at a stale table wants, and has
+ * nowhere else to ask for it.
  */
 
 import { Button, ConfirmModal, cx, EmptyNote, Modal, TableWrap } from '@charlie/ui';
@@ -29,7 +29,6 @@ import { useMemo, useState } from 'react';
 import { type Load, type Reference, type Report, type ReportCategory } from '../../api/reports';
 import { plural, relTime } from '../../lib/format';
 import { quietly, useRun } from '../../lib/useRun';
-import { ReportForm } from './ReportForm';
 import { CATEGORY_TABS } from './report';
 
 /** Which reports a pod's page offers to load, newest choice first. */
@@ -43,6 +42,7 @@ export function ReportPicker({
   onLoad,
   onLoadAll,
   onClear,
+  onAddReports,
   onClose,
 }: {
   podName: string;
@@ -58,13 +58,15 @@ export function ReportPicker({
   onLoadAll: () => Promise<Load>;
   /** Throws away what this pod holds from one report. */
   onClear: (reportId: number) => Promise<unknown>;
+  /** Opens the library, to change which reports this pod has. Absent for
+   *  anyone who may load from the pod but not decide what it is for. */
+  onAddReports?: () => void;
   onClose: () => void;
 }) {
   const run = useRun();
   const [picked, setPicked] = useState<ReadonlySet<number>>(() => new Set());
   const [filter, setFilter] = useState('');
   const [tab, setTab] = useState<ReportCategory | 'all'>('all');
-  const [editing, setEditing] = useState<Report | null>(null);
   const [clearing, setClearing] = useState<Report[] | null>(null);
 
   const held = useMemo(() => new Map((loaded ?? []).map((r) => [r.table, r])), [loaded]);
@@ -139,7 +141,7 @@ export function ReportPicker({
         <span className="field-hint">
           {chosen.length
             ? `${plural(chosen.length, 'report')} chosen — one batch, so their tables are in step.`
-            : 'Tick the reports to load, or load every lookup and mandatory-fields report.'}
+            : 'Tick the reports to sync, or sync every lookup and mandatory-fields report.'}
         </span>
       }
       foot={
@@ -152,10 +154,10 @@ export function ReportPicker({
             </Button>
           )}
           <Button onClick={onClose}>Close</Button>
-          {/* One load button. With nothing ticked it loads the set a pod
-           * normally wants - every lookup and mandatory-fields report, as
-           * one batch - and with ticks it loads those. The label says
-           * which, so neither is a surprise. */}
+          {/* One sync button. With nothing ticked it runs the set a pod
+           * normally wants - every lookup and mandatory-fields report it
+           * has, as one batch - and with ticks it runs those. The label
+           * says which, so neither is a surprise. */}
           <Button
             variant="primary"
             onClick={() => starting(chosen.length ? onLoad(chosen.map((r) => r.id)) : onLoadAll())}
@@ -163,15 +165,23 @@ export function ReportPicker({
             blockedReason={blockedReason}
           >
             {busy
-              ? 'Loading…'
+              ? 'Syncing…'
               : chosen.length
-                ? `Load ${plural(chosen.length, 'report')}`
-                : 'Load lookups and mandatory fields'}
+                ? `Sync ${plural(chosen.length, 'report')}`
+                : 'Sync lookups and mandatory fields'}
           </Button>
         </div>
       }
     >
       <div className="cloud-toolbar">
+        {/* First, because it is what an empty dialog needs and what a full
+            one is changed by: the reports below are this pod's, and this is
+            where that set is decided. */}
+        {onAddReports && (
+          <Button variant="primary" size="sm" onClick={onAddReports}>
+            + Add reports
+          </Button>
+        )}
         <input
           aria-label="Filter the reports"
           placeholder="Filter by name, path or table…"
@@ -197,13 +207,24 @@ export function ReportPicker({
       </div>
 
       {shown.length === 0 ? (
-        <EmptyNote>
-          {reports.length === 0
-            ? 'No reports in the Report Library yet.'
-            : 'No report matches. Clear the filter to see the rest.'}
+        <EmptyNote
+          action={
+            reports.length === 0 &&
+            onAddReports && (
+              <Button variant="primary" onClick={onAddReports}>
+                + Add reports
+              </Button>
+            )
+          }
+        >
+          {reports.length > 0
+            ? 'No report matches. Clear the filter to see the rest.'
+            : onAddReports
+              ? 'No reports on this pod yet. Add the ones this environment loads from the Report Library.'
+              : 'No reports on this pod yet. Ask an administrator to add the ones it loads.'}
         </EmptyNote>
       ) : (
-        <TableWrap label={`Reports to load into ${podName}`}>
+        <TableWrap label={`Reports on ${podName}`}>
           <table className="table">
             <thead>
               <tr>
@@ -234,7 +255,7 @@ export function ReportPicker({
                         type="checkbox"
                         checked={on}
                         onChange={() => toggle(report.id)}
-                        aria-label={`Load ${report.name}`}
+                        aria-label={`Sync ${report.name}`}
                       />
                     </td>
                     <td>
@@ -273,14 +294,6 @@ export function ReportPicker({
                           >
                             Sync
                           </Button>
-                          <Button size="sm" onClick={() => setEditing(report)}>
-                            Edit
-                          </Button>
-                          {have && (
-                            <Button size="sm" variant="danger" onClick={() => setClearing([report])}>
-                              Delete
-                            </Button>
-                          )}
                         </div>
                       </td>
                     )}
@@ -292,7 +305,6 @@ export function ReportPicker({
         </TableWrap>
       )}
 
-      {editing && <ReportForm report={editing} onClose={() => setEditing(null)} />}
       {clearing && (
         <ConfirmModal
           open
