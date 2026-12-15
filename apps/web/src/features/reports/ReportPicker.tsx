@@ -26,9 +26,11 @@
 import { Button, ConfirmModal, cx, EmptyNote, Modal, TableWrap } from '@charlie/ui';
 import { useMemo, useState } from 'react';
 
-import { type Load, type Reference, type Report, type ReportCategory } from '../../api/reports';
+import { type Load, type Reference, type Report } from '../../api/reports';
 import { plural, relTime } from '../../lib/format';
 import { quietly, useRun } from '../../lib/useRun';
+import { useReportFilter } from './filter';
+import { ReportFilters } from './ReportFilters';
 import { CATEGORY_TABS } from './report';
 
 /** Which reports a pod's page offers to load, newest choice first. */
@@ -65,19 +67,14 @@ export function ReportPicker({
 }) {
   const run = useRun();
   const [picked, setPicked] = useState<ReadonlySet<number>>(() => new Set());
-  const [filter, setFilter] = useState('');
-  const [tab, setTab] = useState<ReportCategory | 'all'>('all');
+  // The same three narrowings the library has. A pod with a short list
+  // hardly needs them; one that loads thirty reports across four modules
+  // needs them as much as the library does.
+  const filter = useReportFilter(reports);
   const [clearing, setClearing] = useState<Report[] | null>(null);
 
   const held = useMemo(() => new Map((loaded ?? []).map((r) => [r.table, r])), [loaded]);
-  const shown = useMemo(() => {
-    const needle = filter.trim().toLowerCase();
-    return reports.filter(
-      (r) =>
-        (tab === 'all' || r.category === tab) &&
-        (!needle || `${r.name} ${r.catalogPath} ${r.tableName}`.toLowerCase().includes(needle)),
-    );
-  }, [reports, tab, filter]);
+  const { shown } = filter;
 
   // Only what is both picked and still on screen: narrowing the filter after
   // choosing must not quietly load a report nobody can see.
@@ -182,28 +179,10 @@ export function ReportPicker({
             + Add reports
           </Button>
         )}
-        <input
-          aria-label="Filter the reports"
-          placeholder="Filter by name, path or table…"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-        />
-        <div className="view-toggle rl-cats" role="group" aria-label="Category">
-          {[{ id: 'all' as const, label: 'All' }, ...CATEGORY_TABS].map((t) => (
-            <button
-              type="button"
-              key={t.label}
-              className={cx('view-opt', tab === t.id && 'active')}
-              aria-pressed={tab === t.id}
-              onClick={() => setTab(t.id)}
-            >
-              {t.label}{' '}
-              <span className="rl-cat-n">
-                {t.id === 'all' ? reports.length : reports.filter((r) => r.category === t.id).length}
-              </span>
-            </button>
-          ))}
-        </div>
+        {/* Nothing to narrow on a pod with no reports, and a row of
+            zeroes over an empty note says nothing worth the space. The
+            button stays: it is what to do about the empty note. */}
+        {reports.length > 0 && <ReportFilters reports={reports} filter={filter} />}
       </div>
 
       {shown.length === 0 ? (
@@ -218,7 +197,7 @@ export function ReportPicker({
           }
         >
           {reports.length > 0
-            ? 'No report matches. Clear the filter to see the rest.'
+            ? 'No report matches. Widen the module, the type or what is typed.'
             : onAddReports
               ? 'No reports on this pod yet. Add the ones this environment loads from the Report Library.'
               : 'No reports on this pod yet. Ask an administrator to add the ones it loads.'}
@@ -237,6 +216,7 @@ export function ReportPicker({
                   />
                 </th>
                 <th>Report</th>
+                <th>Module</th>
                 <th>Type</th>
                 <th>Table</th>
                 <th>This pod</th>
@@ -258,10 +238,11 @@ export function ReportPicker({
                         aria-label={`Sync ${report.name}`}
                       />
                     </td>
-                    <td>
+                    <td className="rl-report">
                       <div className="rl-name">{report.name}</div>
                       <div className="rl-path mono">{report.catalogPath}</div>
                     </td>
+                    <td>{report.moduleName || <span className="dim rl-no-module">No module</span>}</td>
                     <td>
                       <span className={cx('rl-type', `is-${report.category}`)}>{one}</span>
                     </td>

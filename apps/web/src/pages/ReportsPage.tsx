@@ -7,8 +7,8 @@ import { Badge, Button, ConfirmModal, cx, Modal, PageHeader, Panel, TableWrap } 
 import { useRef, useState } from 'react';
 
 import { useSignedIn } from '../api/auth';
-import { useCatalog, usePods } from '../api/core';
-import { useLoad, useReportActions, useReports, type Report, type ReportCategory } from '../api/reports';
+import { usePods } from '../api/core';
+import { useLoad, useReportActions, useReports, type Report } from '../api/reports';
 import { duration, plural, relTime } from '../lib/format';
 import { useElapsed } from '../lib/useElapsed';
 import { PageState } from '../lib/Loading';
@@ -16,6 +16,8 @@ import { batchKey, beginWork } from '../lib/liveWork';
 import { quietly, useRun } from '../lib/useRun';
 import { usePageShortcuts } from '../lib/shortcuts';
 import { FIND, isFound, scrollToFound, useFound } from '../lib/useFound';
+import { useReportFilter } from '../features/reports/filter';
+import { ReportFilters } from '../features/reports/ReportFilters';
 import { ReportForm } from '../features/reports/ReportForm';
 import { CATEGORY_TABS, paramsText } from '../features/reports/report';
 
@@ -142,18 +144,11 @@ export function ReportsPage() {
   const me = useSignedIn();
   const admin = me.role === 'admin';
   const reports = useReports();
-  const modules = useCatalog();
   const { remove } = useReportActions();
   const run = useRun();
   const [editing, setEditing] = useState<Report | 'new' | null>(null);
   const [trying, setTrying] = useState<Report | null>(null);
   const [deleting, setDeleting] = useState<Report | null>(null);
-  const [category, setCategory] = useState<ReportCategory | null>(null);
-  /* The third level. `null` is every module; `0` is the reports that belong
-     to none, which is a question worth asking on its own - it is the list of
-     what still has to be filed. */
-  const [moduleId, setModuleId] = useState<number | null>(null);
-  const [text, setText] = useState('');
   // The report the console's search was looking for, if it opened this page.
   const [found] = useFound();
   // The box the page's `/` puts the caret in.
@@ -166,19 +161,11 @@ export function ReportsPage() {
   ]);
 
   const all = reports.data ?? [];
-  const needle = text.trim().toLowerCase();
   /* Three narrowings, each independent of the others: a module, a category
-     and what was typed. The counts on the category buttons are of what the
-     module has already left, so they say what pressing one would really
-     give rather than what it would give on a page nobody has narrowed. */
-  const inModule = all.filter(
-    (r) => moduleId === null || (moduleId === 0 ? r.moduleId === null : r.moduleId === moduleId),
-  );
-  const shown = inModule.filter(
-    (r) =>
-      (category === null || r.category === category) &&
-      (!needle || [r.name, r.catalogPath, r.tableName, r.moduleName].join(' ').toLowerCase().includes(needle)),
-  );
+     and what was typed. Shared with the two dialogs a pod opens, so the
+     same list narrows the same way wherever it is shown. */
+  const filter = useReportFilter(all);
+  const { shown } = filter;
 
   return (
     <div className="page">
@@ -196,48 +183,7 @@ export function ReportsPage() {
       {reports.data ? (
         <>
           <div className="cloud-toolbar">
-            <input
-              aria-label="Filter the reports"
-              placeholder="Filter by name, path or table…"
-              ref={filterBox}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-            />
-            {/* Module first: it is the widest of the three, and the one a
-                person usually knows before anything else about the report
-                they are after. */}
-            <select
-              className="rl-module"
-              aria-label="Module"
-              value={moduleId === null ? '' : String(moduleId)}
-              onChange={(e) => setModuleId(e.target.value === '' ? null : Number(e.target.value))}
-            >
-              <option value="">Every module</option>
-              {(modules.data ?? []).map((m) => (
-                <option key={m.id} value={String(m.id)}>
-                  {m.name} ({all.filter((r) => r.moduleId === m.id).length})
-                </option>
-              ))}
-              {all.some((r) => r.moduleId === null) && (
-                <option value="0">No module ({all.filter((r) => r.moduleId === null).length})</option>
-              )}
-            </select>
-            <div className="view-toggle rl-cats" role="group" aria-label="Category">
-              {[{ id: null, label: 'All' }, ...CATEGORY_TABS].map((tab) => (
-                <button
-                  type="button"
-                  key={tab.label}
-                  className={cx('view-opt', category === tab.id && 'active')}
-                  aria-pressed={category === tab.id}
-                  onClick={() => setCategory(tab.id)}
-                >
-                  {tab.label}{' '}
-                  <span className="rl-cat-n">
-                    {tab.id === null ? inModule.length : inModule.filter((r) => r.category === tab.id).length}
-                  </span>
-                </button>
-              ))}
-            </div>
+            <ReportFilters reports={all} filter={filter} boxRef={filterBox} />
           </div>
           <Panel>
             <TableWrap label="Reports">

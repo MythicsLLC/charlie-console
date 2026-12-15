@@ -14,10 +14,12 @@
  */
 
 import { Button, cx, EmptyNote, Modal, TableWrap } from '@charlie/ui';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 
-import { type Report, type ReportCategory } from '../../api/reports';
+import { type Report } from '../../api/reports';
 import { plural } from '../../lib/format';
+import { useReportFilter } from './filter';
+import { ReportFilters } from './ReportFilters';
 import { CATEGORY_TABS } from './report';
 
 export function ReportChooser({
@@ -39,17 +41,10 @@ export function ReportChooser({
   onClose: () => void;
 }) {
   const [picked, setPicked] = useState<ReadonlySet<number>>(() => new Set(chosen));
-  const [filter, setFilter] = useState('');
-  const [tab, setTab] = useState<ReportCategory | 'all'>('all');
-
-  const shown = useMemo(() => {
-    const needle = filter.trim().toLowerCase();
-    return reports.filter(
-      (r) =>
-        (tab === 'all' || r.category === tab) &&
-        (!needle || `${r.name} ${r.catalogPath} ${r.tableName} ${r.moduleName}`.toLowerCase().includes(needle)),
-    );
-  }, [reports, tab, filter]);
+  // The same three narrowings the Report Library has - a module, a category
+  // and what is typed - because this is the library, seen from a pod.
+  const filter = useReportFilter(reports);
+  const { shown } = filter;
 
   /* Every box on screen, ticked or cleared together. Unlike the loading
      dialog's, this one counts the whole library rather than what is shown:
@@ -102,36 +97,19 @@ export function ReportChooser({
         </div>
       }
     >
-      <div className="cloud-toolbar">
-        <input
-          aria-label="Filter the reports"
-          placeholder="Filter by name, path, table or module…"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-        />
-        <div className="view-toggle rl-cats" role="group" aria-label="Category">
-          {[{ id: 'all' as const, label: 'All' }, ...CATEGORY_TABS].map((t) => (
-            <button
-              type="button"
-              key={t.label}
-              className={cx('view-opt', tab === t.id && 'active')}
-              aria-pressed={tab === t.id}
-              onClick={() => setTab(t.id)}
-            >
-              {t.label}{' '}
-              <span className="rl-cat-n">
-                {t.id === 'all' ? reports.length : reports.filter((r) => r.category === t.id).length}
-              </span>
-            </button>
-          ))}
+      {/* An empty library has nothing to narrow either, and says so below
+          instead. */}
+      {reports.length > 0 && (
+        <div className="cloud-toolbar">
+          <ReportFilters reports={reports} filter={filter} />
         </div>
-      </div>
+      )}
 
       {shown.length === 0 ? (
         <EmptyNote>
           {reports.length === 0
             ? 'No reports in the Report Library yet. Add one there first.'
-            : 'No report matches. Clear the filter to see the rest.'}
+            : 'No report matches. Widen the module, the type or what is typed.'}
         </EmptyNote>
       ) : (
         <TableWrap label={`Reports that could be added to ${podName}`}>

@@ -22,13 +22,16 @@ import { type Report } from '../../api/reports';
 import { ReportChooser } from './ReportChooser';
 import { ReportPicker } from './ReportPicker';
 
+/** By name, so a fixture cannot say Absence and mean Core HR. */
+const MODULE_IDS: Record<string, number> = { 'Core HR': 1, Absence: 2 };
+
 function report(id: number, name: string, category: string, moduleName = 'Core HR'): Report {
   return {
     id,
     name,
     catalogPath: `/Custom/Charlie/${name}.xdo`,
     category,
-    moduleId: moduleName ? 1 : null,
+    moduleId: MODULE_IDS[moduleName] ?? null,
     moduleName,
     attributeFormat: 'xlsx',
     tableName: `rpt_${id}`,
@@ -49,8 +52,17 @@ const LIBRARY = [
 /** What one pod was given: two of the library's four. */
 const ON_POD = [LIBRARY[0]!, LIBRARY[2]!];
 
+/** The HDL Library's modules, as the filter's select offers them. */
+const MODULES = [
+  { id: 1, name: 'Core HR', businessObjects: [] },
+  { id: 2, name: 'Absence', businessObjects: [] },
+];
+
 function wrap(node: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // Seeded rather than fetched: these dialogs are rendered on their own
+  // here, so nothing else would answer for the catalog.
+  client.setQueryData(['catalog'], MODULES);
   render(
     <MemoryRouter>
       <QueryClientProvider client={client}>
@@ -187,4 +199,63 @@ it('the chooser narrows by what is typed, without unticking what it hides', asyn
   await userEvent.click(screen.getByRole('checkbox', { name: 'Add Absence lookups to ACME-UAT' }));
   // Legislations is hidden, not unticked: one added, nothing removed.
   expect(await screen.findByText(/^1 report added$/)).toBeTruthy();
+});
+
+/* The three narrowings, in both dialogs. The module is the one the dialogs
+   never had: it was a column you could read but not narrow by, which is the
+   first thing a customer running several modules reaches for. */
+
+it('narrows the chooser by module, and counts what each would give', async () => {
+  wrap(
+    <ReportChooser podName="ACME-UAT" reports={LIBRARY} chosen={[]} saving={false} onSave={noop} onClose={() => {}} />,
+  );
+  await screen.findByText('Grades');
+  const options = within(screen.getByLabelText('Module'))
+    .getAllByRole('option')
+    .map((o) => o.textContent);
+  expect(options).toContain('Core HR (3)');
+  expect(options).toContain('Absence (1)');
+  await userEvent.selectOptions(screen.getByLabelText('Module'), '2');
+  const table = await screen.findByRole('table');
+  expect(within(table).getByText('Absence lookups')).toBeTruthy();
+  expect(within(table).queryByText('Legislations')).toBeNull();
+});
+
+it('narrows the picker by module too, on top of the type', async () => {
+  picker({ reports: LIBRARY });
+  await screen.findByText('Legislations');
+  await userEvent.selectOptions(screen.getByLabelText('Module'), '1');
+  // Core HR holds three: two lookups and the mandatory-fields one.
+  expect(within(await screen.findByRole('table')).queryByText('Absence lookups')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: /^Mandatory fields/ }));
+  const table = await screen.findByRole('table');
+  expect(within(table).getByText('Person mandatory')).toBeTruthy();
+  expect(within(table).queryByText('Legislations')).toBeNull();
+});
+
+it('counts the types within the module, not across the whole list', async () => {
+  picker({ reports: LIBRARY });
+  await screen.findByText('Legislations');
+  const lookups = () => screen.getByRole('button', { name: /^Lookups/ }).textContent;
+  // Three lookups across the library; two of them in Core HR.
+  expect(lookups()).toContain('3');
+  await userEvent.selectOptions(screen.getByLabelText('Module'), '1');
+  expect(lookups()).toContain('2');
+});
+
+it('offers the reports filed under no module as a question of its own', async () => {
+  const unfiled = report(9, 'Loose ends', 'lookup', '');
+  picker({ reports: [...LIBRARY, unfiled] });
+  await screen.findByText('Loose ends');
+  await userEvent.selectOptions(screen.getByLabelText('Module'), '0');
+  const table = await screen.findByRole('table');
+  expect(within(table).getByText('Loose ends')).toBeTruthy();
+  expect(within(table).queryByText('Legislations')).toBeNull();
+});
+
+it('says which narrowing to widen when nothing matches', async () => {
+  picker({ reports: LIBRARY });
+  await screen.findByText('Legislations');
+  await userEvent.type(screen.getByLabelText('Filter the reports'), 'nothing matches this');
+  expect(await screen.findByText(/Widen the module, the type or what is typed/)).toBeTruthy();
 });
