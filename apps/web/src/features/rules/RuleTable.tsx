@@ -352,13 +352,15 @@ export function RuleTable({
         searchBox={searchBox}
         onClear={() => onShowAll(false)}
       >
-        <span className="rule-finder-count">
-          {!asked
-            ? `${plural(rules.length, 'rule')} in the library`
-            : shown.length === rules.length
+        {/* The lens row says how many rules there are, in the tab that
+            selects them, so at rest this would be the same number twice. */}
+        {asked && (
+          <span className="rule-finder-count">
+            {shown.length === rules.length
               ? plural(rules.length, 'rule')
               : `${shown.length} of ${plural(rules.length, 'rule')}`}
-        </span>
+          </span>
+        )}
       </RuleFinder>
 
       {!asked ? (
@@ -368,25 +370,49 @@ export function RuleTable({
            one thing a wall of three hundred rules was good for is the one
            thing kept. */
         <div className="rule-rest">
-          <p className="rule-rest-say">Search the library, or narrow it above.</p>
-          <p className="rule-rest-how">
-            Names, descriptions and SQL are all searched, so “the rule that reads ref_lookup” is a question this page
-            can answer.
-          </p>
-          {rules.length > 0 && (
-            <Button
-              onClick={() => {
-                onShowAll(true);
-                onFilters({ ...filters, ...NO_LIFECYCLE });
-              }}
-            >
-              Show all {plural(rules.length, 'rule')}
-            </Button>
-          )}
-          {rules.length === 0 && (
-            <Button variant="primary" onClick={onNew}>
-              + New rule
-            </Button>
+          {rules.length > 0 ? (
+            <>
+              {/* The field above says what it searches. What it does not say
+                  is that the SQL is in there too, which is the thing nobody
+                  guesses and the thing that makes this page worth searching:
+                  so it is handed over as two searches that run, rather than
+                  described in a sentence somebody has to take on trust. */}
+              <p className="rule-rest-how">
+                The SQL is searched too, so a rule can be found by what it reads. Try{' '}
+                <button
+                  type="button"
+                  className="rule-rest-try"
+                  onClick={() => onFilters({ ...filters, search: 'ref_lookup' })}
+                >
+                  ref_lookup
+                </button>{' '}
+                or{' '}
+                <button
+                  type="button"
+                  className="rule-rest-try"
+                  onClick={() => onFilters({ ...filters, search: 'whitespace' })}
+                >
+                  whitespace
+                </button>
+              </p>
+              <Button
+                onClick={() => {
+                  onShowAll(true);
+                  onFilters({ ...filters, ...NO_LIFECYCLE });
+                }}
+              >
+                Show all {plural(rules.length, 'rule')}
+              </Button>
+            </>
+          ) : (
+            <>
+              <p className="rule-rest-how">
+                Nothing in the library yet. The first rule is the first check that runs before a load.
+              </p>
+              <Button variant="primary" onClick={onNew}>
+                + New rule
+              </Button>
+            </>
           )}
         </div>
       ) : shown.length === 0 ? (

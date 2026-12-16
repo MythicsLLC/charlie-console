@@ -249,56 +249,195 @@
 
 /* How many rules are under the line, pushed to the end of it. */
 .rule-finder-count {
+  margin-left: auto;
   font-size: 12.5px;
   color: var(--text-tertiary);
   white-space: nowrap;
 }
 
-/* What is left after the pickers, and which way to look at it. */
-.rule-shownbar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding-bottom: 10px;
+/* ------------------------------------------------------------- at rest
+   Where the page opens, and the state it is in most of the time somebody
+   is looking at it: nothing searched, nothing narrowed, no table.
+
+   It is a search page, so the search is the page. Everything here is one
+   composition built round the field - the lenses above it carry what is
+   waiting on somebody, the pickers under it recede until they are wanted,
+   and the field itself sits in a well cut into the page rather than on a
+   card laid over it. A library of SQL is searched by typing SQL, so the
+   field is set in the mono face the rules themselves are written in: it
+   says what this searches without a label saying it.
+
+   The table's own chrome is gone at rest, so there is no empty frame
+   waiting to be filled. */
+.rule-library.is-resting .rule-finder {
+  /* One column, everything in it flush left. Centred lines under a centred
+     field made the wrapped pickers read as a shape that happened rather
+     than one that was set, and centred prose is harder to come back to
+     than prose on an edge. */
+  justify-content: flex-start;
+  /* The pair is centred in what is left under the lenses, by the space
+     above and below it rather than by a margin guessed against one
+     viewport. On a short window the two give way and nothing collides. */
+  margin-top: auto;
+  padding-bottom: 0;
 }
 
-.rule-views {
-  display: flex;
-  /* Never squeezed: it clips, so a switch with no room reads as a button
-     called "Car". */
-  flex: none;
-  margin-left: auto;
-  border: 1px solid var(--border-strong);
-  border-radius: 999px;
+/* The field takes its own line and the pickers fall in under it, centred.
+   Abreast of them it is one control in a row of seven. */
+.rule-library.is-resting .rule-search {
+  flex: 1 1 100%;
+  max-width: none;
+  margin-bottom: 2px;
+}
+
+.rule-library.is-resting .rule-search input {
+  display: block;
+  padding: 15px 18px 15px 44px;
+  border-color: var(--border);
+  border-radius: var(--radius-lg);
+  /* Cut into the page, not laid on it: the one surface here that is not
+     the surface it sits on. */
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: 14.5px;
+  transition:
+    background 0.16s ease,
+    border-color 0.16s ease,
+    box-shadow 0.16s ease;
+}
+
+.rule-library.is-resting .rule-search input::placeholder {
+  color: var(--text-tertiary);
+}
+
+/* Typing is the one thing this page wants, so the field is the one place
+   the accent is spent. It lifts out of the well as it takes focus. */
+.rule-library.is-resting .rule-search input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
   background: var(--surface);
-  overflow: hidden;
+  box-shadow:
+    0 0 0 4px var(--accent-soft),
+    var(--shadow-sm);
 }
 
-.rule-view {
-  padding: 5px 14px;
-  border: none;
+.rule-library.is-resting .rule-search-icon {
+  left: 17px;
+  font-size: 15px;
+}
+
+/* The pickers are how somebody narrows without typing, so they stay - but
+   at rest every one of them reads "Any", and six bordered pills across the
+   page were the loudest thing on a screen whose whole point is the field
+   above them. They are given their edges back on hover and focus, and when
+   one is actually narrowing something. */
+.rule-library.is-resting .rule-finder .rule-narrow {
+  border-color: transparent;
   background: none;
+  font-size: 12px;
+}
+
+/* Held to the field's width so they read as its own row and not as a line
+   of chrome that happens to be under it. */
+.rule-library.is-resting .rule-finder {
+  max-width: 560px;
+  margin-right: auto;
+  margin-left: auto;
+}
+
+.rule-library.is-resting .rule-finder .rule-narrow:hover,
+.rule-library.is-resting .rule-finder .rule-narrow:focus-visible {
+  border-color: var(--border-strong);
+  background: var(--surface);
+}
+
+/* Under the field: what this searches that nobody expects it to, said by
+   handing over two searches that work rather than by describing them. */
+.rule-rest {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 16px;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto auto;
+  padding: 18px 0 0;
+}
+
+.rule-rest-how {
+  max-width: 46ch;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
   color: var(--text-secondary);
-  font-size: 12.5px;
-  font-family: inherit;
-  font-weight: 600;
-  cursor: pointer;
+  /* Two lines of roughly equal length, rather than a long one and three
+     words - the sentence has two searches sitting in it and a ragged
+     break strands them. */
+  text-wrap: balance;
 }
 
-.rule-view:hover {
+/* A search that runs when it is clicked, set in the face the thing it
+   searches is written in. */
+.rule-rest-try {
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-2);
   color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  cursor: pointer;
+  transition:
+    border-color 0.12s ease,
+    color 0.12s ease;
 }
 
-.rule-view:focus-visible {
+.rule-rest-try:hover {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.rule-rest-try:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: -2px;
+  outline-offset: 2px;
 }
 
-/* Which one is on, in more than the colour: it is the one with the ground
-   under it, and it carries `aria-pressed` for everybody else. */
-.rule-view.is-on {
-  background: var(--accent);
-  color: var(--accent-contrast);
+/* One movement on arrival, for the whole composition at once: a page that
+   opens with six things sliding in separately is a page announcing itself. */
+@media (prefers-reduced-motion: no-preference) {
+  .rule-library.is-resting .rule-finder,
+  .rule-rest {
+    animation: rule-rest-in 0.26s ease-out both;
+  }
+}
+
+@keyframes rule-rest-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+/* Narrow: the field keeps its weight, the icon goes back to the edge it
+   can actually find, and the pickers wrap as they do anywhere else. */
+@media (max-width: 720px) {
+  .rule-library.is-resting .rule-search input {
+    padding-left: 38px;
+    font-size: 14px;
+  }
+
+  .rule-library.is-resting .rule-search-icon {
+    left: 14px;
+  }
+
+  .rule-rest {
+    padding-right: 4px;
+    padding-left: 4px;
+  }
+
+  .rule-library.is-resting .rule-finder {
+    margin-top: 14px;
+  }
 }
 
 /* ------------------------------------------------------------- the table
@@ -1826,249 +1965,4 @@ td.rule-col-state {
   align-self: center;
   color: var(--text-tertiary);
   font-size: 16px;
-}
-
-/* --------------------------------------------------------- the card view
-   The same rules, filed under the catalog they are written against, for
-   the arrival that is not "which rule was it" but "what do we check on
-   Worker". Three hundred rules in one list is three hundred rules in one
-   list; under thirty headings it is a thing somebody can walk. */
-
-/* The cards are the cards. The box the table sits in goes here, so white
-   tiles stand on the page's own ground instead of on a white card of their
-   own - where their edges had nothing to be an edge against and the whole
-   view read as text floating in a rectangle. */
-.rule-grid-wrap:has(.rule-cards) {
-  background: none;
-  border: none;
-  box-shadow: none;
-}
-
-.rule-cards {
-  padding-bottom: 8px;
-}
-
-.rule-cards:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 10px;
-}
-
-.rule-group + .rule-group {
-  margin-top: 16px;
-}
-
-/* A ruled title across the width, which is what makes a heading with one
-   card under it read as a section of a page rather than as a card adrift
-   in white: the line says the empty half of the row belongs to this
-   heading. Sticky, so while the cards scroll the heading over them says
-   which part of the catalog they are. */
-.rule-group-head {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  margin: 0 0 10px;
-  padding: 5px 0 7px;
-  border-bottom: 1px solid var(--border);
-  /* The ground it covers while it sticks, which is the page and not a
-     card. */
-  background: var(--bg);
-}
-
-/* The whole heading is the fold, not a chevron beside it: at thirty
-   headings the thing being aimed at should be the size of the line. */
-.rule-group-fold {
-  display: flex;
-  align-items: center;
-  /* Tight, so the caret reads as a mark in the margin rather than as an
-     indent the cards under the heading do not share. */
-  gap: 5px;
-  width: 100%;
-  padding: 2px 0;
-  border: none;
-  background: none;
-  color: var(--text);
-  font-family: inherit;
-  font-size: 13.5px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.rule-group-fold:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 6px;
-}
-
-.rule-group-caret {
-  width: 8px;
-  color: var(--text-tertiary);
-  font-size: 17px;
-  line-height: 1;
-  text-align: center;
-  transition: rotate 120ms ease;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .rule-group-caret {
-    transition: none;
-  }
-}
-
-.rule-group-caret.is-open {
-  rotate: 90deg;
-}
-
-.rule-group-trail {
-  color: var(--text-tertiary);
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.rule-group-name {
-  font-weight: 700;
-}
-
-/* How many are filed here, which is the number somebody folding a heading
-   away wants to have seen first. */
-.rule-group-n {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--surface-sunken);
-  color: var(--text-secondary);
-  font-size: 11.5px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.rule-group-cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(258px, 1fr));
-  /* Even gaps both ways: the rows of a group read as a grid, and a grid
-     whose gaps differ by axis reads as two different spacings. */
-  gap: 10px;
-}
-
-.rule-card {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 11px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
-  cursor: pointer;
-  transition:
-    border-color 0.12s ease,
-    box-shadow 0.12s ease;
-}
-
-.rule-card:hover {
-  border-color: var(--border-strong);
-  box-shadow: var(--shadow-md);
-}
-
-/* The card the arrows are standing on. A ring rather than a fill, because
-   a filled card beside a picked one would say the same thing twice. */
-.rule-card.is-selected {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
-}
-
-.rule-card.is-picked {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-}
-
-/* The line every card in a row starts on. One line and never two, with a
-   height of its own, so the names below begin at the same height across the
-   row however much each card's own line holds. */
-.rule-card-top {
-  display: flex;
-  align-items: center;
-  flex-wrap: nowrap;
-  gap: 6px;
-  min-height: 18px;
-  margin-bottom: 1px;
-  overflow: hidden;
-}
-
-/* The state names the card rather than heading it: the rule's own name is
-   what somebody is reading down a page of these. */
-.rule-card .rule-state {
-  margin-left: 0;
-  font-size: 11.5px;
-  letter-spacing: 0.01em;
-  white-space: nowrap;
-}
-
-.rule-card .rule-sev,
-.rule-card .tag {
-  font-size: 11px;
-}
-
-.rule-card-gap {
-  flex: 1;
-}
-
-.rule-card-name {
-  font-size: 13.5px;
-  font-weight: 650;
-  color: var(--text);
-  line-height: 1.35;
-  /* Two lines at most, like the description under it: a card is a tile in a
-     row of tiles, and one long name must not make its whole row taller. */
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.rule-card-desc {
-  font-size: 12px;
-  color: var(--text-secondary);
-  line-height: 1.4;
-  /* Two lines and no more: a card whose height is its description would
-     make a row of cards a row of different heights. */
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-/* Pushed to the foot of the card rather than following the description.
-   The cards in a row are all the height of the tallest, so a description
-   that runs to one line instead of two used to leave this line floating
-   half way up - and a row of cards whose last lines are at four different
-   heights is the thing that reads as crooked. */
-.rule-card-foot {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin-top: auto;
-  padding-top: 7px;
-  font-size: 11.5px;
-  color: var(--text-tertiary);
-  font-variant-numeric: tabular-nums;
-}
-
-.rule-card-usage {
-  margin-left: auto;
-  font-variant-numeric: tabular-nums;
-}
-
-/* On a card the tick is always there once anything is picked, and on a
-   pointer it appears on hover like the table's. */
-@media (hover: hover) {
-  .rule-card .rule-pick {
-    opacity: 0;
-  }
-
-  .rule-card:hover .rule-pick,
-  .rule-card .rule-pick:focus-visible,
-  .rule-card .rule-pick.is-shown,
-  .rule-card.is-selected .rule-pick {
-    opacity: 1;
-  }
 }

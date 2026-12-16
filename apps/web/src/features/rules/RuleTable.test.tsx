@@ -468,7 +468,7 @@ describe('the library before anything is asked of it', () => {
     resting();
     expect(screen.queryByRole('grid')).toBeNull();
     expect(screen.queryByText('Person number required')).toBeNull();
-    expect(screen.getByText(/Search the library/)).toBeInTheDocument();
+    expect(screen.getByText(/The SQL is searched too/)).toBeInTheDocument();
   });
 
   it('still says what is waiting on somebody, which is what the wall was for', () => {
@@ -480,9 +480,11 @@ describe('the library before anything is asked of it', () => {
     for (const tab of screen.getAllByRole('tab')) expect(tab).toHaveAttribute('aria-selected', 'false');
   });
 
-  it('counts the library rather than a result nobody asked for', () => {
+  it('leaves the count to the lens that selects them, rather than saying it twice', () => {
     resting();
-    expect(screen.getByText('2 rules in the library')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /All 2/ })).toBeInTheDocument();
+    expect(screen.queryByText(/in the library/)).toBeNull();
+    expect(screen.queryByText('2 rules')).toBeNull();
   });
 
   it('fills the table the moment a lens is chosen', async () => {
