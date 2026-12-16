@@ -648,6 +648,26 @@ def _spelling(name: str, quoted: bool, among: Collection[str]) -> tuple[str, str
     return "", folded.get(name.lower(), "")
 
 
+def _dual_note(schema: RuleSchema) -> str:
+    """Oracle's one-row table, named in a query that will run on PostgreSQL.
+
+    A Fusion consultant writes FROM dual by reflex, and listing the tables
+    that are here is no help to somebody who was never after a table: there
+    is nothing to put in dual's place because PostgreSQL wants no FROM at
+    all. So this says that, and says what the FROM is for where the rule is
+    meant to read the rows being loaded.
+    """
+    return (
+        # Prose about SQL, not SQL: the words FROM and SELECT in a sentence
+        # are what the injection check is seeing.
+        "There is no dual here, and no need for one: these rules run on "  # noqa: S608
+        "PostgreSQL, where a SELECT stands without a FROM. Delete FROM dual "
+        "and the rest of the query works as written. To flag loaded records "
+        f"the FROM wants {sql_name(schema.staging.name)} instead, because a "
+        "rule that reads no table flags none."
+    )
+
+
 def _case_note(written: str, meant: str, where: str) -> str:
     """Why a name that is almost right does not resolve."""
     return (
@@ -696,7 +716,9 @@ def verify(sql: str, schema: RuleSchema) -> Verification:
         found, meant = _spelling(name, _written_quoted(table.this), known)
         if table.args.get("db") or not found:
             shown = table.sql(dialect="postgres")
-            if meant and not table.args.get("db"):
+            if name.lower() == "dual" and not table.args.get("db"):
+                errors.append(_dual_note(schema))
+            elif meant and not table.args.get("db"):
                 errors.append(f"Table {_case_note(shown, meant, '')}")
             else:
                 errors.append(
