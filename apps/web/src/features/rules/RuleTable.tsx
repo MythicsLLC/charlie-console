@@ -577,7 +577,7 @@ export function RuleTable({
                     />
                   )}
                 </th>
-                <SortHead by="name" order={order} onOrder={onOrder}>
+                <SortHead by="name" order={order} onOrder={onOrder} className="rule-grid-name">
                   Rule
                 </SortHead>
                 <SortHead by="where" order={order} onOrder={onOrder} className="rule-col-where">

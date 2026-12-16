@@ -299,9 +299,20 @@
 }
 
 .rule-grid {
+  /* The dot's slot in the state column: the dot hangs in it and the word
+     starts after it, so the heading over the column lines up with the word
+     somebody reads and not with an 8px circle. One number, used by the
+     heading and the cell both, so they cannot drift apart. */
+  --rule-dot-slot: 15px;
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
+  /* Fixed, so the columns are the shares written below and not whatever
+     the longest cell in each happens to want. Left to itself the browser
+     gives the slack in a wide window to the widest column, which put a
+     three-hundred-pixel river of white between a rule's name and where it
+     is written. */
+  table-layout: fixed;
 }
 
 .rule-grid:focus-visible {
@@ -325,11 +336,20 @@
   white-space: nowrap;
 }
 
-/* A heading that is not a button still has to line up with the ones that
-   are, so the padding is the same either way. */
-.rule-grid thead th,
+/* A sortable heading is a button filling its cell, so the padding belongs
+   to the button and the cell has none: carrying it on both put every
+   sortable heading 14px to the right of its own column's text, which is
+   the whole width of the gap it was supposed to be sitting in. The two
+   headings that are not buttons carry it themselves, so all seven line up
+   with each other and with the rows under them. */
+.rule-grid thead th.rule-col-tick,
+.rule-grid thead th.rule-col-type,
 .rule-sort {
-  padding: 9px 12px;
+  padding: 10px 14px;
+}
+
+.rule-grid thead th.rule-col-state .rule-sort {
+  padding-left: calc(14px + var(--rule-dot-slot));
 }
 
 .rule-sort {
@@ -394,14 +414,29 @@
   box-shadow: inset 3px 0 0 var(--accent);
 }
 
+/* Every column's first line on one baseline, which is the rule's name.
+   Middle-aligned, each cell centred whatever it held - a two-line name
+   block, a word, a dot beside a word - and the seven of them landed over a
+   23px spread, which is what a row of a table reads as crooked. */
 .rule-row td {
-  padding: 9px 12px;
-  vertical-align: middle;
+  padding: 9px 14px;
+  vertical-align: baseline;
+}
+
+.rule-grid-name {
+  width: 30%;
 }
 
 .rule-row-name {
   font-weight: 600;
+  line-height: 1.35;
   color: var(--text);
+  /* A long name wraps rather than running under the next column, and stops
+     at two lines so one rule cannot make a row three deep. */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 /* One line of it, clipped to the column: a paragraph in a table is a
@@ -409,22 +444,39 @@
 .rule-row-desc {
   margin-top: 1px;
   font-size: 11.5px;
+  line-height: 1.35;
   color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* The tick has no text in it to sit on the baseline, so it is placed from
+   the top instead, on the line the name is on. */
+/* The tick has no text to sit on the row's baseline, so it is given the
+   name's own line to sit in - same padding, same line height - and rides
+   the middle of it. Setting the distance from the top by hand instead left
+   it a few pixels high, and would have gone wrong again the moment the
+   name's size changed. */
 .rule-col-tick {
-  width: 34px;
-  padding-right: 0 !important;
+  width: 42px;
+  padding: 9px 0 9px 14px !important;
+  vertical-align: baseline;
+  font-size: 13px;
+  line-height: 1.35;
 }
 
-/* The six narrow columns are given their share, so the slack in a wide
-   window goes to the names and descriptions rather than being spread evenly
-   between every column and opening a gap down each of them. */
+.rule-col-tick .rule-pick {
+  vertical-align: middle;
+}
+
+/* The shares, which with `table-layout: fixed` above is what the columns
+   really are. They are weighted by what each column holds - a name and a
+   line about it needs room, "Error" does not - and they add up, so the
+   slack in a wide window is spread as margin down every column rather than
+   pooling in one of them. */
 .rule-col-where {
-  width: 16%;
+  width: 20%;
   color: var(--text-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -436,8 +488,20 @@
 }
 
 .rule-col-state {
-  width: 12%;
+  width: 15%;
   white-space: nowrap;
+}
+
+/* The cell only: the heading over it is a button that carries its own
+   padding, and giving the slot to both would indent it twice. */
+td.rule-col-state {
+  padding-left: calc(14px + var(--rule-dot-slot));
+}
+
+/* Out into the padding, so the word behind it keeps the column's own left
+   edge and the heading sits over the word. */
+.rule-col-state .rule-dot {
+  margin-left: calc(var(--rule-dot-slot) * -1);
 }
 
 .rule-col-type,
@@ -448,17 +512,18 @@
 }
 
 .rule-col-type {
-  width: 8%;
+  width: 9%;
 }
 
 .rule-col-tested {
-  width: 11%;
+  width: 13%;
+  font-variant-numeric: tabular-nums;
 }
 
 /* A count, so it is read down the column as a count: right-aligned, with
    figures that line up under each other. */
 .rule-col-usage {
-  width: 10%;
+  width: 13%;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -578,6 +643,10 @@
   border-radius: 50%;
   flex-shrink: 0;
   display: inline-block;
+  /* Against the middle of the word beside it, not against its baseline:
+     an inline-block with nothing in it puts its baseline at its own bottom
+     edge, which dropped the state column 14px below every other column. */
+  vertical-align: middle;
   background: var(--rule-quiet);
 }
 
@@ -1745,6 +1814,16 @@
    Worker". Three hundred rules in one list is three hundred rules in one
    list; under thirty headings it is a thing somebody can walk. */
 
+/* The cards are the cards. The box the table sits in goes here, so white
+   tiles stand on the page's own ground instead of on a white card of their
+   own - where their edges had nothing to be an edge against and the whole
+   view read as text floating in a rectangle. */
+.rule-grid-wrap:has(.rule-cards) {
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+
 .rule-cards {
   padding-bottom: 8px;
 }
@@ -1756,16 +1835,24 @@
 }
 
 .rule-group + .rule-group {
-  margin-top: 18px;
+  margin-top: 16px;
 }
 
+/* A ruled title across the width, which is what makes a heading with one
+   card under it read as a section of a page rather than as a card adrift
+   in white: the line says the empty half of the row belongs to this
+   heading. Sticky, so while the cards scroll the heading over them says
+   which part of the catalog they are. */
 .rule-group-head {
   position: sticky;
   top: 0;
   z-index: 2;
-  margin: 0 0 8px;
-  padding: 6px 0;
-  background: var(--surface);
+  margin: 0 0 10px;
+  padding: 5px 0 7px;
+  border-bottom: 1px solid var(--border);
+  /* The ground it covers while it sticks, which is the page and not a
+     card. */
+  background: var(--bg);
 }
 
 /* The whole heading is the fold, not a chevron beside it: at thirty
@@ -1773,7 +1860,9 @@
 .rule-group-fold {
   display: flex;
   align-items: center;
-  gap: 7px;
+  /* Tight, so the caret reads as a mark in the margin rather than as an
+     indent the cards under the heading do not share. */
+  gap: 5px;
   width: 100%;
   padding: 2px 0;
   border: none;
@@ -1792,7 +1881,7 @@
 }
 
 .rule-group-caret {
-  width: 10px;
+  width: 8px;
   color: var(--text-tertiary);
   font-size: 17px;
   line-height: 1;
@@ -1834,24 +1923,30 @@
 
 .rule-group-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(258px, 1fr));
+  /* Even gaps both ways: the rows of a group read as a grid, and a grid
+     whose gaps differ by axis reads as two different spacings. */
   gap: 10px;
 }
 
 .rule-card {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   padding: 11px 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface);
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
+  transition:
+    border-color 0.12s ease,
+    box-shadow 0.12s ease;
 }
 
 .rule-card:hover {
   border-color: var(--border-strong);
-  background: var(--surface-2);
+  box-shadow: var(--shadow-md);
 }
 
 /* The card the arrows are standing on. A ring rather than a fill, because
@@ -1866,11 +1961,31 @@
   border-color: var(--accent);
 }
 
+/* The line every card in a row starts on. One line and never two, with a
+   height of its own, so the names below begin at the same height across the
+   row however much each card's own line holds. */
 .rule-card-top {
   display: flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: 6px;
-  min-height: 20px;
+  min-height: 18px;
+  margin-bottom: 1px;
+  overflow: hidden;
+}
+
+/* The state names the card rather than heading it: the rule's own name is
+   what somebody is reading down a page of these. */
+.rule-card .rule-state {
+  margin-left: 0;
+  font-size: 11.5px;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.rule-card .rule-sev,
+.rule-card .tag {
+  font-size: 11px;
 }
 
 .rule-card-gap {
@@ -1881,7 +1996,13 @@
   font-size: 13.5px;
   font-weight: 650;
   color: var(--text);
-  line-height: 1.3;
+  line-height: 1.35;
+  /* Two lines at most, like the description under it: a card is a tile in a
+     row of tiles, and one long name must not make its whole row taller. */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .rule-card-desc {
@@ -1896,13 +2017,20 @@
   overflow: hidden;
 }
 
+/* Pushed to the foot of the card rather than following the description.
+   The cards in a row are all the height of the tallest, so a description
+   that runs to one line instead of two used to leave this line floating
+   half way up - and a row of cards whose last lines are at four different
+   heights is the thing that reads as crooked. */
 .rule-card-foot {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  margin-top: 2px;
+  margin-top: auto;
+  padding-top: 7px;
   font-size: 11.5px;
   color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
 }
 
 .rule-card-usage {
