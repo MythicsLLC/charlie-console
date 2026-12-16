@@ -1,16 +1,18 @@
-"""Validate checks a value against the lookup its attribute is bound to.
+"""A value is checked against the lookup its attribute is bound to.
 
 The pod says which attribute takes which lookup and what that lookup permits
 (`charlie.services.pod_attributes`). A value the pod never listed is not an
 HDL error - the file loads and the record is rejected in Oracle, which is the
-slowest way anyone could find out. So it is a check Validate makes of its own
-accord, like a required attribute being filled in, and the reason it gives
-names the column and the value that is wrong.
+slowest way anyone could find out - so it is checked here, and the reason it
+gives names the column and the value that is wrong.
 
-It is also a rule in the library (a0047), as Required Values is: a built-in
-whose SQL is generated per component, which can be read, seen in reach of a
-component and attached. Attaching it changes nothing about the check - the
-last three tests here are about that.
+It is a rule in the library (a0047) and it runs because it is attached (a0054),
+like the rules people write. Validate used to make it of its own accord as
+well, which meant the row in the library described something happening
+elsewhere: nobody could read it in the Rules step, set it to warn, or turn it
+off. So every component in a workspace is given it instead - by the seed,
+by the API as a component joins, and by a0054 for the ones that joined
+before - and what gets flagged is what always got flagged.
 """
 
 from collections.abc import Callable
@@ -92,9 +94,16 @@ def test_a_pod_that_has_loaded_no_lookups_checks_nothing(
     login: Callable[[str], Api], ctx: Ctx
 ) -> None:
     """An empty permitted set would call every value wrong on the strength of
-    a report nobody has run, so the check is not made at all."""
+    a report nobody has run, so no check is made.
+
+    The rule is attached all the same, so the run says so rather than saying
+    nothing: a check that is quietly absent and one that had nothing to do
+    look identical in a report, and only one of them is reassuring.
+    """
     run = validate(login, ctx, ROWS)
-    assert checks_named(run, "Lookup Validation") == []
+    checks = checks_named(run, "Lookup Validation")
+    assert len(checks) == 1
+    assert checks[0]["status"] == "Skipped" and checks[0]["findings"] == 0
 
 
 def test_a_blank_is_left_to_the_required_check(
@@ -168,34 +177,41 @@ def test_the_library_holds_the_lookup_check_as_a_built_in(
     assert [s["reason"] for s in gone["skipped"]] == ["It is built in and cannot be deleted."]
 
 
-def test_it_is_offered_to_components_whose_attributes_take_a_lookup(
-    login: Callable[[str], Api], ctx: Ctx
-) -> None:
-    """Reach is the binding, not the report: PersonName has LegislationCode
-    whatever the pod has loaded, and Work Relationship does not."""
+def test_every_component_in_a_workspace_is_given_it(login: Callable[[str], Api], ctx: Ctx) -> None:
+    """What makes it the same check it was when Validate ran it of its own
+    accord: it is on, everywhere it used to run, without anybody attaching
+    it.
+
+    On every component and not only those whose attributes take a lookup
+    today, because that is a fact about pod data that may not be loaded yet -
+    a gate here would withhold the rule from a component that takes a lookup
+    next week. Where there is nothing of its kind to check it makes no
+    checks, which is exactly what the built-in did.
+    """
     admin = login("admin")
     rule = rule_named(admin, "Lookup Validation")
 
+    on = admin.get(f"{ctx.base}/components/{ctx.person}/rules").json()
+    assert [r for r in on if r["ruleId"] == rule["id"] and r["active"]]
+
+    # Work Relationship binds nothing to a lookup, and has it too: what it
+    # checks is settled when it runs, not when it is handed out.
+    elsewhere = admin.get(f"{ctx.base}/components/{ctx.relationship}/rules").json()
+    assert [r for r in elsewhere if r["ruleId"] == rule["id"]]
+
+    # And so it is not among the rules there are left to add.
     offered = admin.get(f"{ctx.base}/components/{ctx.person}/rules/available").json()
-    assert rule["id"] in offered
-
-    contact = next(c for c in ctx.worker["components"] if c["name"] == "Contact Info")
-    elsewhere = admin.get(f"{ctx.base}/components/{contact['id']}/rules/available").json()
-    assert rule["id"] not in elsewhere
+    assert rule["id"] not in offered
 
 
-def test_attaching_it_reports_the_same_check_under_the_rule(
+def test_the_check_is_reported_under_the_rule_that_made_it(
     login: Callable[[str], Api], ctx: Ctx, maker: sessionmaker[Session]
 ) -> None:
-    """The same records, the same reason, once: the built-in stands aside for
-    the attached copy rather than both of them reporting."""
+    """Once, and traceable: the run names the library rule it came from, so
+    the check in front of somebody can be opened, read and re-rated."""
     seed_pod(maker, ctx.workspace["podId"], lookups=PERMITTED)
     admin = login("admin")
     rule = rule_named(admin, "Lookup Validation")
-    attached = admin.send(
-        "POST", f"{ctx.base}/components/{ctx.person}/rules", {"ruleIds": [rule["id"]]}
-    )
-    assert attached.status_code == 201, attached.text
 
     run = validate(login, ctx, ROWS)
 
@@ -205,3 +221,23 @@ def test_attaching_it_reports_the_same_check_under_the_rule(
     assert found["ruleId"] == rule["id"]
     assert found["findings"] == 1 and found["excluded"] == 1
     assert run["status"] == "Passed" and run["excluded"] == 1
+
+
+def test_detaching_it_stops_the_check(
+    login: Callable[[str], Api], ctx: Ctx, maker: sessionmaker[Session]
+) -> None:
+    """The point of moving it into the library: a workspace with a reason to
+    not make this check can now say so, which it could not while Validate
+    made it regardless."""
+    seed_pod(maker, ctx.workspace["podId"], lookups=PERMITTED)
+    admin = login("admin")
+    rule = rule_named(admin, "Lookup Validation")
+    gone = admin.send("DELETE", f"{ctx.base}/components/{ctx.person}/rules/{rule['id']}")
+    assert gone.status_code in (200, 204), gone.text
+
+    run = validate(login, ctx, ROWS)
+
+    assert checks_named(run, "Lookup Validation") == []
+    # And the record it would have flagged now loads, which is the whole of
+    # what detaching it means.
+    assert run["status"] == "Passed" and run["excluded"] == 0

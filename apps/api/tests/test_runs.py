@@ -515,7 +515,11 @@ def test_run_rules_runs_only_the_rules(login: Callable[[str], Api], ctx: Ctx) ->
     transformed(analyst, ctx, PERSON_ROWS)
     run = analyst.send("POST", f"{ctx.base}/components/{ctx.person}/run-rules").json()
     assert run["kind"] == "rules"
-    assert {c["ruleId"] for c in run["results"]} == set(rule_ids(analyst, 1, 2, 6, 8))
+    # The four the seed attached, and Lookup Validation (14), which every
+    # component in a workspace is given and which Run rules therefore runs:
+    # it is a rule like the rest now, not a thing Validate did on the side
+    # (`charlie.services.built_ins`).
+    assert {c["ruleId"] for c in run["results"]} == set(rule_ids(analyst, 1, 2, 6, 8, 14))
     journey = analyst.get(f"{ctx.base}/journey").json()
     assert state_of(journey, ctx.person)["validatedAt"] is None  # rules alone don't validate
 

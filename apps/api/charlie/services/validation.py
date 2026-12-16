@@ -34,7 +34,7 @@ library report fills, all loaded from the pod) is skipped until that data is
 loaded.
 """
 
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 
 from sqlalchemy import Engine
@@ -144,16 +144,50 @@ class Staging:
         return [s for s in (self.customer, self.portable) if s is not None]
 
 
+@dataclass
+class Reference:
+    """The reference data a run may read.
+
+    `available` is every reference table the pod has loaded, which is what
+    decides whether a rule reading one of them runs or is skipped. `fetch` is
+    how the few the checks turn out to read are staged.
+
+    The two are apart because they used to be one list of staged rows: a run
+    fetched every table the pod held, turned every row into Python values and
+    inserted all of it into the run's own schema, whether or not a single
+    check named it. On a pod with real reference data that was most of what a
+    run did, and all of it for nothing.
+    """
+
+    available: frozenset[str] = frozenset()
+    fetch: Callable[[Collection[str]], list[sandbox.Staged]] = lambda _: []
+
+    @classmethod
+    def of(cls, staged: list[sandbox.Staged]) -> "Reference":
+        """Reference data already in hand, for a caller with nothing to defer."""
+        return cls(
+            frozenset(s.table.name for s in staged),
+            lambda wanted: [s for s in staged if s.table.name in wanted],
+        )
+
+
 # The kinds Validate runs of its own accord, and the name each one reports
 # under. A kind makes one check per column it is about
 # (`charlie.services.common_rules`), and every one of them carries this name:
 # the column is in the check's message and in the reason it gives for each
 # record, and the name is what the failed records workbook puts in front of
 # that reason.
+#
+# Lookup Validation was here and is not any more. It is a library rule and
+# runs because it is attached, like the rules people write: a check that ran
+# whether or not anybody had attached it was a check nobody could read in the
+# Rules step, set to warn, or turn off for a workspace that had a reason to.
+# Every component that joins a workspace is given it, and a0054 gave it to
+# the ones that joined before, so the check is made where it was made before
+# (`charlie.services.built_ins`).
 BUILT_IN = {
     "required_populated": "Required Values",
     "keys_unique": "User keys are unique",
-    common_rules.LOOKUP_KIND: "Lookup Validation",
 }
 
 
@@ -201,21 +235,31 @@ def execute(
     limits: sandbox.Limits,
     *,
     built_in: bool,
-    references: list[sandbox.Staged] | None = None,
+    references: Reference | None = None,
     lookups: Collection[str] = (),
 ) -> Outcome:
-    """Runs the checks. `references` are the reference tables the pod has
-    data for; a rule reading any other reference table is skipped.
+    """Runs the checks. `references` is the reference data the pod has
+    loaded; a rule reading a table it has not got is skipped, and only the
+    tables the checks really read are staged into the run.
 
     `lookups` names the attributes the pod binds to a lookup and has values
     for, and `references` carries those values as `common_rules.LOOKUPS`.
     Both are empty when the pod has loaded no lookup report, and the lookup
     check then makes no checks rather than calling every value wrong."""
-    references = references or []
-    loaded = {r.table.name for r in references}
+    references = references or Reference()
+    loaded = set(references.available)
     checks: list[Check] = []
     queries: dict[str, str] = {}
     pending: dict[str, Check] = {}
+    # The reference tables the checks about to run actually read. Every one
+    # the pod holds used to be copied into the run's schema whether or not a
+    # single check named it - a CREATE TABLE and an INSERT of every row, per
+    # run, for data nobody was going to look at. `verify` already works out
+    # which tables each rule reads, so the run can carry those and leave the
+    # rest where they are. What a rule is *allowed* to read is unchanged:
+    # `loaded` is still everything the pod has, so a rule reading something
+    # unloaded is skipped for that reason and not for this one.
+    needed: set[str] = set()
 
     # Every check's flagged lines are wanted, not a sample of them: the .dat
     # is built from what some of them say, and the failed records workbook
@@ -296,6 +340,7 @@ def execute(
                 )
             )
         else:
+            needed.update(verdict.references)
             queue(
                 Check(
                     rule.name,
@@ -309,7 +354,7 @@ def execute(
                 sql,
             )
 
-    staged = [*staging.staged, *references]
+    staged = [*staging.staged, *references.fetch(needed)]
     for key, result in sandbox.run(engine, staged, queries, limits, want_lines).items():
         check = pending[key]
         if not result.ok:

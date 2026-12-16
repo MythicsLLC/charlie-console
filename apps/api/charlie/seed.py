@@ -42,7 +42,7 @@ from charlie.models import (
     WorkspaceMember,
     WorkspaceRule,
 )
-from charlie.services import secrets
+from charlie.services import built_ins, secrets
 from charlie.services.secrets import DEV_KEYRING, Keyring
 
 ROLES = {"Administrator": Role.admin, "Analyst": Role.analyst, "Customer": Role.customer}
@@ -245,6 +245,17 @@ def seed_core(
                 added_by=a.get("added_by", ""),
             )
         )
+    db.flush()
+
+    # The built-ins every component in a workspace is validated by, which the
+    # API gives a component as it joins (`charlie.services.built_ins`). Given
+    # here too, after the assignments above, so a seeded database is one of
+    # the databases this product makes rather than one missing the rules a
+    # run depends on - and after, so a rule the seed assigned itself is not
+    # given twice.
+    for workspace in workspaces.values():
+        for link in workspace.components:
+            built_ins.give(db, workspace.id, link.component_id, by="system")
     db.flush()
     return True
 

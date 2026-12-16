@@ -370,9 +370,14 @@ def test_create_clone_restructure_and_delete_workspace(
     login: Callable[[str], Api], identity_db: Session
 ) -> None:
     admin = login("admin")
-    source = admin.get("/api/workspaces").json()[0]  # ACME UAT Migration, 5 rules
-    assert source["ruleCount"] == 5
-    assert sum(source["rulesByComponent"].values()) == 5
+    source = admin.get("/api/workspaces").json()[0]  # ACME UAT Migration
+    # Five rules somebody attached, and the built-in every component in a
+    # workspace is given (`charlie.services.built_ins`): a rule in force is
+    # counted whether a person put it there or joining the workspace did.
+    written = 5
+    total = written + len(source["componentIds"])
+    assert source["ruleCount"] == total
+    assert sum(source["rulesByComponent"].values()) == total
     user_id = next(u["id"] for u in admin.get("/api/users").json() if u["username"] == "Priya")
 
     clone = admin.send(
@@ -388,7 +393,9 @@ def test_create_clone_restructure_and_delete_workspace(
     )
     assert clone.status_code == 201, clone.text
     clone = clone.json()
-    assert clone["copiedRules"] == 5
+    # The source's own attachments, the built-ins among them: a clone is the
+    # workspace it was taken from, so they are copied rather than re-given.
+    assert clone["copiedRules"] == total
     assert clone["memberIds"] == [user_id]
     assert "ACME UAT Rehearsal" in names(login("Priya").get("/api/workspaces").json())
 
@@ -396,7 +403,7 @@ def test_create_clone_restructure_and_delete_workspace(
     keep = source["componentIds"][:1]
     patched = admin.send("PATCH", f"/api/workspaces/{clone['id']}", {"componentIds": keep}).json()
     assert patched["componentIds"] == keep
-    assert patched["droppedRules"] + patched["ruleCount"] == 5
+    assert patched["droppedRules"] + patched["ruleCount"] == total
 
     assert admin.send("DELETE", f"/api/workspaces/{clone['id']}").status_code == 204
     assert admin.get(f"/api/workspaces/{clone['id']}").status_code == 404

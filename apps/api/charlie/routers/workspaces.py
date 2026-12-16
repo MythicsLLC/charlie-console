@@ -48,7 +48,7 @@ from charlie.schemas.core import (
     WorkspaceSaved,
     WorkspaceStorage,
 )
-from charlie.services import audit, registry, staging, transform, wipe
+from charlie.services import audit, built_ins, registry, staging, transform, wipe
 from charlie.services.access import require_workspace, workspaces_query
 from charlie.services.queries import count_by
 
@@ -237,6 +237,15 @@ def create_workspace(
                 copied += 1
         db.flush()
 
+    # And the built-ins each component is validated by
+    # (`charlie.services.built_ins`). After the clone, not before it: a
+    # clone carries the source's own copy of these, and giving them first
+    # would be the same attachment twice - which is the same primary key.
+    # Given afterwards it fills what the source had not got, and a clone
+    # that had them keeps the state it was cloned in, turned off included.
+    for component_id in components:
+        built_ins.give(db, workspace.id, component_id, by=user.username)
+
     audit.record(
         db,
         user,
@@ -332,6 +341,7 @@ def update_workspace(
         for component_id in components:
             if component_id not in current:
                 registry.adopt(db, workspace.id, component_id)
+                built_ins.give(db, workspace.id, component_id, by=user.username)
         # Rules on a component that left go with it, not left dangling.
         for attachment in list(workspace.rules):
             if attachment.component_id not in keep:
