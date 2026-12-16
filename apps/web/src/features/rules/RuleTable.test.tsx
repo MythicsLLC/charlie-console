@@ -16,7 +16,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Me } from '../../api/auth';
 import type { ComponentPath, Module, Rule } from '../../api/core';
 import { NEWEST_FIRST, NO_FILTERS, type RuleFilters, type RuleOrder } from './library';
-import { RuleTable, type RuleRowActions } from './RuleTable';
+import { RuleTable, type RuleRowActions, type RuleView } from './RuleTable';
 
 const BASE: Rule = {
   id: 1,
@@ -95,6 +95,8 @@ function Harness({
   onFilters = () => {},
   order = NEWEST_FIRST,
   onOrder = () => {},
+  view = 'table',
+  onView = () => {},
   me = PRIYA,
   actions = noActions(),
   selected = null,
@@ -112,6 +114,8 @@ function Harness({
   onFilters?: (next: RuleFilters) => void;
   order?: RuleOrder;
   onOrder?: (next: RuleOrder) => void;
+  view?: RuleView;
+  onView?: (next: RuleView) => void;
   me?: Me;
   actions?: RuleRowActions;
   selected?: number | null;
@@ -133,6 +137,8 @@ function Harness({
       onFilters={onFilters}
       order={order}
       onOrder={onOrder}
+      view={view}
+      onView={onView}
       onNew={() => {}}
       picked={picked}
       onPicked={onPicked}
@@ -246,6 +252,22 @@ describe('narrowing it by what a rule is about', () => {
     expect(within(owner).queryByRole('option', { name: 'dan' })).toBeNull();
   });
 
+  it('asks where in the catalog as three questions, not one list of every place', () => {
+    // Three hundred rules over hundreds of components: one picker of every
+    // place at once cannot be read, and cannot say "all of Core HR".
+    render(<Harness />);
+    expect(screen.getByLabelText('Module')).toBeInTheDocument();
+    expect(screen.getByLabelText('Business object')).toBeInTheDocument();
+    expect(screen.getByLabelText('Component')).toBeInTheDocument();
+  });
+
+  it('drops the component when the module above it changes', async () => {
+    const onFilters = vi.fn();
+    render(<Harness filters={{ ...NO_FILTERS, module: 'Core HR', reach: 'PersonName' }} onFilters={onFilters} />);
+    await userEvent.selectOptions(screen.getByLabelText('Module'), '');
+    expect(onFilters).toHaveBeenCalledWith(expect.objectContaining({ module: '', object: '', reach: '' }));
+  });
+
   it('clears the finder without touching the lens', async () => {
     const onFilters = vi.fn();
     render(
@@ -268,6 +290,38 @@ describe('narrowing it by what a rule is about', () => {
     render(<Harness rules={[]} shown={[]} />);
     expect(screen.getByText('No rules yet.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '+ New rule' })).toBeInTheDocument();
+  });
+});
+
+describe('the two ways of looking at the same rules', () => {
+  it('says which is on, and asks for the other', async () => {
+    const onView = vi.fn();
+    render(<Harness view="table" onView={onView} />);
+    expect(screen.getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(screen.getByRole('button', { name: 'Cards' }));
+    expect(onView).toHaveBeenCalledWith('cards');
+  });
+
+  it('files the rules under the catalog in the card view', () => {
+    render(<Harness view="cards" />);
+    expect(screen.queryByRole('grid', { name: 'Rules' })).toBeNull();
+    expect(screen.getByRole('grid', { name: 'Rules by where they are written' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Core HR › Worker › PersonName 2/ })).toBeInTheDocument();
+  });
+
+  it('shows the same rules either way, and the same count', () => {
+    const { rerender } = render(<Harness view="table" />);
+    expect(screen.getByText('2 rules')).toBeInTheDocument();
+    rerender(<Harness view="cards" />);
+    expect(screen.getByText('2 rules')).toBeInTheDocument();
+    expect(screen.getByText('Person number required')).toBeInTheDocument();
+    expect(screen.getByText('Nationality is a known country')).toBeInTheDocument();
+  });
+
+  it('says there is nothing to see in either view, once', () => {
+    render(<Harness view="cards" shown={[]} filters={{ ...NO_FILTERS, search: 'zzz' }} />);
+    expect(screen.getByText('No rule matches that.')).toBeInTheDocument();
+    expect(screen.queryByRole('grid')).toBeNull();
   });
 });
 

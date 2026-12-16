@@ -21,11 +21,14 @@ import {
   pickedFor,
   filterRules,
   keeps,
+  placeOf,
   narrowing,
   NO_FILTERS,
   pickedRules,
   pickShown,
   prunePicks,
+  narrowPlace,
+  places,
   selectionFor,
   shownPicks,
   sortRules,
@@ -33,6 +36,7 @@ import {
   stepped,
   togglePick,
   NEWEST_FIRST,
+  type RuleFilters,
 } from './library';
 
 const RULE: Rule = {
@@ -99,7 +103,7 @@ describe('searching the library', () => {
   const where = 'PersonName';
 
   it('looks through the name, the description and the SQL', () => {
-    const search = (text: string) => keeps(RULE, where, { ...NO_FILTERS, search: text });
+    const search = (text: string) => keeps(RULE, where, { ...NO_FILTERS, search: text }, placeOf(RULE, ENTRIES));
     expect(search('person number')).toBe(true);
     expect(search('always be present')).toBe(true);
     // The question an author actually has: which rule was it that read this.
@@ -110,29 +114,29 @@ describe('searching the library', () => {
   });
 
   it('takes the words in any order', () => {
-    expect(keeps(RULE, where, { ...NO_FILTERS, search: 'number person' })).toBe(true);
-    expect(keeps(RULE, where, { ...NO_FILTERS, search: 'number absent' })).toBe(false);
+    expect(keeps(RULE, where, { ...NO_FILTERS, search: 'number person' }, placeOf(RULE, ENTRIES))).toBe(true);
+    expect(keeps(RULE, where, { ...NO_FILTERS, search: 'number absent' }, placeOf(RULE, ENTRIES))).toBe(false);
   });
 
   it('narrows by status, severity, level, place and author', () => {
-    expect(keeps(RULE, where, { ...NO_FILTERS, status: 'draft' })).toBe(false);
-    expect(keeps(RULE, where, { ...NO_FILTERS, status: 'approved' })).toBe(true);
-    expect(keeps(RULE, where, { ...NO_FILTERS, severity: 'warning' })).toBe(false);
-    expect(keeps(RULE, where, { ...NO_FILTERS, scope: 'module' })).toBe(false);
-    expect(keeps(RULE, where, { ...NO_FILTERS, reach: 'Assignment' })).toBe(false);
-    expect(keeps(RULE, where, { ...NO_FILTERS, reach: 'PersonName' })).toBe(true);
-    expect(keeps(RULE, where, { ...NO_FILTERS, owner: 'priya' })).toBe(true);
-    expect(keeps(RULE, where, { ...NO_FILTERS, owner: 'admin' })).toBe(false);
+    expect(keeps(RULE, where, { ...NO_FILTERS, status: 'draft' }, placeOf(RULE, ENTRIES))).toBe(false);
+    expect(keeps(RULE, where, { ...NO_FILTERS, status: 'approved' }, placeOf(RULE, ENTRIES))).toBe(true);
+    expect(keeps(RULE, where, { ...NO_FILTERS, severity: 'warning' }, placeOf(RULE, ENTRIES))).toBe(false);
+    expect(keeps(RULE, where, { ...NO_FILTERS, scope: 'module' }, placeOf(RULE, ENTRIES))).toBe(false);
+    expect(keeps(RULE, where, { ...NO_FILTERS, reach: 'Assignment' }, placeOf(RULE, ENTRIES))).toBe(false);
+    expect(keeps(RULE, where, { ...NO_FILTERS, reach: 'PersonName' }, placeOf(RULE, ENTRIES))).toBe(true);
+    expect(keeps(RULE, where, { ...NO_FILTERS, owner: 'priya' }, placeOf(RULE, ENTRIES))).toBe(true);
+    expect(keeps(RULE, where, { ...NO_FILTERS, owner: 'admin' }, placeOf(RULE, ENTRIES))).toBe(false);
     expect(narrowing({ ...NO_FILTERS, status: 'approved', owner: 'priya' })).toBe(2);
     expect(narrowing({ ...NO_FILTERS, search: 'anything' })).toBe(0);
   });
 
   it('narrows by whether anything has ever been proved about it', () => {
     const proved = rule({ id: 4, testedAt: '2026-10-02T09:00:00Z' });
-    expect(keeps(RULE, where, { ...NO_FILTERS, tested: 'never' })).toBe(true);
-    expect(keeps(RULE, where, { ...NO_FILTERS, tested: 'yes' })).toBe(false);
-    expect(keeps(proved, where, { ...NO_FILTERS, tested: 'never' })).toBe(false);
-    expect(keeps(proved, where, { ...NO_FILTERS, tested: 'yes' })).toBe(true);
+    expect(keeps(RULE, where, { ...NO_FILTERS, tested: 'never' }, placeOf(RULE, ENTRIES))).toBe(true);
+    expect(keeps(RULE, where, { ...NO_FILTERS, tested: 'yes' }, placeOf(RULE, ENTRIES))).toBe(false);
+    expect(keeps(proved, where, { ...NO_FILTERS, tested: 'never' }, placeOf(proved, ENTRIES))).toBe(false);
+    expect(keeps(proved, where, { ...NO_FILTERS, tested: 'yes' }, placeOf(proved, ENTRIES))).toBe(true);
     expect(narrowing({ ...NO_FILTERS, tested: 'never' })).toBe(1);
   });
 
@@ -440,5 +444,104 @@ describe('the order of the table', () => {
     const before = LIBRARY.map((r) => r.name);
     sortRules(LIBRARY, ENTRIES, { by: 'name', desc: true });
     expect(LIBRARY.map((r) => r.name)).toEqual(before);
+  });
+});
+
+/* Finding a rule among three hundred, by where in the catalog it is.
+ *
+ * One picker of every place at once is a list nobody can find anything in
+ * once there are hundreds of components, and it cannot say "everything in
+ * Core HR" either. Three questions down the tree can say both. */
+describe('narrowing by the catalog', () => {
+  const PAYROLL: Module = {
+    id: 2,
+    name: 'Payroll',
+    businessObjects: [
+      {
+        id: 8,
+        name: 'Element',
+        components: [
+          {
+            id: 30,
+            name: 'ElementEntryValue',
+            mandatory: true,
+            parentId: null,
+            workspaceCount: 1,
+            ruleCount: 1,
+            attributeCount: 4,
+            template: null,
+          },
+        ],
+      },
+    ],
+  };
+  const WIDER: ComponentPath[] = [
+    ...ENTRIES,
+    {
+      module: PAYROLL,
+      businessObject: PAYROLL.businessObjects[0]!,
+      component: PAYROLL.businessObjects[0]!.components[0]!,
+    },
+  ];
+  const LIBRARY: Rule[] = [
+    rule({ id: 1, name: 'On PersonName', componentId: 10 }),
+    rule({ id: 2, name: 'All of Worker', scope: 'business_object', businessObjectId: 5, componentId: null }),
+    rule({ id: 3, name: 'All of Core HR', scope: 'module', moduleId: 1, componentId: null }),
+    rule({ id: 4, name: 'On ElementEntryValue', componentId: 30 }),
+    rule({ id: 5, name: 'Everywhere', scope: 'global', componentId: null }),
+  ];
+  const left = (f: Partial<RuleFilters>) => filterRules(LIBRARY, WIDER, { ...NO_FILTERS, ...f }).map((r) => r.name);
+
+  it('keeps a module and everything filed under it', () => {
+    // Core HR's own rule, its object's, and its component's - because that
+    // is the tree the question is asked down. Payroll's goes, and so does
+    // the rule written for the whole catalog, which is not filed here.
+    expect(left({ module: 'Core HR' })).toEqual(['On PersonName', 'All of Worker', 'All of Core HR']);
+  });
+
+  it('narrows again to an object, and again to a component', () => {
+    expect(left({ module: 'Core HR', object: 'Worker' })).toEqual(['On PersonName', 'All of Worker']);
+    expect(left({ module: 'Core HR', object: 'Worker', reach: 'PersonName' })).toEqual(['On PersonName']);
+  });
+
+  it('offers only what the pickers above it leave', () => {
+    const all = places(LIBRARY, WIDER, NO_FILTERS);
+    expect(all.modules).toEqual(['Core HR', 'Payroll']);
+    expect(all.components).toEqual(['ElementEntryValue', 'PersonName']);
+    // Inside Core HR there is no Element and no ElementEntryValue to pick:
+    // a picker that offered them would offer an empty page.
+    const inCore = places(LIBRARY, WIDER, { ...NO_FILTERS, module: 'Core HR' });
+    expect(inCore.objects).toEqual(['Worker']);
+    expect(inCore.components).toEqual(['PersonName']);
+  });
+
+  it('drops what was chosen below whatever has just changed', () => {
+    // Core HR › Worker › PersonName, and then somebody picks Payroll: the
+    // object and the component under the module they have left narrow
+    // nothing, and two pickers disagreeing is an empty page.
+    const at: RuleFilters = { ...NO_FILTERS, module: 'Core HR', object: 'Worker', reach: 'PersonName' };
+    expect(narrowPlace(at, 'module', 'Payroll')).toMatchObject({ module: 'Payroll', object: '', reach: '' });
+    expect(narrowPlace(at, 'object', 'Assignment')).toMatchObject({
+      module: 'Core HR',
+      object: 'Assignment',
+      reach: '',
+    });
+    // And going the other way changes nothing above it.
+    expect(narrowPlace(at, 'reach', 'Address')).toMatchObject({
+      module: 'Core HR',
+      object: 'Worker',
+      reach: 'Address',
+    });
+  });
+
+  it('counts each of the three as a narrowing of its own', () => {
+    expect(narrowing({ ...NO_FILTERS, module: 'Core HR', object: 'Worker' })).toBe(2);
+  });
+
+  it('files a rule where it is written, whatever level that is', () => {
+    expect(placeOf(LIBRARY[0]!, WIDER)).toEqual({ module: 'Core HR', object: 'Worker', component: 'PersonName' });
+    expect(placeOf(LIBRARY[1]!, WIDER)).toEqual({ module: 'Core HR', object: 'Worker', component: '' });
+    expect(placeOf(LIBRARY[2]!, WIDER)).toEqual({ module: 'Core HR', object: '', component: '' });
+    expect(placeOf(LIBRARY[4]!, WIDER)).toEqual({ module: '', object: '', component: '' });
   });
 });

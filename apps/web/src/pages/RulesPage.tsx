@@ -72,7 +72,7 @@ import {
 import { RuleDetails, type RuleActions, type RuleTab } from '../features/rules/RuleDetails';
 import { RuleImport } from '../features/rules/RuleImport';
 import { RuleStart } from '../features/rules/RuleStart';
-import { RuleTable, type RuleRowActions } from '../features/rules/RuleTable';
+import { RuleTable, type RuleRowActions, type RuleView } from '../features/rules/RuleTable';
 import { SqlEditor, type SqlEditorHandle } from '../features/rules/SqlEditor';
 import { BindValues, BindVariablesDialog } from '../features/rules/BindVariables';
 import { bindsProblem, braced, declaring, nameProblem, undeclared } from '../features/rules/bindText';
@@ -108,6 +108,9 @@ function FormSection({ title, hint }: { title: string; hint?: string }) {
 /* What a rule's findings mean, as the two cards that choose it. One choice
  * and not two: an error leaves the record out of the load, a warning loads
  * it, and what happens to the record is not a second question. */
+/** Where the chosen view is remembered, under the console's own prefix. */
+const VIEW_KEY = 'charlie-rule-view';
+
 const SEVERITIES: { id: RuleSeverity; title: string; note: string }[] = [
   {
     id: 'error',
@@ -2166,6 +2169,14 @@ export function RulesPage() {
    * "what has been going on here" looks like - and was a block of its own
    * ("Changed lately") on the overview screen this page no longer has. */
   const [order, setOrder] = useState<RuleOrder>(NEWEST_FIRST);
+  /* Which way the library is shown, kept between visits: somebody who works
+   * down a list and somebody who browses the catalog are two different
+   * people, and whichever one it is, it is the same one next time. */
+  const [view, setView] = useState<RuleView>(() => (localStorage.getItem(VIEW_KEY) === 'cards' ? 'cards' : 'table'));
+  const pickView = (next: RuleView) => {
+    setView(next);
+    localStorage.setItem(VIEW_KEY, next);
+  };
   /* Two different things, which the one-column library could blur and a
    * table cannot. `chosen` is the row the arrows are standing on, which is
    * reading; `opened` is the rule that has taken the page, which is work.
@@ -2369,6 +2380,8 @@ export function RulesPage() {
       onFilters={narrowTo}
       order={order}
       onOrder={setOrder}
+      view={view}
+      onView={pickView}
       onNew={() => setDialog({ kind: 'how' })}
       picked={picked}
       onPicked={setPicks}

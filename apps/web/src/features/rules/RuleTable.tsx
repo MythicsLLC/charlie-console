@@ -42,7 +42,9 @@ import {
   choices,
   pickedFor,
   narrowing,
+  narrowPlace,
   NO_FILTERS,
+  places,
   pickShown,
   shownPicks,
   sortStart,
@@ -54,7 +56,9 @@ import {
   type RuleOrder,
   type RuleSortKey,
 } from './library';
+import { groupRules } from './grouping';
 import { lenses, lensOf, NO_LIFECYCLE, type Lens } from './lenses';
+import { RuleCards } from './RuleCards';
 
 /* What a row offers on a right-click, and who it asks to do it.
  *
@@ -103,6 +107,13 @@ function rowMenu(rule: Rule, me: Me, on: RuleRowActions): MenuEntry[] {
   }
   return menu;
 }
+
+export type RuleView = 'table' | 'cards';
+
+const VIEWS: { id: RuleView; label: string; why: string }[] = [
+  { id: 'table', label: 'List', why: 'One line a rule, sorted by any column' },
+  { id: 'cards', label: 'Cards', why: 'Grouped under the module, object and component they are written for' },
+];
 
 const SCOPES: { id: RuleScope; label: string }[] = [
   { id: 'component', label: 'One component' },
@@ -220,6 +231,8 @@ export function RuleTable({
   onFilters,
   order,
   onOrder,
+  view,
+  onView,
   onNew,
   picked,
   onPicked,
@@ -248,6 +261,13 @@ export function RuleTable({
   onFilters: (next: RuleFilters) => void;
   order: RuleOrder;
   onOrder: (next: RuleOrder) => void;
+  /* Which way the same rules are shown. The table is the one to read down
+     when the rule is known; the cards are the one to read across when it is
+     a part of the catalog that is known. Both are kept because they answer
+     different questions, and which somebody wants depends on why they came.
+     Held by the page, which remembers it between visits. */
+  view: RuleView;
+  onView: (next: RuleView) => void;
   onNew: () => void;
   /* Which rules are ticked for export, and the link that takes them.
    *
@@ -275,9 +295,10 @@ export function RuleTable({
   searchBox?: RefObject<HTMLInputElement | null>;
 }) {
   const body = useRef<HTMLTableSectionElement>(null);
-  const { reaches, owners } = choices(rules, entries);
+  const { owners } = choices(rules, entries);
+  const { modules, objects, components } = places(rules, entries, filters);
   const lens = lensOf(filters);
-  const view = lenses(rules, entries, me, filters);
+  const tabs = lenses(rules, entries, me, filters);
   // How the tick above the table reads, and how many rules a file would
   // hold. Built-in rules are not counted in either: there is no rule text to
   // carry (`library.canExport`), so they are offered no tick at all.
@@ -356,7 +377,7 @@ export function RuleTable({
           leaves the finder's four alone, so a lens and a search compose
           rather than cancel. */}
       <div className="rule-lenses" role="tablist" aria-label="Which rules">
-        {view.map((l) => (
+        {tabs.map((l) => (
           <LensTab key={l.id} lens={l} on={l.id === lens} onPick={() => onFilters({ ...filters, ...l.patch })} />
         ))}
       </div>
@@ -380,16 +401,46 @@ export function RuleTable({
             onChange={(e) => set('search', e.target.value)}
           />
         </div>
+        {/* The catalog, as three questions down its tree rather than one
+            picker of every place at once. Each offers only what the ones
+            above it leave, and choosing one drops what was chosen below it:
+            a component of a module somebody has just left narrows nothing. */}
+        <Narrow
+          id="rule_module"
+          label="Module"
+          value={filters.module}
+          onPick={(v) => onFilters(narrowPlace(filters, 'module', v))}
+        >
+          <option value="">Any module</option>
+          {modules.map((m) => (
+            <option key={m} value={m}>
+              {m}
+            </option>
+          ))}
+        </Narrow>
+        <Narrow
+          id="rule_object"
+          label="Business object"
+          value={filters.object}
+          onPick={(v) => onFilters(narrowPlace(filters, 'object', v))}
+        >
+          <option value="">Any business object</option>
+          {objects.map((o) => (
+            <option key={o} value={o}>
+              {o}
+            </option>
+          ))}
+        </Narrow>
         <Narrow
           id="rule_reach"
-          label="Module, object or component"
+          label="Component"
           value={filters.reach}
-          onPick={(v) => set('reach', v)}
+          onPick={(v) => onFilters(narrowPlace(filters, 'reach', v))}
         >
-          <option value="">Anywhere in the catalog</option>
-          {reaches.map((r) => (
-            <option key={r} value={r}>
-              {r}
+          <option value="">Any component</option>
+          {components.map((c) => (
+            <option key={c} value={c}>
+              {c}
             </option>
           ))}
         </Narrow>
@@ -427,20 +478,77 @@ export function RuleTable({
             type="button"
             className="rule-finder-clear"
             onClick={() =>
-              onFilters({ ...NO_FILTERS, ...filters, ...{ search: '', reach: '', scope: '', severity: '', owner: '' } })
+              onFilters({
+                ...NO_FILTERS,
+                ...filters,
+                ...{ search: '', module: '', object: '', reach: '', scope: '', severity: '', owner: '' },
+              })
             }
           >
             Clear
           </button>
         )}
+      </div>
+
+      {/* How many are left, and which way to look at them. One line, because
+          the count is the answer the pickers above just gave and the switch
+          is what is done with it. */}
+      <div className="rule-shownbar">
         <span className="rule-finder-count">
           {shown.length === rules.length
             ? plural(rules.length, 'rule')
             : `${shown.length} of ${plural(rules.length, 'rule')}`}
         </span>
+        <div className="rule-views" role="group" aria-label="How to show the rules">
+          {VIEWS.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              className={cx('rule-view', view === v.id && 'is-on')}
+              aria-pressed={view === v.id}
+              title={v.why}
+              onClick={() => onView(v.id)}
+            >
+              {v.label}
+            </button>
+          ))}
+        </div>
       </div>
 
-      {shown.length ? (
+      {shown.length === 0 ? (
+        <div className="rule-empty">
+          {/* Nothing matched, which is a different thing from nothing being
+              there: the way out of a search that found nothing is the search,
+              not a new rule. */}
+          <EmptyNote
+            action={
+              rules.length ? (
+                <Button onClick={() => onFilters(NO_FILTERS)}>Clear search and filters</Button>
+              ) : (
+                <Button variant="primary" onClick={onNew}>
+                  + New rule
+                </Button>
+              )
+            }
+          >
+            {rules.length ? 'No rule matches that.' : 'No rules yet.'}
+          </EmptyNote>
+        </div>
+      ) : view === 'cards' ? (
+        <div className="rule-grid-wrap">
+          <RuleCards
+            groups={groupRules(shown, entries)}
+            shown={shown}
+            selected={selected}
+            onSelect={onSelect}
+            onOpen={onOpen}
+            picked={picked}
+            anyPicked={picked.size > 0}
+            onPick={(id) => onPicked(togglePick(picked, id))}
+            menuFor={(rule) => rowMenu(rule, me, actions)}
+          />
+        </div>
+      ) : (
         <div className="rule-grid-wrap">
           <table
             className="rule-grid"
@@ -508,25 +616,6 @@ export function RuleTable({
               ))}
             </tbody>
           </table>
-        </div>
-      ) : (
-        <div className="rule-empty">
-          {/* Nothing matched, which is a different thing from nothing being
-              there: the way out of a search that found nothing is the search,
-              not a new rule. */}
-          <EmptyNote
-            action={
-              rules.length ? (
-                <Button onClick={() => onFilters(NO_FILTERS)}>Clear search and filters</Button>
-              ) : (
-                <Button variant="primary" onClick={onNew}>
-                  + New rule
-                </Button>
-              )
-            }
-          >
-            {rules.length ? 'No rule matches that.' : 'No rules yet.'}
-          </EmptyNote>
         </div>
       )}
 

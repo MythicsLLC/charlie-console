@@ -30,7 +30,15 @@ export interface RuleFilters {
   status: RuleStatus | '';
   severity: RuleSeverity | '';
   scope: RuleScope | '';
-  /** What it is written for, by the name the catalog gives it. */
+  /* Where in the catalog a rule is filed, as three questions rather than
+     one. There are three hundred rules over a catalog of modules, business
+     objects and components, and one picker of every place at once is a list
+     nobody can find anything in - and cannot say "everything in Core HR"
+     either. So: the module, the business object within it, the component
+     within that, each narrowing the next. */
+  module: string;
+  object: string;
+  /** The component, by the name the catalog gives it. */
   reach: string;
   /** Who wrote it. */
   owner: string;
@@ -45,6 +53,8 @@ export const NO_FILTERS: RuleFilters = {
   status: '',
   severity: '',
   scope: '',
+  module: '',
+  object: '',
   reach: '',
   owner: '',
   tested: '',
@@ -52,12 +62,41 @@ export const NO_FILTERS: RuleFilters = {
 
 /** How many of the filters are narrowing anything, for the button's count. */
 export const narrowing = (f: RuleFilters): number =>
-  [f.status, f.severity, f.scope, f.reach, f.owner, f.tested].filter(Boolean).length;
+  [f.status, f.severity, f.scope, f.module, f.object, f.reach, f.owner, f.tested].filter(Boolean).length;
 
 /** What a rule is written for, as the lists and the search read it: the
  *  component, business object or module the catalog names. */
 export function writtenFor(rule: Rule, entries: ComponentPath[]): string {
   return reachLabel(reachOf(rule), entries)?.name ?? '';
+}
+
+/* Where a rule is filed in the catalog.
+ *
+ * A rule is written for one component, or for every component under a
+ * business object, or under a module, or for every component there is. So
+ * the deeper two are empty on a broader rule, and all three are empty on a
+ * rule written for the whole catalog - which is what makes a filter on the
+ * module a filter on everything under it, and the grouping a tree. */
+export interface Place {
+  module: string;
+  object: string;
+  component: string;
+}
+
+export const NOWHERE: Place = { module: '', object: '', component: '' };
+
+export function placeOf(rule: Rule, entries: ComponentPath[]): Place {
+  if (rule.scope === 'global') return NOWHERE;
+  if (rule.scope === 'module') {
+    const at = entries.find((e) => e.module.id === rule.moduleId);
+    return at ? { module: at.module.name, object: '', component: '' } : NOWHERE;
+  }
+  if (rule.scope === 'business_object') {
+    const at = entries.find((e) => e.businessObject.id === rule.businessObjectId);
+    return at ? { module: at.module.name, object: at.businessObject.name, component: '' } : NOWHERE;
+  }
+  const at = entries.find((e) => e.component.id === rule.componentId);
+  return at ? { module: at.module.name, object: at.businessObject.name, component: at.component.name } : NOWHERE;
 }
 
 /** Everything the search box looks through for one rule. The SQL is in here
@@ -67,12 +106,17 @@ export function haystack(rule: Rule, where: string): string {
   return [rule.name, rule.description, rule.sql, rule.reason, rule.authorName, where].join('\n').toLowerCase();
 }
 
-/** Whether a rule survives the filters, with `where` already worked out. */
-export function keeps(rule: Rule, where: string, f: RuleFilters): boolean {
+/** Whether a rule survives the filters, with `where` and `at` worked out. */
+export function keeps(rule: Rule, where: string, f: RuleFilters, at: Place): boolean {
   if (f.status && rule.status !== f.status) return false;
   if (f.severity && rule.severity !== f.severity) return false;
   if (f.scope && rule.scope !== f.scope) return false;
-  if (f.reach && where !== f.reach) return false;
+  // Each of the three narrows to a part of the catalog and everything under
+  // it: the module keeps that module's rules and its objects' and
+  // components' too, because that is the tree the question is asked down.
+  if (f.module && at.module !== f.module) return false;
+  if (f.object && at.object !== f.object) return false;
+  if (f.reach && at.component !== f.reach) return false;
   if (f.owner && (rule.authorName || 'system') !== f.owner) return false;
   if (f.tested === 'never' && rule.testedAt) return false;
   if (f.tested === 'yes' && !rule.testedAt) return false;
@@ -86,7 +130,7 @@ export function keeps(rule: Rule, where: string, f: RuleFilters): boolean {
 
 /** The rules a search and a set of filters leave, in the library's own order. */
 export function filterRules(rules: Rule[], entries: ComponentPath[], f: RuleFilters): Rule[] {
-  return rules.filter((rule) => keeps(rule, writtenFor(rule, entries), f));
+  return rules.filter((rule) => keeps(rule, writtenFor(rule, entries), f, placeOf(rule, entries)));
 }
 
 /** What the filter panel can offer, taken from the rules themselves so it
@@ -100,6 +144,36 @@ export function choices(rules: Rule[], entries: ComponentPath[]): { reaches: str
     owners.add(rule.authorName || 'system');
   }
   return { reaches: [...reaches].sort(), owners: [...owners].sort() };
+}
+
+/** The three catalog pickers, each offering only what the ones above it
+ *  leave. Taken from the rules and not from the catalog, so a picker never
+ *  offers a component that would empty the page - with three hundred rules
+ *  over a catalog of hundreds of components, most of the catalog has no
+ *  rule on it and has no business being in the list. */
+export function places(rules: Rule[], entries: ComponentPath[], f: RuleFilters) {
+  const modules = new Set<string>();
+  const objects = new Set<string>();
+  const components = new Set<string>();
+  for (const rule of rules) {
+    const at = placeOf(rule, entries);
+    if (at.module) modules.add(at.module);
+    if (f.module && at.module !== f.module) continue;
+    if (at.object) objects.add(at.object);
+    if (f.object && at.object !== f.object) continue;
+    if (at.component) components.add(at.component);
+  }
+  const sorted = (set: Set<string>) => [...set].sort((a, b) => a.localeCompare(b));
+  return { modules: sorted(modules), objects: sorted(objects), components: sorted(components) };
+}
+
+/** Choosing higher up the tree drops what was chosen below it, because a
+ *  component of the module somebody has just left is not a narrowing of
+ *  anything - it is an empty page with two pickers disagreeing. */
+export function narrowPlace(f: RuleFilters, level: 'module' | 'object' | 'reach', value: string): RuleFilters {
+  if (level === 'module') return { ...f, module: value, object: '', reach: '' };
+  if (level === 'object') return { ...f, object: value, reach: '' };
+  return { ...f, reach: value };
 }
 
 /* Naming a copy of a rule.
