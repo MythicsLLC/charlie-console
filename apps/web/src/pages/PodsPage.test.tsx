@@ -1,15 +1,15 @@
-/* Which modules a pod runs, and narrowing the page by them.
+/* The pods page lists pods, and says nothing about modules.
  *
- * A pod is a Fusion instance and an instance runs several modules at once, so
- * unlike a report's single module this is a set. What matters here is that a
- * pod with nothing recorded is told apart from one that runs nothing, that
- * the filter asks "which pods run this" rather than "which pods are this",
- * and that the counts beside each module describe what choosing it gives.
+ * Which HDL Library modules a Fusion instance runs was recorded here once:
+ * a checkbox group in the form, a chip on every row and a filter over the
+ * list. None of it is here any more - it is not a thing set up at pod
+ * level - so what these cover is that the list is the list, and that
+ * nothing about modules has been left behind on it.
  */
 
 import { ToastProvider } from '@charlie/ui';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -56,8 +56,12 @@ const PODS = [
   pod(4, 'ACME-OLD', [], []),
 ];
 
-function fakeApi(input: string | URL | Request): Promise<Response> {
+/** What the page has written back, newest last: the bodies of its PATCHes. */
+const saved: { moduleIds?: number[]; customer?: string }[] = [];
+
+function fakeApi(input: string | URL | Request, init?: RequestInit): Promise<Response> {
   const url = String(typeof input === 'string' ? input : input instanceof URL ? input : input.url);
+  if (init?.method === 'PATCH' && init.body) saved.push(JSON.parse(String(init.body)));
   // `/api/pods` is the list; the panel under each row asks for that pod's
   // own reference data and its last load, which are not pods and must not be
   // answered with the list.
@@ -97,7 +101,10 @@ async function listed(): Promise<string[]> {
   return Array.from(document.querySelectorAll('.pod-name')).map((el) => el.textContent ?? '');
 }
 
-beforeEach(() => vi.stubGlobal('fetch', vi.fn(fakeApi)));
+beforeEach(() => {
+  saved.length = 0;
+  vi.stubGlobal('fetch', vi.fn(fakeApi));
+});
 afterEach(() => vi.unstubAllGlobals());
 
 it('shows every pod', async () => {
@@ -117,42 +124,28 @@ it('does not list a pod\u2019s modules on its row', async () => {
   expect(within(none as HTMLElement).queryByText('No modules recorded')).toBeNull();
 });
 
-it('narrows to the pods that run one module, overlaps included', async () => {
+it('has no module filter over the list, and no module on the form', async () => {
   show();
   await listed();
-  // Core HR is run by two of the four, and one of those runs Absence too:
-  // choosing it asks which pods run it, not which pods are only it.
-  await userEvent.selectOptions(screen.getByLabelText('Module'), '1');
-  expect(await listed()).toEqual(['ACME-UAT', 'ACME-PROD']);
-  await userEvent.selectOptions(screen.getByLabelText('Module'), '3');
-  await screen.findByText('ACME-PAY');
-  expect(Array.from(document.querySelectorAll('.pod-name')).map((e) => e.textContent)).toEqual(['ACME-PAY']);
+  expect(screen.queryByLabelText('Module')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: '+ Add pod' }));
+  const form = await screen.findByRole('dialog', { name: 'Add pod' });
+  expect(within(form).queryByText('Modules live on this pod')).toBeNull();
+  for (const m of MODULES) expect(within(form).queryByLabelText(m.name)).toBeNull();
 });
 
-it('counts each module by the pods choosing it would give', async () => {
+it('keeps the modules a pod already had rather than emptying them', async () => {
+  /* The form no longer asks, which is not the same as the form answering
+     "none": editing a pod's password must not quietly clear a field that
+     is not on screen to be cleared. */
   show();
   await listed();
-  const options = within(screen.getByLabelText('Module')).getAllByRole('option');
-  const labels = options.map((o) => o.textContent);
-  expect(labels).toContain('Core HR (2)');
-  expect(labels).toContain('Absence (1)');
-  expect(labels).toContain('Payroll (1)');
-  expect(labels).toContain('No modules recorded (1)');
-});
-
-it('can be asked for the pods nobody has recorded a module for', async () => {
-  show();
-  await listed();
-  await userEvent.selectOptions(screen.getByLabelText('Module'), '0');
-  await screen.findByText('ACME-OLD');
-  expect(Array.from(document.querySelectorAll('.pod-name')).map((e) => e.textContent)).toEqual(['ACME-OLD']);
-});
-
-it('says how much of the page a narrowing is showing, and offers the way back', async () => {
-  show();
-  await listed();
-  await userEvent.selectOptions(screen.getByLabelText('Module'), '1');
-  expect(await screen.findByText('2 pods of 4')).toBeTruthy();
-  await userEvent.selectOptions(screen.getByLabelText('Module'), '');
-  expect(await listed()).toHaveLength(4);
+  await userEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]!);
+  const form = await screen.findByRole('dialog', { name: 'Edit ACME-UAT' });
+  const customer = within(form).getByLabelText('Customer');
+  await userEvent.clear(customer);
+  await userEvent.type(customer, 'Renamed');
+  // It writes on leaving the field, which is what the footer promises.
+  await userEvent.tab();
+  await waitFor(() => expect(saved.at(-1)).toMatchObject({ customer: 'Renamed', moduleIds: [1, 2] }));
 });
