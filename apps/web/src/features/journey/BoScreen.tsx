@@ -347,7 +347,15 @@ export function BoScreen({
             )
           }
           actions={
+            /* In the order the two are done: what goes in the file, then
+               the file. Generating first and choosing second read as the
+               main thing and an afterthought, which is backwards - the
+               count above them is about to say that some components are
+               left out, and this is where that is answered. */
             <>
+              {/* On this card because it is a decision about this file and
+                  this load, and not about the catalog. */}
+              <Button onClick={() => setChoosing(true)}>Choose components</Button>
               <Button
                 variant="primary"
                 blockedReason={blocked}
@@ -371,9 +379,6 @@ export function BoScreen({
               >
                 {generate.isPending ? 'Generating…' : dat ? 'Generate again' : 'Generate HDL'}
               </Button>
-              {/* On this card because it is a decision about this file and
-                  this load, and not about the catalog. */}
-              <Button onClick={() => setChoosing(true)}>Choose components</Button>
             </>
           }
         />
