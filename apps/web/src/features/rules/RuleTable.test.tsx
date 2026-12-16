@@ -16,7 +16,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Me } from '../../api/auth';
 import type { ComponentPath, Module, Rule } from '../../api/core';
 import { NEWEST_FIRST, NO_FILTERS, type RuleFilters, type RuleOrder } from './library';
-import { RuleTable, type RuleRowActions, type RuleView } from './RuleTable';
+import { RuleTable, type RuleRowActions } from './RuleTable';
 
 const BASE: Rule = {
   id: 1,
@@ -95,8 +95,10 @@ function Harness({
   onFilters = () => {},
   order = NEWEST_FIRST,
   onOrder = () => {},
-  view = 'table',
-  onView = () => {},
+  // The table itself is what most of these are about, so they start past
+  // the question the page opens on. The tests for that are at the end.
+  showAll = true,
+  onShowAll = () => {},
   me = PRIYA,
   actions = noActions(),
   selected = null,
@@ -114,8 +116,8 @@ function Harness({
   onFilters?: (next: RuleFilters) => void;
   order?: RuleOrder;
   onOrder?: (next: RuleOrder) => void;
-  view?: RuleView;
-  onView?: (next: RuleView) => void;
+  showAll?: boolean;
+  onShowAll?: (next: boolean) => void;
   me?: Me;
   actions?: RuleRowActions;
   selected?: number | null;
@@ -137,8 +139,8 @@ function Harness({
       onFilters={onFilters}
       order={order}
       onOrder={onOrder}
-      view={view}
-      onView={onView}
+      showAll={showAll}
+      onShowAll={onShowAll}
       onNew={() => {}}
       picked={picked}
       onPicked={onPicked}
@@ -290,38 +292,6 @@ describe('narrowing it by what a rule is about', () => {
     render(<Harness rules={[]} shown={[]} />);
     expect(screen.getByText('No rules yet.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '+ New rule' })).toBeInTheDocument();
-  });
-});
-
-describe('the two ways of looking at the same rules', () => {
-  it('says which is on, and asks for the other', async () => {
-    const onView = vi.fn();
-    render(<Harness view="table" onView={onView} />);
-    expect(screen.getByRole('button', { name: 'List' })).toHaveAttribute('aria-pressed', 'true');
-    await userEvent.click(screen.getByRole('button', { name: 'Cards' }));
-    expect(onView).toHaveBeenCalledWith('cards');
-  });
-
-  it('files the rules under the catalog in the card view', () => {
-    render(<Harness view="cards" />);
-    expect(screen.queryByRole('grid', { name: 'Rules' })).toBeNull();
-    expect(screen.getByRole('grid', { name: 'Rules by where they are written' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Core HR › Worker › PersonName 2/ })).toBeInTheDocument();
-  });
-
-  it('shows the same rules either way, and the same count', () => {
-    const { rerender } = render(<Harness view="table" />);
-    expect(screen.getByText('2 rules')).toBeInTheDocument();
-    rerender(<Harness view="cards" />);
-    expect(screen.getByText('2 rules')).toBeInTheDocument();
-    expect(screen.getByText('Person number required')).toBeInTheDocument();
-    expect(screen.getByText('Nationality is a known country')).toBeInTheDocument();
-  });
-
-  it('says there is nothing to see in either view, once', () => {
-    render(<Harness view="cards" shown={[]} filters={{ ...NO_FILTERS, search: 'zzz' }} />);
-    expect(screen.getByText('No rule matches that.')).toBeInTheDocument();
-    expect(screen.queryByRole('grid')).toBeNull();
   });
 });
 
@@ -480,5 +450,80 @@ describe('the picked bar’s other two buttons', () => {
       'Waiting on review',
       'Nationality is a known country',
     ]);
+  });
+});
+
+/* The page at rest.
+ *
+ * Three hundred rules handed over on arrival are three hundred rules
+ * nobody asked for, and the one somebody wants is not in the first screen
+ * of them. So the library opens on the question and fills in once there is
+ * one - and what is on screen before anybody types is the thing a wall of
+ * rules was actually good for: the lenses, with their counts.
+ */
+describe('the library before anything is asked of it', () => {
+  const resting = (over: Parameters<typeof Harness>[0] = {}) => render(<Harness showAll={false} {...over} />);
+
+  it('shows no rules, and says what to do instead', () => {
+    resting();
+    expect(screen.queryByRole('grid')).toBeNull();
+    expect(screen.queryByText('Person number required')).toBeNull();
+    expect(screen.getByText(/Search the library/)).toBeInTheDocument();
+  });
+
+  it('still says what is waiting on somebody, which is what the wall was for', () => {
+    const waiting = [BASE, { ...BASE, id: 2, name: 'Waiting', status: 'configured' as const }];
+    resting({ rules: waiting, shown: waiting });
+    expect(screen.getByRole('tab', { name: /Needs approval 1/ })).toBeInTheDocument();
+    // None of them is standing: a lens selected over an empty page would be
+    // the page saying it is showing everything while it shows nothing.
+    for (const tab of screen.getAllByRole('tab')) expect(tab).toHaveAttribute('aria-selected', 'false');
+  });
+
+  it('counts the library rather than a result nobody asked for', () => {
+    resting();
+    expect(screen.getByText('2 rules in the library')).toBeInTheDocument();
+  });
+
+  it('fills the table the moment a lens is chosen', async () => {
+    const onFilters = vi.fn();
+    const onShowAll = vi.fn();
+    resting({ onFilters, onShowAll });
+    await userEvent.click(screen.getByRole('tab', { name: /Drafts/ }));
+    expect(onFilters).toHaveBeenCalledWith(expect.objectContaining({ status: 'draft' }));
+  });
+
+  it('hands over the whole library when that is what is asked for', async () => {
+    // "All" narrows by nothing, so it is the one lens that has to say out
+    // loud that it wants all three hundred of them.
+    const onShowAll = vi.fn();
+    resting({ onShowAll });
+    await userEvent.click(screen.getByRole('button', { name: 'Show all 2 rules' }));
+    expect(onShowAll).toHaveBeenCalledWith(true);
+    await userEvent.click(screen.getByRole('tab', { name: /All 2/ }));
+    expect(onShowAll).toHaveBeenLastCalledWith(true);
+  });
+
+  it('offers a first rule where the library is empty, not a search', () => {
+    resting({ rules: [], shown: [] });
+    expect(screen.getByRole('button', { name: '+ New rule' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Show all/ })).toBeNull();
+  });
+
+  it('goes back to resting when the filters are cleared', async () => {
+    const onShowAll = vi.fn();
+    render(<Harness showAll filters={{ ...NO_FILTERS, search: 'x' }} onShowAll={onShowAll} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(onShowAll).toHaveBeenCalledWith(false);
+  });
+
+  it('is asked by a search alone, without anything else being pressed', () => {
+    render(<Harness showAll={false} filters={{ ...NO_FILTERS, search: 'person' }} />);
+    expect(screen.getByRole('grid', { name: 'Rules' })).toBeInTheDocument();
+  });
+
+  it('is asked by one of the pickers alone', () => {
+    render(<Harness showAll={false} filters={{ ...NO_FILTERS, module: 'Core HR' }} />);
+    expect(screen.getByRole('grid', { name: 'Rules' })).toBeInTheDocument();
   });
 });

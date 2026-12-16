@@ -41,6 +41,7 @@ import {
   canManage,
   choices,
   pickedFor,
+  asking,
   narrowing,
   narrowPlace,
   NO_FILTERS,
@@ -56,9 +57,7 @@ import {
   type RuleOrder,
   type RuleSortKey,
 } from './library';
-import { groupRules } from './grouping';
 import { lenses, lensOf, NO_LIFECYCLE, type Lens } from './lenses';
-import { RuleCards } from './RuleCards';
 
 /* What a row offers on a right-click, and who it asks to do it.
  *
@@ -107,13 +106,6 @@ function rowMenu(rule: Rule, me: Me, on: RuleRowActions): MenuEntry[] {
   }
   return menu;
 }
-
-export type RuleView = 'table' | 'cards';
-
-const VIEWS: { id: RuleView; label: string; why: string }[] = [
-  { id: 'table', label: 'List', why: 'One line a rule, sorted by any column' },
-  { id: 'cards', label: 'Cards', why: 'Grouped under the module, object and component they are written for' },
-];
 
 const SCOPES: { id: RuleScope; label: string }[] = [
   { id: 'component', label: 'One component' },
@@ -231,8 +223,8 @@ export function RuleTable({
   onFilters,
   order,
   onOrder,
-  view,
-  onView,
+  showAll,
+  onShowAll,
   onNew,
   picked,
   onPicked,
@@ -261,13 +253,11 @@ export function RuleTable({
   onFilters: (next: RuleFilters) => void;
   order: RuleOrder;
   onOrder: (next: RuleOrder) => void;
-  /* Which way the same rules are shown. The table is the one to read down
-     when the rule is known; the cards are the one to read across when it is
-     a part of the catalog that is known. Both are kept because they answer
-     different questions, and which somebody wants depends on why they came.
-     Held by the page, which remembers it between visits. */
-  view: RuleView;
-  onView: (next: RuleView) => void;
+  /* Somebody has asked for the whole library anyway. Held apart from the
+     filters because it is not one: it narrows nothing, it is the answer to
+     "and if I do want all three hundred of them". */
+  showAll: boolean;
+  onShowAll: (next: boolean) => void;
   onNew: () => void;
   /* Which rules are ticked for export, and the link that takes them.
    *
@@ -311,10 +301,17 @@ export function RuleTable({
   const approvable = pickedFor(picked, rules, (rule) => canApprove(me, rule));
   const removable = pickedFor(picked, rules, (rule) => canManage(me, rule));
   const set = <K extends keyof RuleFilters>(key: K, value: RuleFilters[K]) => onFilters({ ...filters, [key]: value });
-  // What the finder - as against the lens - is narrowing, for the line's own
-  // way out of itself. The lens is not counted: it is a tab, and the way out
-  // of a tab is another tab.
-  const narrowed = narrowing({ ...filters, ...NO_LIFECYCLE });
+  /* What the finder - as against the lens - is narrowing, for the line's
+     own way out of itself. The search counts: it did not before, so the
+     one thing most people put in was the one thing with no way out of it
+     but deleting it by hand. The lens is still not counted - it is a tab,
+     and the way out of a tab is another tab. */
+  const narrowed = narrowing({ ...filters, ...NO_LIFECYCLE }) + (filters.search.trim() ? 1 : 0);
+  /* Whether there is a question on the page to answer. Until there is, the
+     library is not shown at all: three hundred rules on arrival are three
+     hundred rules nobody asked for, and the one somebody wants is found by
+     asking, not by scrolling. */
+  const asked = showAll || asking(filters);
 
   /** The row menu without a mouse: the Menu key, or Shift+F10 on a keyboard
    *  that has no Menu key. The rows are not focusable - the table is, and it
@@ -371,14 +368,27 @@ export function RuleTable({
   }
 
   return (
-    <section className="rule-library" aria-label="Rules">
+    <section className={cx('rule-library', !asked && 'is-resting')} aria-label="Rules">
       {/* How the library stands, and the way through it, in one row. Each
           lens owns the two fields that say where a rule is in its life and
           leaves the finder's four alone, so a lens and a search compose
           rather than cancel. */}
       <div className="rule-lenses" role="tablist" aria-label="Which rules">
         {tabs.map((l) => (
-          <LensTab key={l.id} lens={l} on={l.id === lens} onPick={() => onFilters({ ...filters, ...l.patch })} />
+          <LensTab
+            key={l.id}
+            lens={l}
+            // Nothing is standing until something has been asked: "All"
+            // selected over an empty page would be the page saying it is
+            // showing everything while it shows nothing.
+            on={asked && l.id === lens}
+            onPick={() => {
+              // "All" narrows by nothing, so it is the one lens that has to
+              // say out loud that it wants the whole library.
+              onShowAll(l.id === 'all');
+              onFilters({ ...filters, ...l.patch });
+            }}
+          />
         ))}
       </div>
 
@@ -477,45 +487,56 @@ export function RuleTable({
           <button
             type="button"
             className="rule-finder-clear"
-            onClick={() =>
+            onClick={() => {
+              onShowAll(false);
               onFilters({
                 ...NO_FILTERS,
                 ...filters,
                 ...{ search: '', module: '', object: '', reach: '', scope: '', severity: '', owner: '' },
-              })
-            }
+              });
+            }}
           >
             Clear
           </button>
         )}
-      </div>
-
-      {/* How many are left, and which way to look at them. One line, because
-          the count is the answer the pickers above just gave and the switch
-          is what is done with it. */}
-      <div className="rule-shownbar">
         <span className="rule-finder-count">
-          {shown.length === rules.length
-            ? plural(rules.length, 'rule')
-            : `${shown.length} of ${plural(rules.length, 'rule')}`}
+          {!asked
+            ? `${plural(rules.length, 'rule')} in the library`
+            : shown.length === rules.length
+              ? plural(rules.length, 'rule')
+              : `${shown.length} of ${plural(rules.length, 'rule')}`}
         </span>
-        <div className="rule-views" role="group" aria-label="How to show the rules">
-          {VIEWS.map((v) => (
-            <button
-              key={v.id}
-              type="button"
-              className={cx('rule-view', view === v.id && 'is-on')}
-              aria-pressed={view === v.id}
-              title={v.why}
-              onClick={() => onView(v.id)}
-            >
-              {v.label}
-            </button>
-          ))}
-        </div>
       </div>
 
-      {shown.length === 0 ? (
+      {!asked ? (
+        /* The page at rest, which is where it opens. It is not empty: the
+           lenses above it carry their counts, so what is waiting on
+           somebody is on screen before they have typed anything - and the
+           one thing a wall of three hundred rules was good for is the one
+           thing kept. */
+        <div className="rule-rest">
+          <p className="rule-rest-say">Search the library, or narrow it above.</p>
+          <p className="rule-rest-how">
+            Names, descriptions and SQL are all searched, so “the rule that reads ref_lookup” is a question this page
+            can answer.
+          </p>
+          {rules.length > 0 && (
+            <Button
+              onClick={() => {
+                onShowAll(true);
+                onFilters({ ...filters, ...NO_LIFECYCLE });
+              }}
+            >
+              Show all {plural(rules.length, 'rule')}
+            </Button>
+          )}
+          {rules.length === 0 && (
+            <Button variant="primary" onClick={onNew}>
+              + New rule
+            </Button>
+          )}
+        </div>
+      ) : shown.length === 0 ? (
         <div className="rule-empty">
           {/* Nothing matched, which is a different thing from nothing being
               there: the way out of a search that found nothing is the search,
@@ -523,7 +544,14 @@ export function RuleTable({
           <EmptyNote
             action={
               rules.length ? (
-                <Button onClick={() => onFilters(NO_FILTERS)}>Clear search and filters</Button>
+                <Button
+                  onClick={() => {
+                    onShowAll(false);
+                    onFilters(NO_FILTERS);
+                  }}
+                >
+                  Clear search and filters
+                </Button>
               ) : (
                 <Button variant="primary" onClick={onNew}>
                   + New rule
@@ -533,20 +561,6 @@ export function RuleTable({
           >
             {rules.length ? 'No rule matches that.' : 'No rules yet.'}
           </EmptyNote>
-        </div>
-      ) : view === 'cards' ? (
-        <div className="rule-grid-wrap">
-          <RuleCards
-            groups={groupRules(shown, entries)}
-            shown={shown}
-            selected={selected}
-            onSelect={onSelect}
-            onOpen={onOpen}
-            picked={picked}
-            anyPicked={picked.size > 0}
-            onPick={(id) => onPicked(togglePick(picked, id))}
-            menuFor={(rule) => rowMenu(rule, me, actions)}
-          />
         </div>
       ) : (
         <div className="rule-grid-wrap">

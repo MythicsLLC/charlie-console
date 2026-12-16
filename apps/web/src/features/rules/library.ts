@@ -64,6 +64,15 @@ export const NO_FILTERS: RuleFilters = {
 export const narrowing = (f: RuleFilters): number =>
   [f.status, f.severity, f.scope, f.module, f.object, f.reach, f.owner, f.tested].filter(Boolean).length;
 
+/* Whether anything has been asked of the library yet.
+ *
+ * Three hundred rules handed over on arrival are three hundred rules
+ * nobody asked for: the page opens on a question instead, and answers it
+ * once there is one. A search, or any one of the six pickers, is a
+ * question. The lenses are too - they set two of the fields below - so
+ * "Needs approval" fills the table the same way typing a name does. */
+export const asking = (f: RuleFilters): boolean => f.search.trim() !== '' || narrowing(f) > 0;
+
 /** What a rule is written for, as the lists and the search read it: the
  *  component, business object or module the catalog names. */
 export function writtenFor(rule: Rule, entries: ComponentPath[]): string {
