@@ -27,7 +27,7 @@ import {
 import { SaveLine } from '../../lib/SaveLine';
 import { useAutosave } from '../../lib/useAutosave';
 import { quietly, useRun } from '../../lib/useRun';
-import { ATTRIBUTE_FORMATS, CATEGORIES, paramsText, parseParams } from './report';
+import { ATTRIBUTE_FORMATS, CATEGORY_TABS, paramsText, parseParams } from './report';
 
 /** Walk a pod's catalog and pick a report; its path comes back. */
 export function CatalogBrowser({ onPick, onClose }: { onPick: (path: string) => void; onClose: () => void }) {
@@ -202,8 +202,10 @@ export function ReportForm({
               keep({ category: e.target.value as ReportCategory });
             }}
           >
-            {CATEGORIES.map((c) => (
-              <option key={c}>{c}</option>
+            {CATEGORY_TABS.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label}
+              </option>
             ))}
           </select>
         </div>
@@ -220,7 +222,7 @@ export function ReportForm({
               keep({ moduleId: e.target.value });
             }}
           >
-            <option value="">No module</option>
+            <option value="">Global</option>
             {(modules.data ?? []).map((m) => (
               <option key={m.id} value={String(m.id)}>
                 {m.name}

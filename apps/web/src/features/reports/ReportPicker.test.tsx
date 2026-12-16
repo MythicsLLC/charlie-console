@@ -227,7 +227,7 @@ it('narrows the picker by module too, on top of the type', async () => {
   await userEvent.selectOptions(screen.getByLabelText('Module'), '1');
   // Core HR holds three: two lookups and the mandatory-fields one.
   expect(within(await screen.findByRole('table')).queryByText('Absence lookups')).toBeNull();
-  await userEvent.click(screen.getByRole('button', { name: /^Mandatory fields/ }));
+  await userEvent.click(screen.getByRole('button', { name: /^Mandatory Fields/ }));
   const table = await screen.findByRole('table');
   expect(within(table).getByText('Person mandatory')).toBeTruthy();
   expect(within(table).queryByText('Legislations')).toBeNull();
@@ -236,7 +236,7 @@ it('narrows the picker by module too, on top of the type', async () => {
 it('counts the types within the module, not across the whole list', async () => {
   picker({ reports: LIBRARY });
   await screen.findByText('Legislations');
-  const lookups = () => screen.getByRole('button', { name: /^Lookups/ }).textContent;
+  const lookups = () => screen.getByRole('button', { name: /^Common Lookup/ }).textContent;
   // Three lookups across the library; two of them in Core HR.
   expect(lookups()).toContain('3');
   await userEvent.selectOptions(screen.getByLabelText('Module'), '1');

@@ -8,13 +8,13 @@
 
 import type { ReportAttributeFormat, ReportCategory } from '../../api/reports';
 
-export const CATEGORIES: ReportCategory[] = ['lookup', 'mandatory', 'validation'];
-
-/** The tabs use the plural; a report's type in a table, the singular. */
-export const CATEGORY_TABS: Array<{ id: ReportCategory; label: string; one: string }> = [
-  { id: 'validation', label: 'Validations', one: 'Validation' },
-  { id: 'lookup', label: 'Lookups', one: 'Lookup' },
-  { id: 'mandatory', label: 'Mandatory fields', one: 'Mandatory fields' },
+/** One name per category: the tabs, the form's picker and a report's type in
+ *  a table all read it. (The tabs once held a plural and the table a singular;
+ *  the names these were renamed to read the same in both places.) */
+export const CATEGORY_TABS: Array<{ id: ReportCategory; label: string }> = [
+  { id: 'validation', label: 'Configuration' },
+  { id: 'lookup', label: 'Common Lookup and ValueSets' },
+  { id: 'mandatory', label: 'Mandatory Fields' },
 ];
 
 export const ATTRIBUTE_FORMATS: ReportAttributeFormat[] = ['xlsx', 'csv'];

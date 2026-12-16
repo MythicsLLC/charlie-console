@@ -3152,11 +3152,6 @@ button.dash-pod:hover {
 .rl-report {
   min-width: 240px;
 }
-/* A module's name may be long and wrap; the words standing in for one that
-   is not set should not, because "No" over "module" reads like two columns. */
-.rl-no-module {
-  white-space: nowrap;
-}
 .rl-name {
   font-weight: 600;
 }

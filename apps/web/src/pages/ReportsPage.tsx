@@ -216,10 +216,10 @@ export function ReportsPage() {
                           <div className="rl-name">{r.name}</div>
                           <div className="rl-path mono">{r.catalogPath}</div>
                         </td>
-                        <td>{r.moduleName || <span className="dim rl-no-module">No module</span>}</td>
+                        <td>{r.moduleName || <span className="dim">Global</span>}</td>
                         <td>
                           <span className={cx('rl-type', `is-${r.category}`)}>
-                            {CATEGORY_TABS.find((c) => c.id === r.category)?.one}
+                            {CATEGORY_TABS.find((c) => c.id === r.category)?.label}
                           </span>
                         </td>
                         <td>

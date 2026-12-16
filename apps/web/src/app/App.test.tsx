@@ -510,18 +510,18 @@ describe('the Report Library', () => {
     const rows = await within(table).findAllByRole('row');
     expect(rows).toHaveLength(4);
     expect(rows[1]).toHaveTextContent('Lookup Codes Extract/Custom/Charlie/Lookups/Lookup Codes Extract.xdo');
-    expect(within(rows[1]!).getByText('Lookup')).toHaveClass('rl-type', 'is-lookup');
+    expect(within(rows[1]!).getByText('Common Lookup and ValueSets')).toHaveClass('rl-type', 'is-lookup');
     expect(rows[1]).toHaveTextContent('2P_ACTIVE=Y, P_BG=Global');
     expect(rows[1]).toHaveTextContent('CSV');
-    expect(within(rows[2]!).getByText('Validation')).toHaveClass('rl-type', 'is-validation');
+    expect(within(rows[2]!).getByText('Configuration')).toHaveClass('rl-type', 'is-validation');
     expect(rows[2]).toHaveTextContent('None');
     // Analysts read: no Try, Edit or Delete.
     expect(within(table).queryByRole('button')).not.toBeInTheDocument();
 
     const categories = within(screen.getByRole('group', { name: 'Category' }));
     expect(categories.getByRole('button', { name: 'All 3' })).toHaveAttribute('aria-pressed', 'true');
-    expect(categories.getByRole('button', { name: 'Mandatory fields 0' })).toBeInTheDocument();
-    await userEvent.click(categories.getByRole('button', { name: 'Validations 2' }));
+    expect(categories.getByRole('button', { name: 'Mandatory Fields 0' })).toBeInTheDocument();
+    await userEvent.click(categories.getByRole('button', { name: 'Configuration 2' }));
     expect(within(table).getAllByRole('row')).toHaveLength(3);
     expect(within(table).getByText('Worker Delta Extract')).toBeInTheDocument();
 

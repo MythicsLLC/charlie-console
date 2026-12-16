@@ -118,7 +118,7 @@ it('narrows by module and category at once, each leaving the other alone', async
   show();
   await screen.findByRole('table');
   await userEvent.selectOptions(screen.getByLabelText('Module'), '1');
-  await userEvent.click(screen.getByRole('button', { name: /^Lookups/ }));
+  await userEvent.click(screen.getByRole('button', { name: /^Common Lookup/ }));
   // Core HR has two reports and one of them is a lookup: neither narrowing
   // alone gives this, so both are holding.
   expect(await listed()).toEqual(['Legislations']);
@@ -127,7 +127,7 @@ it('narrows by module and category at once, each leaving the other alone', async
 it('counts the categories within the module, not across the library', async () => {
   show();
   await screen.findByRole('table');
-  const lookups = () => screen.getByRole('button', { name: /^Lookups/ });
+  const lookups = () => screen.getByRole('button', { name: /^Common Lookup/ });
   // Three lookups in all; one of them in Core HR.
   expect(lookups()).toHaveTextContent('3');
   await userEvent.selectOptions(screen.getByLabelText('Module'), '1');

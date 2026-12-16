@@ -47,7 +47,7 @@ export function ReportFilters({
             {m.name} ({reports.filter((r) => r.moduleId === m.id).length})
           </option>
         ))}
-        {unfiled > 0 && <option value="0">No module ({unfiled})</option>}
+        {unfiled > 0 && <option value="0">Global ({unfiled})</option>}
       </select>
       <div className="view-toggle rl-cats" role="group" aria-label="Category">
         {[{ id: null, label: 'All' }, ...CATEGORY_TABS].map((tab) => (

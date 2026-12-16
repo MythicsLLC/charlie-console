@@ -227,7 +227,7 @@ export function ReportPicker({
               {shown.map((report) => {
                 const have = held.get(report.tableName);
                 const on = picked.has(report.id);
-                const one = CATEGORY_TABS.find((t) => t.id === report.category)?.one ?? report.category;
+                const label = CATEGORY_TABS.find((t) => t.id === report.category)?.label ?? report.category;
                 return (
                   <tr key={report.id} className={cx(on && 'is-picked')}>
                     <td className="pick-cell">
@@ -242,9 +242,9 @@ export function ReportPicker({
                       <div className="rl-name">{report.name}</div>
                       <div className="rl-path mono">{report.catalogPath}</div>
                     </td>
-                    <td>{report.moduleName || <span className="dim rl-no-module">No module</span>}</td>
+                    <td>{report.moduleName || <span className="dim">Global</span>}</td>
                     <td>
-                      <span className={cx('rl-type', `is-${report.category}`)}>{one}</span>
+                      <span className={cx('rl-type', `is-${report.category}`)}>{label}</span>
                     </td>
                     <td className="mono dim">{report.tableName}</td>
                     <td>
