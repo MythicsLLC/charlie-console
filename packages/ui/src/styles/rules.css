@@ -270,11 +270,16 @@
    The table's own chrome is gone at rest, so there is no empty frame
    waiting to be filled. */
 .rule-library.is-resting .rule-finder {
-  /* One column, everything in it flush left. Centred lines under a centred
-     field made the wrapped pickers read as a shape that happened rather
-     than one that was set, and centred prose is harder to come back to
-     than prose on an edge. */
-  justify-content: flex-start;
+  /* A grid, because a row of select elements is not one. A select is as
+     wide as its longest option, not as its label, so laid out in a line
+     they set their own ragged widths - "Any component" carrying its
+     chevron half an inch from the word while the rest sit tight, and the
+     second row starting nowhere near the first. Three equal columns, the
+     field across all of them: the chevrons fall into three lines and both
+     rows start on the same edges. */
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px 10px;
   /* The pair is centred in what is left under the lenses, by the space
      above and below it rather than by a margin guessed against one
      viewport. On a short window the two give way and nothing collides. */
@@ -282,12 +287,13 @@
   padding-bottom: 0;
 }
 
-/* The field takes its own line and the pickers fall in under it, centred.
-   Abreast of them it is one control in a row of seven. */
 .rule-library.is-resting .rule-search {
-  flex: 1 1 100%;
+  grid-column: 1 / -1;
+}
+
+.rule-library.is-resting .rule-narrow {
+  width: 100%;
   max-width: none;
-  margin-bottom: 2px;
 }
 
 .rule-library.is-resting .rule-search input {
@@ -332,6 +338,11 @@
    above them. They are given their edges back on hover and focus, and when
    one is actually narrowing something. */
 .rule-library.is-resting .rule-finder .rule-narrow {
+  /* Their edges are off until they are wanted, so what the eye lines up
+     on is the words - and the words sit inside the padding. The row is
+     pulled back by it, which puts the first column on the field's own
+     edge and moves all three columns by the same amount. */
+  margin-left: -9px;
   border-color: transparent;
   background: none;
   font-size: 12px;
@@ -340,9 +351,20 @@
 /* Held to the field's width so they read as its own row and not as a line
    of chrome that happens to be under it. */
 .rule-library.is-resting .rule-finder {
-  max-width: 560px;
+  /* `width` and not stretch: a flex item with auto margins across the
+     column stops stretching and sizes to its content, which left the
+     three columns as wide as the shortest thing that would fit in them
+     and the row itself adrift from everything under it. */
+  width: 100%;
+  max-width: 640px;
   margin-right: auto;
   margin-left: auto;
+}
+
+/* The field is the row. Left to the width it takes in the finder's own
+   line, it stops at 420px in the middle of a 640px grid. */
+.rule-library.is-resting .rule-search {
+  max-width: none;
 }
 
 .rule-library.is-resting .rule-finder .rule-narrow:hover,
@@ -359,20 +381,19 @@
   align-items: flex-start;
   gap: 16px;
   width: 100%;
-  max-width: 560px;
+  max-width: 640px;
   margin: 0 auto auto;
   padding: 18px 0 0;
 }
 
 .rule-rest-how {
-  max-width: 46ch;
   margin: 0;
   font-size: 13px;
   line-height: 1.7;
   color: var(--text-secondary);
-  /* Two lines of roughly equal length, rather than a long one and three
-     words - the sentence has two searches sitting in it and a ragged
-     break strands them. */
+  /* If it ever does take two lines, two of roughly equal length rather
+     than a long one and three words: the searches sit inside the sentence
+     and a ragged break strands them on a line of their own. */
   text-wrap: balance;
 }
 
@@ -436,6 +457,7 @@
   }
 
   .rule-library.is-resting .rule-finder {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     margin-top: 14px;
   }
 }

@@ -378,7 +378,7 @@ export function RuleTable({
                   so it is handed over as two searches that run, rather than
                   described in a sentence somebody has to take on trust. */}
               <p className="rule-rest-how">
-                The SQL is searched too, so a rule can be found by what it reads. Try{' '}
+                The SQL is searched too. Try{' '}
                 <button
                   type="button"
                   className="rule-rest-try"
