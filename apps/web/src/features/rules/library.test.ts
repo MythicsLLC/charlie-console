@@ -118,11 +118,10 @@ describe('searching the library', () => {
     expect(keeps(RULE, where, { ...NO_FILTERS, search: 'number absent' }, placeOf(RULE, ENTRIES))).toBe(false);
   });
 
-  it('narrows by status, severity, level, place and author', () => {
+  it('narrows by status, severity, place and author', () => {
     expect(keeps(RULE, where, { ...NO_FILTERS, status: 'draft' }, placeOf(RULE, ENTRIES))).toBe(false);
     expect(keeps(RULE, where, { ...NO_FILTERS, status: 'approved' }, placeOf(RULE, ENTRIES))).toBe(true);
     expect(keeps(RULE, where, { ...NO_FILTERS, severity: 'warning' }, placeOf(RULE, ENTRIES))).toBe(false);
-    expect(keeps(RULE, where, { ...NO_FILTERS, scope: 'module' }, placeOf(RULE, ENTRIES))).toBe(false);
     expect(keeps(RULE, where, { ...NO_FILTERS, reach: 'Assignment' }, placeOf(RULE, ENTRIES))).toBe(false);
     expect(keeps(RULE, where, { ...NO_FILTERS, reach: 'PersonName' }, placeOf(RULE, ENTRIES))).toBe(true);
     expect(keeps(RULE, where, { ...NO_FILTERS, owner: 'priya' }, placeOf(RULE, ENTRIES))).toBe(true);

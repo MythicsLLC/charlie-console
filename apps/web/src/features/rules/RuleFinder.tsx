@@ -14,14 +14,14 @@
 import { cx } from '@charlie/ui';
 import { type ReactNode, type RefObject } from 'react';
 
-import { type ComponentPath, type Rule, type RuleScope, type RuleSeverity } from '../../api/core';
+import { type ComponentPath, type Rule, type RuleSeverity } from '../../api/core';
 import { choices, narrowing, narrowPlace, places, type RuleFilters } from './library';
 
 /** A picker the line can carry, named for the question it asks. */
-export type FinderField = 'module' | 'object' | 'reach' | 'scope' | 'severity' | 'owner';
+export type FinderField = 'module' | 'object' | 'reach' | 'severity' | 'owner';
 
 /** Every one of them, which is what narrowing the whole library wants. */
-const ALL_FIELDS: FinderField[] = ['module', 'object', 'reach', 'scope', 'severity', 'owner'];
+const ALL_FIELDS: FinderField[] = ['module', 'object', 'reach', 'severity', 'owner'];
 
 /** What the fields are called, where one is cleared on its own. */
 const CLEARED: Pick<RuleFilters, 'search' | FinderField> = {
@@ -29,18 +29,9 @@ const CLEARED: Pick<RuleFilters, 'search' | FinderField> = {
   module: '',
   object: '',
   reach: '',
-  scope: '',
   severity: '',
   owner: '',
 };
-
-const SCOPES: { id: RuleScope; label: string }[] = [
-  { id: 'component', label: 'One component' },
-  { id: 'business_object', label: 'A business object' },
-  { id: 'module', label: 'A module' },
-  { id: 'global', label: 'Any component' },
-  { id: 'common', label: 'Built in' },
-];
 
 const SEVERITIES: RuleSeverity[] = ['error', 'warning'];
 
@@ -175,21 +166,6 @@ export function RuleFinder({
           {components.map((c) => (
             <option key={c} value={c}>
               {c}
-            </option>
-          ))}
-        </Narrow>
-      )}
-      {has('scope') && (
-        <Narrow
-          id={`${idPrefix}_scope`}
-          label="Written for"
-          value={filters.scope}
-          onPick={(v) => set('scope', v as RuleScope)}
-        >
-          <option value="">Written for any level</option>
-          {SCOPES.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.label}
             </option>
           ))}
         </Narrow>

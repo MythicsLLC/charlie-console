@@ -894,7 +894,7 @@ function AddRules({
           entries={[]}
           filters={filters}
           onFilters={setFilters}
-          fields={['scope', 'severity', 'owner']}
+          fields={['severity', 'owner']}
           className="rule-finder-inset"
           idPrefix="add_rule"
           placeholder={`Search the ${plural(all.length, 'rule')} that fit ${component.name}…`}

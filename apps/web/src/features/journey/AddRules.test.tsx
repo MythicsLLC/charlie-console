@@ -142,28 +142,26 @@ it('searches the SQL and the description, not only the name', async () => {
   expect(offered()).toEqual(['Email is well formed']);
 });
 
-it('narrows by what a rule is written for, what it does and who wrote it', async () => {
+it('narrows by what a rule does and who wrote it', async () => {
   await open();
   await screen.findByText('Person number required');
   await userEvent.selectOptions(screen.getByLabelText('Validation type'), 'warning');
   expect(offered()).toEqual(['Nationality is a known country']);
   await userEvent.selectOptions(screen.getByLabelText('Validation type'), '');
 
-  await userEvent.selectOptions(screen.getByLabelText('Written for'), 'global');
-  expect(offered()).toEqual(['Hire date is not in the future']);
-  await userEvent.selectOptions(screen.getByLabelText('Written for'), '');
-
   await userEvent.selectOptions(screen.getByLabelText('Written by'), 'sam');
   expect(offered()).toHaveLength(2);
 });
 
-it('does not offer the three pickers that would have one answer', async () => {
-  // Every rule here fits PersonName already.
+it('does not offer the pickers that would have one answer', async () => {
+  // Every rule here fits PersonName already, and what level a rule was
+  // written for is not a question this list is narrowed by.
   await open();
   await screen.findByText('Person number required');
   expect(screen.queryByLabelText('Module')).toBeNull();
   expect(screen.queryByLabelText('Business object')).toBeNull();
   expect(screen.queryByLabelText('Component')).toBeNull();
+  expect(screen.queryByLabelText('Written for')).toBeNull();
 });
 
 it('keeps a rule ticked when the filters hide it, and says so', async () => {

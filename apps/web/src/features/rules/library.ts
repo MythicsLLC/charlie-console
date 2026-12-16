@@ -10,7 +10,7 @@
  */
 
 import type { Me } from '../../api/auth';
-import type { ComponentPath, Rule, RuleBulkResult, RuleScope, RuleSeverity, RuleStatus } from '../../api/core';
+import type { ComponentPath, Rule, RuleBulkResult, RuleSeverity, RuleStatus } from '../../api/core';
 import { plural } from '../../lib/format';
 import { reachLabel, reachOf } from './reach';
 
@@ -29,7 +29,6 @@ export interface RuleFilters {
   search: string;
   status: RuleStatus | '';
   severity: RuleSeverity | '';
-  scope: RuleScope | '';
   /* Where in the catalog a rule is filed, as three questions rather than
      one. There are three hundred rules over a catalog of modules, business
      objects and components, and one picker of every place at once is a list
@@ -52,7 +51,6 @@ export const NO_FILTERS: RuleFilters = {
   search: '',
   status: '',
   severity: '',
-  scope: '',
   module: '',
   object: '',
   reach: '',
@@ -62,7 +60,7 @@ export const NO_FILTERS: RuleFilters = {
 
 /** How many of the filters are narrowing anything, for the button's count. */
 export const narrowing = (f: RuleFilters): number =>
-  [f.status, f.severity, f.scope, f.module, f.object, f.reach, f.owner, f.tested].filter(Boolean).length;
+  [f.status, f.severity, f.module, f.object, f.reach, f.owner, f.tested].filter(Boolean).length;
 
 /* Whether anything has been asked of the library yet.
  *
@@ -119,7 +117,6 @@ export function haystack(rule: Rule, where: string): string {
 export function keeps(rule: Rule, where: string, f: RuleFilters, at: Place): boolean {
   if (f.status && rule.status !== f.status) return false;
   if (f.severity && rule.severity !== f.severity) return false;
-  if (f.scope && rule.scope !== f.scope) return false;
   // Each of the three narrows to a part of the catalog and everything under
   // it: the module keeps that module's rules and its objects' and
   // components' too, because that is the tree the question is asked down.
