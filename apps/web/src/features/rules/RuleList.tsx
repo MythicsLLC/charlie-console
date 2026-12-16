@@ -9,8 +9,8 @@
  * selection, and what a screen reader reads out is the row, not a button
  * that happens to look like one. */
 
-import { Button, Checkbox, ContextMenu, cx, EmptyNote, IconButton, Tag, type MenuEntry } from '@charlie/ui';
-import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
+import { Button, Checkbox, ContextMenu, cx, EmptyNote, IconButton, type MenuEntry } from '@charlie/ui';
+import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 
 import type { Me } from '../../api/auth';
 import {
@@ -126,6 +126,37 @@ function PickedAction({
         {count ? `${label} ${count}` : label}
       </Button>
     </span>
+  );
+}
+
+/** One of the six ways to narrow the list: a select whose "any" option names
+ *  the field, so no label has to stand over it. The label is still the
+ *  accessible name — a screen reader hears "Status", not whichever of its
+ *  options happens to be chosen — and a select that is narrowing something is
+ *  drawn as set, so the row says which of the six are on at a glance. */
+function Narrow({
+  id,
+  label,
+  value,
+  onPick,
+  children,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onPick: (value: string) => void;
+  children: ReactNode;
+}) {
+  return (
+    <select
+      id={id}
+      aria-label={label}
+      className={cx('rule-narrow', value && 'is-set')}
+      value={value}
+      onChange={(e) => onPick(e.target.value)}
+    >
+      {children}
+    </select>
   );
 }
 
@@ -289,6 +320,77 @@ export function RuleList({
     onSelect(id);
   };
 
+  /* What is picked, and the four things to do with it. Only while something
+   * is: a bar that is always there is a bar nobody reads, and the count above
+   * the list already says how many rules there are.
+   *
+   * Two lines, deliberately. Five controls and a count do not fit across a
+   * panel somebody can drag down to 280px, so they used to wrap to wherever
+   * they landed - "Delete 3" alone on a second row under the rest. The count
+   * and the way out of it are the first line; what can be done to the picked
+   * rules is the second. */
+  const pickedBar = picked.size > 0 && (
+    <div className="rule-picked" role="status">
+      <div className="rule-picked-top">
+        <span className="rule-picked-count">{plural(picked.size, 'rule')} picked</span>
+        <Button size="sm" onClick={() => onPicked(new Set())}>
+          Clear
+        </Button>
+      </div>
+      <div className="rule-picked-acts">
+        {/* A link, so the browser downloads it with the session cookie and
+          nothing here has to hold a file. First, because taking the file
+          is what ticking rules is mostly for. */}
+        <a className="btn btn-sm btn-primary" href={exportHref} download={rulesExportName(picked.size)}>
+          Export {picked.size === 1 ? 'rule' : `${picked.size} rules`}
+        </a>
+        {/* Always here while anything is ticked, and greyed when this
+          account cannot do it to any of them: a button that disappeared
+          would read as a console that cannot approve rules at all,
+          which is what somebody with three approved rules ticked would
+          conclude. The title says which of the picked it would act on,
+          and why the rest are out. */}
+        <PickedAction
+          label="Approve"
+          count={approvable.length}
+          why={
+            me.role !== 'admin'
+              ? 'Only an administrator can approve rules'
+              : approvable.length === 0
+                ? 'None of the picked rules is waiting for approval'
+                : approvable.length === picked.size
+                  ? 'Approve the picked rules'
+                  : `Of the ${picked.size} picked, ${approvable.length} ${
+                      approvable.length === 1 ? 'is' : 'are'
+                    } waiting for approval`
+          }
+          onRun={() => onApprovePicked(approvable)}
+        />
+        {/* The same file by the other road, for a browser whose download
+          manager refuses it: the page asks for the bytes and puts them
+          on the clipboard, which no download policy is between. */}
+        <Button size="sm" onClick={onCopyPicked} title="Copy the file's text, to paste into a .json file">
+          Copy
+        </Button>
+        <PickedAction
+          label="Delete"
+          count={removable.length}
+          danger
+          why={
+            removable.length === 0
+              ? 'None of the picked rules is yours to delete'
+              : removable.length === picked.size
+                ? 'Delete the picked rules'
+                : `Of the ${picked.size} picked, ${removable.length} ${
+                    removable.length === 1 ? 'is' : 'are'
+                  } yours to delete`
+          }
+          onRun={() => onDeletePicked(removable)}
+        />
+      </div>
+    </div>
+  );
+
   const panel = (
     <section
       className={cx('rule-panel', 'rule-list-panel', peek && 'is-peek')}
@@ -355,99 +457,98 @@ export function RuleList({
       </div>
 
       {filtersOpen && (
+        /* Six ways to narrow, on one line of the panel rather than six.
+         *
+         * They were six labelled fields stacked two to a row, which is 370px
+         * of chrome - more than half the list's height on a laptop - standing
+         * between the search box and the first rule. Nobody reads a label
+         * over a field whose only other state is "Any": the field says what
+         * it narrows ("Any status", "Written by anyone"), so the label is the
+         * thing it can be set to, and what is left is a row of picks that
+         * wraps. A pick that is narrowing anything is drawn as set, so which
+         * of the six is on can be seen without reading them. */
         <div className="rule-filters" id="rule-filters">
-          <div className="rule-filter">
-            <label htmlFor="rule_status">Status</label>
-            <select
-              id="rule_status"
-              value={filters.status}
-              onChange={(e) => set('status', e.target.value as RuleStatus)}
-            >
-              <option value="">Any</option>
-              {STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {STATE[s].label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="rule-filter">
-            <label htmlFor="rule_sev">Validation type</label>
-            <select
-              id="rule_sev"
-              value={filters.severity}
-              onChange={(e) => set('severity', e.target.value as RuleSeverity)}
-            >
-              <option value="">Any</option>
-              {SEVERITIES.map((s) => (
-                <option key={s} value={s}>
-                  {s === 'error' ? 'Error' : 'Warning'}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="rule-filter">
-            <label htmlFor="rule_scope">Written for</label>
-            <select id="rule_scope" value={filters.scope} onChange={(e) => set('scope', e.target.value as RuleScope)}>
-              <option value="">Any level</option>
-              {SCOPES.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="rule-filter">
-            <label htmlFor="rule_reach">Module, object or component</label>
-            <select id="rule_reach" value={filters.reach} onChange={(e) => set('reach', e.target.value)}>
-              <option value="">Anywhere</option>
-              {reaches.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
-          </div>
+          <Narrow id="rule_status" label="Status" value={filters.status} onPick={(v) => set('status', v as RuleStatus)}>
+            <option value="">Any status</option>
+            {STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {STATE[s].label}
+              </option>
+            ))}
+          </Narrow>
+          <Narrow
+            id="rule_sev"
+            label="Validation type"
+            value={filters.severity}
+            onPick={(v) => set('severity', v as RuleSeverity)}
+          >
+            <option value="">Any validation type</option>
+            {SEVERITIES.map((s) => (
+              <option key={s} value={s}>
+                {s === 'error' ? 'Error' : 'Warning'}
+              </option>
+            ))}
+          </Narrow>
+          <Narrow
+            id="rule_scope"
+            label="Written for"
+            value={filters.scope}
+            onPick={(v) => set('scope', v as RuleScope)}
+          >
+            <option value="">Written for any level</option>
+            {SCOPES.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.label}
+              </option>
+            ))}
+          </Narrow>
+          <Narrow
+            id="rule_reach"
+            label="Module, object or component"
+            value={filters.reach}
+            onPick={(v) => set('reach', v)}
+          >
+            <option value="">Anywhere in the catalog</option>
+            {reaches.map((r) => (
+              <option key={r} value={r}>
+                {r}
+              </option>
+            ))}
+          </Narrow>
           {/* Whether anything has ever been proved about it. The library's
               overview counts the rules nobody has run, and this is where
               that count lands. */}
-          <div className="rule-filter">
-            <label htmlFor="rule_tested">Tested</label>
-            <select
-              id="rule_tested"
-              value={filters.tested}
-              onChange={(e) => set('tested', e.target.value as RuleFilters['tested'])}
-            >
-              <option value="">Either way</option>
-              <option value="never">Never tested</option>
-              <option value="yes">Tested at least once</option>
-            </select>
-          </div>
-          <div className="rule-filter">
-            <label htmlFor="rule_owner">Written by</label>
-            <select id="rule_owner" value={filters.owner} onChange={(e) => set('owner', e.target.value)}>
-              <option value="">Anyone</option>
-              {owners.map((o) => (
-                <option key={o} value={o}>
-                  {o}
-                </option>
-              ))}
-            </select>
-          </div>
+          <Narrow
+            id="rule_tested"
+            label="Tested"
+            value={filters.tested}
+            onPick={(v) => set('tested', v as RuleFilters['tested'])}
+          >
+            <option value="">Tested or not</option>
+            <option value="never">Never tested</option>
+            <option value="yes">Tested at least once</option>
+          </Narrow>
+          <Narrow id="rule_owner" label="Written by" value={filters.owner} onPick={(v) => set('owner', v)}>
+            <option value="">Written by anyone</option>
+            {owners.map((o) => (
+              <option key={o} value={o}>
+                {o}
+              </option>
+            ))}
+          </Narrow>
           {narrowed > 0 && (
-            <div className="rule-filter rule-filter-clear">
-              <Button
-                size="sm"
-                onClick={() =>
-                  onFilters({
-                    ...filters,
-                    ...{ status: '', severity: '', scope: '', reach: '', owner: '', tested: '' as const },
-                  })
-                }
-              >
-                Clear filters
-              </Button>
-            </div>
+            <button
+              type="button"
+              className="rule-filters-clear"
+              onClick={() =>
+                onFilters({
+                  ...filters,
+                  ...{ status: '', severity: '', scope: '', reach: '', owner: '', tested: '' as const },
+                })
+              }
+            >
+              Clear filters
+            </button>
           )}
         </div>
       )}
@@ -467,73 +568,20 @@ export function RuleList({
             onChange={(e) => onPicked(pickShown(picked, shown, e.target.checked))}
           />
         )}
-        <span>
+        <span className="rule-count-said">
           {shown.length === rules.length
             ? plural(rules.length, 'rule')
             : `${shown.length} of ${plural(rules.length, 'rule')}`}
         </span>
       </div>
 
-      {/* What is picked, and the two things to do with it. Only while
-          something is: a bar that is always there is a bar nobody reads,
-          and the count above already says how many rules there are. */}
-      {picked.size > 0 && (
-        <div className="rule-picked" role="status">
-          <span className="rule-picked-count">{plural(picked.size, 'rule')} picked</span>
-          <span className="rule-picked-gap" />
-          <Button size="sm" onClick={() => onPicked(new Set())}>
-            Clear
-          </Button>
-          {/* The same file by the other road, for a browser whose download
-              manager refuses it: the page asks for the bytes and puts them
-              on the clipboard, which no download policy is between. */}
-          <Button size="sm" onClick={onCopyPicked} title="Copy the file's text, to paste into a .json file">
-            Copy
-          </Button>
-          {/* Always here while anything is ticked, and greyed when this
-              account cannot do it to any of them: a button that disappeared
-              would read as a console that cannot approve rules at all,
-              which is what somebody with three approved rules ticked would
-              conclude. The title says which of the picked it would act on,
-              and why the rest are out. */}
-          <PickedAction
-            label="Approve"
-            count={approvable.length}
-            why={
-              me.role !== 'admin'
-                ? 'Only an administrator can approve rules'
-                : approvable.length === 0
-                  ? 'None of the picked rules is waiting for approval'
-                  : approvable.length === picked.size
-                    ? 'Approve the picked rules'
-                    : `Of the ${picked.size} picked, ${approvable.length} ${
-                        approvable.length === 1 ? 'is' : 'are'
-                      } waiting for approval`
-            }
-            onRun={() => onApprovePicked(approvable)}
-          />
-          {/* A link, so the browser downloads it with the session cookie and
-              nothing here has to hold a file. */}
-          <a className="btn btn-sm btn-primary" href={exportHref} download={rulesExportName(picked.size)}>
-            Export {picked.size === 1 ? 'rule' : `${picked.size} rules`}
-          </a>
-          <PickedAction
-            label="Delete"
-            count={removable.length}
-            danger
-            why={
-              removable.length === 0
-                ? 'None of the picked rules is yours to delete'
-                : removable.length === picked.size
-                  ? 'Delete the picked rules'
-                  : `Of the ${picked.size} picked, ${removable.length} ${
-                      removable.length === 1 ? 'is' : 'are'
-                    } yours to delete`
-            }
-            onRun={() => onDeletePicked(removable)}
-          />
-        </div>
-      )}
+      {/* Wide, the bar is the panel's footer and the list scrolls above it.
+          Narrow, the list is the page: its last row is four hundred rules
+          below the tick somebody has just put in, so the bar is drawn over
+          the list instead, where the ticking is. Rendered where it is read
+          rather than moved there with `order`, which would leave what is on
+          screen and what is read out in a different order. */}
+      {!split && pickedBar}
 
       {shown.length ? (
         /* A grid rather than a listbox, because a row has a tick in it and
@@ -544,7 +592,10 @@ export function RuleList({
            the arrows walking the selection through aria-activedescendant,
            and Space ticking the row that is selected. */
         <div
-          className="rule-list"
+          /* Picking: every row shows its tick, not only the one under the
+             pointer. Somebody who has ticked one rule is choosing a set of
+             them, and hunting the next tick a row at a time is not choosing. */
+          className={cx('rule-list', picked.size > 0 && 'is-picking')}
           role="grid"
           aria-label="Rules"
           aria-activedescendant={selected === null ? undefined : `rule-item-${selected}`}
@@ -588,6 +639,8 @@ export function RuleList({
           </EmptyNote>
         </div>
       )}
+
+      {split && pickedBar}
     </section>
   );
 
@@ -631,13 +684,33 @@ function RuleListItem({
   onMenuClosed: () => void;
 }) {
   const state = STATE[rule.status];
+  /* The second line: where the rule applies, the two things that are only
+     sometimes true about it, and then what it does. One line of it, clipped -
+     a paragraph in a list is a paragraph nobody reads - which is why the two
+     short facts come before the long one. Last, they were the first thing the
+     clipping took, and "built in" is not a detail somebody wants to find by
+     widening the panel. */
+  const said = [
+    where,
+    rule.severity === 'warning' ? 'Warning' : '',
+    rule.scope === 'common' ? 'Built in' : '',
+    rule.description,
+  ].filter(Boolean);
   return (
     /* The row's own menu, on the row rather than on a button in it: the list
        is read down its names, and a row of five controls per rule is what the
        library looked like before it was a list. Opening it also selects the
        rule, so what is being acted on is what is on the right. */
     <ContextMenu label={`${rule.name} — what to do with it`} actions={menu} onClosed={onMenuClosed}>
-      {/* A row of a grid, not a button: it selects, it does not act. */}
+      {/* A row of a grid, not a button: it selects, it does not act.
+
+          Two lines: the name with how the rule stands at the end of it, and
+          under that where it applies and what it does. It was four lines and
+          two columns of glyphs - a tick, a dot, a name, a description, a
+          status pill, a severity pill, a tag, a place - which is 146px a rule,
+          seven rules on a laptop, and the same fact said twice in two shapes
+          (the dot and the pill both say "approved"). Said once each, a rule is
+          two lines and the list holds fifteen. */}
       <div
         id={`rule-item-${rule.id}`}
         data-rule={rule.id}
@@ -649,13 +722,19 @@ function RuleListItem({
         onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onSelect())}
         tabIndex={-1}
       >
-        {/* The tick lives inside the row, which is a listbox option, and
-            stops the click there: picking a rule for a file is not reading
-            it, and a tick that also swapped the panel would make choosing
-            twelve rules twelve trips through somebody else's SQL. A
-            built-in gets the same width in nothing, so the names line up. */}
-        {canExport(rule) ? (
-          <span className="rule-pick-cell" role="gridcell">
+        {/* The dot and the tick share one slot, because a rule is read far
+            more often than it is filed into a export: the dot is what is
+            there, and the tick fades in over it under the pointer, under the
+            keyboard, and on every row at once while anything is picked. The
+            tick used to hold a column of its own down the whole list, which
+            is four hundred empty boxes to read past on the way to the names.
+
+            The tick stops the click here: picking a rule for a file is not
+            reading it, and a tick that also swapped the panel would make
+            choosing twelve rules twelve trips through somebody else's SQL. */}
+        <span className="rule-mark" role="gridcell">
+          <span className={cx('rule-dot', state.tone)} aria-hidden="true" />
+          {canExport(rule) && (
             <Checkbox
               className="rule-pick"
               aria-label={`Pick ${rule.name} to export`}
@@ -668,20 +747,18 @@ function RuleListItem({
               onClick={(e) => e.stopPropagation()}
               onChange={onPick}
             />
-          </span>
-        ) : (
-          <span className="rule-pick-gap" aria-hidden="true" />
-        )}
-        <span className={cx('rule-dot', state.tone)} aria-hidden="true" />
+          )}
+        </span>
         <div className="rule-item-main" role="gridcell">
-          <div className="rule-item-name">{rule.name}</div>
-          <div className="rule-item-desc">{rule.description || 'No description'}</div>
-          <div className="rule-item-meta">
-            <span className={cx('rule-badge', state.tone)}>{state.label}</span>
-            {rule.severity === 'warning' && <span className="rule-badge is-warning">Warning</span>}
-            {rule.scope === 'common' && <Tag>built in</Tag>}
-            {where && <span className="rule-item-where">{where}</span>}
+          <div className="rule-item-top">
+            <span className="rule-item-name">{rule.name}</span>
+            {/* Never the colour alone: the dot's own meaning, in the word
+                for it, in a column of its own down the right of the list. A
+                pill said the same thing in a box, and fifteen boxes down a
+                column is a pattern that reads before the names do. */}
+            <span className={cx('rule-item-state', state.tone)}>{state.label}</span>
           </div>
+          <div className="rule-item-sub">{said.join(' · ') || 'No description'}</div>
         </div>
       </div>
     </ContextMenu>
