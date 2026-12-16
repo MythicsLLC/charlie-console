@@ -96,8 +96,13 @@ const PAGES = [
   {
     file: 'pods',
     route: 'pods',
-    source: 'pages/pods.js',
-    dialogs: [dialog('Add pod', '+ Add pod'), dialog('Edit pod', 'Edit'), dialog('Load lookups', 'Load lookups')],
+    source: 'pages/pods.js, ui/miscSetup.js',
+    dialogs: [
+      dialog('Add pod', '+ Add pod'),
+      dialog('Edit pod', 'Edit'),
+      dialog('Miscellaneous setup', 'Miscellaneous setup'),
+      dialog('Load Common Lookup and ValueSets', 'Load Common Lookup and ValueSets'),
+    ],
   },
   {
     file: 'users',

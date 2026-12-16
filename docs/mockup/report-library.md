@@ -26,11 +26,11 @@ div.content
       div.view-toggle.rl-cats [aria-label="Category" role="group"]
         button.view-opt.active [data-act="setCategory" aria-pressed="true"] "All"
           span.rl-cat-n "8"
-        button.view-opt [data-act="setCategory" aria-pressed="false"] "Validations"
+        button.view-opt [data-act="setCategory" aria-pressed="false"] "Configuration"
           span.rl-cat-n "3"
-        button.view-opt [data-act="setCategory" aria-pressed="false"] "Lookups"
+        button.view-opt [data-act="setCategory" aria-pressed="false"] "Common Lookup and ValueSets"
           span.rl-cat-n "3"
-        button.view-opt [data-act="setCategory" aria-pressed="false"] "Mandatory fields"
+        button.view-opt [data-act="setCategory" aria-pressed="false"] "Mandatory Fields"
           span.rl-cat-n "2"
     div.panel
       div.table-wrap
@@ -50,7 +50,7 @@ div.content
                 div.rl-name "Worker Delta Extract"
                 div.rl-path.mono "/Custom/Charlie/HDL Validation/Worker Delta Extract.xdo"
               td
-                span.rl-type.is-validation "Validation"
+                span.rl-type.is-validation "Configuration"
               td "3"
                 span.dim "· 2 asked at run time"
               td "5"

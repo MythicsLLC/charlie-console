@@ -645,7 +645,7 @@ export default {
             ? shown.map((r) => reportRow(r, store)).join("")
               + `<tr class="rl-no-match" style="display:none;"><td colspan="7" class="empty-note">No reports match that filter.</td></tr>`
             : `<tr><td colspan="7" class="empty-note">${list.length
-                ? `No ${esc(categoryLabel(categoryFilter).toLowerCase())} reports yet.${admin ? " Browse the BI catalog to add one." : ""}`
+                ? `No ${esc(categoryLabel(categoryFilter))} reports yet.${admin ? " Browse the BI catalog to add one." : ""}`
                 : admin ? "No reports yet. Browse the BI catalog to add one." : "No reports have been set up yet."}</td></tr>`}
         </tbody>
       </table></div>

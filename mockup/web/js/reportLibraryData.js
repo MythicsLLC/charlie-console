@@ -22,21 +22,23 @@ export const PARAM_SOURCES = {
 
 export const BIP_SERVICE = "/xmlpserver/services/ExternalReportWSSService";
 
-// What a report is for. Validations compare loaded data with what the
-// instance holds; lookups and mandatory fields are the reference data loads
-// are checked against (the same things the Pods page loads per pod).
+// What a report is for, named as the customer names it. Configuration
+// reports compare loaded data with what the instance holds; the other two
+// are the reference data loads are checked against (the same things the
+// Pods page loads per pod). One name each: the tabs, the picker and the
+// type pill all read it.
 export const CATEGORIES = [
-  { id: "validation", label: "Validations", one: "Validation",
+  { id: "validation", label: "Configuration",
     blurb: "Compare what you load with what the instance already holds." },
-  { id: "lookup", label: "Lookups", one: "Lookup",
+  { id: "lookup", label: "Common Lookup and ValueSets",
     blurb: "Lookup codes and reference values that loaded data is checked against." },
-  { id: "mandatory", label: "Mandatory fields", one: "Mandatory fields",
+  { id: "mandatory", label: "Mandatory Fields",
     blurb: "Which attributes each HDL component has to supply on the instance." },
 ];
 export const categoryOf = (report) => report.category || "validation";
 export const categoryLabel = (id) => (CATEGORIES.find((c) => c.id === id) || CATEGORIES[0]).label;
-/** One report's type, e.g. "Validation" (the tabs use the plural label). */
-export const typeLabel = (report) => (CATEGORIES.find((c) => c.id === categoryOf(report)) || CATEGORIES[0]).one;
+/** One report's type, e.g. "Configuration": the same name the tabs use. */
+export const typeLabel = (report) => categoryLabel(categoryOf(report));
 
 /** A first guess from where the report lives in the BI catalog. */
 export function inferCategory(path) {

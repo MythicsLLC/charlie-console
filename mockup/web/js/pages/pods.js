@@ -9,7 +9,7 @@ import { openModal, closeModal, confirmModal, updateModal } from "../ui/modal.js
 import { toast } from "../ui/toast.js";
 import { openMiscSetup } from "../ui/miscSetup.js";
 import { summarize } from "../miscSetupData.js";
-import { allReports, categoryOf } from "../reportLibraryData.js";
+import { allReports, categoryOf, categoryLabel } from "../reportLibraryData.js";
 
 const ENVIRONMENTS = ["Production", "UAT", "Development", "Test"];
 
@@ -44,10 +44,11 @@ const fields = () => ({
 });
 
 // Each kind is loaded by running one of the Report Library's reports in the
-// matching category on the pod.
+// matching category on the pod, and is named after that category, so the
+// library and this page call the same reference data the same thing.
 const KINDS = {
-  lookups: { label: "Lookups", one: "lookup", category: "lookup" },
-  mandatoryFields: { label: "Mandatory fields", one: "mandatory field", category: "mandatory" },
+  lookups: { label: categoryLabel("lookup"), category: "lookup" },
+  mandatoryFields: { label: categoryLabel("mandatory"), category: "mandatory" },
 };
 
 // The report last used for each kind, so the next load offers it first.
@@ -96,7 +97,7 @@ function refTile(pod, kind) {
            ref.report ? ` · via <span class="ref-report">${esc(ref.report)}</span>` : ""}</div>`
       : `<div class="ref-meta">${pod.oracleUser ? `Not loaded yet` : `Needs a service account`}</div>`}
     <button class="btn btn-sm${ref ? "" : " btn-primary"}" data-act="loadRef" data-kind="${kind}" data-id="${pod.id}"${off}>${
-      ref ? "Reload" : "Load"} ${label.toLowerCase()}</button>
+      ref ? "Reload" : "Load"} ${label}</button>
   </div>`;
 }
 
@@ -192,7 +193,7 @@ function openTransformationUpload(store, ctx, pod) {
 // the pod. The run is logged against the report too, so the Report Library's
 // history shows every load it served.
 function openLoadReference(store, ctx, pod, kind) {
-  const { label, one } = KINDS[kind];
+  const { label } = KINDS[kind];
   const list = reportsFor(store, kind);
   let picked = defaultReport(store, kind);
   let busy = false;
@@ -213,11 +214,11 @@ function openLoadReference(store, ctx, pod, kind) {
   };
 
   openModal({
-    title: `Load ${label.toLowerCase()} — ${pod.name}`,
+    title: `Load ${label} — ${pod.name}`,
     body: () => list.length
-      ? `<p class="pick-intro">Pick a report to run on <b>${esc(pod.name)}</b>. Its results replace this pod's ${label.toLowerCase()}.</p>
+      ? `<p class="pick-intro">Pick a report to run on <b>${esc(pod.name)}</b>. Its results replace this pod's ${label}.</p>
          <div class="load-list">${list.map(option).join("")}</div>`
-      : `<div class="jr-blocked"><b>No ${label.toLowerCase()} reports yet.</b> Add one to the Report Library
+      : `<div class="jr-blocked"><b>No ${label} reports yet.</b> Add one to the Report Library
            under <i>${label}</i>, then load from here.</div>
          ${store.isAdmin ? `<p style="margin-top:14px;"><a class="btn btn-sm" href="#/reportLibrary" data-modal-close>Open Report Library</a></p>` : ""}`,
     foot: () => `<button class="btn" data-modal-close>Cancel</button>

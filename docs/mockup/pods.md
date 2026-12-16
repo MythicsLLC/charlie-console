@@ -36,9 +36,9 @@ div.content
         div.ref-grid
           div.ref-tile
             div.ref-head
-              span.ref-label "Lookups"
+              span.ref-label "Common Lookup and ValueSets"
             div.ref-meta "Not loaded yet"
-            button.btn.btn-sm.btn-primary [data-act="loadRef"] "Load lookups"
+            button.btn.btn-sm.btn-primary [data-act="loadRef"] "Load Common Lookup and ValueSets"
           … 3 more div.ref-tile
       … 5 more article.pod-card
 ```
@@ -128,17 +128,17 @@ div.modal-box
     button.btn.btn-primary [data-act="next"] "Next →"
 ```
 
-## Dialog: Load lookups
+## Dialog: Load Common Lookup and ValueSets
 
-Opened by: `Load lookups`
+Opened by: `Load Common Lookup and ValueSets`
 
 ```text
 div.modal-box
   div.modal-head
-    h2 "Load lookups — ACME-PROD"
+    h2 "Load Common Lookup and ValueSets — ACME-PROD"
     button.icon-btn [aria-label="Close"] "✕"
   div.modal-body
-    p.pick-intro "Pick a report to run on . Its results replace this pod's lookups."
+    p.pick-intro "Pick a report to run on . Its results replace this pod's Common Lookup and ValueSets."
       b "ACME-PROD"
     div.load-list
       label.load-opt

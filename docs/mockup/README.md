@@ -21,7 +21,7 @@ mockup is frozen, so these only change if it does.
 | [Rule library](rules.md) | `#/rules` | admin | New rule, A rule’s SQL, Edit rule |
 | [Report Library](report-library.md) | `#/reportLibrary` | admin | Add by path, Browse BI catalog, Configure, Run |
 | [HDL Library](hdl-library.md) | `#/hdlLibrary` | admin | Add module, Add BO, Add Component, Add template file |
-| [Pods](pods.md) | `#/pods` | admin | Add pod, Edit pod, Miscellaneous setup, Load lookups |
+| [Pods](pods.md) | `#/pods` | admin | Add pod, Edit pod, Miscellaneous setup, Load Common Lookup and ValueSets |
 | [Users](users.md) | `#/users` | admin | Add user, Access |
 | [AI assistant](ai-assistant.md) | `#/models` | admin | — |
 | [Upload dashboard](dashboard.md) | `#/dashboard` | acme.customer | An upload |
