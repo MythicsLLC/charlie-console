@@ -32,7 +32,7 @@ test.describe('administrator', () => {
     await page.goto('/rules');
     // In the list: the library opens with a rule selected, so its name is on
     // the page twice - once in the list and once on the panel reading it.
-    await expect(page.locator('.rule-item-name', { hasText: 'Person Number Required' })).toBeVisible();
+    await expect(page.locator('.rule-row-name', { hasText: 'Person Number Required' })).toBeVisible();
   });
 
   test('creates a workspace with the wizard, then deletes it', async ({ page }) => {

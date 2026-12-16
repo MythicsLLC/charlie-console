@@ -285,3 +285,73 @@ export function bulkSaid(result: RuleBulkResult, verb: 'approved' | 'deleted'): 
   if (!done.length) return `Nothing was ${verb}. ${left}`;
   return `${plural(done.length, 'rule')} ${verb}; ${skipped.length} left alone — ${left}`;
 }
+
+/* ------------------------------------------------------------- the order
+
+   The library is a table now, and a table whose columns cannot be sorted is
+   a list with lines drawn on it. Six of the seven columns answer a question
+   somebody actually arrives with - which rules has nobody tested, which
+   component carries the most, what changed this week - and sorting is how a
+   column answers it.
+
+   Here rather than in the table so what "in order" means can be checked
+   without rendering anything, and so the table and the keyboard that walks
+   it are reading one list. */
+
+/** What a column sorts by. `recent` is not a column: it is the order the
+ *  library arrives in, newest first, which is what "what has been going on"
+ *  looks like and so what the table opens on. */
+export type RuleSortKey = 'recent' | 'name' | 'where' | 'state' | 'tested' | 'usage';
+
+export interface RuleOrder {
+  by: RuleSortKey;
+  /** Largest, latest or last first. Each column starts the way it is most
+   *  often wanted (`sortStart`), not all the same way. */
+  desc: boolean;
+}
+
+export const NEWEST_FIRST: RuleOrder = { by: 'recent', desc: true };
+
+/* How much of somebody's attention a rule is asking for, which is what
+   sorting by state is for: one waiting on a decision first, then one still
+   being written, then the settled ones. Alphabetical by status would put
+   "approved" first, which is the one state nobody is looking for. */
+const WANTS: Record<RuleStatus, number> = { configured: 0, draft: 1, approved: 2 };
+
+/** Which way a column goes when it is first clicked: the way the question
+ *  behind it is asked. "Last tested" is wanted oldest-first, because the
+ *  rule nobody has run in a year is the one worth finding; a name is wanted
+ *  A to Z. */
+export const sortStart = (by: RuleSortKey): boolean => by === 'recent' || by === 'usage';
+
+/** The rules in the order a column asks for, with the name breaking every
+ *  tie so the table never shuffles rules that sort the same. */
+export function sortRules(rules: Rule[], entries: ComponentPath[], order: RuleOrder): Rule[] {
+  const name = (r: Rule) => r.name.toLowerCase();
+  const of = (rule: Rule): number | string => {
+    switch (order.by) {
+      case 'recent':
+        return Date.parse(rule.updatedAt) || 0;
+      case 'where':
+        return writtenFor(rule, entries).toLowerCase();
+      case 'state':
+        return WANTS[rule.status];
+      // Never tested sorts before every date, because it is the extreme of
+      // the question the column asks and not a missing answer to it.
+      case 'tested':
+        return rule.testedAt ? Date.parse(rule.testedAt) : 0;
+      case 'usage':
+        return rule.usage;
+      case 'name':
+        return name(rule);
+    }
+  };
+  const sign = order.desc ? -1 : 1;
+  return [...rules].sort((a, b) => {
+    const x = of(a);
+    const y = of(b);
+    if (x < y) return -sign;
+    if (x > y) return sign;
+    return name(a).localeCompare(name(b));
+  });
+}

@@ -28,8 +28,11 @@ import {
   prunePicks,
   selectionFor,
   shownPicks,
+  sortRules,
+  sortStart,
   stepped,
   togglePick,
+  NEWEST_FIRST,
 } from './library';
 
 const RULE: Rule = {
@@ -356,5 +359,86 @@ describe('approving and deleting what is ticked', () => {
         'approved',
       ),
     ).toBe('Nothing was approved. Draft: It is a draft. (and 1 more)');
+  });
+});
+
+/* Putting the table in order.
+ *
+ * Every column answers a question somebody arrives with - which rules has
+ * nobody tested, what is this component carrying, what changed this week -
+ * and sorting is how the column answers it. What matters is that each column
+ * starts the way its question is asked, that nothing with no answer is
+ * silently dropped to the bottom, and that two rules which sort the same
+ * never swap places between renders. */
+describe('the order of the table', () => {
+  const LIBRARY: Rule[] = [
+    rule({
+      id: 1,
+      name: 'Beta',
+      status: 'approved',
+      usage: 0,
+      testedAt: '2026-10-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+    }),
+    rule({ id: 2, name: 'alpha', status: 'draft', usage: 9, testedAt: null, updatedAt: '2026-06-01T00:00:00Z' }),
+    rule({
+      id: 3,
+      name: 'Gamma',
+      status: 'configured',
+      usage: 4,
+      testedAt: '2026-02-01T00:00:00Z',
+      updatedAt: '2026-12-01T00:00:00Z',
+    }),
+  ];
+  const order = (by: Parameters<typeof sortStart>[0], desc = sortStart(by)) =>
+    sortRules(LIBRARY, ENTRIES, { by, desc }).map((r) => r.name);
+
+  it('opens on what changed last, which is what has been going on here', () => {
+    expect(sortRules(LIBRARY, ENTRIES, NEWEST_FIRST).map((r) => r.name)).toEqual(['Gamma', 'alpha', 'Beta']);
+  });
+
+  it('sorts names without case deciding it', () => {
+    // 'alpha' before 'Beta': upper case first would be an ordering nobody
+    // reading a list of names has in mind.
+    expect(order('name')).toEqual(['alpha', 'Beta', 'Gamma']);
+  });
+
+  it('puts what is waiting on somebody over what is settled', () => {
+    // Awaiting approval, then draft, then approved: alphabetical by status
+    // would lead on "approved", the one state nobody is looking for.
+    expect(order('state')).toEqual(['Gamma', 'alpha', 'Beta']);
+  });
+
+  it('leads on the rule nobody has ever run, not on a blank', () => {
+    // Never tested is the extreme of the question the column asks, so it
+    // sorts before every date rather than falling off the end.
+    expect(order('tested')).toEqual(['alpha', 'Gamma', 'Beta']);
+  });
+
+  it('starts each column the way its own question is asked', () => {
+    // Most used and most recent first; a name and a date A-to-Z and
+    // oldest-first, because the stale rule is the one being looked for.
+    expect([sortStart('recent'), sortStart('usage')]).toEqual([true, true]);
+    expect([sortStart('name'), sortStart('tested'), sortStart('state'), sortStart('where')]).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+    expect(order('usage')).toEqual(['alpha', 'Gamma', 'Beta']);
+  });
+
+  it('breaks every tie on the name, so the table never shuffles itself', () => {
+    const same = [rule({ id: 1, name: 'Zed' }), rule({ id: 2, name: 'Ash' }), rule({ id: 3, name: 'Mid' })];
+    // All three are approved, so `state` separates none of them.
+    const by = sortRules(same, ENTRIES, { by: 'state', desc: false }).map((r) => r.name);
+    expect(by).toEqual(['Ash', 'Mid', 'Zed']);
+    expect(sortRules(same, ENTRIES, { by: 'state', desc: true }).map((r) => r.name)).toEqual(by);
+  });
+
+  it('leaves the library it was handed alone', () => {
+    const before = LIBRARY.map((r) => r.name);
+    sortRules(LIBRARY, ENTRIES, { by: 'name', desc: true });
+    expect(LIBRARY.map((r) => r.name)).toEqual(before);
   });
 });

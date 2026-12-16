@@ -101,12 +101,13 @@ export async function dropWorkspace(admin: Page, id: number): Promise<void> {
 
 /** Opens a rule in the library and hands back the panel reading it.
  *
- * The library is a list beside a panel. On a phone it is one or the other:
- * adding a rule opens it there and the list goes behind a `‹ All rules`.
- * So the row is clicked where there is a row to click, and either way what
- * comes back is the panel the rule's name, standing and actions are on. */
+ * The page is the library's table, or it is one rule - never both, at any
+ * width. Adding a rule opens it straight away, so there may be no row to
+ * click by the time this is called; the row is clicked where there is one,
+ * and either way what comes back is the panel the rule's name, standing and
+ * actions are on. */
 export async function openRule(page: Page, name: string): Promise<Locator> {
-  const row = page.locator('.rule-item', { hasText: name });
+  const row = page.locator('.rule-row', { hasText: name });
   const panel = page.locator('.rule-detail');
   // The list may still be arriving - and on a phone there is no list to
   // arrive - so wait for whichever of the two this layout offers.

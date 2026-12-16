@@ -223,7 +223,7 @@ test("the library's Test runs the SQL, so a wrong column is caught before approv
   // Tidy up.
   await panel.getByRole('button', { name: 'Delete' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete rule' }).click();
-  await expect(page.locator('.rule-item', { hasText: name })).toHaveCount(0);
+  await expect(page.locator('.rule-row', { hasText: name })).toHaveCount(0);
 });
 
 test('the AI assistant page says what it needs, and only administrators see it', async ({ page, browser }) => {
@@ -361,5 +361,5 @@ test('a rule compares against a named value, picked from the brace that holds it
   const panel = page.locator('.rule-detail');
   await panel.getByRole('button', { name: 'Delete' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete rule' }).click();
-  await expect(page.locator('.rule-item', { hasText: name })).toHaveCount(0);
+  await expect(page.locator('.rule-row', { hasText: name })).toHaveCount(0);
 });

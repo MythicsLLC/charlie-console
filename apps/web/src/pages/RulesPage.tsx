@@ -60,20 +60,19 @@ import {
   copyName,
   named,
   filterRules,
-  narrowing,
   NO_FILTERS,
   pickedRules,
   prunePicks,
   selectionFor,
+  sortRules,
+  NEWEST_FIRST,
   type RuleFilters,
+  type RuleOrder,
 } from '../features/rules/library';
 import { RuleDetails, type RuleActions, type RuleTab } from '../features/rules/RuleDetails';
 import { RuleImport } from '../features/rules/RuleImport';
 import { RuleStart } from '../features/rules/RuleStart';
-import { RuleList, type RuleRowActions } from '../features/rules/RuleList';
-import { useRulePane } from '../features/rules/pane';
-import { RuleOverview } from '../features/rules/RuleOverview';
-import { useNarrow } from '../features/rules/useNarrow';
+import { RuleTable, type RuleRowActions } from '../features/rules/RuleTable';
 import { SqlEditor, type SqlEditorHandle } from '../features/rules/SqlEditor';
 import { BindValues, BindVariablesDialog } from '../features/rules/BindVariables';
 import { bindsProblem, braced, declaring, nameProblem, undeclared } from '../features/rules/bindText';
@@ -2128,6 +2127,18 @@ function SendBack({ rule, onClose }: { rule: Rule; onClose: () => void }) {
   );
 }
 
+/** The way back to the library, in the line under the rule's name where the
+ *  library's own intro sits. The rule used to carry this inside its panel,
+ *  because the panel was half a page with a list beside it; the rule is the
+ *  page now, so the way out of it belongs to the page's header. */
+function RuleCrumb({ onBack }: { onBack: () => void }) {
+  return (
+    <button type="button" className="rule-back" onClick={onBack}>
+      ‹ All rules
+    </button>
+  );
+}
+
 type Dialog =
   /* `how` is the question the header's one action asks: a rule is either
    * written here or read in from a file, and both answers lead to one of
@@ -2151,17 +2162,17 @@ export function RulesPage() {
   const removeMany = useDeleteRules();
   const run = useRun();
   const [filters, setFilters] = useState<RuleFilters>(NO_FILTERS);
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  /* What the table is sorted by. Newest first to begin with, which is what
+   * "what has been going on here" looks like - and was a block of its own
+   * ("Changed lately") on the overview screen this page no longer has. */
+  const [order, setOrder] = useState<RuleOrder>(NEWEST_FIRST);
+  /* Two different things, which the one-column library could blur and a
+   * table cannot. `chosen` is the row the arrows are standing on, which is
+   * reading; `opened` is the rule that has taken the page, which is work.
+   * Walking a table of four hundred rules must not open four hundred rules. */
   const [chosen, setChosen] = useState<number | null>(null);
+  const [opened, setOpened] = useState<number | null>(null);
   const [tab, setTab] = useState<RuleTab>('details');
-  // Narrow enough that the list and the rule cannot both be read: the list is
-  // the page, and choosing one opens it over the top with a way back.
-  const narrow = useNarrow();
-  // The list's pane is held here rather than inside the list: a number on
-  // the overview narrows the list, and a list that was folded would have
-  // swallowed the change silently.
-  const pane = useRulePane();
-  const [onDetails, setOnDetails] = useState(false);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   /* Which rules are ticked for export. Ids rather than rules, because the
    * library behind them is refetched: a tick has to survive the list
@@ -2183,7 +2194,7 @@ export function RulesPage() {
   if (!rules.data || !catalog.data) return <PageState error={rules.error ?? catalog.error} />;
   const entries = flattenCatalog(catalog.data);
 
-  const shown = filterRules(rules.data, entries, filters);
+  const shown = sortRules(filterRules(rules.data, entries, filters), entries, order);
   // What the search was pointing at, where it is still in the list. Read
   // rather than remembered: the filters can take it away again, and a rule
   // that was filtered away is not the selection.
@@ -2194,16 +2205,22 @@ export function RulesPage() {
   // rule sorted first, and deleting a rule or filtering it away lands back
   // there instead of on a stranger's draft.
   const selected = selectionFor(shown, chosen ?? foundId);
-  const rule = shown.find((r) => r.id === selected) ?? null;
+  // The rule that has the page. Looked up in the library rather than in
+  // `shown`, because narrowing the table behind an open rule is not closing
+  // it: somebody reading a rule and changing a lens means to come back to a
+  // different table, not to be thrown out of the rule.
+  const rule = opened === null ? null : (rules.data.find((r) => r.id === opened) ?? null);
   const waiting = rules.data.filter((r) => r.status === 'configured').length;
   // The ticks that still mean something, and the file they would make: in
   // the library's own order, which is the order the file carries them in.
   const picked = prunePicks(picks, rules.data);
   const forFile = pickedRules(picked, rules.data);
 
+  /** Open a rule, which takes the page: it is also the row the arrows come
+   *  back to when the library does. */
   const pick = (id: number) => {
     setChosen(id);
-    setOnDetails(true);
+    setOpened(id);
     clearFound();
   };
 
@@ -2295,26 +2312,19 @@ export function RulesPage() {
     }
   }
 
-  // A number on the overview narrows the list to the rules it counted, with
-  // the filter panel opened on what was applied so it is plain what changed
-  // and can be put back - and the list unfolded, because the whole of what
-  // was asked for is in it.
+  /** Narrowing the table, from the lenses or the finder line. The rule that
+   *  is open stays open: a lens is a question about the library, and asking
+   *  it should not shut the rule being read. */
   const narrowTo = (next: RuleFilters) => {
     clearFound();
     setFilters(next);
-    setFiltersOpen(narrowing(next) > 0);
-    setChosen(null);
-    setOnDetails(false);
-    pane.open();
   };
 
-  /** The key that goes to the search box, wherever the box currently is:
-   *  folded away behind the rail, or swapped out for a rule on a narrow
-   *  screen. Both are put back first, and the box is focused once it is
-   *  there to focus. */
+  /** The key that goes to the search box. The box is on the library, so a
+   *  rule that has the page is closed first and the caret goes in once the
+   *  box is there to put it in. */
   function focusSearch() {
-    pane.open();
-    setOnDetails(false);
+    setOpened(null);
     requestAnimationFrame(() => searchBox.current?.focus());
   }
 
@@ -2347,21 +2357,18 @@ export function RulesPage() {
     },
   ];
 
-  const list = (
-    <RuleList
-      pane={pane}
-      // Narrow, the list is the page: there is nothing beside it to fold it
-      // out of the way of, nor an edge between two panels to drag.
-      split={!narrow}
+  const library = (
+    <RuleTable
       rules={rules.data}
       shown={shown}
       entries={entries}
       selected={selected}
-      onSelect={pick}
+      onSelect={setChosen}
+      onOpen={pick}
       filters={filters}
-      onFilters={setFilters}
-      filtersOpen={filtersOpen}
-      onFiltersOpen={setFiltersOpen}
+      onFilters={narrowTo}
+      order={order}
+      onOrder={setOrder}
       onNew={() => setDialog({ kind: 'how' })}
       picked={picked}
       onPicked={setPicks}
@@ -2374,50 +2381,28 @@ export function RulesPage() {
       searchBox={searchBox}
     />
   );
-  const details = rule ? (
-    <RuleDetails
-      rule={rule}
-      entries={entries}
-      me={me}
-      tab={tab}
-      onTab={setTab}
-      // Narrow, the list is the page, so back goes to it; wide, the list is
-      // already beside this panel and the only place there is no other way
-      // back to is the overview.
-      onBack={
-        narrow
-          ? () => setOnDetails(false)
-          : () => {
-              setChosen(null);
-              clearFound();
-            }
-      }
-      backLabel={narrow ? '‹ All rules' : '‹ Overview'}
-      actions={actionsFor(rule)}
-    />
-  ) : (
-    <RuleOverview
-      rules={rules.data}
-      entries={entries}
-      me={me}
-      onNarrow={narrowTo}
-      onSelect={pick}
-      onNew={() => setDialog({ kind: 'how' })}
-    />
-  );
 
   return (
-    <div className="page rule-page">
+    <div className="page rule-page fill">
       {/* Rendered rather than called: this page returns early while it
           loads, and a hook may not be called on some renders only. */}
       <PageKeys shortcuts={keys} />
+      {/* The page is the library, or it is one rule. Both want the width:
+          a rule is a query, its bind variables and its history, and a
+          library is seven facts about each of four hundred rules. Neither
+          got it when they shared a screen down a dragged edge, and the half
+          that was not being used was empty. */}
       <PageHeader
         title="Rule library"
         intro={
-          <>
-            Checks that run before data loads. Tested and approved before use.
-            {me.role === 'admin' && waiting > 0 && <b> {waiting} awaiting approval.</b>}
-          </>
+          rule ? (
+            <RuleCrumb onBack={() => setOpened(null)} />
+          ) : (
+            <>
+              Checks that run before data loads. Tested and approved before use.
+              {me.role === 'admin' && waiting > 0 && <b> {waiting} awaiting approval.</b>}
+            </>
+          )
         }
         // Where every other page in the console keeps its one action, and
         // the only place it is always reachable: the list's toolbar goes
@@ -2430,18 +2415,18 @@ export function RulesPage() {
            with a file in their downloads folder to guess that it was
            possible. The question answers that, in one keystroke. */
         actions={
-          <Button variant="primary" onClick={() => setDialog({ kind: 'how' })}>
-            + New rule
-          </Button>
+          rule ? undefined : (
+            <Button variant="primary" onClick={() => setDialog({ kind: 'how' })}>
+              + New rule
+            </Button>
+          )
         }
       />
-      {/* The list and the rule side by side, each scrolling on its own, so
-          reading one does not move the other. On a narrow screen only one of
-          them is on at a time. */}
-      <div className={cx('rule-split', narrow && 'is-narrow')}>
-        {(!narrow || !onDetails) && list}
-        {(!narrow || onDetails) && details}
-      </div>
+      {rule ? (
+        <RuleDetails rule={rule} entries={entries} me={me} tab={tab} onTab={setTab} actions={actionsFor(rule)} />
+      ) : (
+        library
+      )}
 
       {fileText && (
         <Modal
@@ -2478,7 +2463,14 @@ export function RulesPage() {
           title="Delete rule"
           confirmLabel="Delete rule"
           danger
-          onConfirm={() => run(() => remove.mutateAsync(dialog.rule.id), 'Rule deleted')}
+          // Back to the library: the rule that had the page is gone, so
+          // there is nothing to come back to it for.
+          onConfirm={() =>
+            run(() => remove.mutateAsync(dialog.rule.id), 'Rule deleted').then(() => {
+              setOpened(null);
+              setChosen(null);
+            })
+          }
         >
           Delete <b>{dialog.rule.name}</b>?
           {dialog.rule.usage > 0 &&
