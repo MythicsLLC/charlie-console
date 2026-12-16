@@ -42,7 +42,6 @@ export function ReportPicker({
   busy,
   blockedReason,
   onLoad,
-  onLoadAll,
   onClear,
   onAddReports,
   onClose,
@@ -56,8 +55,6 @@ export function ReportPicker({
   blockedReason?: string;
   /** Starts a batch. The caller reports how it went, so this does not. */
   onLoad: (reportIds: number[]) => Promise<Load>;
-  /** Every lookup and mandatory-fields report, as one batch. */
-  onLoadAll: () => Promise<Load>;
   /** Throws away what this pod holds from one report. */
   onClear: (reportId: number) => Promise<unknown>;
   /** Opens the library, to change which reports this pod has. Absent for
@@ -138,7 +135,7 @@ export function ReportPicker({
         <span className="field-hint">
           {chosen.length
             ? `${plural(chosen.length, 'report')} chosen — one batch, so their tables are in step.`
-            : 'Tick the reports to sync, or sync every lookup and mandatory-fields report.'}
+            : 'Tick the reports to sync.'}
         </span>
       }
       foot={
@@ -151,22 +148,23 @@ export function ReportPicker({
             </Button>
           )}
           <Button onClick={onClose}>Close</Button>
-          {/* One sync button. With nothing ticked it runs the set a pod
-           * normally wants - every lookup and mandatory-fields report it
-           * has, as one batch - and with ticks it runs those. The label
-           * says which, so neither is a surprise. */}
-          <Button
-            variant="primary"
-            onClick={() => starting(chosen.length ? onLoad(chosen.map((r) => r.id)) : onLoadAll())}
-            disabled={busy || !reports.length}
-            blockedReason={blockedReason}
-          >
-            {busy
-              ? 'Syncing…'
-              : chosen.length
-                ? `Sync ${plural(chosen.length, 'report')}`
-                : 'Sync lookups and mandatory fields'}
-          </Button>
+          {/* Only what has been ticked, and only while something has been.
+           * There was a second thing this button did with nothing ticked -
+           * sync every lookup and mandatory-fields report the pod had - and
+           * one button that runs a different batch depending on what is
+           * ticked is a button somebody has to read before pressing. With
+           * nothing ticked there is nothing to sync, so the dialog offers
+           * the way out and nothing else. */}
+          {chosen.length > 0 && (
+            <Button
+              variant="primary"
+              onClick={() => starting(onLoad(chosen.map((r) => r.id)))}
+              disabled={busy}
+              blockedReason={blockedReason}
+            >
+              {busy ? 'Syncing…' : `Sync ${plural(chosen.length, 'report')}`}
+            </Button>
+          )}
         </div>
       }
     >

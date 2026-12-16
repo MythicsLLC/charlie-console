@@ -83,7 +83,6 @@ function picker(over: Partial<React.ComponentProps<typeof ReportPicker>> = {}) {
       admin
       busy={false}
       onLoad={noop}
-      onLoadAll={noop}
       onClear={noop}
       onAddReports={() => {}}
       onClose={() => {}}
@@ -118,10 +117,21 @@ it('does not edit or delete a report: the only thing a row does is sync it', asy
   expect(screen.getAllByRole('button', { name: 'Sync' })).toHaveLength(ON_POD.length);
 });
 
-it('says sync, not load, on the button that starts a batch', async () => {
+it('offers the way out and nothing else until something is ticked', async () => {
+  // There is no batch to start with nothing chosen: the button that ran
+  // every lookup and mandatory-fields report has gone, because one button
+  // that syncs a different set depending on the ticks has to be read
+  // before it can be pressed.
   picker();
   await screen.findByText('Legislations');
-  expect(screen.getByRole('button', { name: /^Sync lookups and mandatory fields$/ })).toBeTruthy();
+  const foot = within(document.querySelector('.rp-foot') as HTMLElement);
+  expect(foot.getAllByRole('button').map((b) => b.textContent)).toEqual(['Close']);
+});
+
+it('says sync, not load, on the button that starts a batch', async () => {
+  picker();
+  await userEvent.click(await screen.findByRole('checkbox', { name: 'Sync Legislations' }));
+  expect(screen.getByRole('button', { name: /^Sync 1 report$/ })).toBeTruthy();
   expect(screen.queryByRole('button', { name: /^Load/ })).toBeNull();
 });
 

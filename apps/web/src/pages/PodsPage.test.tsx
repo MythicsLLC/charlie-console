@@ -100,18 +100,21 @@ async function listed(): Promise<string[]> {
 beforeEach(() => vi.stubGlobal('fetch', vi.fn(fakeApi)));
 afterEach(() => vi.unstubAllGlobals());
 
-it('shows every pod, and which modules each one runs', async () => {
+it('shows every pod', async () => {
   show();
   expect(await listed()).toEqual(['ACME-UAT', 'ACME-PROD', 'ACME-PAY', 'ACME-OLD']);
-  const row = (await screen.findByText('ACME-UAT')).closest('.row-item')!;
-  expect(within(row as HTMLElement).getByText('Core HR')).toBeTruthy();
-  expect(within(row as HTMLElement).getByText('Absence')).toBeTruthy();
 });
 
-it('says a pod has no modules recorded rather than showing nothing', async () => {
+it('does not list a pod\u2019s modules on its row', async () => {
+  // The modules are what the page is narrowed by, not a fact each row
+  // repeats: four rows of chips said the same four things the filter above
+  // them already says, and pushed what a pod is actually for - its
+  // reference data and whether it is reachable - further down the row.
   show();
-  const row = (await screen.findByText('ACME-OLD')).closest('.row-item')!;
-  expect(within(row as HTMLElement).getByText('No modules recorded')).toBeTruthy();
+  const row = (await screen.findByText('ACME-UAT')).closest('.row-item')!;
+  expect(within(row as HTMLElement).queryByText('Core HR')).toBeNull();
+  const none = (await screen.findByText('ACME-OLD')).closest('.row-item')!;
+  expect(within(none as HTMLElement).queryByText('No modules recorded')).toBeNull();
 });
 
 it('narrows to the pods that run one module, overlaps included', async () => {

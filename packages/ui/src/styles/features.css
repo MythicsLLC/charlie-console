@@ -4757,15 +4757,11 @@ button.dash-pod:hover {
 
 /* ------------------------------------------------- a pod's modules
    Which HDL Library modules a customer environment runs. Many at once,
-   unlike a report's one, so they are chips on the row and checkboxes in
-   the form rather than a single value in a select. */
-.pod-modules-on {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-top: 6px;
-}
+   unlike a report's one, so they are checkboxes in the form rather than a
+   single value in a select. They are not on the row: the page is narrowed
+   by module above the list, and a chip on every row repeating that pushed
+   what a pod is for - its reference data, and whether it is reachable -
+   down out of the way. */
 /* The form's group. A fieldset carries the question as its legend, so the
    whole set of boxes is named once rather than each box standing alone. */
 .pod-modules {
@@ -4826,9 +4822,4 @@ button.dash-pod:hover {
   margin-left: auto;
   font-size: 12px;
   color: var(--text-tertiary);
-}
-/* A row's own line, at the scale of the meta line above it rather than the
-   title: it is one more fact about the pod, not a heading. */
-.pod-modules-on .dim {
-  font-size: 12.5px;
 }

@@ -12,19 +12,7 @@
  * minutes and runs in the worker, so the page watches the batch rather than
  * waiting on a request (ADR 0008). */
 
-import {
-  Badge,
-  Button,
-  Checkbox,
-  ConfirmModal,
-  cx,
-  EmptyNote,
-  Modal,
-  PageHeader,
-  Panel,
-  Pill,
-  StatePill,
-} from '@charlie/ui';
+import { Badge, Button, Checkbox, ConfirmModal, cx, EmptyNote, Modal, PageHeader, Panel, StatePill } from '@charlie/ui';
 import { useState, type FormEvent } from 'react';
 
 import { useSignedIn } from '../api/auth';
@@ -500,15 +488,6 @@ function PodRow({
           <div className="row-meta">
             {[pod.customer, reference, pod.serviceAccount ? '' : 'no service account yet'].filter(Boolean).join(' · ')}
           </div>
-          {/* What this environment runs. Nothing recorded is not the same as
-              running nothing, so it says which it is. */}
-          <div className="pod-modules-on">
-            {pod.moduleNames.length ? (
-              pod.moduleNames.map((name) => <Pill key={name}>{name}</Pill>)
-            ) : (
-              <span className="dim">No modules recorded</span>
-            )}
-          </div>
         </div>
       </div>
       <div className="row-actions">
@@ -568,7 +547,6 @@ function PodRow({
           busy={busy}
           blockedReason={reason}
           onLoad={(ids) => started(actions.start.mutateAsync(ids))}
-          onLoadAll={() => started(actions.start.mutateAsync(undefined))}
           onClear={(reportId) => actions.clear.mutateAsync(reportId)}
           onAddReports={admin ? () => setAdding(true) : undefined}
           onClose={() => setChoosing(false)}
