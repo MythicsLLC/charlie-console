@@ -38,6 +38,8 @@ import {
 import { useComponentRuns, useRunActions, type Run } from '../../api/runs';
 import { plural, relTime } from '../../lib/format';
 import { quietly, useRun } from '../../lib/useRun';
+import { filterRules, NO_FILTERS, type RuleFilters } from '../rules/library';
+import { RuleFinder } from '../rules/RuleFinder';
 import { RunModal, RunsTable } from '../runs/RunViews';
 import { LookupDialog } from './LookupDialog';
 import { SubStepper } from './TransformSteps';
@@ -847,7 +849,19 @@ function AddRules({
   const actions = useJourneyActions(workspaceId);
   const run = useRun();
   const [chosen, setChosen] = useState<number[]>([]);
-  const list = (available.data ?? []).map((id) => rules.find((r) => r.id === id)).filter(Boolean) as Rule[];
+  /* The same line the library is narrowed by. Not the three that walk the
+     catalog: every rule here already fits this component, so a module
+     picker would offer one answer. What is left is what still tells these
+     rules apart - what each is written for, what it does to the load, and
+     who wrote it - and the search, which is the one that matters when the
+     pool is in the hundreds and the name is half remembered. */
+  const [filters, setFilters] = useState<RuleFilters>(NO_FILTERS);
+  const all = (available.data ?? []).map((id) => rules.find((r) => r.id === id)).filter(Boolean) as Rule[];
+  const list = filterRules(all, [], filters);
+  // Ticked rules that the filters have since hidden are still going to be
+  // added: narrowing the list is not unticking, and the button counts what
+  // will really happen.
+  const hidden = chosen.filter((id) => !list.some((r) => r.id === id)).length;
   return (
     <Modal
       open
@@ -874,6 +888,23 @@ function AddRules({
       }
     >
       <p className="pick-intro">Approved library rules that fit {component.name} and aren&apos;t attached yet.</p>
+      {all.length > 0 && (
+        <RuleFinder
+          rules={all}
+          entries={[]}
+          filters={filters}
+          onFilters={setFilters}
+          fields={['scope', 'severity', 'owner']}
+          className="rule-finder-inset"
+          idPrefix="add_rule"
+          placeholder={`Search the ${plural(all.length, 'rule')} that fit ${component.name}…`}
+        >
+          <span className="rule-finder-count">
+            {list.length === all.length ? plural(all.length, 'rule') : `${list.length} of ${all.length}`}
+            {hidden > 0 && ` · ${hidden} ticked out of sight`}
+          </span>
+        </RuleFinder>
+      )}
       {available.isPending ? (
         <Loading />
       ) : list.length ? (
@@ -898,6 +929,10 @@ function AddRules({
             </label>
           ))}
         </div>
+      ) : all.length ? (
+        <EmptyNote action={<Button onClick={() => setFilters(NO_FILTERS)}>Clear search and filters</Button>}>
+          No rule here matches that.
+        </EmptyNote>
       ) : (
         <EmptyNote>Every approved rule that fits {component.name} is already attached.</EmptyNote>
       )}

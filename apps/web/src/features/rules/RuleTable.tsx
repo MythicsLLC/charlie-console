@@ -32,20 +32,16 @@ import { Button, Checkbox, ContextMenu, cx, EmptyNote, Tag, type MenuEntry } fro
 import { useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 
 import type { Me } from '../../api/auth';
-import { rulesExportName, type ComponentPath, type Rule, type RuleScope, type RuleSeverity } from '../../api/core';
+import { rulesExportName, type ComponentPath, type Rule } from '../../api/core';
 import { plural, relTime } from '../../lib/format';
 import {
   canApprove,
   canClone,
   canExport,
   canManage,
-  choices,
   pickedFor,
   asking,
-  narrowing,
-  narrowPlace,
   NO_FILTERS,
-  places,
   pickShown,
   shownPicks,
   sortStart,
@@ -58,6 +54,7 @@ import {
   type RuleSortKey,
 } from './library';
 import { lenses, lensOf, NO_LIFECYCLE, type Lens } from './lenses';
+import { RuleFinder } from './RuleFinder';
 
 /* What a row offers on a right-click, and who it asks to do it.
  *
@@ -107,16 +104,6 @@ function rowMenu(rule: Rule, me: Me, on: RuleRowActions): MenuEntry[] {
   return menu;
 }
 
-const SCOPES: { id: RuleScope; label: string }[] = [
-  { id: 'component', label: 'One component' },
-  { id: 'business_object', label: 'A business object' },
-  { id: 'module', label: 'A module' },
-  { id: 'global', label: 'Any component' },
-  { id: 'common', label: 'Built in' },
-];
-
-const SEVERITIES: RuleSeverity[] = ['error', 'warning'];
-
 /** One of the two things a tickful of rules can have done to it.
  *
  *  The count is the promise: "Approve 1" of three picked approves one. With
@@ -142,37 +129,6 @@ function PickedAction({
         {count ? `${label} ${count}` : label}
       </Button>
     </span>
-  );
-}
-
-/** One way to narrow the table: a select whose "any" option names the field,
- *  so no label has to stand over it. The label is still the accessible name
- *  — a screen reader hears "Written by", not whichever of its options happens
- *  to be chosen — and a select that is narrowing something is drawn as set,
- *  so the line says which of them are on at a glance. */
-function Narrow({
-  id,
-  label,
-  value,
-  onPick,
-  children,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  onPick: (value: string) => void;
-  children: ReactNode;
-}) {
-  return (
-    <select
-      id={id}
-      aria-label={label}
-      className={cx('rule-narrow', value && 'is-set')}
-      value={value}
-      onChange={(e) => onPick(e.target.value)}
-    >
-      {children}
-    </select>
   );
 }
 
@@ -285,8 +241,6 @@ export function RuleTable({
   searchBox?: RefObject<HTMLInputElement | null>;
 }) {
   const body = useRef<HTMLTableSectionElement>(null);
-  const { owners } = choices(rules, entries);
-  const { modules, objects, components } = places(rules, entries, filters);
   const lens = lensOf(filters);
   const tabs = lenses(rules, entries, me, filters);
   // How the tick above the table reads, and how many rules a file would
@@ -300,13 +254,6 @@ export function RuleTable({
   // are ticked, not how many are in front of you.
   const approvable = pickedFor(picked, rules, (rule) => canApprove(me, rule));
   const removable = pickedFor(picked, rules, (rule) => canManage(me, rule));
-  const set = <K extends keyof RuleFilters>(key: K, value: RuleFilters[K]) => onFilters({ ...filters, [key]: value });
-  /* What the finder - as against the lens - is narrowing, for the line's
-     own way out of itself. The search counts: it did not before, so the
-     one thing most people put in was the one thing with no way out of it
-     but deleting it by hand. The lens is still not counted - it is a tab,
-     and the way out of a tab is another tab. */
-  const narrowed = narrowing({ ...filters, ...NO_LIFECYCLE }) + (filters.search.trim() ? 1 : 0);
   /* Whether there is a question on the page to answer. Until there is, the
      library is not shown at all: three hundred rules on arrival are three
      hundred rules nobody asked for, and the one somebody wants is found by
@@ -393,112 +340,18 @@ export function RuleTable({
       </div>
 
       {/* What a rule is about, as against where it is in its life: the search
-          and the four pickers, on one line that is always there. They were
-          six fields behind a "Filters" button, stacked two to a row, which
-          put 370px of chrome between somebody and the rules on the one
-          screen where they had gone looking for a rule. */}
-      <div className="rule-finder">
-        <div className="rule-search">
-          <span className="rule-search-icon" aria-hidden="true">
-            ⌕
-          </span>
-          <input
-            type="search"
-            aria-label="Search rules"
-            placeholder="Search names, descriptions and SQL…"
-            ref={searchBox}
-            value={filters.search}
-            onChange={(e) => set('search', e.target.value)}
-          />
-        </div>
-        {/* The catalog, as three questions down its tree rather than one
-            picker of every place at once. Each offers only what the ones
-            above it leave, and choosing one drops what was chosen below it:
-            a component of a module somebody has just left narrows nothing. */}
-        <Narrow
-          id="rule_module"
-          label="Module"
-          value={filters.module}
-          onPick={(v) => onFilters(narrowPlace(filters, 'module', v))}
-        >
-          <option value="">Any module</option>
-          {modules.map((m) => (
-            <option key={m} value={m}>
-              {m}
-            </option>
-          ))}
-        </Narrow>
-        <Narrow
-          id="rule_object"
-          label="Business object"
-          value={filters.object}
-          onPick={(v) => onFilters(narrowPlace(filters, 'object', v))}
-        >
-          <option value="">Any business object</option>
-          {objects.map((o) => (
-            <option key={o} value={o}>
-              {o}
-            </option>
-          ))}
-        </Narrow>
-        <Narrow
-          id="rule_reach"
-          label="Component"
-          value={filters.reach}
-          onPick={(v) => onFilters(narrowPlace(filters, 'reach', v))}
-        >
-          <option value="">Any component</option>
-          {components.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </Narrow>
-        <Narrow id="rule_scope" label="Written for" value={filters.scope} onPick={(v) => set('scope', v as RuleScope)}>
-          <option value="">Written for any level</option>
-          {SCOPES.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.label}
-            </option>
-          ))}
-        </Narrow>
-        <Narrow
-          id="rule_sev"
-          label="Validation type"
-          value={filters.severity}
-          onPick={(v) => set('severity', v as RuleSeverity)}
-        >
-          <option value="">Any validation type</option>
-          {SEVERITIES.map((s) => (
-            <option key={s} value={s}>
-              {s === 'error' ? 'Error' : 'Warning'}
-            </option>
-          ))}
-        </Narrow>
-        <Narrow id="rule_owner" label="Written by" value={filters.owner} onPick={(v) => set('owner', v)}>
-          <option value="">Written by anyone</option>
-          {owners.map((o) => (
-            <option key={o} value={o}>
-              {o}
-            </option>
-          ))}
-        </Narrow>
-        {narrowed > 0 && (
-          <button
-            type="button"
-            className="rule-finder-clear"
-            onClick={() => {
-              onShowAll(false);
-              onFilters({
-                ...NO_FILTERS,
-                ...filters,
-                ...{ search: '', module: '', object: '', reach: '', scope: '', severity: '', owner: '' },
-              });
-            }}
-          >
-            Clear
-          </button>
-        )}
+          and the pickers, on one line that is always there. They were six
+          fields behind a "Filters" button, stacked two to a row, which put
+          370px of chrome between somebody and the rules on the one screen
+          where they had gone looking for a rule. */}
+      <RuleFinder
+        rules={rules}
+        entries={entries}
+        filters={filters}
+        onFilters={onFilters}
+        searchBox={searchBox}
+        onClear={() => onShowAll(false)}
+      >
         <span className="rule-finder-count">
           {!asked
             ? `${plural(rules.length, 'rule')} in the library`
@@ -506,7 +359,7 @@ export function RuleTable({
               ? plural(rules.length, 'rule')
               : `${shown.length} of ${plural(rules.length, 'rule')}`}
         </span>
-      </div>
+      </RuleFinder>
 
       {!asked ? (
         /* The page at rest, which is where it opens. It is not empty: the
