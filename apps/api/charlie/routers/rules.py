@@ -1091,8 +1091,11 @@ def _against_workspace(
     if not verdict.ok:
         return verdict, found
     _, lookups = _lookups(db, workspace.pod_id, component, schema.staging)
-    references = reports.references_for(db, workspace.pod_id, schema)
-    if lookups is not None:
+    # Only what this rule reads. `verify` has just worked that out, and
+    # testing one rule is no reason to copy every reference table the pod
+    # holds into the schema the test runs in.
+    references = reports.references_for(db, workspace.pod_id, schema, verdict.references)
+    if lookups is not None and lookups.table.name in verdict.references:
         references.append(lookups)
     staged = _staging(db, workspace.id, component, schema)
     result = sandbox.run(

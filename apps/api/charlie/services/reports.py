@@ -559,18 +559,51 @@ def _report_names(db: Session) -> dict[str, str]:
     return {t: n for t, n in db.execute(select(Report.table_name, Report.name)) if t}
 
 
-def references_for(db: Session, pod_id: int | None, schema: RuleSchema) -> list[sandbox.Staged]:
-    """The schema's reference tables the pod has data for, staged for a run."""
+def reference_names(db: Session, pod_id: int | None, schema: RuleSchema) -> set[str]:
+    """Which of the schema's reference tables the pod has data for.
+
+    The names alone, which is all it takes to decide whether a rule reading
+    one of them can run. The rows are a JSON document per table and some of
+    them are large, so they are fetched only for the tables a run turns out
+    to read (`references_for`).
+    """
     if pod_id is None:
+        return set()
+    names = {t.name for t in schema.references}
+    return set(
+        db.scalars(
+            select(PodReferenceData.table_name).where(
+                PodReferenceData.pod_id == pod_id, PodReferenceData.table_name.in_(names)
+            )
+        )
+    )
+
+
+def references_for(
+    db: Session, pod_id: int | None, schema: RuleSchema, wanted: Collection[str] | None = None
+) -> list[sandbox.Staged]:
+    """The schema's reference tables the pod has data for, staged for a run.
+
+    `wanted` names the few a run actually reads. Everything the pod held was
+    once fetched and staged whichever tables the checks named, which on a pod
+    with real reference data was a JSON document of every row read out of the
+    database, turned into Python values and inserted into the run's schema -
+    for tables nothing was going to look at.
+    """
+    if pod_id is None or (wanted is not None and not wanted):
         return []
-    wanted = {t.name: t for t in schema.references}
+    tables = {t.name: t for t in schema.references}
+    if wanted is not None:
+        tables = {name: t for name, t in tables.items() if name in wanted}
+        if not tables:
+            return []
     loaded = db.scalars(
         select(PodReferenceData).where(
-            PodReferenceData.pod_id == pod_id, PodReferenceData.table_name.in_(wanted)
+            PodReferenceData.pod_id == pod_id, PodReferenceData.table_name.in_(tables)
         )
     )
     return [
-        sandbox.Staged(wanted[r.table_name], _typed_rows(wanted[r.table_name], r.rows))
+        sandbox.Staged(tables[r.table_name], _typed_rows(tables[r.table_name], r.rows))
         for r in loaded
     ]
 

@@ -293,6 +293,19 @@ def _run_schema(engine: Engine, staged: list[Staged]) -> Iterator[str]:
                 table.create(conn)
                 if item.rows:
                     conn.execute(table.insert(), item.rows)
+                    # A table made a moment ago has no column statistics, so
+                    # the planner falls back to its defaults for every
+                    # selectivity in a rule that joins this - which on a
+                    # reference table of any size is how a join turns into
+                    # the wrong plan. Only the tables a check actually reads
+                    # are staged at all now
+                    # (`charlie.services.validation`), so this is a sample
+                    # scan over data that is about to be joined.
+                    # Quoted by SQLAlchemy, like the CREATE above it: the
+                    # one statement here built by hand is the view, and it
+                    # checks its names first.
+                    name = conn.dialect.identifier_preparer.format_table(table)
+                    conn.execute(text(f"ANALYZE {name}"))
             conn.execute(text(f'GRANT USAGE ON SCHEMA "{schema}" TO {SANDBOX_ROLE}'))
             # Covers the views as well as the tables: to PostgreSQL both are
             # relations, and the sandbox role is granted nothing anywhere else.

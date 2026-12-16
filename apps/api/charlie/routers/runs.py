@@ -340,9 +340,21 @@ def _execute(
     # Validate checks every value against the lookup its attribute is bound
     # to, and an attached copy of the lookup rule reads the same data.
     checked, staged_lookups = _lookups(db, workspace.pod_id, component, schema.staging)
-    references = reports.references_for(db, workspace.pod_id, schema)
+    # What the pod has, by name, and how to stage the few of them the checks
+    # turn out to read. The rows are fetched after the rules are verified,
+    # because that is when it is known which tables anything looks at
+    # (`validation.Reference`).
+    available = reports.reference_names(db, workspace.pod_id, schema)
     if staged_lookups is not None:
-        references.append(staged_lookups)
+        available.add(staged_lookups.table.name)
+
+    def stage(wanted: Collection[str]) -> list[sandbox.Staged]:
+        out = reports.references_for(db, workspace.pod_id, schema, wanted)
+        if staged_lookups is not None and staged_lookups.table.name in wanted:
+            out = [s for s in out if s.table.name != staged_lookups.table.name]
+            out.append(staged_lookups)
+        return out
+
     outcome = validation.execute(
         db.get_bind(),  # type: ignore[arg-type]
         schema,
@@ -350,7 +362,7 @@ def _execute(
         _rules(db, workspace.id, component.id, schema.staging, checked),
         limits,
         built_in=kind is RunKind.validate,
-        references=references,
+        references=validation.Reference(frozenset(available), stage),
         lookups=checked,
     )
     run.status, run.records, run.findings = outcome.status, outcome.records, outcome.findings
