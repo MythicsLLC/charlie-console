@@ -54,6 +54,8 @@ import {
   type RuleSortKey,
 } from './library';
 import { lenses, lensOf, NO_LIFECYCLE, type Lens } from './lenses';
+import { AnimatePresence, m } from 'motion/react';
+
 import { useFieldTravel } from './motion';
 import { RuleFinder } from './RuleFinder';
 
@@ -369,59 +371,89 @@ export function RuleTable({
         )}
       </RuleFinder>
 
-      {!asked ? (
-        /* The page at rest, which is where it opens. It is not empty: the
-           lenses above it carry their counts, so what is waiting on
-           somebody is on screen before they have typed anything - and the
-           one thing a wall of three hundred rules was good for is the one
-           thing kept. */
-        <div className="rule-rest">
-          {rules.length > 0 ? (
-            <>
-              {/* The field above says what it searches. What it does not say
+      {/* The field travels when the question is answered (`./motion`) and
+          this goes, so it is kept mounted long enough to go: unmounted on
+          the spot it blinked out from under a field that was still moving,
+          which made one movement look like two things happening. Under
+          reduced motion `MotionConfig` cuts it (`lib/motion`). */}
+      <AnimatePresence initial={false}>
+        {!asked && (
+          /* The page at rest, which is where it opens. It is not empty: the
+             lenses above it carry their counts, so what is waiting on
+             somebody is on screen before they have typed anything - and the
+             one thing a wall of three hundred rules was good for is the one
+             thing kept. */
+          <m.div
+            key="rest"
+            className="rule-rest"
+            /* It fades, and gives up its height as it goes: fading on the
+               spot left the table pushed down by a block nobody could see
+               any more, and dropped it 80px the moment React unmounted it.
+               Collapsing instead, the table rises into the room the block
+               is leaving, which is one movement rather than a wait and a
+               jump.
+
+               It does not move otherwise. `reducedMotion="user"` drops a
+               transform rather than animating it, so a `y` here put the
+               block 6px up the page in one frame and then held it there
+               for the rest of the exit - a jump, which is the one thing
+               the setting exists to prevent. Opacity is kept under the
+               setting because a fade triggers nothing, so this reads the
+               same way to everybody; the movement in the moment is the
+               field's, and it is enough. */
+            style={{ overflow: 'hidden' }}
+            exit={{ opacity: 0, height: 0, paddingTop: 0 }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+          >
+            {rules.length > 0 ? (
+              <>
+                {/* The field above says what it searches. What it does not say
                   is that the SQL is in there too, which is the thing nobody
                   guesses and the thing that makes this page worth searching:
                   so it is handed over as two searches that run, rather than
                   described in a sentence somebody has to take on trust. */}
-              <p className="rule-rest-how">
-                The SQL is searched too. Try{' '}
-                <button
-                  type="button"
-                  className="rule-rest-try"
-                  onClick={() => onFilters({ ...filters, search: 'ref_lookup' })}
+                <p className="rule-rest-how">
+                  The SQL is searched too. Try{' '}
+                  <button
+                    type="button"
+                    className="rule-rest-try"
+                    onClick={() => onFilters({ ...filters, search: 'ref_lookup' })}
+                  >
+                    ref_lookup
+                  </button>{' '}
+                  or{' '}
+                  <button
+                    type="button"
+                    className="rule-rest-try"
+                    onClick={() => onFilters({ ...filters, search: 'whitespace' })}
+                  >
+                    whitespace
+                  </button>
+                </p>
+                <Button
+                  onClick={() => {
+                    onShowAll(true);
+                    onFilters({ ...filters, ...NO_LIFECYCLE });
+                  }}
                 >
-                  ref_lookup
-                </button>{' '}
-                or{' '}
-                <button
-                  type="button"
-                  className="rule-rest-try"
-                  onClick={() => onFilters({ ...filters, search: 'whitespace' })}
-                >
-                  whitespace
-                </button>
-              </p>
-              <Button
-                onClick={() => {
-                  onShowAll(true);
-                  onFilters({ ...filters, ...NO_LIFECYCLE });
-                }}
-              >
-                Show all {plural(rules.length, 'rule')}
-              </Button>
-            </>
-          ) : (
-            <>
-              <p className="rule-rest-how">
-                Nothing in the library yet. The first rule is the first check that runs before a load.
-              </p>
-              <Button variant="primary" onClick={onNew}>
-                + New rule
-              </Button>
-            </>
-          )}
-        </div>
-      ) : shown.length === 0 ? (
+                  Show all {plural(rules.length, 'rule')}
+                </Button>
+              </>
+            ) : (
+              <>
+                <p className="rule-rest-how">
+                  Nothing in the library yet. The first rule is the first check that runs before a load.
+                </p>
+                <Button variant="primary" onClick={onNew}>
+                  + New rule
+                </Button>
+              </>
+            )}
+          </m.div>
+        )}
+      </AnimatePresence>
+
+      {!asked ? null : shown.length === 0 ? (
         <div className="rule-empty">
           {/* Nothing matched, which is a different thing from nothing being
               there: the way out of a search that found nothing is the search,

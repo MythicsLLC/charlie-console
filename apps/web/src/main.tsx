@@ -13,6 +13,8 @@ import 'dynaura/styles-no-font.css';
 import './app/island.css';
 
 import { ToastProvider } from '@charlie/ui';
+
+import { Motion } from './lib/motion';
 import { Toaster } from 'dynaura';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
@@ -36,13 +38,18 @@ createRoot(root).render(
     <ClerkRoot>
       <QueryClientProvider client={queryClient}>
         <ToastProvider>
-          <RouterProvider router={router} />
-          {/* Outside the router on purpose: the island reports work that
+          {/* Around the router rather than inside a page: what it is for
+              is elements leaving, and a page is one of the things that
+              leaves (`lib/motion`). */}
+          <Motion>
+            <RouterProvider router={router} />
+            {/* Outside the router on purpose: the island reports work that
               outlives the page that started it, so it must not be part of
               any page. What goes on it is `app/LiveIsland`. The app's own
               toast is centred at the top; this sits at the bottom, so a
               push can be running while something else is confirmed. */}
-          <Toaster position="bottom" offset={18} swipe="down" haptics={false} />
+            <Toaster position="bottom" offset={18} swipe="down" haptics={false} />
+          </Motion>
         </ToastProvider>
       </QueryClientProvider>
     </ClerkRoot>
