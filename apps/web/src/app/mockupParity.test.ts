@@ -34,6 +34,14 @@ const DEVIATIONS: Record<string, string> = {
   '|.ctx-menu-item:hover': 'replaced by [data-highlighted], which the pointer and the arrow keys both move',
   '|.ctx-menu-item.danger:hover': 'replaced by [data-highlighted], as above',
   '|.ctx-menu-item[disabled]': 'a menu item is a div with aria-disabled, not a disabled button: [data-disabled]',
+  // The same for dialogs (`ui/modal.tsx`): Radix mounts one while it is
+  // open, so the mockup's `.show` over `display: none` has no counterpart.
+  // The port draws the dialog that is there and runs keyframes keyed on
+  // Radix's own `data-state` instead - which is what made the mockup's
+  // scale and fade run at all, the hardcoded class having meant they never
+  // did (`styles/features.css`).
+  '|.modal-overlay.show': 'a dialog is mounted while it is open, not shown with a class',
+  '|.modal-overlay.show .modal-box': 'as above: the open state is the mounted state',
   // The Customer Data dialog's ledger (`customer-data.css`). The mockup drew
   // it as a div grid of three equal columns with a pill in the third; the
   // port draws a real <table>, so the row is a <tr> whose columns come from
@@ -61,6 +69,12 @@ const PROPERTY_DEVIATIONS: Record<string, string> = {
   // fade (`styles/layout.css`).
   '|.sidebar transition': 'visibility 0s is added, delayed by the fade, so hidden means hidden',
   '|.ctx-menu display': 'the menu is mounted while it is open rather than hidden with display: none',
+  '|.modal-overlay display': 'a mounted dialog is a shown dialog; nothing hides it with display: none',
+  '|.modal-overlay opacity': 'the way in is a keyframe, so the resting value is the dialog that is on screen',
+  '|.modal-overlay transition': 'keyframes instead: a transition has no frame to run from on mount',
+  '|.modal-box transform': 'as above: the scale is in modal-box-in, not a resting value waiting for a class',
+  '|.modal-box opacity': 'as above',
+  '|.modal-box transition': 'as above: modal-box-in and modal-box-out, which Radix waits for',
   '|.excel-icon font-size':
     'the strip’s glyph is a drawn <svg> sized by its own attribute, not an emoji sized by font-size',
   // §B2.2 again, for the status colours this time. The mockup writes #fff on

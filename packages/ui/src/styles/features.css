@@ -273,23 +273,35 @@ textarea.code-block {
   color: var(--accent-text);
 }
 
+/* A dialog is mounted while it is open and gone when it is not (Radix,
+   `ui/modal.tsx`), so what the stylesheet draws is the dialog that is
+   there, and the way in and the way out are keyframes keyed on the state
+   Radix sets on the element.
+
+   It was a `.show` class over `display: none`, which is the mockup's
+   mechanism and not the port's: the class was written on and never taken
+   off, so the box mounted at full size and full opacity. A transition
+   needs a frame at its starting value to run from and never got one, and
+   on the way out Radix unmounted the element the moment it closed. Every
+   dialog in the console opened and shut in a single frame, under a scale
+   and a fade in the stylesheet that had never once run. Keyframes run on
+   mount, which is the whole difference, and Radix holds the unmount until
+   the one on the way out has finished. */
 .modal-overlay {
   position: fixed;
   inset: 0;
   background: rgba(10, 12, 18, 0.35);
   backdrop-filter: blur(6px);
-  display: none;
+  display: flex;
   align-items: center;
   justify-content: center;
   z-index: 50;
-  opacity: 0;
-  transition: opacity var(--dur-shift) var(--ease-glide);
   padding: 16px;
+  animation: modal-veil-in var(--dur-shift) var(--ease-glide);
 }
 
-.modal-overlay.show {
-  display: flex;
-  opacity: 1;
+.modal-overlay[data-state='closed'] {
+  animation: modal-veil-out var(--dur-shift) var(--ease-glide);
 }
 
 .modal-box {
@@ -302,16 +314,39 @@ textarea.code-block {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-lg);
   overflow: hidden;
-  transform: scale(0.96);
-  opacity: 0;
-  transition:
-    transform var(--dur-shift) var(--ease-glide),
-    opacity var(--dur-shift) var(--ease-glide);
+  animation: modal-box-in var(--dur-shift) var(--ease-glide);
 }
 
-.modal-overlay.show .modal-box {
-  transform: scale(1);
-  opacity: 1;
+.modal-box[data-state='closed'] {
+  animation: modal-box-out var(--dur-shift) var(--ease-glide);
+}
+
+@keyframes modal-veil-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes modal-veil-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes modal-box-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+/* Out shallower than in: a dialog that shrinks as far as it grew reads as
+   slow on the way out, where nobody is waiting to see it any more. */
+@keyframes modal-box-out {
+  to {
+    opacity: 0;
+    transform: scale(0.98);
+  }
 }
 
 .modal-head {

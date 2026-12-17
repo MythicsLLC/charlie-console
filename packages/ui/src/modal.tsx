@@ -94,7 +94,7 @@ export function Modal({
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="modal-overlay show">
+        <Dialog.Overlay className="modal-overlay">
           <Dialog.Content
             className={cx('modal-box', size !== 'default' && `modal-${size}`)}
             onOpenAutoFocus={(e) => focusTheTask(e, e.currentTarget as HTMLElement)}

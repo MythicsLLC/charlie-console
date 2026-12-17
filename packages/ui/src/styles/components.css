@@ -539,7 +539,45 @@ button.seg-item {
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-lg);
   padding: 6px;
+  /* Keyframes and not a transition, for the same reason the dialog's are
+     (`styles/features.css`): the menu is mounted when it opens, so there is
+     no earlier frame for a transition to run from. `--dur-step`, because a
+     menu is the pointer being answered and anything slower is a menu that
+     lags the click - long enough to catch where it opened, no longer.
+
+     It grows from the corner it is anchored by, so it reads as coming out
+     of what was clicked rather than landing on top of it. Radix names that
+     corner in `data-side` and `data-align`; the default covers the common
+     one and each rule below moves the origin to match. */
+  animation: ctx-menu-in var(--dur-step) var(--ease-glide);
+  transform-origin: top left;
 }
+.ctx-menu[data-side='top'] {
+  transform-origin: bottom left;
+}
+.ctx-menu[data-align='end'] {
+  transform-origin: top right;
+}
+.ctx-menu[data-side='top'][data-align='end'] {
+  transform-origin: bottom right;
+}
+.ctx-menu[data-state='closed'] {
+  animation: ctx-menu-out var(--dur-step) var(--ease-glide);
+}
+
+@keyframes ctx-menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes ctx-menu-out {
+  to {
+    opacity: 0;
+  }
+}
+
 .ctx-menu-item {
   width: 100%;
   display: flex;
