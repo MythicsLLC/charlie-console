@@ -16,7 +16,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type Report } from '../../api/reports';
 import { ReportChooser } from './ReportChooser';
@@ -84,6 +84,7 @@ function picker(over: Partial<React.ComponentProps<typeof ReportPicker>> = {}) {
       busy={false}
       onLoad={noop}
       onClear={noop}
+      onRemove={noop}
       onAddReports={() => {}}
       onClose={() => {}}
       {...over}
@@ -109,12 +110,15 @@ it('offers the reports the pod has, and not the rest of the library', async () =
   expect(screen.queryByText('Absence lookups')).toBeNull();
 });
 
-it('does not edit or delete a report: the only thing a row does is sync it', async () => {
+it('does not edit a report, and its Delete is about the pod and not the library', async () => {
   picker();
   await screen.findByText('Legislations');
   expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
   expect(screen.getAllByRole('button', { name: 'Sync' })).toHaveLength(ON_POD.length);
+  // A report belongs to the library and is changed there. What this row
+  // takes away is this pod's copy of it, and the button says so.
+  for (const del of screen.getAllByRole('button', { name: 'Delete' }))
+    expect(del).toHaveAttribute('title', expect.stringContaining('off ACME-UAT'));
 });
 
 it('offers the way out and nothing else until something is ticked', async () => {
@@ -268,4 +272,89 @@ it('says which narrowing to widen when nothing matches', async () => {
   await screen.findByText('Legislations');
   await userEvent.type(screen.getByLabelText('Filter the reports'), 'nothing matches this');
   expect(await screen.findByText(/Widen the module, the type or what is typed/)).toBeTruthy();
+});
+
+/* Delete, which is the undo for having added the wrong report. It takes the
+ * report off this pod and the rows this pod loaded from it, and leaves the
+ * report in the library for Add reports to put back. */
+describe('taking a report off the pod', () => {
+  const held = [{ table: 'rpt_1', rows: 4200, loadedAt: new Date().toISOString() }] as never;
+
+  it('offers Delete on every row, next to Sync', async () => {
+    picker();
+    await screen.findByText('Legislations');
+    const rows = screen.getAllByRole('row').slice(1);
+    for (const row of rows) expect(within(row).getByRole('button', { name: 'Delete' })).toBeTruthy();
+  });
+
+  it('asks before it goes, and says the report is not leaving the library', async () => {
+    picker({ loaded: held });
+    await screen.findByText('Legislations');
+    const row = screen.getAllByRole('row').find((r) => within(r).queryByText('Legislations'))!;
+    await userEvent.click(within(row).getByRole('button', { name: 'Delete' }));
+
+    // The confirm, not the row behind it: the row's "This pod" cell says
+    // the same number, which is the point of saying it here.
+    await screen.findByRole('button', { name: 'Delete it' });
+    const ask = within(screen.getAllByRole('dialog').at(-1)!);
+    expect(ask.getByText(/4,200 rows/)).toBeTruthy();
+    expect(ask.getByText(/stays in the Report Library/)).toBeTruthy();
+    expect(ask.getByText(/back from Add reports/)).toBeTruthy();
+  });
+
+  it('throws the rows away first, then takes it off the pod', async () => {
+    const order: string[] = [];
+    const onClear = vi.fn(() => {
+      order.push('clear');
+      return Promise.resolve({});
+    });
+    const onRemove = vi.fn(() => {
+      order.push('remove');
+      return Promise.resolve({});
+    });
+    picker({ loaded: held, onClear, onRemove });
+    await screen.findByText('Legislations');
+    const row = screen.getAllByRole('row').find((r) => within(r).queryByText('Legislations'))!;
+    await userEvent.click(within(row).getByRole('button', { name: 'Delete' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete it' }));
+
+    // The pod's list is what this dialog shows: a report taken off it
+    // before its rows went would leave rows nothing here could reach.
+    await vi.waitFor(() => expect(onRemove).toHaveBeenCalledWith([1]));
+    expect(onClear).toHaveBeenCalledWith(1);
+    expect(order).toEqual(['clear', 'remove']);
+  });
+
+  it('leaves the rows alone for a report that has loaded none', async () => {
+    const onClear = vi.fn(noop);
+    const onRemove = vi.fn(noop);
+    picker({ loaded: [], onClear, onRemove });
+    await screen.findByText('Legislations');
+    const row = screen.getAllByRole('row').find((r) => within(r).queryByText('Legislations'))!;
+    await userEvent.click(within(row).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText(/no data to lose/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Delete it' }));
+
+    await vi.waitFor(() => expect(onRemove).toHaveBeenCalledWith([1]));
+    expect(onClear).not.toHaveBeenCalled();
+  });
+
+  it('takes the ticked ones together, by the same name as the row does', async () => {
+    const onRemove = vi.fn(noop);
+    picker({ onRemove });
+    await screen.findByText('Legislations');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Sync Legislations' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Sync Person mandatory' }));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Delete 2 reports' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete them' }));
+
+    await vi.waitFor(() => expect(onRemove).toHaveBeenCalledWith([1, 3]));
+  });
+
+  it('offers no Delete to somebody who may not decide what the pod is for', async () => {
+    picker({ onRemove: undefined, onAddReports: undefined });
+    await screen.findByText('Legislations');
+    expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
+  });
 });

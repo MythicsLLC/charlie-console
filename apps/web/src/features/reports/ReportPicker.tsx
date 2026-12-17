@@ -15,12 +15,16 @@
  * on purpose - deciding what an environment is for happens once, loading
  * what it holds happens every time the customer's data moves on.
  *
- * Nothing here edits or deletes a report. A report belongs to the library
- * and is changed there, so that one report means one thing wherever it is
- * seen; this dialog neither renames one nor takes one away. The delete it
- * does have is the pod's own data - the rows this pod holds from the ticked
- * reports - which is what somebody looking at a stale table wants, and has
- * nowhere else to ask for it.
+ * Nothing here edits a report, and nothing here deletes one. A report
+ * belongs to the library and is changed there, so that one report means
+ * one thing wherever it is seen; this dialog does not rename one and does
+ * not take one out of the library.
+ *
+ * What its Delete takes away is the pod's: the report comes off this pod's
+ * list and the rows this pod loaded from it go with it. The report is
+ * still in the library, other pods keep theirs, and Add reports puts it
+ * back - so this is the undo for having added the wrong one, and the way
+ * out for a table nobody wants loaded here any more.
  */
 
 import { Button, ConfirmModal, cx, EmptyNote, Modal, TableWrap } from '@charlie/ui';
@@ -43,6 +47,7 @@ export function ReportPicker({
   blockedReason,
   onLoad,
   onClear,
+  onRemove,
   onAddReports,
   onClose,
 }: {
@@ -57,6 +62,10 @@ export function ReportPicker({
   onLoad: (reportIds: number[]) => Promise<Load>;
   /** Throws away what this pod holds from one report. */
   onClear: (reportId: number) => Promise<unknown>;
+  /** Takes reports off this pod: the whole set it keeps, replacing the old
+   *  one. Absent for anyone who may load from the pod but not decide what
+   *  it is for, which is the same hand that may add them. */
+  onRemove?: (reportIds: number[]) => Promise<unknown>;
   /** Opens the library, to change which reports this pod has. Absent for
    *  anyone who may load from the pod but not decide what it is for. */
   onAddReports?: () => void;
@@ -68,7 +77,7 @@ export function ReportPicker({
   // hardly needs them; one that loads thirty reports across four modules
   // needs them as much as the library does.
   const filter = useReportFilter(reports);
-  const [clearing, setClearing] = useState<Report[] | null>(null);
+  const [going, setGoing] = useState<Report[] | null>(null);
 
   const held = useMemo(() => new Map((loaded ?? []).map((r) => [r.table, r])), [loaded]);
   const { shown } = filter;
@@ -77,10 +86,6 @@ export function ReportPicker({
   // choosing must not quietly load a report nobody can see.
   const chosen = shown.filter((r) => picked.has(r.id));
   const allShown = shown.length > 0 && chosen.length === shown.length;
-  // The ticked reports this pod actually holds something from: the only
-  // ones a delete has anything to do.
-  const chosenHeld = chosen.filter((r) => held.has(r.tableName));
-
   const toggle = (id: number) =>
     setPicked((was) => {
       const next = new Set(was);
@@ -101,28 +106,29 @@ export function ReportPicker({
    * pod's page shows the batch running. The toast is the caller's - wrapping
    * these in `run` as well announced one load twice. */
   const starting = (batch: Promise<Load>) => quietly(batch.then(onClose));
-  // The one report being cleared, when it is one: the confirm names its
-  // table rather than counting to one.
-  const clearingOne = clearing?.length === 1 ? clearing[0] : undefined;
+  // The one report going, when it is one: the confirm names it rather
+  // than counting to one.
+  const goingOne = going?.length === 1 ? going[0] : undefined;
+  const goingRows = (going ?? []).reduce((rows, r) => rows + (held.get(r.tableName)?.rows ?? 0), 0);
 
-  /* One report or a ticked set, by the same path: deleted one at a time, so
-   * a failure half way through leaves the rest of them where they are. Each
-   * one that goes loses its tick, which is how far it got - what stays
-   * ticked is what the pod still holds. */
-  function clear(going: Report[]) {
-    const [first] = going;
-    const done: Report[] = [];
+  /* One report or a ticked set, by the same path. The pod's rows go first
+   * and the pod's list second, because the list is what this dialog shows:
+   * a report taken off it before its data was thrown away would leave rows
+   * nothing on this screen could reach to throw away. The other order fails
+   * the safer way - the report is still here, with nothing loaded, and
+   * syncing it fills it again. */
+  function remove(leaving: Report[]) {
+    const ids = leaving.map((r) => r.id);
+    const [first] = leaving;
     return run(
       async () => {
-        for (const report of going) {
-          await onClear(report.id);
-          done.push(report);
-        }
+        for (const report of leaving) if (held.has(report.tableName)) await onClear(report.id);
+        await onRemove?.(ids);
       },
-      first && going.length === 1
-        ? `Deleted what ${podName} held from ${first.name}`
-        : `Deleted what ${podName} held from ${plural(going.length, 'report')}`,
-    ).finally(() => setPicked((was) => new Set([...was].filter((id) => !done.some((r) => r.id === id)))));
+      first && leaving.length === 1
+        ? `Removed ${first.name} from ${podName}`
+        : `Removed ${plural(leaving.length, 'report')} from ${podName}`,
+    ).finally(() => setPicked((was) => new Set([...was].filter((id) => !ids.includes(id)))));
   }
 
   return (
@@ -140,11 +146,11 @@ export function ReportPicker({
       }
       foot={
         <div className="rp-foot">
-          {/* What the ticks are for, beyond loading: the pod's copy of every
-           * one of them, gone in a single confirmation. */}
-          {chosenHeld.length > 0 && (
-            <Button variant="danger" onClick={() => setClearing(chosenHeld)}>
-              Delete loaded data ({chosenHeld.length})
+          {/* The other thing the ticks are for. It reads the same as the
+           * Delete on a row and does the same thing to each of them. */}
+          {onRemove && chosen.length > 0 && (
+            <Button variant="danger" onClick={() => setGoing(chosen)}>
+              Delete {plural(chosen.length, 'report')}
             </Button>
           )}
           <Button onClick={onClose}>Close</Button>
@@ -273,6 +279,18 @@ export function ReportPicker({
                           >
                             Sync
                           </Button>
+                          {/* Off this pod, with what it loaded. The report
+                           * itself is untouched: Add reports puts it back. */}
+                          {onRemove && (
+                            <Button
+                              size="sm"
+                              variant="danger"
+                              onClick={() => setGoing([report])}
+                              title={`Take ${report.name} off ${podName}`}
+                            >
+                              Delete
+                            </Button>
+                          )}
                         </div>
                       </td>
                     )}
@@ -284,24 +302,28 @@ export function ReportPicker({
         </TableWrap>
       )}
 
-      {clearing && (
+      {going && (
         <ConfirmModal
           open
-          onOpenChange={(open) => !open && setClearing(null)}
-          title={clearingOne ? 'Delete loaded data' : `Delete loaded data from ${clearing.length} reports`}
-          confirmLabel="Delete the data"
+          onOpenChange={(open) => !open && setGoing(null)}
+          title={goingOne ? 'Delete report' : `Delete ${going.length} reports`}
+          confirmLabel={goingOne ? 'Delete it' : 'Delete them'}
           danger
           // It throws on failure, so the dialog stays open and says why.
-          onConfirm={() => clear(clearing)}
+          onConfirm={() => remove(going)}
         >
-          Throw away the{' '}
-          {plural(
-            clearing.reduce((rows, r) => rows + (held.get(r.tableName)?.rows ?? 0), 0),
-            'row',
+          Take <b>{goingOne ? goingOne.name : plural(going.length, 'report')}</b> off <b>{podName}</b>
+          {goingRows > 0 ? (
+            <>
+              {' '}
+              and throw away the {plural(goingRows, 'row')} it holds in{' '}
+              <b>{goingOne ? goingOne.tableName : plural(going.length, 'table')}</b>?
+            </>
+          ) : (
+            '? Nothing is loaded from it yet, so there is no data to lose.'
           )}{' '}
-          <b>{podName}</b> holds in <b>{clearingOne ? clearingOne.tableName : plural(clearing.length, 'table')}</b>?{' '}
-          {clearingOne ? 'The report stays' : 'The reports stay'} in the library and other pods keep theirs; loading{' '}
-          {clearingOne ? 'it' : 'them'} again on this pod brings the data back.
+          {goingOne ? 'It stays' : 'They stay'} in the Report Library and other pods keep theirs. Add{' '}
+          {goingOne ? 'it' : 'them'} back from Add reports, and sync to fill the {goingOne ? 'table' : 'tables'} again.
         </ConfirmModal>
       )}
     </Modal>

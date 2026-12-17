@@ -521,6 +521,17 @@ function PodRow({
           blockedReason={reason}
           onLoad={(ids) => started(actions.start.mutateAsync(ids))}
           onClear={(reportId) => actions.clear.mutateAsync(reportId)}
+          /* The pod keeps a set, so taking reports off it is the set it
+             keeps minus them - the same call the chooser makes. */
+          onRemove={
+            admin
+              ? (reportIds) =>
+                  update.mutateAsync({
+                    id: pod.id,
+                    reportIds: pod.reportIds.filter((id) => !reportIds.includes(id)),
+                  })
+              : undefined
+          }
           onAddReports={admin ? () => setAdding(true) : undefined}
           onClose={() => setChoosing(false)}
         />
