@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { firstTodoIndex, openingStep, progress, STEPS, stepStatus, validateBlockers, type Facts } from './status';
+import { firstTodoIndex, progress, STEPS, stepStatus, validateBlockers, type Facts } from './status';
 
 const fresh = (over: Partial<Facts> = {}): Facts => ({
   component: 'PersonName',
@@ -46,7 +46,6 @@ describe('journey status', () => {
       'todo',
     ]);
     expect(progress(f)).toEqual({ done: 1, total: 8 });
-    expect(openingStep(f)).toBe(1);
   });
 
   it('carries both halves of Report mapping, and only offers the delta report to Assignment', () => {
@@ -92,7 +91,6 @@ describe('journey status', () => {
     ]);
     const ready = fresh({ workbookFile: 'w.xlsx', sheetRows: 2, sourceKeys: 1, transformedRows: 2 });
     expect(validateBlockers(ready)).toEqual([]);
-    expect(openingStep(ready)).toBe(7); // nothing left before Validate
   });
 
   it('counts progress and finds the next to-do', () => {
@@ -107,7 +105,6 @@ describe('journey status', () => {
     expect(progress(almost)).toEqual({ done: 6, total: 8 });
     expect(firstTodoIndex(almost)).toBe(7);
     expect(firstTodoIndex({ ...almost, datReviewed: true })).toBe(-1);
-    expect(openingStep({ ...almost, datReviewed: true })).toBe(1);
     expect(validateBlockers({ ...fresh(), validated: true })).toEqual([]);
   });
 });

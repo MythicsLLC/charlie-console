@@ -14,12 +14,17 @@ import { BoScreen } from '../features/journey/BoScreen';
 import { CustomerDataModal } from '../features/journey/CustomerDataModal';
 import { Journey } from '../features/journey/Journey';
 import { factsFor, stateOf, workbookOf, workspaceTree } from '../features/journey/model';
-import { openingStep, STEPS } from '../features/journey/status';
+import { STEPS } from '../features/journey/status';
 import { TreePane } from '../features/journey/TreePane';
 import { StructureEditor } from '../features/workspaces/StructureEditor';
 import { PageState } from '../lib/Loading';
 import { PageKeys } from '../lib/ShortcutsProvider';
 import type { Shortcut } from '../lib/shortcuts';
+
+/** Which step a component opens on: Attributes, the second. One place, so
+ *  the click in the tree, a deep link with no step, and the step the page
+ *  draws cannot drift apart. */
+const OPENS_ON = STEPS.findIndex((s) => s.id === 'attributes') + 1;
 
 export function WorkspaceDetailPage() {
   const me = useSignedIn();
@@ -44,15 +49,18 @@ export function WorkspaceDetailPage() {
   const boId = picked?.bo.id ?? (Number(params.get('bo')) || tree[0]?.bos[0]?.bo.id || null);
   const boEntry = tree.flatMap((m) => m.bos.map((b) => ({ module: m.module, ...b }))).find((b) => b.bo.id === boId);
 
-  // A component opens on its first to-do, once. Pin that step in the URL so
-  // finishing a step doesn't move the page underneath the person.
+  /* A component opens on Attributes, every time. It used to open on
+     whichever step was its first to-do, which meant the same click landed
+     somewhere different on each component, and on a component in the middle
+     of its journey it landed somewhere nobody asked to be. The step is still
+     pinned in the URL, so finishing one does not move the page underneath
+     the person, and a link to a step is still a link to that step. */
   const pinned = Number(params.get('step')) || null;
-  const opening = picked && journey.data ? openingStep(factsFor(picked.component, picked.bo.id, journey.data)) : null;
   useEffect(() => {
-    if (picked && !pinned && opening !== null) {
-      setParams({ c: String(picked.component.id), step: String(opening) }, { replace: true });
+    if (picked && !pinned) {
+      setParams({ c: String(picked.component.id), step: String(OPENS_ON) }, { replace: true });
     }
-  }, [picked, pinned, opening, setParams]);
+  }, [picked, pinned, setParams]);
 
   useCrumbs(
     workspace
@@ -78,13 +86,13 @@ export function WorkspaceDetailPage() {
 
   const pod = pods.data?.find((p) => p.id === workspace.podId);
   const facts = picked ? factsFor(picked.component, picked.bo.id, journey.data) : null;
-  const step = pinned ?? opening ?? 1;
+  const step = pinned ?? OPENS_ON;
 
   const pickBo = (bo: number) => setParams({ bo: String(bo) });
   // The journey's last step hands over to the business object's screen, at
   // its cloud upload; `push` in the URL is what tells the screen to show it.
   const goToUpload = (bo: number) => setParams({ bo: String(bo), push: '1' });
-  const pickComponent = (c: number) => setParams({ c: String(c) });
+  const pickComponent = (c: number) => setParams({ c: String(c), step: String(OPENS_ON) });
   const goStep = (n: number) => picked && setParams({ c: String(picked.component.id), step: String(n) });
 
   /* The page's keys. This is the page somebody spends an afternoon in, so it

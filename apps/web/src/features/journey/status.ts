@@ -190,10 +190,4 @@ export function firstTodoIndex(f: Facts): number {
   return STEPS.findIndex((s) => stepStatus(s.id, f).state === 'todo');
 }
 
-/** The step to open a component on: the first to-do, else the first. */
-export function openingStep(f: Facts): number {
-  const next = firstTodoIndex(f);
-  return next === -1 ? 1 : next + 1;
-}
-
 export const isFinished = finished;

@@ -30,17 +30,16 @@ test('an analyst uploads Customer Data and works PersonName through to Review', 
     );
     await expect(page.locator('.bo-card', { hasText: 'Upload Customer Data' })).toContainText('Uploaded');
 
-    // PersonName opens on its first to-do, pinned in the URL so finishing
-    // the step doesn't move the page. That is Source keys: Attributes asks
-    // nothing and confirms nothing - the grid says how this workspace loads
-    // the component and writes down every switch as it is thrown - so there
-    // is no step there for anybody to be waiting on.
+    // PersonName opens on Attributes - the same step for every component,
+    // and the grid that says how this workspace loads it - pinned in the URL
+    // so finishing a step doesn't move the page.
     // From the tree: the business-object screen no longer lists the
     // components the tree beside it is already a list of.
     await page.locator('.tree-node', { hasText: 'PersonName' }).click();
-    await expect(page).toHaveURL(new RegExp(`/workspaces/${ws.id}\\?c=${ws.personName}&step=3$`));
+    await expect(page).toHaveURL(new RegExp(`/workspaces/${ws.id}\\?c=${ws.personName}&step=2$`));
 
     // Keys.
+    await page.getByRole('button', { name: /^Next: Source key mapping/ }).click();
     await page.getByRole('button', { name: 'Open source keys editor' }).click();
     const editor = page.getByRole('dialog', { name: 'Source Keys Editor' });
     await editor.getByLabel('Select source key attribute').selectOption('PersonNumber');
