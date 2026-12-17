@@ -14,12 +14,15 @@
  * The third road is here too rather than in the bar: the same bundle on the
  * clipboard, for a managed browser that refuses downloads outright and
  * would otherwise leave the rules stuck in a console with an Export button.
+ *
+ * The two files are links, not buttons that fetch: see `Choice`. A download
+ * policy that weighs a script-made click differently from a link somebody
+ * pressed is a policy this dialog has no business tripping.
  */
 
 import { Button, Modal } from '@charlie/ui';
 
 import { rulesExportName, rulesExportUrl, rulesSheetName, rulesSheetUrl, type Rule } from '../../api/core';
-import { download } from '../../lib/download';
 import { plural } from '../../lib/format';
 import { Choice } from './Choice';
 
@@ -46,10 +49,6 @@ export function RuleExport({
   const ids = rules.map((r) => r.id);
   const carried = bundleable(rules);
   const builtIn = rules.length - carried.length;
-  const take = (run: () => void) => {
-    run();
-    onClose();
-  };
 
   /* Why the bundle cannot be had, where it cannot. Only the whole of a
      pick being built-in stops it: some of it being built-in is a file of
@@ -72,14 +71,18 @@ export function RuleExport({
           glyph="▦"
           label="Excel (.xlsx)"
           autofocus
-          onPick={() => take(() => download(rulesSheetUrl(ids), rulesSheetName(ids.length)))}
+          href={rulesSheetUrl(ids)}
+          file={rulesSheetName(ids.length)}
+          onPick={onClose}
           note="One row a rule, with columns to record what has been tested. For the person working through them."
         />
         <Choice
           glyph="⭳"
           label="JSON (.json)"
           disabled={noBundle}
-          onPick={() => take(() => download(rulesExportUrl(carried.map((r) => r.id)), rulesExportName(carried.length)))}
+          href={rulesExportUrl(carried.map((r) => r.id))}
+          file={rulesExportName(carried.length)}
+          onPick={onClose}
           note={
             builtIn > 0
               ? `The file another Charlie console imports. ${plural(builtIn, 'built-in rule')} left out — every console has those already.`
@@ -90,7 +93,10 @@ export function RuleExport({
           glyph="⧉"
           label="Copy the JSON"
           disabled={noBundle}
-          onPick={() => take(() => onCopy(carried.map((r) => r.id)))}
+          onPick={() => {
+            onCopy(carried.map((r) => r.id));
+            onClose();
+          }}
           note="The same file on the clipboard, for a browser that will not take a download."
         />
       </div>

@@ -11,7 +11,7 @@
 
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 
 import type { Rule } from '../../api/core';
 import { RuleExport } from './RuleExport';
@@ -46,16 +46,12 @@ const rule = (id: number, over: Partial<Rule> = {}): Rule =>
     ...over,
   }) as Rule;
 
-/** Where the browser was sent, and what the file was to be called. The
- *  download is an anchor the page makes, clicks and throws away. */
-let taken: Array<{ href: string; name: string }> = [];
+/** Where a row sends the browser, and what the file is to be called. The
+ *  two files are links the person clicks, not anchors a script makes: a
+ *  managed browser weighs the two differently, and the one that gets
+ *  refused is the made one. */
+const file = (name: RegExp) => screen.getByRole('link', { name });
 
-beforeEach(() => {
-  taken = [];
-  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
-    taken.push({ href: this.getAttribute('href') ?? '', name: this.getAttribute('download') ?? '' });
-  });
-});
 afterEach(() => vi.restoreAllMocks());
 
 const show = (rules: Rule[], props: Partial<Parameters<typeof RuleExport>[0]> = {}) => {
@@ -68,37 +64,41 @@ const show = (rules: Rule[], props: Partial<Parameters<typeof RuleExport>[0]> = 
 it('asks which file, and names the rules it is about', () => {
   show([rule(1), rule(2)]);
   expect(screen.getByRole('dialog', { name: 'Export 2 rules' })).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: /Excel/ })).toBeEnabled();
-  expect(screen.getByRole('button', { name: /JSON \(\.json\)/ })).toBeEnabled();
+  expect(file(/Excel/)).toBeInTheDocument();
+  expect(file(/JSON \(\.json\)/)).toBeInTheDocument();
 });
 
 it('takes the spreadsheet for the rules it was given', async () => {
   const { onClose } = show([rule(4), rule(9)]);
-  await userEvent.click(screen.getByRole('button', { name: /Excel/ }));
-  expect(taken[0]?.href).toContain('/api/rules/export.xlsx?ids=4&ids=9');
-  expect(taken[0]?.name).toMatch(/^charlie-rules-2-\d{4}-\d{2}-\d{2}\.xlsx$/);
+  const sheet = file(/Excel/);
+  expect(sheet).toHaveAttribute('href', expect.stringContaining('/api/rules/export.xlsx?ids=4&ids=9'));
+  expect(sheet.getAttribute('download')).toMatch(/^charlie-rules-2-\d{4}-\d{2}-\d{2}\.xlsx$/);
+  // Pressing it is the download; the dialog has been answered and goes.
+  await userEvent.click(sheet);
   expect(onClose).toHaveBeenCalled();
 });
 
-it('takes the bundle for the same rules', async () => {
+it('takes the bundle for the same rules', () => {
   show([rule(4), rule(9)]);
-  await userEvent.click(screen.getByRole('button', { name: /JSON \(\.json\)/ }));
-  expect(taken[0]?.href).toContain('/api/rules/export?ids=4&ids=9');
-  expect(taken[0]?.name).toMatch(/\.json$/);
+  const bundle = file(/JSON \(\.json\)/);
+  expect(bundle).toHaveAttribute('href', expect.stringContaining('/api/rules/export?ids=4&ids=9'));
+  expect(bundle.getAttribute('download')).toMatch(/\.json$/);
 });
 
-it('leaves the built-in rules out of the bundle, and says how many', async () => {
+it('leaves the built-in rules out of the bundle, and says how many', () => {
   // They are generated for each component from its own shape, so there is
   // no rule text to carry and the server refuses a file that names one.
   show([rule(4), rule(5, { scope: 'common' }), rule(6, { scope: 'common' })]);
   expect(screen.getByText(/2 built-in rules left out/)).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: /JSON \(\.json\)/ }));
-  expect(taken[0]?.href).toBe('/api/rules/export?ids=4');
-  expect(taken[0]?.name).toMatch(/^charlie-rules-1-/);
+  const bundle = file(/JSON \(\.json\)/);
+  expect(bundle).toHaveAttribute('href', '/api/rules/export?ids=4');
+  expect(bundle.getAttribute('download')).toMatch(/^charlie-rules-1-/);
 });
 
-it('refuses the bundle when every rule is built in, and says why', async () => {
+it('refuses the bundle when every rule is built in, and says why', () => {
   show([rule(5, { scope: 'common' })]);
+  // Not a link at all: an anchor with no href cannot be reached by
+  // keyboard, so it goes back to being a button and says why on itself.
   const json = screen.getByRole('button', { name: /JSON \(\.json\)/ });
   expect(json).toBeDisabled();
   // Said on both of the roads out that cannot be taken, in place of the
@@ -107,7 +107,7 @@ it('refuses the bundle when every rule is built in, and says why', async () => {
   expect(screen.getByRole('button', { name: /Copy the JSON/ })).toBeDisabled();
   // The spreadsheet still has a row for it: a built-in rule runs, and
   // whoever is working through the library has it to work through.
-  expect(screen.getByRole('button', { name: /Excel/ })).toBeEnabled();
+  expect(file(/Excel/)).toBeInTheDocument();
 });
 
 it('offers the bundle on the clipboard, for a browser that refuses downloads', async () => {

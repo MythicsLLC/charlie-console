@@ -209,7 +209,7 @@ test.describe('rules as a file', () => {
     const asks = page.getByRole('dialog', { name: 'Export 1 rule' });
     const [taken] = await Promise.all([
       page.waitForEvent('download'),
-      asks.getByRole('button', { name: /JSON/ }).click(),
+      asks.getByRole('link', { name: /JSON/ }).click(),
     ]);
     expect(taken.suggestedFilename()).toMatch(/^charlie-rules-1-\d{4}-\d{2}-\d{2}\.json$/);
     const bundle = JSON.parse(await readFile((await taken.path()) ?? '', 'utf8')) as {
