@@ -99,6 +99,22 @@ export async function dropWorkspace(admin: Page, id: number): Promise<void> {
   expect(response.status(), await response.text()).toBe(204);
 }
 
+/** Fills the library's table, which opens empty.
+ *
+ * The Rule Library is a search page: four hundred rules handed over on
+ * arrival are four hundred rules nobody asked for, so the page opens on the
+ * question and answers it when it is asked. "Show all" is the question
+ * asked with nothing narrowed, which is what a test wanting every rule in
+ * front of it means.
+ *
+ * A no-op once something has been asked - there is no resting block to
+ * press then - so it is safe to call wherever rows are wanted. */
+export async function showAllRules(page: Page): Promise<void> {
+  const all = page.getByRole('button', { name: /^Show all / });
+  if (await all.count()) await all.first().click();
+  await expect(page.getByRole('grid', { name: 'Rules' })).toBeVisible();
+}
+
 /** Opens a rule in the library and hands back the panel reading it.
  *
  * The page is the library's table, or it is one rule - never both, at any
@@ -109,6 +125,10 @@ export async function dropWorkspace(admin: Page, id: number): Promise<void> {
 export async function openRule(page: Page, name: string): Promise<Locator> {
   const row = page.locator('.rule-row', { hasText: name });
   const panel = page.locator('.rule-detail');
+  // The library opens on the question. Asked here where the rule is not
+  // already the page: a rule that has just been created has taken it, and
+  // there is no table to fill in behind it.
+  if (!(await panel.filter({ hasText: name }).count())) await showAllRules(page);
   // The list may still be arriving - and on a phone there is no list to
   // arrive - so wait for whichever of the two this layout offers.
   await expect

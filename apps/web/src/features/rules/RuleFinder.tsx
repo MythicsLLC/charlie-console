@@ -11,17 +11,17 @@
  * down to one, and showing them would offer narrowing that narrows nothing.
  */
 
-import { cx } from '@charlie/ui';
-import { type ReactNode, type RefObject } from 'react';
+import { Button, cx } from '@charlie/ui';
+import { type FormEvent, type ReactNode, type RefObject } from 'react';
 
-import { type ComponentPath, type Rule, type RuleSeverity } from '../../api/core';
+import { type ComponentPath, type Rule, type RuleScope, type RuleSeverity } from '../../api/core';
 import { choices, narrowing, narrowPlace, places, type RuleFilters } from './library';
 
 /** A picker the line can carry, named for the question it asks. */
-export type FinderField = 'module' | 'object' | 'reach' | 'severity' | 'owner';
+export type FinderField = 'module' | 'object' | 'reach' | 'level' | 'severity' | 'owner';
 
 /** Every one of them, which is what narrowing the whole library wants. */
-const ALL_FIELDS: FinderField[] = ['module', 'object', 'reach', 'severity', 'owner'];
+const ALL_FIELDS: FinderField[] = ['module', 'object', 'reach', 'level', 'severity', 'owner'];
 
 /** What the fields are called, where one is cleared on its own. */
 const CLEARED: Pick<RuleFilters, 'search' | FinderField> = {
@@ -29,11 +29,31 @@ const CLEARED: Pick<RuleFilters, 'search' | FinderField> = {
   module: '',
   object: '',
   reach: '',
+  level: '',
   severity: '',
   owner: '',
 };
 
 const SEVERITIES: RuleSeverity[] = ['error', 'warning'];
+
+/* How wide a rule is written, in the words somebody attaching one would use.
+ *
+ * "Generic" rather than "global": the word the people using this console use
+ * for a check that is nobody's component in particular is generic, and the
+ * three wider levels are all generic in that sense - it is the component
+ * level that is the specific one.
+ *
+ * The built-ins are in the list even though nobody files a rule at that
+ * level. They are the most generic checks there are - written per component
+ * from its own shape - and a picker that could not reach them would be a
+ * picker that hid rules rather than narrowing to them. */
+const LEVELS: { value: RuleScope; label: string }[] = [
+  { value: 'component', label: 'Written for this component' },
+  { value: 'business_object', label: 'Generic — business object' },
+  { value: 'module', label: 'Generic — module' },
+  { value: 'global', label: 'Generic — every component' },
+  { value: 'common', label: 'Built in' },
+];
 
 /** One of the line's selects. Its label is on the control rather than beside
  *  it - a screen reader hears "Written by", not whichever of its options
@@ -76,6 +96,10 @@ export function RuleFinder({
   placeholder = 'Search names, descriptions and SQL…',
   searchBox,
   onClear,
+  clearable,
+  onSubmit,
+  searchLabel = 'Search',
+  busy,
   children,
 }: {
   /** The pool the pickers are built from, so none offers an empty answer. */
@@ -90,8 +114,35 @@ export function RuleFinder({
   idPrefix?: string;
   placeholder?: string;
   searchBox?: RefObject<HTMLInputElement | null>;
-  /** Anything the caller does beyond emptying the fields. */
+  /* What "Clear" does, where emptying the fields is not all of it. Given,
+     it is the whole of it: the library's Clear puts the page back on the
+     question - empty fields *and* no table - and a line that also emptied
+     the fields itself would be two answers to one press, the second of them
+     written over a `filters` prop that had already moved. */
   onClear?: () => void;
+  /** Whether the way out is offered even with every field empty. For the
+   *  library, where "Show all" is a search with nothing narrowed: there is a
+   *  table to get out of, and no field whose emptying would do it. */
+  clearable?: boolean;
+  /* Asking the question, where the question is asked rather than answered
+     as it is typed.
+
+     The library is a form: the pickers are filled in and then a button
+     runs them, because a library of four hundred rules refiltered on every
+     keystroke is four hundred rows laid out between one letter and the
+     next, and because "Module: Core HR" on its own is half a question -
+     the business object under it is the other half, and narrowing between
+     the two showed a table nobody had asked for yet.
+
+     Given, the line becomes a `<form>`: Enter in the search box submits it,
+     as Enter in a search box should. Left out - the dialog that attaches a
+     rule, where the pool is dozens and the answer is wanted as it is typed -
+     the line narrows live and there is no button. */
+  onSubmit?: () => void;
+  /** What the button says, where "Search" is not the word for it. */
+  searchLabel?: string;
+  /** The answer is on its way: the button says so rather than looking idle. */
+  busy?: boolean;
   /** What sits at the end of the line, usually a count. */
   children?: ReactNode;
 }) {
@@ -106,8 +157,20 @@ export function RuleFinder({
      another tab. */
   const narrowed = narrowing({ ...filters, status: '', tested: '' }) + (filters.search.trim() ? 1 : 0);
 
+  /* One line, two shapes. A form when there is a question to submit, a plain
+     row when the fields narrow as they are typed: the same markup either
+     way, so the two cannot drift apart. */
+  const Line = onSubmit ? 'form' : 'div';
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    onSubmit?.();
+  };
+
   return (
-    <div className={cx('rule-finder', className)}>
+    <Line
+      className={cx('rule-finder', onSubmit && 'rule-finder-form', className)}
+      {...(onSubmit ? { onSubmit: submit, role: 'search' as const } : {})}
+    >
       <div className="rule-search">
         <span className="rule-search-icon" aria-hidden="true">
           ⌕
@@ -170,6 +233,25 @@ export function RuleFinder({
           ))}
         </Narrow>
       )}
+      {/* How wide the rule is written, as against where it is filed. The
+          question behind it is "which of these are generic": a check written
+          for every component is one somebody will meet again on the next
+          one, and one they did not have to write. */}
+      {has('level') && (
+        <Narrow
+          id={`${idPrefix}_level`}
+          label="Level"
+          value={filters.level}
+          onPick={(v) => set('level', v as RuleScope)}
+        >
+          <option value="">Any level</option>
+          {LEVELS.map((l) => (
+            <option key={l.value} value={l.value}>
+              {l.label}
+            </option>
+          ))}
+        </Narrow>
+      )}
       {has('severity') && (
         <Narrow
           id={`${idPrefix}_sev`}
@@ -195,19 +277,26 @@ export function RuleFinder({
           ))}
         </Narrow>
       )}
-      {narrowed > 0 && (
+      {/* The question, asked. Last on the line, after the fields it runs,
+          and the one control here that is a button rather than a picker. */}
+      {onSubmit && (
+        <Button type="submit" variant="primary" size="sm" disabled={busy}>
+          {searchLabel}
+        </Button>
+      )}
+      {(clearable ?? narrowed > 0) && (
         <button
           type="button"
           className="rule-finder-clear"
-          onClick={() => {
-            onClear?.();
-            onFilters({ ...filters, ...CLEARED });
-          }}
+          onClick={() => (onClear ? onClear() : onFilters({ ...filters, ...CLEARED }))}
         >
-          Clear
+          {/* "Clear filters" rather than "Clear": the bar of ticked rules
+              carries a Clear of its own, about the ticks, and two buttons
+              reading "Clear" on one screen is two buttons nobody presses. */}
+          Clear filters
         </button>
       )}
       {children}
-    </div>
+    </Line>
   );
 }

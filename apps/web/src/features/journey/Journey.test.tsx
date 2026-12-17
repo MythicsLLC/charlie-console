@@ -16,7 +16,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Me } from '../../api/auth';
-import type { BusinessObject, Component, Module } from '../../api/core';
+import type { BusinessObject, Component, Module, Workspace } from '../../api/core';
 import type { ComponentState } from '../../api/journey';
 import { Journey } from './Journey';
 import { factsFor } from './model';
@@ -37,13 +37,32 @@ const component = (id: number, name: string): Component => ({
 const A = component(11, 'PersonName');
 const B = component(12, 'PersonEmail');
 
+/* The workspace and the catalog behind the Rules step's dialog, which walks
+ * the structure this workspace carries rather than the whole catalog. */
+const CATALOG: Module[] = [{ ...MODULE, businessObjects: [{ ...BO, components: [A, B] }] }];
+const WORKSPACE: Workspace = {
+  id: 1,
+  name: 'ACME UAT',
+  podId: 1,
+  componentIds: [A.id, B.id],
+  memberIds: [],
+  ruleCount: 0,
+  rulesByComponent: {},
+  dateFormat: '',
+  createdAt: '2026-11-01T09:00:00Z',
+  storage: null,
+};
+
 const ADMIN: Me = { id: 1, username: 'admin', displayName: 'Admin', role: 'admin', theme: null, csrfToken: '' };
 
 /** Nothing attached, nothing available: enough for the Rules step to draw
  *  its empty list and its one button. */
 function fakeApi(input: RequestInfo | URL): Promise<Response> {
   const url = String(input);
-  const body = url.includes('/rules') || url.includes('/api/rules') ? [] : {};
+  // Everything this journey asks for is a list. The dialog that attaches
+  // rules walks the workspace's own structure, so it asks for the catalog
+  // and the workspace as well.
+  const body = url.endsWith('/api/workspaces') ? [WORKSPACE] : url.endsWith('/api/catalog') ? CATALOG : [];
   return Promise.resolve(new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } }));
 }
 
@@ -88,7 +107,11 @@ describe('a component’s journey', () => {
     // either opens the same dialog.
     const add = await screen.findAllByRole('button', { name: '+ Add rules' });
     await userEvent.click(add[0]!);
-    expect(await screen.findByRole('dialog', { name: /Add rules to PersonName/ })).toBeInTheDocument();
+    const dialog = await screen.findByRole('dialog', { name: 'Add rules' });
+    // It opens standing on the component whose step it was opened from -
+    // the pickers inside it are where it moves from there.
+    expect(await screen.findByDisplayValue('PersonName')).toBeInTheDocument();
+    expect(dialog).toBeInTheDocument();
 
     // The tree is clicked: same step, another component.
     view.rerender(

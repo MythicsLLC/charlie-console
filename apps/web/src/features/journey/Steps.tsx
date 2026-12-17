@@ -24,7 +24,6 @@ import {
   useAttachedRules,
   useAttributeDrift,
   useAttributes,
-  useAvailableRules,
   useDatPreview,
   useJourneyActions,
   iteratorToken,
@@ -38,9 +37,8 @@ import {
 import { useComponentRuns, useRunActions, type Run } from '../../api/runs';
 import { plural, relTime } from '../../lib/format';
 import { quietly, useRun } from '../../lib/useRun';
-import { filterRules, NO_FILTERS, type RuleFilters } from '../rules/library';
-import { RuleFinder } from '../rules/RuleFinder';
 import { RunModal, RunsTable } from '../runs/RunViews';
+import { AddRules, RuleEffect } from './AddRules';
 import { LookupDialog } from './LookupDialog';
 import { SubStepper } from './TransformSteps';
 import { IteratorsEditor } from './IteratorsEditor';
@@ -821,124 +819,10 @@ export function ReportMapStep({ component }: StepProps) {
 }
 
 // ----------------------------------------------------------------- Rules
-/* What a rule does to the load, beside its name. The severity says it: an
- * error leaves the records it flags out of the .dat, a warning loads them.
- * Only the pairing that is not what the severity means is worth a tag. */
-function RuleEffect({ rule }: { rule: Rule }) {
-  return (
-    <>
-      {rule.severity === 'warning' && <Tag>warning</Tag>}
-      {rule.severity === 'warning' && !rule.includeInDat && <Tag>not in .dat</Tag>}
-      {rule.severity === 'error' && rule.includeInDat && <Tag>loads anyway</Tag>}
-    </>
-  );
-}
-
-function AddRules({
-  workspaceId,
-  component,
-  rules,
-  onClose,
-}: {
-  workspaceId: number;
-  component: Component;
-  rules: Rule[];
-  onClose: () => void;
-}) {
-  const available = useAvailableRules(workspaceId, component.id, true);
-  const actions = useJourneyActions(workspaceId);
-  const run = useRun();
-  const [chosen, setChosen] = useState<number[]>([]);
-  /* The same line the library is narrowed by. Not the three that walk the
-     catalog: every rule here already fits this component, so a module
-     picker would offer one answer. What is left is what still tells these
-     rules apart - what each is written for, what it does to the load, and
-     who wrote it - and the search, which is the one that matters when the
-     pool is in the hundreds and the name is half remembered. */
-  const [filters, setFilters] = useState<RuleFilters>(NO_FILTERS);
-  const all = (available.data ?? []).map((id) => rules.find((r) => r.id === id)).filter(Boolean) as Rule[];
-  const list = filterRules(all, [], filters);
-  // Ticked rules that the filters have since hidden are still going to be
-  // added: narrowing the list is not unticking, and the button counts what
-  // will really happen.
-  const hidden = chosen.filter((id) => !list.some((r) => r.id === id)).length;
-  return (
-    <Modal
-      open
-      onOpenChange={(open) => !open && onClose()}
-      title={`Add rules to ${component.name}`}
-      foot={
-        <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button
-            variant="primary"
-            disabled={!chosen.length || actions.attachRules.isPending}
-            onClick={() =>
-              quietly(
-                run(
-                  () => actions.attachRules.mutateAsync({ componentId: component.id, ruleIds: chosen }),
-                  `Added ${plural(chosen.length, 'rule')} to ${component.name}`,
-                ).then(onClose),
-              )
-            }
-          >
-            Add {chosen.length ? plural(chosen.length, 'rule') : 'rules'}
-          </Button>
-        </>
-      }
-    >
-      <p className="pick-intro">Approved library rules that fit {component.name} and aren&apos;t attached yet.</p>
-      {all.length > 0 && (
-        <RuleFinder
-          rules={all}
-          entries={[]}
-          filters={filters}
-          onFilters={setFilters}
-          fields={['severity', 'owner']}
-          className="rule-finder-inset"
-          idPrefix="add_rule"
-          placeholder={`Search the ${plural(all.length, 'rule')} that fit ${component.name}…`}
-        >
-          <span className="rule-finder-count">
-            {list.length === all.length ? plural(all.length, 'rule') : `${list.length} of ${all.length}`}
-            {hidden > 0 && ` · ${hidden} ticked out of sight`}
-          </span>
-        </RuleFinder>
-      )}
-      {available.isPending ? (
-        <Loading />
-      ) : list.length ? (
-        <div className="row-list picker-list">
-          {list.map((rule) => (
-            <label className="row-item" key={rule.id}>
-              <div className="row-main">
-                <Checkbox
-                  checked={chosen.includes(rule.id)}
-                  onChange={() =>
-                    setChosen(chosen.includes(rule.id) ? chosen.filter((id) => id !== rule.id) : [...chosen, rule.id])
-                  }
-                />
-                <div>
-                  <div className="row-title">
-                    {rule.name} {rule.scope === 'common' && <Tag>common</Tag>}
-                    <RuleEffect rule={rule} />
-                  </div>
-                  <div className="row-meta">{rule.description || 'No description'}</div>
-                </div>
-              </div>
-            </label>
-          ))}
-        </div>
-      ) : all.length ? (
-        <EmptyNote action={<Button onClick={() => setFilters(NO_FILTERS)}>Clear search and filters</Button>}>
-          No rule here matches that.
-        </EmptyNote>
-      ) : (
-        <EmptyNote>Every approved rule that fits {component.name} is already attached.</EmptyNote>
-      )}
-    </Modal>
-  );
-}
+/* Attaching library rules is its own screen now (`./AddRules`): a dialog
+ * that walks the workspace's structure, so the question "what has the
+ * library got for this component" can be asked about the next one without
+ * closing it and finding that component in the tree. */
 
 export function RulesStep({ workspaceId, component, me }: StepProps) {
   const attached = useAttachedRules(workspaceId, component.id);

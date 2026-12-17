@@ -4,7 +4,7 @@
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { openRule, pickRows, signIn, stageFirstWorkspace } from './helpers';
+import { openRule, pickRows, showAllRules, signIn, stageFirstWorkspace } from './helpers';
 
 const unique = (label: string) => `${label} ${test.info().project.name} ${Date.now().toString(36)}`;
 
@@ -30,8 +30,9 @@ test.describe('administrator', () => {
       page.getByRole('navigation', { name: 'Modules and business objects' }).getByText('Core HR'),
     ).toBeVisible();
     await page.goto('/rules');
-    // In the list: the library opens with a rule selected, so its name is on
-    // the page twice - once in the list and once on the panel reading it.
+    // The library opens on the question rather than on four hundred rules,
+    // so the rows are asked for before they are read.
+    await showAllRules(page);
     await expect(page.locator('.rule-row-name', { hasText: 'Person Number Required' })).toBeVisible();
   });
 
@@ -191,6 +192,7 @@ test.describe('rules as a file', () => {
   test('a rule is exported, changed, and imported again as a draft', async ({ page }) => {
     await signIn(page, 'admin');
     await page.goto('/rules');
+    await showAllRules(page);
     // A row of the library's grid: the list used to be a listbox, which put
     // the export tick inside an option and so out of a screen reader's reach.
     const row = page.getByRole('row', { name: /Person Number Required/ }).first();

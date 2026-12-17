@@ -20,6 +20,8 @@ import {
   rulesExportName,
   rulesExportText,
   rulesExportUrl,
+  rulesSheetName,
+  rulesSheetUrl,
   useApproveRule,
   useApproveRules,
   useCatalog,
@@ -2161,16 +2163,29 @@ export function RulesPage() {
   const approveMany = useApproveRules();
   const removeMany = useDeleteRules();
   const run = useRun();
+  /* The question, and the question that was asked.
+   *
+   * Two states and not one, because the library is a form now. `filters` is
+   * what is in the pickers; `asked` is what the table is answering. Filling
+   * in "Module: Core HR" is half a question - the business object under it
+   * is the other half - and a table that relaid itself between the two was
+   * a table nobody had asked for yet. So the fields are filled in, Search
+   * runs them, and the rows below are the answer to the last thing asked.
+   *
+   * `searched` is the difference between "asked for everything" and "has
+   * not asked yet": both are `NO_FILTERS`, and only one of them has a
+   * table under it. */
   const [filters, setFilters] = useState<RuleFilters>(NO_FILTERS);
+  const [asked, setAsked] = useState<RuleFilters>(NO_FILTERS);
+  const [searched, setSearched] = useState(false);
+  /* Which page of the answer. Counted from 1, and back to 1 whenever the
+   * question changes: page 7 of the last search is not a place in this
+   * one. */
+  const [page, setPage] = useState(1);
   /* What the table is sorted by. Newest first to begin with, which is what
    * "what has been going on here" looks like - and was a block of its own
    * ("Changed lately") on the overview screen this page no longer has. */
   const [order, setOrder] = useState<RuleOrder>(NEWEST_FIRST);
-  /* Whether somebody has asked for the whole library. The page opens on a
-   * search box rather than on three hundred rules, and this is the one way
-   * of saying "all of them anyway" - not a filter, because it narrows
-   * nothing. */
-  const [showAll, setShowAll] = useState(false);
   /* Two different things, which the one-column library could blur and a
    * table cannot. `chosen` is the row the arrows are standing on, which is
    * reading; `opened` is the rule that has taken the page, which is work.
@@ -2199,7 +2214,10 @@ export function RulesPage() {
   if (!rules.data || !catalog.data) return <PageState error={rules.error ?? catalog.error} />;
   const entries = flattenCatalog(catalog.data);
 
-  const shown = sortRules(filterRules(rules.data, entries, filters), entries, order);
+  // The answer to the last question asked, in the order the table is sorted
+  // by. Nothing at all until something has been asked: the page opens on the
+  // question, not on four hundred rules.
+  const shown = searched ? sortRules(filterRules(rules.data, entries, asked), entries, order) : [];
   // What the search was pointing at, where it is still in the list. Read
   // rather than remembered: the filters can take it away again, and a rule
   // that was filtered away is not the selection.
@@ -2288,6 +2306,7 @@ export function RulesPage() {
     // One rule, straight to a file, without ticking it first: the menu is on
     // the row under the pointer, so that is the rule it is about.
     onExport: (r) => download(rulesExportUrl([r.id]), rulesExportName(1)),
+    onExportSheet: (r) => download(rulesSheetUrl([r.id]), rulesSheetName(1)),
     onCopyFile: (r) => void copyFile([r.id]),
     onEdit: (r) => actionsFor(r).onEdit(),
     onDelete: (r) => actionsFor(r).onDelete(),
@@ -2317,12 +2336,33 @@ export function RulesPage() {
     }
   }
 
-  /** Narrowing the table, from the lenses or the finder line. The rule that
-   *  is open stays open: a lens is a question about the library, and asking
-   *  it should not shut the rule being read. */
+  /** Filling in the fields, which answers nothing on its own. */
   const narrowTo = (next: RuleFilters) => {
     clearFound();
     setFilters(next);
+  };
+
+  /** Asking it: the Search button, Enter in the box, or a lens, which is a
+   *  question in one press. The rule that is open stays open - asking a
+   *  question about the library should not shut the rule being read - and
+   *  the answer always opens on its first page. */
+  const search = (next: RuleFilters) => {
+    clearFound();
+    setFilters(next);
+    setAsked(next);
+    setSearched(true);
+    setPage(1);
+  };
+
+  /** Back to the question. Not "search for everything": an empty table under
+   *  empty pickers is the page as it opens, and the way out of a search that
+   *  found nothing is the search. */
+  const reset = () => {
+    clearFound();
+    setFilters(NO_FILTERS);
+    setAsked(NO_FILTERS);
+    setSearched(false);
+    setPage(1);
   };
 
   /** The key that goes to the search box. The box is on the library, so a
@@ -2371,15 +2411,23 @@ export function RulesPage() {
       onSelect={setChosen}
       onOpen={pick}
       filters={filters}
+      answered={asked}
       onFilters={narrowTo}
+      onSearch={search}
+      onReset={reset}
+      searched={searched}
+      page={page}
+      onPage={setPage}
       order={order}
-      onOrder={setOrder}
-      showAll={showAll}
-      onShowAll={setShowAll}
+      onOrder={(next) => {
+        setOrder(next);
+        setPage(1);
+      }}
       onNew={() => setDialog({ kind: 'how' })}
       picked={picked}
       onPicked={setPicks}
       exportHref={rulesExportUrl(forFile.map((r) => r.id))}
+      sheetHref={rulesSheetUrl(forFile.map((r) => r.id))}
       onCopyPicked={() => void copyFile(forFile.map((r) => r.id))}
       onApprovePicked={(picks) => setDialog({ kind: 'approveMany', rules: picks })}
       onDeletePicked={(picks) => setDialog({ kind: 'deleteMany', rules: picks })}
@@ -2423,9 +2471,23 @@ export function RulesPage() {
            possible. The question answers that, in one keystroke. */
         actions={
           rule ? undefined : (
-            <Button variant="primary" onClick={() => setDialog({ kind: 'how' })}>
-              + New rule
-            </Button>
+            <>
+              {/* The library as a spreadsheet, whatever is in the pickers:
+                  a tracker is of every rule there is, because that is the
+                  thing being tracked. A link, so the browser downloads it
+                  with the session cookie and nothing here holds a blob. */}
+              <a
+                className="btn"
+                href={rulesSheetUrl()}
+                download={rulesSheetName(rules.data.length)}
+                title="Every rule in the library as an .xlsx, with columns to record what has been tested"
+              >
+                ⭳ Export to Excel
+              </a>
+              <Button variant="primary" onClick={() => setDialog({ kind: 'how' })}>
+                + New rule
+              </Button>
+            </>
           )
         }
       />

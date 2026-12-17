@@ -81,6 +81,7 @@ const noActions = (): RuleRowActions => ({
   onTest: vi.fn(),
   onClone: vi.fn(),
   onExport: vi.fn(),
+  onExportSheet: vi.fn(),
   onCopyFile: vi.fn(),
   onEdit: vi.fn(),
   onDelete: vi.fn(),
@@ -92,13 +93,17 @@ function Harness({
   rules = RULES,
   shown = RULES,
   filters = NO_FILTERS,
+  answered = filters,
   onFilters = () => {},
   order = NEWEST_FIRST,
   onOrder = () => {},
   // The table itself is what most of these are about, so they start past
   // the question the page opens on. The tests for that are at the end.
-  showAll = true,
-  onShowAll = () => {},
+  searched = true,
+  onSearch = () => {},
+  onReset = () => {},
+  page = 1,
+  onPage = () => {},
   me = PRIYA,
   actions = noActions(),
   selected = null,
@@ -113,11 +118,15 @@ function Harness({
   rules?: Rule[];
   shown?: Rule[];
   filters?: RuleFilters;
+  answered?: RuleFilters;
   onFilters?: (next: RuleFilters) => void;
   order?: RuleOrder;
   onOrder?: (next: RuleOrder) => void;
-  showAll?: boolean;
-  onShowAll?: (next: boolean) => void;
+  searched?: boolean;
+  onSearch?: (next: RuleFilters) => void;
+  onReset?: () => void;
+  page?: number;
+  onPage?: (next: number) => void;
   me?: Me;
   actions?: RuleRowActions;
   selected?: number | null;
@@ -136,15 +145,20 @@ function Harness({
       onSelect={onSelect}
       onOpen={onOpen}
       filters={filters}
+      answered={answered}
       onFilters={onFilters}
+      onSearch={onSearch}
+      onReset={onReset}
+      searched={searched}
+      page={page}
+      onPage={onPage}
       order={order}
       onOrder={onOrder}
-      showAll={showAll}
-      onShowAll={onShowAll}
       onNew={() => {}}
       picked={picked}
       onPicked={onPicked}
       exportHref={`/api/rules/export?${[...picked].map((id) => `ids=${id}`).join('&')}`}
+      sheetHref={`/api/rules/export.xlsx?${[...picked].map((id) => `ids=${id}`).join('&')}`}
       onCopyPicked={onCopyPicked}
       onApprovePicked={onApprovePicked}
       onDeletePicked={onDeletePicked}
@@ -236,22 +250,32 @@ describe('the lenses', () => {
     expect(screen.getByRole('tab', { name: /All 2/ })).toHaveAttribute('aria-selected', 'false');
   });
 
-  it('sets only the two fields a lens owns, leaving the finder standing', async () => {
+  it('asks the question in one press, setting only the two fields it owns', async () => {
     // The lens is where a rule is in its life; the search is what it is
-    // about. Choosing one must not throw the other away.
-    const onFilters = vi.fn();
-    render(<Harness filters={{ ...NO_FILTERS, search: 'person' }} onFilters={onFilters} />);
+    // about. Choosing one must not throw the other away - and it runs the
+    // search rather than filling in a picker somebody then has to run.
+    const onSearch = vi.fn();
+    render(<Harness filters={{ ...NO_FILTERS, search: 'person' }} onSearch={onSearch} />);
     await userEvent.click(screen.getByRole('tab', { name: /Drafts/ }));
-    expect(onFilters).toHaveBeenCalledWith({ ...NO_FILTERS, search: 'person', status: 'draft', tested: '' });
+    expect(onSearch).toHaveBeenCalledWith({ ...NO_FILTERS, search: 'person', status: 'draft', tested: '' });
   });
 });
 
 describe('narrowing it by what a rule is about', () => {
   it('offers only what something is filed under', () => {
     render(<Harness />);
-    const owner = screen.getByLabelText('Written by');
-    expect(within(owner).getByRole('option', { name: 'priya' })).toBeInTheDocument();
-    expect(within(owner).queryByRole('option', { name: 'dan' })).toBeNull();
+    const where = screen.getByLabelText('Component');
+    expect(within(where).getByRole('option', { name: 'PersonName' })).toBeInTheDocument();
+    expect(within(where).queryByRole('option', { name: 'Assignment' })).toBeNull();
+  });
+
+  it('carries the three pickers that matter and nothing else', () => {
+    // It had two more - the validation type and who wrote the rule - and
+    // neither is a question anybody arrives with. Both are still columns in
+    // the table and still read by the search box.
+    render(<Harness />);
+    expect(screen.queryByLabelText('Validation type')).toBeNull();
+    expect(screen.queryByLabelText('Written by')).toBeNull();
   });
 
   it('asks where in the catalog as three questions, not one list of every place', () => {
@@ -270,22 +294,40 @@ describe('narrowing it by what a rule is about', () => {
     expect(onFilters).toHaveBeenCalledWith(expect.objectContaining({ module: '', object: '', reach: '' }));
   });
 
-  it('clears the finder without touching the lens', async () => {
-    const onFilters = vi.fn();
+  it('puts the page back on the question when the finder is cleared', async () => {
+    // Clear is the way out of the table, not only out of the fields: empty
+    // pickers over four hundred rules would be the page claiming nothing was
+    // asked while it answered everything.
+    const onReset = vi.fn();
     render(
-      <Harness filters={{ ...NO_FILTERS, status: 'draft', search: 'x', reach: 'PersonName' }} onFilters={onFilters} />,
+      <Harness filters={{ ...NO_FILTERS, status: 'draft', search: 'x', reach: 'PersonName' }} onReset={onReset} />,
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
-    expect(onFilters).toHaveBeenCalledWith({ ...NO_FILTERS, status: 'draft' });
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(onReset).toHaveBeenCalled();
+  });
+
+  it('asks the question from the button, and from Enter in the box', async () => {
+    // The library is a form: filling in "Module: Core HR" is half a
+    // question, and a table relaid between the halves is a table nobody
+    // asked for yet.
+    const onSearch = vi.fn();
+    const filters = { ...NO_FILTERS, module: 'Core HR' };
+    render(<Harness filters={filters} onSearch={onSearch} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(onSearch).toHaveBeenCalledWith(filters);
+
+    onSearch.mockClear();
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search rules' }), '{Enter}');
+    expect(onSearch).toHaveBeenCalledWith(filters);
   });
 
   it('offers the way out of a search that found nothing, not a new rule', async () => {
-    const onFilters = vi.fn();
-    render(<Harness shown={[]} filters={{ ...NO_FILTERS, search: 'zzz' }} onFilters={onFilters} />);
+    const onReset = vi.fn();
+    render(<Harness shown={[]} filters={{ ...NO_FILTERS, search: 'zzz' }} onReset={onReset} />);
     expect(screen.getByText('No rule matches that.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '+ New rule' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Clear search and filters' }));
-    expect(onFilters).toHaveBeenCalledWith(NO_FILTERS);
+    expect(onReset).toHaveBeenCalled();
   });
 
   it('offers a first rule where there are none at all', () => {
@@ -312,12 +354,21 @@ describe('a row’s own menu', () => {
       BASE,
       { ...BASE, id: 2, name: 'Nationality is a known country', status: 'draft' },
     ]);
-    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Export', 'Copy as JSON', 'Edit', 'Delete']);
+    expect(items()).toEqual([
+      'View SQL',
+      'Run test',
+      'Clone',
+      'Export',
+      'Export to Excel',
+      'Copy as JSON',
+      'Edit',
+      'Delete',
+    ]);
   });
 
   it('drops Edit and Delete for somebody who may not change the rule', async () => {
     await open('Nationality', { ...PRIYA, id: 99 });
-    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Export', 'Copy as JSON']);
+    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Export', 'Export to Excel', 'Copy as JSON']);
   });
 
   it('drops the three ways out on a built-in rule, which has no text of its own', async () => {
@@ -462,7 +513,8 @@ describe('the picked bar’s other two buttons', () => {
  * rules was actually good for: the lenses, with their counts.
  */
 describe('the library before anything is asked of it', () => {
-  const resting = (over: Parameters<typeof Harness>[0] = {}) => render(<Harness showAll={false} {...over} />);
+  const resting = (over: Parameters<typeof Harness>[0] = {}) =>
+    render(<Harness searched={false} shown={[]} {...over} />);
 
   it('shows no rules, and says what to do instead', () => {
     resting();
@@ -488,22 +540,20 @@ describe('the library before anything is asked of it', () => {
   });
 
   it('fills the table the moment a lens is chosen', async () => {
-    const onFilters = vi.fn();
-    const onShowAll = vi.fn();
-    resting({ onFilters, onShowAll });
+    const onSearch = vi.fn();
+    resting({ onSearch });
     await userEvent.click(screen.getByRole('tab', { name: /Drafts/ }));
-    expect(onFilters).toHaveBeenCalledWith(expect.objectContaining({ status: 'draft' }));
+    expect(onSearch).toHaveBeenCalledWith(expect.objectContaining({ status: 'draft' }));
   });
 
   it('hands over the whole library when that is what is asked for', async () => {
-    // "All" narrows by nothing, so it is the one lens that has to say out
-    // loud that it wants all three hundred of them.
-    const onShowAll = vi.fn();
-    resting({ onShowAll });
+    // Pressing Search with nothing narrowed is a question too: "all of
+    // them". It is said out loud here rather than being what an empty form
+    // happens to mean.
+    const onSearch = vi.fn();
+    resting({ onSearch });
     await userEvent.click(screen.getByRole('button', { name: 'Show all 2 rules' }));
-    expect(onShowAll).toHaveBeenCalledWith(true);
-    await userEvent.click(screen.getByRole('tab', { name: /All 2/ }));
-    expect(onShowAll).toHaveBeenLastCalledWith(true);
+    expect(onSearch).toHaveBeenCalledWith(NO_FILTERS);
   });
 
   it('offers a first rule where the library is empty, not a search', () => {
@@ -513,19 +563,84 @@ describe('the library before anything is asked of it', () => {
   });
 
   it('goes back to resting when the filters are cleared', async () => {
-    const onShowAll = vi.fn();
-    render(<Harness showAll filters={{ ...NO_FILTERS, search: 'x' }} onShowAll={onShowAll} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
-    expect(onShowAll).toHaveBeenCalledWith(false);
+    const onReset = vi.fn();
+    render(<Harness searched filters={{ ...NO_FILTERS, search: 'x' }} onReset={onReset} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(onReset).toHaveBeenCalled();
   });
 
-  it('is asked by a search alone, without anything else being pressed', () => {
-    render(<Harness showAll={false} filters={{ ...NO_FILTERS, search: 'person' }} />);
-    expect(screen.getByRole('grid', { name: 'Rules' })).toBeInTheDocument();
+  it('offers the way out of a search that narrowed nothing, which no field would clear', async () => {
+    const onReset = vi.fn();
+    render(<Harness searched filters={NO_FILTERS} onReset={onReset} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(onReset).toHaveBeenCalled();
   });
 
-  it('is asked by one of the pickers alone', () => {
-    render(<Harness showAll={false} filters={{ ...NO_FILTERS, module: 'Core HR' }} />);
-    expect(screen.getByRole('grid', { name: 'Rules' })).toBeInTheDocument();
+  it('stays on the question while the fields are being filled in', () => {
+    // Half a question is not a question: "Module: Core HR" with the business
+    // object still to come used to lay out every rule in Core HR, and lay
+    // them out again when the next picker moved.
+    render(<Harness searched={false} filters={{ ...NO_FILTERS, module: 'Core HR', search: 'person' }} />);
+    expect(screen.queryByRole('grid', { name: 'Rules' })).toBeNull();
+  });
+});
+
+/* One page at a time.
+ *
+ * Five hundred rows in one scroll is a scrollbar with no landmarks in it:
+ * the row somebody wants is on none of the screens they have looked at, and
+ * they cannot say where they are. Fifty is a screen and a bit, and the count
+ * beside the pager is the thing a wall of rows never said.
+ */
+describe('paging a long answer', () => {
+  const many = Array.from({ length: 120 }, (_, i) => ({
+    ...BASE,
+    id: i + 1,
+    name: `Rule ${String(i + 1).padStart(3, '0')}`,
+  }));
+  const names = () => Array.from(document.querySelectorAll('.rule-row-name')).map((el) => el.textContent);
+
+  it('shows one page of the answer and says which part of it that is', () => {
+    render(<Harness rules={many} shown={many} />);
+    expect(names()).toHaveLength(50);
+    expect(names()[0]).toBe('Rule 001');
+    expect(screen.getByText('1–50 of 120 rules')).toBeInTheDocument();
+    expect(screen.getByText('Page 1 of 3')).toBeInTheDocument();
+  });
+
+  it('walks to the next page and back', async () => {
+    const onPage = vi.fn();
+    const { rerender } = render(<Harness rules={many} shown={many} onPage={onPage} />);
+    expect(screen.getByRole('button', { name: '← Previous' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Next →' }));
+    expect(onPage).toHaveBeenCalledWith(2);
+
+    rerender(<Harness rules={many} shown={many} page={2} onPage={onPage} />);
+    expect(names()[0]).toBe('Rule 051');
+    expect(screen.getByText('51–100 of 120 rules')).toBeInTheDocument();
+    expect(screen.getByText('Page 2 of 3')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Next →' })).toBeEnabled();
+
+    rerender(<Harness rules={many} shown={many} page={3} onPage={onPage} />);
+    expect(names()).toHaveLength(20);
+    expect(screen.getByRole('button', { name: 'Next →' })).toBeDisabled();
+  });
+
+  it('lands on rules rather than on nothing when the page is past the end', () => {
+    // Narrowing a search under somebody standing on page 7.
+    render(<Harness rules={many} shown={many.slice(0, 12)} page={7} />);
+    expect(names()).toHaveLength(12);
+  });
+
+  it('offers no pager where there is nothing to page through', () => {
+    render(<Harness />);
+    expect(screen.queryByRole('navigation', { name: 'Pages of rules' })).toBeNull();
+  });
+
+  it('ticks the page in front of somebody, not the five hundred behind it', async () => {
+    const onPicked = vi.fn();
+    render(<Harness rules={many} shown={many} onPicked={onPicked} />);
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Pick every rule shown' }));
+    expect((onPicked.mock.calls[0]?.[0] as Set<number>).size).toBe(50);
   });
 });

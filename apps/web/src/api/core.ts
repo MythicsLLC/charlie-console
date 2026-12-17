@@ -676,6 +676,33 @@ export const rulesExportName = (count: number, when: Date = new Date()): string 
   return `charlie-rules-${count}-${day}.json`;
 };
 
+/* The library as a spreadsheet, which is a different file for a different
+ * reader.
+ *
+ * The bundle above is for another console: JSON, exact, and read back in by
+ * the importer. This one is for the person who has to work through four
+ * hundred checks and record which have been tried - one sheet, the catalog's
+ * own names in the first columns so it sorts and filters without a formula,
+ * and four empty columns at the end that belong to whoever is testing.
+ *
+ * No ids means the whole library, because a tracker of some of it tracks
+ * nothing. Ids are taken so one rule, or a ticked handful, can be had on
+ * their own. */
+export const rulesSheetUrl = (ids?: number[]): string =>
+  withBase(ids?.length ? `/api/rules/export.xlsx?${ids.map((id) => `ids=${id}`).join('&')}` : '/api/rules/export.xlsx');
+
+/** What that file is called: the same name
+ *  `charlie.services.rule_sheet.filename` builds, said here too because the
+ *  browser prefers a same-origin link's own `download` name. */
+export const rulesSheetName = (count: number, when: Date = new Date()): string => {
+  const day = [
+    when.getFullYear(),
+    String(when.getMonth() + 1).padStart(2, '0'),
+    String(when.getDate()).padStart(2, '0'),
+  ].join('-');
+  return `charlie-rules-${count}-${day}.xlsx`;
+};
+
 /** Read a file against this catalog and this library, without creating
  *  anything. */
 /** The same file the Export link downloads, fetched into the page instead.

@@ -151,6 +151,7 @@ from charlie.services import (
     reports,
     rule_bundle,
     rule_schema,
+    rule_sheet,
     sandbox,
     sql_check,
     staging,
@@ -1476,6 +1477,111 @@ def export_rules(
         # arrives called `export.txt` instead of what it is. The plain
         # `filename` is ASCII by construction (`rule_bundle.filename`), so
         # nothing is lost by saying it twice.
+        headers={
+            "Content-Disposition": (
+                f"attachment; filename=\"{name}\"; filename*=UTF-8''{quote(name)}"
+            )
+        },
+    )
+
+
+# ------------------------------------------------- the library as a tracker
+# The other file a library leaves as. The bundle above is for another
+# console; this one is for the person whose job is to work through four
+# hundred checks and record which have been tried
+# (`charlie.services.rule_sheet`). One sheet, the catalog's own names in the
+# first columns so it filters and sorts without a formula, and four empty
+# columns at the end that belong to whoever is testing.
+#
+# Unlike the bundle it takes no ids by default: a tracker is of the whole
+# library, which is the thing being tracked. Ids are accepted so the ticked
+# rules can be taken on their own, and built-in rules are *not* refused -
+# they run against components like any other check and a tracker that left
+# them out would be a tracker somebody tested against and found short.
+
+
+def _placed(db: Session, rule: Rule, usage: Counter[int]) -> rule_sheet.Placed:
+    """One rule with the catalog names it is filed under, for the sheet.
+
+    The names are empty above the level the rule is written at - a module
+    rule has no business object - which is what the "Applies to" column is
+    there to explain. A rule pointing at something the catalog no longer
+    holds is placed under nothing rather than refused: a tracker's job is to
+    list every rule there is, and a row with blank names and a name somebody
+    recognises is more use than a download that failed.
+    """
+    module = business_object = component = ""
+    if rule.scope is RuleScope.component:
+        held = db.get(CatalogComponent, rule.component_id)
+        if held is not None:
+            component = held.name
+            business_object = held.business_object.name
+            module = held.business_object.module.name
+    elif rule.scope is RuleScope.business_object:
+        bo = db.get(CatalogBusinessObject, rule.business_object_id)
+        if bo is not None:
+            business_object = bo.name
+            module = bo.module.name
+    elif rule.scope is RuleScope.module:
+        found = db.get(CatalogModule, rule.module_id)
+        if found is not None:
+            module = found.name
+    return rule_sheet.Placed(
+        rule=rule,
+        module=module,
+        business_object=business_object,
+        component=component,
+        usage=usage[rule.id],
+    )
+
+
+@router.get("/export.xlsx")
+def export_rules_xlsx(
+    db: Db,
+    user: StaffUser,
+    request: Request,
+    ids: Annotated[list[int] | None, Query(max_length=rule_bundle.MAX_RULES)] = None,
+) -> Response:
+    """The library as a spreadsheet: every rule, or the ones named.
+
+    A link rather than a posted form, as the bundle is, so the browser
+    downloads it with the session cookie and nothing in the page holds a
+    blob.
+    """
+    wanted = list(dict.fromkeys(ids or []))
+    if wanted:
+        found = {r.id: r for r in db.scalars(select(Rule).where(Rule.id.in_(wanted)))}
+        if missing := [str(i) for i in wanted if i not in found]:
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND,
+                f"No rule here has id {', '.join(missing)}. Reload the library and try again.",
+            )
+        rules = [found[i] for i in wanted]
+    else:
+        rules = list(db.scalars(select(Rule).order_by(Rule.id)))
+    usage = _usage(db)
+    taken_at = datetime.now(UTC)
+    body = rule_sheet.build(
+        rule_sheet.ordered([_placed(db, rule, usage) for rule in rules]),
+        taken_at=taken_at,
+        taken_by=user.username,
+    )
+    audit.record(
+        db,
+        user,
+        "export",
+        "rule",
+        ",".join(str(r.id) for r in rules) if wanted else "all",
+        after={"count": len(rules), "format": "xlsx"},
+        request=request,
+    )
+    name = rule_sheet.filename(len(rules), taken_at)
+    return Response(
+        content=body,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        # Both spellings, for the same reason the bundle says both: a proxy
+        # that understands only one must not leave the browser falling back
+        # to the last part of the URL.
         headers={
             "Content-Disposition": (
                 f"attachment; filename=\"{name}\"; filename*=UTF-8''{quote(name)}"

@@ -867,6 +867,46 @@ td.rule-col-state {
   border-radius: var(--radius-md);
 }
 
+/* ------------------------------------------------------------- the pager
+   One page of the answer at a time, and where in it somebody is.
+
+   Under the table rather than over it: the count over the line already says
+   how much of the answer this is, and the control for getting to the rest
+   belongs where somebody arrives when they have read the page. Centred, so
+   the two buttons are either side of the one fact between them. */
+.rule-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 14px 0 2px;
+}
+
+.rule-pager-at {
+  min-width: 11ch;
+  text-align: center;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+}
+
+/* The finder as a form: the Search button ends the line, and the fields
+   before it read as one question rather than as four controls that each do
+   something on their own. */
+.rule-finder-form .btn-primary {
+  flex: 0 0 auto;
+}
+
+/* At rest the composition is a column - the field, the three pickers under
+   it, then the question asked - and the line is a grid of three there
+   (above), so the button is told to cross all three. Left to itself it took
+   one column and sat under the module picker, the width of whatever
+   happened to be above it. */
+.rule-library.is-resting .rule-finder .btn-primary {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+}
+
 /* Narrow: the four pickers take half a line each, and the three columns
    that are read rather than searched by go. */
 @media (max-width: 900px) {

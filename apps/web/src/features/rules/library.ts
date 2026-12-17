@@ -10,7 +10,7 @@
  */
 
 import type { Me } from '../../api/auth';
-import type { ComponentPath, Rule, RuleBulkResult, RuleSeverity, RuleStatus } from '../../api/core';
+import type { ComponentPath, Rule, RuleBulkResult, RuleScope, RuleSeverity, RuleStatus } from '../../api/core';
 import { plural } from '../../lib/format';
 import { reachLabel, reachOf } from './reach';
 
@@ -39,6 +39,16 @@ export interface RuleFilters {
   object: string;
   /** The component, by the name the catalog gives it. */
   reach: string;
+  /* How wide a rule is written, as against where it is filed.
+   *
+   * A rule offered against one component may have been written for that
+   * component, or for every component of its business object, or of its
+   * module, or for every component there is. The last three are the generic
+   * ones - the checks that are nobody's component in particular - and
+   * "which of these are generic" is a question somebody attaching rules
+   * actually asks: a generic rule is one they will meet again on the next
+   * component, and one they did not have to write. */
+  level: RuleScope | '';
   /** Who wrote it. */
   owner: string;
   /** Whether a test has ever passed against it. "Awaiting approval" and
@@ -54,22 +64,41 @@ export const NO_FILTERS: RuleFilters = {
   module: '',
   object: '',
   reach: '',
+  level: '',
   owner: '',
   tested: '',
 };
 
 /** How many of the filters are narrowing anything, for the button's count. */
 export const narrowing = (f: RuleFilters): number =>
-  [f.status, f.severity, f.module, f.object, f.reach, f.owner, f.tested].filter(Boolean).length;
+  [f.status, f.severity, f.module, f.object, f.reach, f.level, f.owner, f.tested].filter(Boolean).length;
 
-/* Whether anything has been asked of the library yet.
- *
- * Three hundred rules handed over on arrival are three hundred rules
- * nobody asked for: the page opens on a question instead, and answers it
- * once there is one. A search, or any one of the six pickers, is a
- * question. The lenses are too - they set two of the fields below - so
- * "Needs approval" fills the table the same way typing a name does. */
-export const asking = (f: RuleFilters): boolean => f.search.trim() !== '' || narrowing(f) > 0;
+/* ------------------------------------------------------------- the pages
+
+   A library of four hundred rules is read fifty rows at a time.
+
+   Not because the browser cannot lay out four hundred rows - it can - but
+   because a scroll with no landmarks in it is a scroll nobody can say where
+   they are in. Fifty is a screen and a bit: enough that paging is rare,
+   few enough that "the third one down" means something, and the count
+   beside it ("51-100 of 312") is the thing a wall of rows never said.
+
+   Here rather than in the table so what page somebody is on, and how many
+   there are, can be checked without rendering anything. */
+
+export const PAGE_SIZE = 50;
+
+/** How many pages a result of this size takes. Always at least one: a page
+ *  of no rules is still the page somebody is standing on. */
+export const pages = (found: number): number => Math.max(1, Math.ceil(found / PAGE_SIZE));
+
+/** The rules on one page, counted from 1. A page past the end gives the last
+ *  one, because narrowing a search under somebody standing on page 7 must
+ *  land them on rules rather than on nothing. */
+export function pageOf<T>(found: T[], page: number): T[] {
+  const at = Math.min(Math.max(page, 1), pages(found.length));
+  return found.slice((at - 1) * PAGE_SIZE, at * PAGE_SIZE);
+}
 
 /** What a rule is written for, as the lists and the search read it: the
  *  component, business object or module the catalog names. */
@@ -123,6 +152,7 @@ export function keeps(rule: Rule, where: string, f: RuleFilters, at: Place): boo
   if (f.module && at.module !== f.module) return false;
   if (f.object && at.object !== f.object) return false;
   if (f.reach && at.component !== f.reach) return false;
+  if (f.level && rule.scope !== f.level) return false;
   if (f.owner && (rule.authorName || 'system') !== f.owner) return false;
   if (f.tested === 'never' && rule.testedAt) return false;
   if (f.tested === 'yes' && !rule.testedAt) return false;

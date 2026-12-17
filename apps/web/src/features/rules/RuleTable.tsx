@@ -32,7 +32,7 @@ import { Button, Checkbox, ContextMenu, cx, EmptyNote, Tag, type MenuEntry } fro
 import { useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 
 import type { Me } from '../../api/auth';
-import { rulesExportName, type ComponentPath, type Rule } from '../../api/core';
+import { rulesExportName, rulesSheetName, type ComponentPath, type Rule } from '../../api/core';
 import { plural, relTime } from '../../lib/format';
 import {
   canApprove,
@@ -40,7 +40,9 @@ import {
   canExport,
   canManage,
   pickedFor,
-  asking,
+  PAGE_SIZE,
+  pageOf,
+  pages,
   NO_FILTERS,
   pickShown,
   shownPicks,
@@ -72,6 +74,9 @@ export interface RuleRowActions {
   onClone: (rule: Rule) => void;
   /** Download this one rule as a file, without ticking anything. */
   onExport: (rule: Rule) => void;
+  /** The same rule as a row of a spreadsheet, for a reader rather than for
+   *  another console. */
+  onExportSheet: (rule: Rule) => void;
   /** The same rule as the text of that file, for a browser that will not
    *  take a download. */
   onCopyFile: (rule: Rule) => void;
@@ -94,6 +99,9 @@ function rowMenu(rule: Rule, me: Me, on: RuleRowActions): MenuEntry[] {
   // wants that rule, rather than a ticked set of them.
   if (canExport(rule)) {
     menu.push({ label: 'Export', icon: '⭳', onSelect: () => on.onExport(rule) });
+    // The same rule for a person rather than for another console: a row of a
+    // sheet, with the catalog names it is filed under beside it.
+    menu.push({ label: 'Export to Excel', icon: '▦', onSelect: () => on.onExportSheet(rule) });
     // Beside it, because a managed browser can refuse the download and the
     // rule is then stuck here with no way out.
     menu.push({ label: 'Copy as JSON', icon: '⧉', onSelect: () => on.onCopyFile(rule) });
@@ -179,15 +187,20 @@ export function RuleTable({
   onSelect,
   onOpen,
   filters,
+  answered,
   onFilters,
+  onSearch,
+  onReset,
+  searched,
+  page,
+  onPage,
   order,
   onOrder,
-  showAll,
-  onShowAll,
   onNew,
   picked,
   onPicked,
   exportHref,
+  sheetHref,
   onCopyPicked,
   onApprovePicked,
   onDeletePicked,
@@ -208,15 +221,34 @@ export function RuleTable({
   /** Open this rule, which takes the page. A click on a row, Enter on the
    *  row the arrows reached, or "View SQL" from its menu. */
   onOpen: (id: number) => void;
+  /* What is in the fields, which is not the same thing as what the table is
+     showing. The pickers are filled in and then run: `filters` is the
+     question being written, `onSearch` is asking it, and the rules below
+     answer whichever question was last asked. */
   filters: RuleFilters;
+  /** The question the rows below are the answer to, which is what the
+   *  lenses count inside. Not the one being written: counts that moved on
+   *  every keystroke described a table nobody was looking at yet, and read
+   *  four hundred rules' worth of SQL five times over to do it. */
+  answered: RuleFilters;
   onFilters: (next: RuleFilters) => void;
+  /** Ask it. Handed the filters to ask rather than reading them back,
+   *  because a lens asks a question it is setting in the same breath. */
+  onSearch: (next: RuleFilters) => void;
+  /** Empty the fields and go back to the question: no table at all. */
+  onReset: () => void;
+  /** Whether a question has been asked yet. Until one has, the library is
+   *  not shown: four hundred rules on arrival are four hundred rules nobody
+   *  asked for. */
+  searched: boolean;
+  /* Which page of the answer is in front of somebody, counted from 1. A
+     library of this size is read fifty rows at a time: five hundred rows in
+     one scroll is a scrollbar with no landmarks in it, and the row somebody
+     wants is on none of the screens they have looked at. */
+  page: number;
+  onPage: (next: number) => void;
   order: RuleOrder;
   onOrder: (next: RuleOrder) => void;
-  /* Somebody has asked for the whole library anyway. Held apart from the
-     filters because it is not one: it narrows nothing, it is the answer to
-     "and if I do want all three hundred of them". */
-  showAll: boolean;
-  onShowAll: (next: boolean) => void;
   onNew: () => void;
   /* Which rules are ticked for export, and the link that takes them.
    *
@@ -228,6 +260,8 @@ export function RuleTable({
   onPicked: (next: Set<number>) => void;
   /** Where the picked rules are downloaded from. */
   exportHref: string;
+  /** And the same rules as a spreadsheet, for a reader. */
+  sheetHref: string;
   /** The picked rules as the text of the file, for a browser that will not
    *  take a download. */
   onCopyPicked: () => void;
@@ -245,28 +279,47 @@ export function RuleTable({
 }) {
   const body = useRef<HTMLTableSectionElement>(null);
   const lens = lensOf(filters);
-  const tabs = lenses(rules, entries, me, filters);
+  const tabs = lenses(rules, entries, me, answered);
+  /* The rows in front of somebody: one page of the answer. Everything the
+     table does - the ticks over the column, the arrows, Space, Home and
+     End - is about these and not about the five hundred behind them, which
+     is what "shown" means once there is more than a screen of it. */
+  const total = pages(shown.length);
+  const at = Math.min(Math.max(page, 1), total);
+  const rows = pageOf(shown, at);
+  const from = shown.length === 0 ? 0 : (at - 1) * PAGE_SIZE + 1;
+  const to = from === 0 ? 0 : from + rows.length - 1;
   // How the tick above the table reads, and how many rules a file would
   // hold. Built-in rules are not counted in either: there is no rule text to
   // carry (`library.canExport`), so they are offered no tick at all.
-  const ticks = shownPicks(picked, shown);
-  const takeable = shown.some(canExport);
+  const ticks = shownPicks(picked, rows);
+  const takeable = rows.some(canExport);
   // Of the ticked rules, the ones this account could really approve or
   // delete. Counted over the whole library and not over `shown`: narrowing
   // the table afterwards does not untick anything, and the bar says how many
   // are ticked, not how many are in front of you.
   const approvable = pickedFor(picked, rules, (rule) => canApprove(me, rule));
   const removable = pickedFor(picked, rules, (rule) => canManage(me, rule));
-  /* Whether there is a question on the page to answer. Until there is, the
-     library is not shown at all: three hundred rules on arrival are three
-     hundred rules nobody asked for, and the one somebody wants is found by
-     asking, not by scrolling. */
-  const asked = showAll || asking(filters);
+  /* Whether a question has been asked. Until one has, the library is not
+     shown at all: three hundred rules on arrival are three hundred rules
+     nobody asked for, and the one somebody wants is found by asking, not by
+     scrolling. */
+  const asked = searched;
 
   /* The field moves between the middle of the resting page and the row
      over the table, so it is carried rather than cut (`./motion`). */
   const library = useRef<HTMLElement>(null);
   useFieldTravel(library, asked);
+
+  /** Turning the page, and landing at the top of it. Without the second
+   *  part the table changes under somebody who is at the bottom of it and
+   *  they are looking at rows 51-56 of the new page with no way of knowing
+   *  the first fifty went past. */
+  function goPage(next: number) {
+    onPage(next);
+    const wrap = body.current?.closest('.rule-grid-wrap');
+    if (wrap) wrap.scrollTop = 0;
+  }
 
   /** The row menu without a mouse: the Menu key, or Shift+F10 on a keyboard
    *  that has no Menu key. The rows are not focusable - the table is, and it
@@ -295,7 +348,7 @@ export function RuleTable({
   function keyDown(event: ReactKeyboardEvent<HTMLElement>) {
     if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) return menuKey(event);
     if (event.key === ' ') {
-      const here = shown.find((r) => r.id === selected);
+      const here = rows.find((r) => r.id === selected);
       if (!here || !canExport(here)) return;
       // Before anything else: Space in a scroll container is a page down.
       event.preventDefault();
@@ -306,20 +359,20 @@ export function RuleTable({
       return onOpen(selected);
     }
     const by = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
-    const to =
+    const go =
       by !== 0
-        ? stepped(shown, selected, by)
+        ? stepped(rows, selected, by)
         : event.key === 'Home'
-          ? (shown[0]?.id ?? null)
+          ? (rows[0]?.id ?? null)
           : event.key === 'End'
-            ? (shown[shown.length - 1]?.id ?? null)
+            ? (rows[rows.length - 1]?.id ?? null)
             : null;
-    if (to === null) return;
+    if (go === null) return;
     event.preventDefault();
     // Moving the selection is reading, not opening: the arrows walk the
     // table and Enter is what opens the rule they stopped on.
-    onSelect(to);
-    body.current?.querySelector<HTMLElement>(`[data-rule="${to}"]`)?.scrollIntoView({ block: 'nearest' });
+    onSelect(go);
+    body.current?.querySelector<HTMLElement>(`[data-rule="${go}"]`)?.scrollIntoView({ block: 'nearest' });
   }
 
   return (
@@ -337,12 +390,11 @@ export function RuleTable({
             // selected over an empty page would be the page saying it is
             // showing everything while it shows nothing.
             on={asked && l.id === lens}
-            onPick={() => {
-              // "All" narrows by nothing, so it is the one lens that has to
-              // say out loud that it wants the whole library.
-              onShowAll(l.id === 'all');
-              onFilters({ ...filters, ...l.patch });
-            }}
+            /* A lens is a question in one press: it writes the two fields
+               it owns into the form and asks it in the same breath, so
+               "Needs approval 5" fills the table rather than filling in a
+               picker somebody then has to run. */
+            onPick={() => onSearch({ ...filters, ...l.patch })}
           />
         ))}
       </div>
@@ -357,16 +409,28 @@ export function RuleTable({
         entries={entries}
         filters={filters}
         onFilters={onFilters}
+        /* Three pickers and a box, and nothing else. It carried two more -
+           the validation type and who wrote the rule - and neither is a
+           question anybody arrives with: a library is looked for by where
+           a check is filed and by what it is called, and the other two were
+           two more controls to read past on the way to the three that
+           matter. Both facts are still columns in the table and still
+           searched by the box. */
+        fields={['module', 'object', 'reach']}
         searchBox={searchBox}
-        onClear={() => onShowAll(false)}
+        onSubmit={() => onSearch(filters)}
+        onClear={onReset}
+        // There is a table to get out of once a question has been asked,
+        // even one asked with every field empty ("Show all").
+        clearable={searched || undefined}
       >
         {/* The lens row says how many rules there are, in the tab that
             selects them, so at rest this would be the same number twice. */}
         {asked && (
           <span className="rule-finder-count">
-            {shown.length === rules.length
-              ? plural(rules.length, 'rule')
-              : `${shown.length} of ${plural(rules.length, 'rule')}`}
+            {shown.length > PAGE_SIZE
+              ? `${from}–${to} of ${plural(shown.length, 'rule')}`
+              : plural(shown.length, 'rule')}
           </span>
         )}
       </RuleFinder>
@@ -417,7 +481,7 @@ export function RuleTable({
                   <button
                     type="button"
                     className="rule-rest-try"
-                    onClick={() => onFilters({ ...filters, search: 'ref_lookup' })}
+                    onClick={() => onSearch({ ...NO_FILTERS, search: 'ref_lookup' })}
                   >
                     ref_lookup
                   </button>{' '}
@@ -425,17 +489,12 @@ export function RuleTable({
                   <button
                     type="button"
                     className="rule-rest-try"
-                    onClick={() => onFilters({ ...filters, search: 'whitespace' })}
+                    onClick={() => onSearch({ ...NO_FILTERS, search: 'whitespace' })}
                   >
                     whitespace
                   </button>
                 </p>
-                <Button
-                  onClick={() => {
-                    onShowAll(true);
-                    onFilters({ ...filters, ...NO_LIFECYCLE });
-                  }}
-                >
+                <Button onClick={() => onSearch({ ...NO_FILTERS, ...NO_LIFECYCLE })}>
                   Show all {plural(rules.length, 'rule')}
                 </Button>
               </>
@@ -461,14 +520,7 @@ export function RuleTable({
           <EmptyNote
             action={
               rules.length ? (
-                <Button
-                  onClick={() => {
-                    onShowAll(false);
-                    onFilters(NO_FILTERS);
-                  }}
-                >
-                  Clear search and filters
-                </Button>
+                <Button onClick={onReset}>Clear search and filters</Button>
               ) : (
                 <Button variant="primary" onClick={onNew}>
                   + New rule
@@ -480,74 +532,99 @@ export function RuleTable({
           </EmptyNote>
         </div>
       ) : (
-        <div className="rule-grid-wrap">
-          <table
-            className="rule-grid"
-            role="grid"
-            aria-label="Rules"
-            aria-activedescendant={selected === null ? undefined : `rule-row-${selected}`}
-            tabIndex={0}
-            onKeyDown={keyDown}
-          >
-            <thead>
-              <tr>
-                <th scope="col" className="rule-col-tick">
-                  {/* The tick that picks the lot. "The lot" is what is shown,
+        <>
+          <div className="rule-grid-wrap">
+            <table
+              className="rule-grid"
+              role="grid"
+              aria-label="Rules"
+              aria-activedescendant={selected === null ? undefined : `rule-row-${selected}`}
+              tabIndex={0}
+              onKeyDown={keyDown}
+            >
+              <thead>
+                <tr>
+                  <th scope="col" className="rule-col-tick">
+                    {/* The tick that picks the lot. "The lot" is what is shown,
                       not the library: a lens and a search are somebody
                       narrowing to the rules they mean, and a tick that
                       quietly reached past them into the other four hundred
                       would be the wrong tick. */}
-                  {takeable && (
-                    <Checkbox
-                      className="rule-pick rule-pick-all"
-                      aria-label={ticks.all ? 'Clear the picked rules' : 'Pick every rule shown'}
-                      title={ticks.all ? 'Clear the picked rules' : 'Pick every rule shown'}
-                      checked={ticks.all}
-                      indeterminate={!ticks.all && ticks.some}
-                      onChange={(e) => onPicked(pickShown(picked, shown, e.target.checked))}
-                    />
-                  )}
-                </th>
-                <SortHead by="name" order={order} onOrder={onOrder} className="rule-grid-name">
-                  Rule
-                </SortHead>
-                <SortHead by="where" order={order} onOrder={onOrder} className="rule-col-where">
-                  Written for
-                </SortHead>
-                <SortHead by="state" order={order} onOrder={onOrder} className="rule-col-state">
-                  State
-                </SortHead>
-                <th scope="col" className="rule-col-type">
-                  Type
-                </th>
-                <SortHead by="tested" order={order} onOrder={onOrder} className="rule-col-tested">
-                  Last tested
-                </SortHead>
-                <SortHead by="usage" order={order} onOrder={onOrder} className="rule-col-usage">
-                  Used in
-                </SortHead>
-              </tr>
-            </thead>
-            <tbody ref={body}>
-              {shown.map((rule) => (
-                <RuleRow
-                  key={rule.id}
-                  rule={rule}
-                  where={writtenFor(rule, entries)}
-                  chosen={rule.id === selected}
-                  picked={picked.has(rule.id)}
-                  anyPicked={picked.size > 0}
-                  onPick={() => onPicked(togglePick(picked, rule.id))}
-                  onOpen={() => onOpen(rule.id)}
-                  menu={rowMenu(rule, me, actions)}
-                  // Back to the table, not to the row: the row is what is
-                  // selected, the table is what the arrows are typed into.
-                  onMenuClosed={() => (body.current?.closest('table') as HTMLElement | null)?.focus()}
-                />
-              ))}
-            </tbody>
-          </table>
-        </div>
+                    {takeable && (
+                      <Checkbox
+                        className="rule-pick rule-pick-all"
+                        aria-label={ticks.all ? 'Clear the picked rules' : 'Pick every rule shown'}
+                        title={ticks.all ? 'Clear the picked rules' : 'Pick every rule shown'}
+                        checked={ticks.all}
+                        indeterminate={!ticks.all && ticks.some}
+                        onChange={(e) => onPicked(pickShown(picked, rows, e.target.checked))}
+                      />
+                    )}
+                  </th>
+                  <SortHead by="name" order={order} onOrder={onOrder} className="rule-grid-name">
+                    Rule
+                  </SortHead>
+                  <SortHead by="where" order={order} onOrder={onOrder} className="rule-col-where">
+                    Written for
+                  </SortHead>
+                  <SortHead by="state" order={order} onOrder={onOrder} className="rule-col-state">
+                    State
+                  </SortHead>
+                  <th scope="col" className="rule-col-type">
+                    Type
+                  </th>
+                  <SortHead by="tested" order={order} onOrder={onOrder} className="rule-col-tested">
+                    Last tested
+                  </SortHead>
+                  <SortHead by="usage" order={order} onOrder={onOrder} className="rule-col-usage">
+                    Used in
+                  </SortHead>
+                </tr>
+              </thead>
+              <tbody ref={body}>
+                {rows.map((rule) => (
+                  <RuleRow
+                    key={rule.id}
+                    rule={rule}
+                    where={writtenFor(rule, entries)}
+                    chosen={rule.id === selected}
+                    picked={picked.has(rule.id)}
+                    anyPicked={picked.size > 0}
+                    onPick={() => onPicked(togglePick(picked, rule.id))}
+                    onOpen={() => onOpen(rule.id)}
+                    menu={rowMenu(rule, me, actions)}
+                    // Back to the table, not to the row: the row is what is
+                    // selected, the table is what the arrows are typed into.
+                    onMenuClosed={() => (body.current?.closest('table') as HTMLElement | null)?.focus()}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {/* How much of the answer this is, and the way through the rest.
+              Outside the table's own scroller, so it is under the page
+              rather than at the end of it: a pager somebody has to scroll
+              fifty rows to reach is a pager they do not know is there.
+
+              Only where there is a rest: one page needs no pager, and one
+              reading "Page 1 of 1" is a control that does nothing. */}
+          {total > 1 && (
+            <nav className="rule-pager" aria-label="Pages of rules">
+              <Button size="sm" disabled={at <= 1} onClick={() => goPage(at - 1)}>
+                ← Previous
+              </Button>
+              {/* Where in the answer this page is. The range itself is said
+                  once, over the table; saying it twice on one screen is one
+                  fact pretending to be two. */}
+              <span className="rule-pager-at" role="status">
+                Page {at} of {total}
+              </span>
+              <Button size="sm" disabled={at >= total} onClick={() => goPage(at + 1)}>
+                Next →
+              </Button>
+            </nav>
+          )}
+        </>
       )}
 
       {/* What is picked, and the four things to do with it. Only while
@@ -564,6 +641,17 @@ export function RuleTable({
               nothing here has to hold a file. */}
           <a className="btn btn-sm btn-primary" href={exportHref} download={rulesExportName(picked.size)}>
             Export {picked.size === 1 ? 'rule' : `${picked.size} rules`}
+          </a>
+          {/* Beside it, because the two files are for two readers: the one
+              above is read by the console at the other end, this one by
+              whoever has to test what is in it. */}
+          <a
+            className="btn btn-sm"
+            href={sheetHref}
+            download={rulesSheetName(picked.size)}
+            title="The picked rules as an .xlsx, with columns to record what has been tested"
+          >
+            Excel
           </a>
           {/* Always here while anything is ticked, and greyed when this
               account cannot do it to any of them: a button that disappeared

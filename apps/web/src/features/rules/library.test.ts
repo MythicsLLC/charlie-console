@@ -23,6 +23,9 @@ import {
   keeps,
   placeOf,
   narrowing,
+  PAGE_SIZE,
+  pageOf,
+  pages,
   NO_FILTERS,
   pickedRules,
   pickShown,
@@ -542,5 +545,37 @@ describe('narrowing by the catalog', () => {
     expect(placeOf(LIBRARY[1]!, WIDER)).toEqual({ module: 'Core HR', object: 'Worker', component: '' });
     expect(placeOf(LIBRARY[2]!, WIDER)).toEqual({ module: 'Core HR', object: '', component: '' });
     expect(placeOf(LIBRARY[4]!, WIDER)).toEqual({ module: '', object: '', component: '' });
+  });
+});
+
+/* One page of a long answer.
+ *
+ * Five hundred rows in one scroll is a scrollbar with no landmarks in it.
+ * What this has to get right is the edge nobody thinks about: somebody
+ * standing on page 7 who narrows the search must land on rules, not on an
+ * empty table that is technically page 7 of eleven results.
+ */
+describe('paging the answer', () => {
+  const found = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+
+  it('counts the pages, and always at least one', () => {
+    expect(pages(0)).toBe(1);
+    expect(pages(1)).toBe(1);
+    expect(pages(PAGE_SIZE)).toBe(1);
+    expect(pages(PAGE_SIZE + 1)).toBe(2);
+    expect(pages(312)).toBe(7);
+  });
+
+  it('hands over the page asked for', () => {
+    const all = found(120);
+    expect(pageOf(all, 1)).toEqual(found(PAGE_SIZE));
+    expect(pageOf(all, 2)[0]).toBe(PAGE_SIZE + 1);
+    expect(pageOf(all, 3)).toHaveLength(120 - 2 * PAGE_SIZE);
+  });
+
+  it('lands on rules rather than on nothing past the end', () => {
+    expect(pageOf(found(12), 7)).toEqual(found(12));
+    expect(pageOf(found(12), 0)).toEqual(found(12));
+    expect(pageOf([], 4)).toEqual([]);
   });
 });
