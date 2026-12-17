@@ -32,15 +32,12 @@ const bundleable = (rules: Rule[]): Rule[] => rules.filter((r) => r.scope !== 'c
 
 export function RuleExport({
   rules,
-  whole,
   onCopy,
   onClose,
 }: {
-  /** What is being exported: the ticked rules, one rule, or the library. */
+  /** What is being exported: the ticked rules, or the one whose menu this
+   *  was opened from. */
   rules: Rule[];
-  /** The whole library, which the spreadsheet asks for by asking for no ids
-   *  in particular - a tracker is of every rule there is. */
-  whole?: boolean;
   /** The bundle on the clipboard instead, for a browser that will not take
    *  the download. */
   onCopy: (ids: number[]) => void;
@@ -67,7 +64,7 @@ export function RuleExport({
     <Modal
       open
       onOpenChange={(open) => !open && onClose()}
-      title={whole ? 'Export the library' : `Export ${plural(rules.length, 'rule')}`}
+      title={`Export ${plural(rules.length, 'rule')}`}
       foot={<Button onClick={onClose}>Cancel</Button>}
     >
       <div className="pick-choices">
@@ -75,11 +72,7 @@ export function RuleExport({
           glyph="▦"
           label="Excel (.xlsx)"
           autofocus
-          onPick={() =>
-            take(() =>
-              download(whole ? rulesSheetUrl() : rulesSheetUrl(ids), rulesSheetName(whole ? rules.length : ids.length)),
-            )
-          }
+          onPick={() => take(() => download(rulesSheetUrl(ids), rulesSheetName(ids.length)))}
           note="One row a rule, with columns to record what has been tested. For the person working through them."
         />
         <Choice

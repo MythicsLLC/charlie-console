@@ -80,14 +80,6 @@ it('takes the spreadsheet for the rules it was given', async () => {
   expect(onClose).toHaveBeenCalled();
 });
 
-it('asks for the whole library by naming no rule at all', async () => {
-  // A tracker is of every rule there is, so the sheet is asked for without
-  // ids rather than with four hundred of them.
-  show([rule(4), rule(9)], { whole: true });
-  await userEvent.click(screen.getByRole('button', { name: /Excel/ }));
-  expect(taken[0]?.href).toMatch(/\/api\/rules\/export\.xlsx$/);
-});
-
 it('takes the bundle for the same rules', async () => {
   show([rule(4), rule(9)]);
   await userEvent.click(screen.getByRole('button', { name: /JSON \(\.json\)/ }));

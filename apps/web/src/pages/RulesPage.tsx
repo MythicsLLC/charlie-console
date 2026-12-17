@@ -2151,9 +2151,8 @@ type Dialog =
    *  this to (`RuleList`), so the dialog can name them and mean it. */
   | { kind: 'approveMany' | 'deleteMany'; rules: Rule[] }
   /** Rules on their way out, and the question of which file: one rule from
-   *  its menu, the ticked ones from the bar, or the library from the
-   *  header, which is the one the spreadsheet asks for by id-less URL. */
-  | { kind: 'export'; rules: Rule[]; whole?: boolean };
+   *  its menu, or the ticked ones from the bar. */
+  | { kind: 'export'; rules: Rule[] };
 
 export function RulesPage() {
   const me = useSignedIn();
@@ -2468,18 +2467,9 @@ export function RulesPage() {
            possible. The question answers that, in one keystroke. */
         actions={
           rule ? undefined : (
-            <>
-              {/* The library itself, whatever is in the pickers: a tracker
-                  is of every rule there is, because that is the thing being
-                  tracked. Which file it leaves as is the dialog's question,
-                  the same one a ticked handful is asked. */}
-              <Button onClick={() => setDialog({ kind: 'export', rules: rules.data ?? [], whole: true })}>
-                ⭳ Export
-              </Button>
-              <Button variant="primary" onClick={() => setDialog({ kind: 'how' })}>
-                + New rule
-              </Button>
-            </>
+            <Button variant="primary" onClick={() => setDialog({ kind: 'how' })}>
+              + New rule
+            </Button>
           )
         }
       />
@@ -2510,7 +2500,7 @@ export function RulesPage() {
       {/* Which file, asked wherever rules are on their way out: the row's
           menu, the picked bar, or the header. */}
       {dialog?.kind === 'export' && (
-        <RuleExport rules={dialog.rules} whole={dialog.whole} onCopy={(ids) => void copyFile(ids)} onClose={close} />
+        <RuleExport rules={dialog.rules} onCopy={(ids) => void copyFile(ids)} onClose={close} />
       )}
       {dialog?.kind === 'new' && <RuleEditor entries={entries} onClose={written} />}
       {dialog?.kind === 'import' && <RuleImport onClose={imported} />}
