@@ -121,37 +121,6 @@
   margin: 0 0 14px;
 }
 
-/* ------------------------------------------- where rules are being added
-   The row that moves the Add rules dialog: module, business object,
-   component, down the workspace's own structure.
-
-   It sits above the line that narrows and is drawn apart from it, because
-   the two rows do opposite things with the same kind of control. These
-   three retarget - the pool below them is a different pool afterwards - and
-   the ones under them filter what is already there. The label says which
-   this row is, and the rule under it is where one row ends. */
-.pick-target {
-  gap: 6px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--border);
-}
-
-.pick-target-label {
-  margin-right: 2px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--text-tertiary);
-}
-
-/* They are always narrowing something - there is always a component being
-   added to - so they are always drawn as set, and their width is the name
-   in them rather than a shared cap. */
-.pick-target .rule-narrow {
-  max-width: none;
-}
-
 .pick-group {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);

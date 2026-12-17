@@ -108,9 +108,8 @@ describe('a component’s journey', () => {
     const add = await screen.findAllByRole('button', { name: '+ Add rules' });
     await userEvent.click(add[0]!);
     const dialog = await screen.findByRole('dialog', { name: 'Add rules' });
-    // It opens standing on the component whose step it was opened from -
-    // the pickers inside it are where it moves from there.
-    expect(await screen.findByDisplayValue('PersonName')).toBeInTheDocument();
+    // It is about the component whose step it was opened from, and says so.
+    expect(await screen.findByText(/fit PersonName/)).toBeInTheDocument();
     expect(dialog).toBeInTheDocument();
 
     // The tree is clicked: same step, another component.

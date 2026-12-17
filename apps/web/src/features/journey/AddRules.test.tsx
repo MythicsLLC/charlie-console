@@ -1,22 +1,13 @@
 /* Attaching library rules to a workspace, when the library has hundreds of
  * them and the workspace has dozens of components.
  *
- * This dialog is the other end of the Rule Library: the same pool, the same
- * problem of finding one in it, and a second problem the library does not
- * have. A consultant setting a workspace up is not looking for *a* rule -
- * they are working down a structure asking "what has the library already got
- * for this one" about each component in turn, and the dialog used to answer
- * that for exactly the component whose step it was opened from. The next
- * component meant closing it, finding that component in the tree, opening
- * its journey, walking to step 6 and pressing the button again.
+ * This dialog is the other end of the Rule Library: the same pool and the
+ * same problem of finding one in it, for the component whose step it was
+ * opened from.
  *
- * So what these cover is the two things it now has to get right:
+ * So what these cover is the finding:
  *
- *   - the three pickers move the dialog rather than narrow it. They walk
- *     the workspace's own structure - a rule cannot be attached to a
- *     component this workspace does not carry - and picking a component
- *     retargets the pool, the count and the button.
- *   - the line under them does narrow, and a generic rule is findable
+ *   - the line above the list narrows it, and a generic rule is findable
  *     through it: a check written for every component of Worker, or for
  *     every component there is, is offered beside the ones written for this
  *     component alone, and in a flat list of names the two were
@@ -28,7 +19,7 @@
 
 import { ToastProvider } from '@charlie/ui';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -125,8 +116,8 @@ const LIBRARY: Rule[] = [
 ];
 
 /** Which rules each component has going for it. PersonName is offered the
- *  lot; PersonEmail only the generic ones, which is what makes retargeting
- *  visible rather than a change of label. */
+ *  lot, which is the pool these cover; the others are there so the fixture
+ *  is a workspace rather than one component. */
 const AVAILABLE: Record<number, number[]> = {
   [PERSON.id]: [1, 2, 3, 4],
   [EMAIL.id]: [3, 4],
@@ -189,48 +180,18 @@ async function open() {
 const offered = () =>
   Array.from(document.querySelectorAll('.picker-list .row-title')).map((el) => el.firstChild?.textContent?.trim());
 
-it('opens standing on the component whose step it was opened from', async () => {
+it('offers the rules that fit the component whose step it was opened from', async () => {
   await open();
   expect(await screen.findByText('Person number required')).toBeInTheDocument();
-  expect(screen.getByLabelText('Module')).toHaveValue('Core HR');
-  expect(screen.getByLabelText('Business object')).toHaveValue('Worker');
-  expect(screen.getByLabelText('Component')).toHaveValue(String(PERSON.id));
-});
-
-it('moves to another component in the workspace without being closed', async () => {
-  // The five actions this replaces: close, find the component in the tree,
-  // open its journey, walk to step 6, press the button again.
-  await open();
-  await screen.findByText('Person number required');
-  await userEvent.selectOptions(screen.getByLabelText('Component'), String(EMAIL.id));
-  expect(await screen.findByText('Hire date is not in the future')).toBeInTheDocument();
-  expect(offered()).not.toContain('Person number required');
+  expect(offered()).toHaveLength(4);
   expect(screen.getByRole('button', { name: 'Add rules' })).toBeDisabled();
 });
 
-it('offers only what the workspace carries, and follows the module down to a component', async () => {
-  await open();
-  await screen.findByText('Person number required');
-  const objects = screen.getByLabelText('Business object');
-  expect(within(objects).getByRole('option', { name: 'Worker' })).toBeInTheDocument();
-  expect(within(objects).queryByRole('option', { name: 'Element Entry' })).toBeNull();
-
-  // Choosing a module has to mean some component of it: the rules below are
-  // a question about one component, and there is no half an answer.
-  await userEvent.selectOptions(screen.getByLabelText('Module'), 'Payroll');
-  expect(screen.getByLabelText('Business object')).toHaveValue('Element Entry');
-  expect(screen.getByLabelText('Component')).toHaveValue('31');
-});
-
-it('drops the ticks when it moves, because they were about the other component', async () => {
+it('names the component on the button once something is ticked', async () => {
   await open();
   await screen.findByText('Person number required');
   await userEvent.click(screen.getByRole('checkbox', { name: /Person number required/ }));
   expect(screen.getByRole('button', { name: 'Add 1 rule to PersonName' })).toBeEnabled();
-
-  await userEvent.selectOptions(screen.getByLabelText('Component'), String(EMAIL.id));
-  await screen.findByText('Hire date is not in the future');
-  expect(screen.getByRole('button', { name: 'Add rules' })).toBeDisabled();
 });
 
 it('narrows the rules on offer by a search', async () => {
