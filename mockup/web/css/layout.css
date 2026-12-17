@@ -1,4 +1,4 @@
-.shell{display:flex;height:100%;padding:14px;gap:14px;transition:gap .18s ease;}
+.shell{display:flex;height:100%;padding:14px;gap:14px;transition:gap var(--dur-shift) var(--ease-glide);}
 .shell.nav-collapsed{gap:0;}
 
 /* The sidebar comes first in the DOM (so it still reads first and stacks on
@@ -9,7 +9,7 @@
   border-radius:var(--radius-lg);box-shadow:var(--shadow-sm);
   display:flex;flex-direction:column;padding:16px 10px;
   overflow:hidden;
-  transition:width .18s ease,opacity .18s ease,padding .18s ease,border-width .18s ease;
+  transition:width var(--dur-shift) var(--ease-glide),opacity var(--dur-shift) var(--ease-glide),padding var(--dur-shift) var(--ease-glide),border-width var(--dur-shift) var(--ease-glide);
 }
 .shell.nav-collapsed .sidebar{
   width:0;min-width:0;opacity:0;padding:0;border-width:0;pointer-events:none;
@@ -79,7 +79,7 @@
 /* Ordinary pages flow: they grow past the viewport and .content scrolls.
    Pinning height here would make every panel a shrinkable flex item, which
    squashes long lists instead of scrolling them. */
-.page{display:block;min-height:100%;animation:pagein .25s cubic-bezier(.2,.8,.2,1);}
+.page{display:block;min-height:100%;animation:pagein var(--dur-travel) var(--ease-glide);}
 /* The opened workspace is the exception: it fills the viewport and its own
    panes scroll internally, so it needs a definite height to size against. */
 .page.fill{display:flex;flex-direction:column;height:100%;}
@@ -158,7 +158,7 @@
 :root[data-scheme="dark"] .nav-item{
   width:auto;flex-shrink:0;margin:0;padding:0 8px;height:44px;border-radius:0;
   font-size:12px;font-weight:400;letter-spacing:-.1px;white-space:nowrap;
-  color:rgba(232,232,237,.8);background:none;transition:color .2s ease;
+  color:rgba(232,232,237,.8);background:none;transition:color var(--dur-shift) var(--ease-glide);
 }
 :root[data-scheme="dark"] .nav-item:hover{color:#fff;background:none;}
 :root[data-scheme="dark"] .nav-item.active{color:#fff;font-weight:600;background:none;}
@@ -173,7 +173,7 @@
 :root[data-scheme="dark"] .nav-group-label{
   position:relative;display:flex;align-items:center;height:44px;margin:0;padding:0 8px;
   font-size:12px;font-weight:400;letter-spacing:-.1px;text-transform:none;white-space:nowrap;
-  color:rgba(232,232,237,.8);cursor:default;outline:none;transition:color .2s ease;
+  color:rgba(232,232,237,.8);cursor:default;outline:none;transition:color var(--dur-shift) var(--ease-glide);
 }
 :root[data-scheme="dark"] .nav-group:is(:hover,:focus-within) .nav-group-label{color:#fff;}
 :root[data-scheme="dark"] .nav-group.has-active .nav-group-label{color:#fff;font-weight:600;}

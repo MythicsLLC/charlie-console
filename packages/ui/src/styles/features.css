@@ -92,8 +92,8 @@
   font-size: 12px;
   line-height: 1;
   transition:
-    background 0.12s ease,
-    color 0.12s ease;
+    background var(--dur-step) var(--ease-glide),
+    color var(--dur-step) var(--ease-glide);
 }
 
 .tree-caret-btn:focus-visible {
@@ -283,7 +283,7 @@ textarea.code-block {
   justify-content: center;
   z-index: 50;
   opacity: 0;
-  transition: opacity 0.2s ease;
+  transition: opacity var(--dur-shift) var(--ease-glide);
   padding: 16px;
 }
 
@@ -305,8 +305,8 @@ textarea.code-block {
   transform: scale(0.96);
   opacity: 0;
   transition:
-    transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1),
-    opacity 0.2s ease;
+    transform var(--dur-shift) var(--ease-glide),
+    opacity var(--dur-shift) var(--ease-glide);
 }
 
 .modal-overlay.show .modal-box {
@@ -322,7 +322,7 @@ textarea.code-block {
   border-bottom: 1px solid var(--border);
   position: relative;
   z-index: 2;
-  transition: box-shadow 0.15s ease;
+  transition: box-shadow var(--dur-step) var(--ease-glide);
 }
 
 /* There is content out of sight behind this edge. Without it a paragraph
@@ -354,7 +354,7 @@ textarea.code-block {
   gap: 10px;
   position: relative;
   z-index: 2;
-  transition: box-shadow 0.15s ease;
+  transition: box-shadow var(--dur-step) var(--ease-glide);
 }
 
 .modal-foot.is-over-content {
@@ -840,7 +840,7 @@ button.wizard-step:focus-visible {
   z-index: 20;
   max-height: calc(100vh - 150px);
   box-shadow: var(--shadow-lg);
-  animation: pane-peek-in 120ms ease-out;
+  animation: pane-peek-in var(--dur-step) var(--ease-glide);
 }
 .tree-toggle {
   position: absolute;
@@ -868,7 +868,7 @@ button.wizard-step:focus-visible {
   width: 2px;
   border-radius: 1px;
   background: transparent;
-  transition: background 120ms ease;
+  transition: background var(--dur-step) var(--ease-glide);
 }
 .tree-resize:hover::after,
 .tree-resize:focus-visible::after,
@@ -1011,8 +1011,8 @@ body.is-col-resizing {
   font-size: 12px;
   line-height: 1;
   transition:
-    background 0.12s ease,
-    color 0.12s ease;
+    background var(--dur-step) var(--ease-glide),
+    color var(--dur-step) var(--ease-glide);
 }
 
 .tree-caret-btn:focus-visible {
@@ -1521,8 +1521,8 @@ body.is-col-resizing {
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
   transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
+    border-color var(--dur-step) var(--ease-glide),
+    box-shadow var(--dur-step) var(--ease-glide);
 }
 .bo-card:hover {
   border-color: var(--border-strong);
@@ -2317,7 +2317,7 @@ body.is-col-resizing {
   color: var(--text);
 }
 .log-body-chevron {
-  transition: transform 0.15s ease;
+  transition: transform var(--dur-step) var(--ease-glide);
 }
 .log-body-toggle.is-open .log-body-chevron {
   transform: rotate(90deg);
@@ -2641,7 +2641,7 @@ body.is-col-resizing {
 }
 .dash-bar {
   fill: var(--accent);
-  transition: opacity 0.15s ease;
+  transition: opacity var(--dur-step) var(--ease-glide);
 }
 .dash-chart-host:hover .dash-bar {
   opacity: 0.55;
@@ -2728,8 +2728,8 @@ body.is-col-resizing {
   background: var(--surface-2);
   border: 1px solid transparent;
   transition:
-    background 0.15s ease,
-    color 0.15s ease;
+    background var(--dur-step) var(--ease-glide),
+    color var(--dur-step) var(--ease-glide);
 }
 .dash-chip:hover {
   color: var(--text);
@@ -3020,11 +3020,11 @@ button.dash-pod:hover {
 .dash-kpi,
 .dash-pod {
   transition:
-    background 0.2s ease,
-    box-shadow 0.2s ease,
-    border-color 0.2s ease,
-    opacity 0.2s ease,
-    transform 0.2s ease;
+    background var(--dur-shift) var(--ease-glide),
+    box-shadow var(--dur-shift) var(--ease-glide),
+    border-color var(--dur-shift) var(--ease-glide),
+    opacity var(--dur-shift) var(--ease-glide),
+    transform var(--dur-shift) var(--ease-glide);
 }
 
 @media (max-width: 760px) {
@@ -3878,7 +3878,7 @@ button.dash-pod:hover {
   border: 1.5px solid var(--surface);
   background: var(--border-strong);
   opacity: 0;
-  transition: opacity 120ms ease;
+  transition: opacity var(--dur-step) var(--ease-glide);
 }
 
 .cat-node:hover .react-flow__handle,
@@ -4646,9 +4646,9 @@ button.dash-pod:hover {
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-sm);
   transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease,
-    transform 0.15s ease;
+    border-color var(--dur-step) var(--ease-glide),
+    box-shadow var(--dur-step) var(--ease-glide),
+    transform var(--dur-step) var(--ease-glide);
 }
 /* The spine. A pseudo-element rather than a border-left, so the card keeps
    one border all the way round and the tint sits inside it. */
@@ -4733,7 +4733,7 @@ button.dash-pod:hover {
    per card and capped, so the last card of a long module is not a wait. */
 @media (prefers-reduced-motion: no-preference) {
   .dct-card {
-    animation: dct-rise 0.32s cubic-bezier(0.22, 0.7, 0.3, 1) backwards;
+    animation: dct-rise var(--dur-travel) var(--ease-glide) backwards;
     animation-delay: calc(var(--i, 0) * 35ms);
   }
 }

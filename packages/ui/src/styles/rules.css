@@ -89,8 +89,8 @@
   font-weight: 600;
   cursor: pointer;
   transition:
-    background 0.12s ease,
-    color 0.12s ease;
+    background var(--dur-step) var(--ease-glide),
+    color var(--dur-step) var(--ease-glide);
 }
 
 .rule-lens:hover {
@@ -307,9 +307,9 @@
   font-family: var(--font-mono);
   font-size: 14.5px;
   transition:
-    background 0.16s ease,
-    border-color 0.16s ease,
-    box-shadow 0.16s ease;
+    background var(--dur-step) var(--ease-glide),
+    border-color var(--dur-step) var(--ease-glide),
+    box-shadow var(--dur-step) var(--ease-glide);
 }
 
 .rule-library.is-resting .rule-search input::placeholder {
@@ -409,8 +409,8 @@
   font-size: 12.5px;
   cursor: pointer;
   transition:
-    border-color 0.12s ease,
-    color 0.12s ease;
+    border-color var(--dur-step) var(--ease-glide),
+    color var(--dur-step) var(--ease-glide);
 }
 
 .rule-rest-try:hover {
@@ -428,7 +428,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .rule-library.is-resting .rule-finder,
   .rule-rest {
-    animation: rule-rest-in 0.26s ease-out both;
+    animation: rule-rest-in var(--dur-travel) var(--ease-glide) both;
   }
 }
 
@@ -576,8 +576,8 @@
      carries the same width in nothing, so selecting never moves the text. */
   box-shadow: inset 3px 0 0 transparent;
   transition:
-    background 0.12s ease,
-    box-shadow 0.12s ease;
+    background var(--dur-step) var(--ease-glide),
+    box-shadow var(--dur-step) var(--ease-glide);
 }
 
 .rule-row:last-child {
@@ -754,7 +754,7 @@ td.rule-col-state {
 .rule-pick {
   margin: 0;
   opacity: 0;
-  transition: opacity 0.12s ease;
+  transition: opacity var(--dur-step) var(--ease-glide);
 }
 
 .rule-row:hover .rule-pick,
@@ -1573,7 +1573,7 @@ td.rule-col-state {
 }
 
 .fmt-undo {
-  animation: fmt-undo 0.22s ease both;
+  animation: fmt-undo var(--dur-shift) var(--ease-glide) both;
 }
 
 @keyframes fmt-undo {
@@ -1937,8 +1937,8 @@ td.rule-col-state {
   text-align: left;
   cursor: pointer;
   transition:
-    border-color 0.12s ease,
-    background 0.12s ease;
+    border-color var(--dur-step) var(--ease-glide),
+    background var(--dur-step) var(--ease-glide);
 }
 
 .rule-start-choice:hover {

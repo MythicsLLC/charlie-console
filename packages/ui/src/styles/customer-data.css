@@ -103,8 +103,8 @@
   border-radius: var(--radius-md);
   background: var(--surface);
   transition:
-    background 0.15s ease,
-    border-color 0.15s ease;
+    background var(--dur-step) var(--ease-glide),
+    border-color var(--dur-step) var(--ease-glide);
 }
 
 .cd-drop.has-file {

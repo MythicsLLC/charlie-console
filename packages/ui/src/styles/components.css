@@ -21,10 +21,10 @@
   white-space: nowrap;
   text-decoration: none;
   transition:
-    background 0.15s ease,
+    background var(--dur-step) var(--ease-glide),
     transform 0.1s ease,
-    box-shadow 0.15s ease,
-    border-color 0.15s ease;
+    box-shadow var(--dur-step) var(--ease-glide),
+    border-color var(--dur-step) var(--ease-glide);
 }
 .btn:hover {
   background: var(--surface-2);
@@ -346,8 +346,8 @@
   cursor: pointer;
   flex-shrink: 0;
   transition:
-    background 0.15s ease,
-    border-color 0.15s ease;
+    background var(--dur-step) var(--ease-glide),
+    border-color var(--dur-step) var(--ease-glide);
 }
 .checkbox:checked {
   background: var(--accent);
@@ -386,7 +386,7 @@
   padding: 2px;
   flex-shrink: 0;
   cursor: pointer;
-  transition: background 0.2s ease;
+  transition: background var(--dur-shift) var(--ease-glide);
 }
 .switch.on {
   background: var(--success);
@@ -496,8 +496,8 @@
   opacity: 0;
   pointer-events: none;
   transition:
-    opacity 0.25s ease,
-    translate 0.25s ease;
+    opacity var(--dur-shift) var(--ease-glide),
+    translate var(--dur-shift) var(--ease-glide);
   max-width: min(560px, 90vw);
   text-align: center;
 }

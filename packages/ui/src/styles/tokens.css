@@ -87,6 +87,34 @@
   --radius-lg: 18px;
   --font-body: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'IBM Plex Mono', Consolas, 'SFMono-Regular', monospace;
+
+  /* Motion. One curve and three lengths, for the reason the colours are
+   * tokens: a console where every control was given whatever duration
+   * suited it reads as a pile of animations, and one where they all move
+   * on the same curve reads as one piece of machinery. The console had
+   * six lengths - 0.12, 0.15, 0.16, 0.18, 0.2, 0.25 - across sixty-odd
+   * declarations that all meant "a control answering the pointer".
+   *
+   * `glide` is the curve the front page already runs on
+   * (`pages/home/motion.ts`), so the product moves one way throughout.
+   * It leaves fast and lands slowly, which is what makes a short change
+   * read as a response rather than a delay.
+   *
+   * The three lengths are named for what moves, not for how fast:
+   *   step   a control answering the pointer - colour, border, a tick.
+   *   shift  something appearing or leaving where it already is.
+   *   travel something arriving from somewhere else: a dialog, a pane,
+   *          a page.
+   * Anything longer than `travel` is telling you a job is still running,
+   * and belongs to the component that knows about the job.
+   *
+   * None of this is a switch for reduced motion: `styles/base.css` cuts
+   * every duration and delay to nothing for anybody who asks, and what
+   * changed still changes, instantly. */
+  --ease-glide: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-step: 140ms;
+  --dur-shift: 220ms;
+  --dur-travel: 300ms;
   color-scheme: light;
 }
 

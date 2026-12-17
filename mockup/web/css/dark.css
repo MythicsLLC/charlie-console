@@ -471,10 +471,10 @@
   & .wb-dock{position:relative;z-index:30;}
   & .wb-path{display:flex;align-items:center;gap:12px;width:100%;text-align:left;color:var(--text);
     background:var(--surface);border-radius:14px;padding:11px 18px;font-size:14px;cursor:default;
-    transition:background .2s ease,border-radius .2s ease;}
+    transition:background var(--dur-shift) var(--ease-glide),border-radius var(--dur-shift) var(--ease-glide);}
   & .wb-path-crumbs{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
   & .wb-path-crumbs{font-weight:500;}
-  & .wb-path-hint{font-size:12px;color:var(--text-tertiary);transition:color .2s ease;}
+  & .wb-path-hint{font-size:12px;color:var(--text-tertiary);transition:color var(--dur-shift) var(--ease-glide);}
   & .wb-flyout{position:absolute;left:0;right:0;top:100%;padding-top:8px;
     opacity:0;visibility:hidden;translate:0 -6px;
     transition:opacity .22s ease,translate .22s ease,visibility .22s;}

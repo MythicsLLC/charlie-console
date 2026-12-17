@@ -54,6 +54,7 @@ import {
   type RuleSortKey,
 } from './library';
 import { lenses, lensOf, NO_LIFECYCLE, type Lens } from './lenses';
+import { useFieldTravel } from './motion';
 import { RuleFinder } from './RuleFinder';
 
 /* What a row offers on a right-click, and who it asks to do it.
@@ -260,6 +261,11 @@ export function RuleTable({
      asking, not by scrolling. */
   const asked = showAll || asking(filters);
 
+  /* The field moves between the middle of the resting page and the row
+     over the table, so it is carried rather than cut (`./motion`). */
+  const library = useRef<HTMLElement>(null);
+  useFieldTravel(library, asked);
+
   /** The row menu without a mouse: the Menu key, or Shift+F10 on a keyboard
    *  that has no Menu key. The rows are not focusable - the table is, and it
    *  is the table that holds the selection - so there is nothing for the
@@ -315,7 +321,7 @@ export function RuleTable({
   }
 
   return (
-    <section className={cx('rule-library', !asked && 'is-resting')} aria-label="Rules">
+    <section ref={library} className={cx('rule-library', !asked && 'is-resting')} aria-label="Rules">
       {/* How the library stands, and the way through it, in one row. Each
           lens owns the two fields that say where a rule is in its life and
           leaves the finder's four alone, so a lens and a search compose
