@@ -32,7 +32,7 @@ import { Button, Checkbox, ContextMenu, cx, EmptyNote, Tag, type MenuEntry } fro
 import { useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 
 import type { Me } from '../../api/auth';
-import { rulesExportName, rulesSheetName, type ComponentPath, type Rule } from '../../api/core';
+import { type ComponentPath, type Rule } from '../../api/core';
 import { plural, relTime } from '../../lib/format';
 import {
   canApprove,
@@ -72,14 +72,10 @@ export interface RuleRowActions {
   onViewSql: (rule: Rule) => void;
   onTest: (rule: Rule) => void;
   onClone: (rule: Rule) => void;
-  /** Download this one rule as a file, without ticking anything. */
+  /** This one rule out of the console, without ticking anything: the same
+   *  question the bar's Export asks - which file - about the row under the
+   *  pointer. */
   onExport: (rule: Rule) => void;
-  /** The same rule as a row of a spreadsheet, for a reader rather than for
-   *  another console. */
-  onExportSheet: (rule: Rule) => void;
-  /** The same rule as the text of that file, for a browser that will not
-   *  take a download. */
-  onCopyFile: (rule: Rule) => void;
   onEdit: (rule: Rule) => void;
   onDelete: (rule: Rule) => void;
 }
@@ -97,15 +93,10 @@ function rowMenu(rule: Rule, me: Me, on: RuleRowActions): MenuEntry[] {
   if (canClone(rule)) menu.push({ label: 'Clone', icon: '⧉', onSelect: () => on.onClone(rule) });
   // One rule to a file, for the common case: somebody reading a rule who
   // wants that rule, rather than a ticked set of them.
-  if (canExport(rule)) {
-    menu.push({ label: 'Export', icon: '⭳', onSelect: () => on.onExport(rule) });
-    // The same rule for a person rather than for another console: a row of a
-    // sheet, with the catalog names it is filed under beside it.
-    menu.push({ label: 'Export to Excel', icon: '▦', onSelect: () => on.onExportSheet(rule) });
-    // Beside it, because a managed browser can refuse the download and the
-    // rule is then stuck here with no way out.
-    menu.push({ label: 'Copy as JSON', icon: '⧉', onSelect: () => on.onCopyFile(rule) });
-  }
+  // One entry, which asks which file - the spreadsheet a person reads, the
+  // bundle another console imports, or that bundle on the clipboard for a
+  // browser that refuses downloads.
+  if (canExport(rule)) menu.push({ label: 'Export…', icon: '⭳', onSelect: () => on.onExport(rule) });
   if (own) {
     menu.push({ label: 'Edit', icon: '✎', onSelect: () => on.onEdit(rule) });
     // Last, and behind a rule: it is the one of the five that cannot be
@@ -199,9 +190,7 @@ export function RuleTable({
   onNew,
   picked,
   onPicked,
-  exportHref,
-  sheetHref,
-  onCopyPicked,
+  onExportPicked,
   onApprovePicked,
   onDeletePicked,
   me,
@@ -258,13 +247,10 @@ export function RuleTable({
    * library and what the file is asked for from. */
   picked: ReadonlySet<number>;
   onPicked: (next: Set<number>) => void;
-  /** Where the picked rules are downloaded from. */
-  exportHref: string;
-  /** And the same rules as a spreadsheet, for a reader. */
-  sheetHref: string;
-  /** The picked rules as the text of the file, for a browser that will not
-   *  take a download. */
-  onCopyPicked: () => void;
+  /** Take the picked rules out of the console. Which file they leave as is
+   *  the dialog's question, not this bar's: the two files are for two
+   *  readers and the difference does not fit on a button. */
+  onExportPicked: () => void;
   /* The other two things a tickful of rules is for. Each is handed the
    * rules it would really act on, worked out here so the button and what
    * happens next cannot disagree about which ones they are. */
@@ -627,9 +613,9 @@ export function RuleTable({
         </>
       )}
 
-      {/* What is picked, and the four things to do with it. Only while
+      {/* What is picked, and the three things to do with it. Only while
           something is: a bar that is always there is a bar nobody reads.
-          Across the page, so the five of them are one line. */}
+          Across the page, so the four of them are one line. */}
       {picked.size > 0 && (
         <div className="rule-picked" role="status">
           <span className="rule-picked-count">{plural(picked.size, 'rule')} picked</span>
@@ -637,22 +623,12 @@ export function RuleTable({
             Clear
           </Button>
           <span className="rule-picked-gap" />
-          {/* A link, so the browser downloads it with the session cookie and
-              nothing here has to hold a file. */}
-          <a className="btn btn-sm btn-primary" href={exportHref} download={rulesExportName(picked.size)}>
+          {/* One button, which asks which file: a spreadsheet for whoever
+              is working through them, or the bundle another console reads.
+              Two buttons here put that difference nowhere. */}
+          <Button size="sm" variant="primary" onClick={onExportPicked}>
             Export {picked.size === 1 ? 'rule' : `${picked.size} rules`}
-          </a>
-          {/* Beside it, because the two files are for two readers: the one
-              above is read by the console at the other end, this one by
-              whoever has to test what is in it. */}
-          <a
-            className="btn btn-sm"
-            href={sheetHref}
-            download={rulesSheetName(picked.size)}
-            title="The picked rules as an .xlsx, with columns to record what has been tested"
-          >
-            Excel
-          </a>
+          </Button>
           {/* Always here while anything is ticked, and greyed when this
               account cannot do it to any of them: a button that disappeared
               would read as a console that cannot approve rules at all, which
@@ -675,12 +651,6 @@ export function RuleTable({
             }
             onRun={() => onApprovePicked(approvable)}
           />
-          {/* The same file by the other road, for a browser whose download
-              manager refuses it: the page asks for the bytes and puts them on
-              the clipboard, which no download policy is between. */}
-          <Button size="sm" onClick={onCopyPicked} title="Copy the file's text, to paste into a .json file">
-            Copy
-          </Button>
           <PickedAction
             label="Delete"
             count={removable.length}

@@ -16,6 +16,8 @@
 
 import { Button, Modal } from '@charlie/ui';
 
+import { Choice } from './Choice';
+
 /** How the rule is arriving: written in the editor, or read from a file. */
 export type RuleStartHow = 'write' | 'file';
 
@@ -27,7 +29,7 @@ export function RuleStart({ onPick, onClose }: { onPick: (how: RuleStartHow) => 
       title="Add a rule"
       foot={<Button onClick={onClose}>Cancel</Button>}
     >
-      <div className="rule-start">
+      <div className="pick-choices">
         <Choice
           glyph="✎"
           label="Write it here"
@@ -43,34 +45,5 @@ export function RuleStart({ onPick, onClose }: { onPick: (how: RuleStartHow) => 
         />
       </div>
     </Modal>
-  );
-}
-
-function Choice({
-  glyph,
-  label,
-  note,
-  autofocus,
-  onPick,
-}: {
-  glyph: string;
-  label: string;
-  note: string;
-  autofocus?: boolean;
-  onPick: () => void;
-}) {
-  return (
-    <button type="button" className="rule-start-choice" data-autofocus={autofocus || undefined} onClick={onPick}>
-      <span className="rule-start-glyph" aria-hidden="true">
-        {glyph}
-      </span>
-      <span className="rule-start-text">
-        <b>{label}</b>
-        <span>{note}</span>
-      </span>
-      <span className="rule-start-go" aria-hidden="true">
-        ›
-      </span>
-    </button>
   );
 }

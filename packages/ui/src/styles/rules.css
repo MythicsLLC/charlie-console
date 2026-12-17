@@ -1953,18 +1953,19 @@ td.rule-col-state {
   resize: vertical;
 }
 
-/* ================================================== how a rule arrives
-   The question behind "+ New rule": written here, or read in from a file.
-   Two rows rather than two buttons in a line - each answer carries a
-   sentence, because the choice is only obvious to somebody who already
-   knows the file format exists. */
-.rule-start {
+/* ============================================ a question with two answers
+   How a rule arrives ("+ New rule": written here, or read in from a file)
+   and which file a tickful of them leaves as (Excel, or JSON). Rows rather
+   than buttons in a line - each answer carries a sentence, because the
+   choice is only obvious to somebody who already knows what the other one
+   is for. */
+.pick-choices {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 
-.rule-start-choice {
+.pick-choice {
   display: flex;
   align-items: flex-start;
   gap: 12px;
@@ -1981,17 +1982,32 @@ td.rule-col-state {
     background var(--dur-step) var(--ease-glide);
 }
 
-.rule-start-choice:hover {
+.pick-choice:hover {
   border-color: var(--accent);
   background: var(--accent-soft);
 }
 
-.rule-start-choice:focus-visible {
+.pick-choice:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
-.rule-start-glyph {
+/* An answer that cannot be taken here: still on the page, because a choice
+   that vanished would read as a console that cannot do it at all. The row
+   says why in place of its sentence. */
+.pick-choice:disabled {
+  cursor: not-allowed;
+  border-color: var(--border);
+  background: var(--surface-sunken);
+  opacity: 0.6;
+}
+
+.pick-choice:disabled:hover {
+  border-color: var(--border);
+  background: var(--surface-sunken);
+}
+
+.pick-choice-glyph {
   flex-shrink: 0;
   display: grid;
   place-items: center;
@@ -2003,7 +2019,7 @@ td.rule-col-state {
   font-size: 15px;
 }
 
-.rule-start-text {
+.pick-choice-text {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -2011,18 +2027,18 @@ td.rule-col-state {
   gap: 3px;
 }
 
-.rule-start-text b {
+.pick-choice-text b {
   font-size: 13px;
   color: var(--text);
 }
 
-.rule-start-text span {
+.pick-choice-text span {
   font-size: 11.5px;
   line-height: 1.5;
   color: var(--text-secondary);
 }
 
-.rule-start-go {
+.pick-choice-go {
   flex-shrink: 0;
   align-self: center;
   color: var(--text-tertiary);

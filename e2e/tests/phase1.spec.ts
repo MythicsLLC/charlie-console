@@ -2,6 +2,8 @@
  * Every test that creates something uses a name unique to its run, so the
  * three projects can run in parallel against the same stack. */
 
+import { readFile } from 'node:fs/promises';
+
 import { expect, test, type Page } from '@playwright/test';
 
 import { openRule, pickRows, showAllRules, signIn, stageFirstWorkspace } from './helpers';
@@ -199,14 +201,18 @@ test.describe('rules as a file', () => {
     await expect(row).toBeVisible();
 
     // Ticking a rule is not opening it: the bar says what is picked and
-    // offers the file, and the link is what the browser downloads.
+    // offers the way out, which asks which file before the browser takes
+    // one. The .json is the one another console reads.
     await page.getByRole('checkbox', { name: 'Pick Person Number Required to export' }).check();
-    const link = page.getByRole('link', { name: 'Export rule' });
     await expect(page.getByText('1 rule picked')).toBeVisible();
-    const href = (await link.getAttribute('href')) ?? '';
-    const file = await page.request.get(href);
-    expect(file.status(), await file.text()).toBe(200);
-    const bundle = (await file.json()) as {
+    await page.getByRole('button', { name: 'Export rule' }).click();
+    const asks = page.getByRole('dialog', { name: 'Export 1 rule' });
+    const [taken] = await Promise.all([
+      page.waitForEvent('download'),
+      asks.getByRole('button', { name: /JSON/ }).click(),
+    ]);
+    expect(taken.suggestedFilename()).toMatch(/^charlie-rules-1-\d{4}-\d{2}-\d{2}\.json$/);
+    const bundle = JSON.parse(await readFile((await taken.path()) ?? '', 'utf8')) as {
       format: string;
       rules: {
         name: string;

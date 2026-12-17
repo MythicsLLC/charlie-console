@@ -19,9 +19,6 @@ import {
   flattenCatalog,
   rulesExportName,
   rulesExportText,
-  rulesExportUrl,
-  rulesSheetName,
-  rulesSheetUrl,
   useApproveRule,
   useApproveRules,
   useCatalog,
@@ -72,6 +69,7 @@ import {
   type RuleOrder,
 } from '../features/rules/library';
 import { RuleDetails, type RuleActions, type RuleTab } from '../features/rules/RuleDetails';
+import { RuleExport } from '../features/rules/RuleExport';
 import { RuleImport } from '../features/rules/RuleImport';
 import { RuleStart } from '../features/rules/RuleStart';
 import { RuleTable, type RuleRowActions } from '../features/rules/RuleTable';
@@ -83,7 +81,6 @@ import { ReasonBox, type ReasonBoxHandle } from '../features/rules/ReasonBox';
 import { offersFor, stagingOf } from '../features/rules/reasonText';
 import { LOOKUP_TABLE, WILDCARD } from '../features/rules/sqlText';
 import { reachLabel, reachOf, same, type Reach } from '../features/rules/reach';
-import { download } from '../lib/download';
 import { duration, errorText, formatStamp, plural, relTime } from '../lib/format';
 import { useElapsed } from '../lib/useElapsed';
 import { PageState } from '../lib/Loading';
@@ -2152,7 +2149,11 @@ type Dialog =
   | { kind: 'trial'; rule: Rule; mode: 'test' | 'approve' }
   /** The ticked rules, already narrowed to the ones this account can do
    *  this to (`RuleList`), so the dialog can name them and mean it. */
-  | { kind: 'approveMany' | 'deleteMany'; rules: Rule[] };
+  | { kind: 'approveMany' | 'deleteMany'; rules: Rule[] }
+  /** Rules on their way out, and the question of which file: one rule from
+   *  its menu, the ticked ones from the bar, or the library from the
+   *  header, which is the one the spreadsheet asks for by id-less URL. */
+  | { kind: 'export'; rules: Rule[]; whole?: boolean };
 
 export function RulesPage() {
   const me = useSignedIn();
@@ -2303,11 +2304,9 @@ export function RulesPage() {
     },
     onTest: (r) => actionsFor(r).onTest(),
     onClone: (r) => actionsFor(r).onClone(),
-    // One rule, straight to a file, without ticking it first: the menu is on
-    // the row under the pointer, so that is the rule it is about.
-    onExport: (r) => download(rulesExportUrl([r.id]), rulesExportName(1)),
-    onExportSheet: (r) => download(rulesSheetUrl([r.id]), rulesSheetName(1)),
-    onCopyFile: (r) => void copyFile([r.id]),
+    // One rule out of the console, without ticking it first: the menu is on
+    // the row under the pointer, so that is the rule the question is about.
+    onExport: (r) => setDialog({ kind: 'export', rules: [r] }),
     onEdit: (r) => actionsFor(r).onEdit(),
     onDelete: (r) => actionsFor(r).onDelete(),
   };
@@ -2426,9 +2425,7 @@ export function RulesPage() {
       onNew={() => setDialog({ kind: 'how' })}
       picked={picked}
       onPicked={setPicks}
-      exportHref={rulesExportUrl(forFile.map((r) => r.id))}
-      sheetHref={rulesSheetUrl(forFile.map((r) => r.id))}
-      onCopyPicked={() => void copyFile(forFile.map((r) => r.id))}
+      onExportPicked={() => setDialog({ kind: 'export', rules: forFile })}
       onApprovePicked={(picks) => setDialog({ kind: 'approveMany', rules: picks })}
       onDeletePicked={(picks) => setDialog({ kind: 'deleteMany', rules: picks })}
       me={me}
@@ -2472,18 +2469,13 @@ export function RulesPage() {
         actions={
           rule ? undefined : (
             <>
-              {/* The library as a spreadsheet, whatever is in the pickers:
-                  a tracker is of every rule there is, because that is the
-                  thing being tracked. A link, so the browser downloads it
-                  with the session cookie and nothing here holds a blob. */}
-              <a
-                className="btn"
-                href={rulesSheetUrl()}
-                download={rulesSheetName(rules.data.length)}
-                title="Every rule in the library as an .xlsx, with columns to record what has been tested"
-              >
-                ⭳ Export to Excel
-              </a>
+              {/* The library itself, whatever is in the pickers: a tracker
+                  is of every rule there is, because that is the thing being
+                  tracked. Which file it leaves as is the dialog's question,
+                  the same one a ticked handful is asked. */}
+              <Button onClick={() => setDialog({ kind: 'export', rules: rules.data ?? [], whole: true })}>
+                ⭳ Export
+              </Button>
               <Button variant="primary" onClick={() => setDialog({ kind: 'how' })}>
                 + New rule
               </Button>
@@ -2514,6 +2506,11 @@ export function RulesPage() {
       )}
       {dialog?.kind === 'how' && (
         <RuleStart onPick={(how) => setDialog({ kind: how === 'file' ? 'import' : 'new' })} onClose={close} />
+      )}
+      {/* Which file, asked wherever rules are on their way out: the row's
+          menu, the picked bar, or the header. */}
+      {dialog?.kind === 'export' && (
+        <RuleExport rules={dialog.rules} whole={dialog.whole} onCopy={(ids) => void copyFile(ids)} onClose={close} />
       )}
       {dialog?.kind === 'new' && <RuleEditor entries={entries} onClose={written} />}
       {dialog?.kind === 'import' && <RuleImport onClose={imported} />}

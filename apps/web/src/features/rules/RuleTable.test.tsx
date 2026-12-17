@@ -81,8 +81,6 @@ const noActions = (): RuleRowActions => ({
   onTest: vi.fn(),
   onClone: vi.fn(),
   onExport: vi.fn(),
-  onExportSheet: vi.fn(),
-  onCopyFile: vi.fn(),
   onEdit: vi.fn(),
   onDelete: vi.fn(),
 });
@@ -109,7 +107,7 @@ function Harness({
   selected = null,
   picked = new Set<number>(),
   onPicked = () => {},
-  onCopyPicked = () => {},
+  onExportPicked = () => {},
   onApprovePicked = () => {},
   onDeletePicked = () => {},
 }: {
@@ -132,7 +130,7 @@ function Harness({
   selected?: number | null;
   picked?: ReadonlySet<number>;
   onPicked?: (next: Set<number>) => void;
-  onCopyPicked?: () => void;
+  onExportPicked?: () => void;
   onApprovePicked?: (rules: Rule[]) => void;
   onDeletePicked?: (rules: Rule[]) => void;
 }) {
@@ -157,9 +155,7 @@ function Harness({
       onNew={() => {}}
       picked={picked}
       onPicked={onPicked}
-      exportHref={`/api/rules/export?${[...picked].map((id) => `ids=${id}`).join('&')}`}
-      sheetHref={`/api/rules/export.xlsx?${[...picked].map((id) => `ids=${id}`).join('&')}`}
-      onCopyPicked={onCopyPicked}
+      onExportPicked={onExportPicked}
       onApprovePicked={onApprovePicked}
       onDeletePicked={onDeletePicked}
       me={me}
@@ -354,21 +350,12 @@ describe('a row’s own menu', () => {
       BASE,
       { ...BASE, id: 2, name: 'Nationality is a known country', status: 'draft' },
     ]);
-    expect(items()).toEqual([
-      'View SQL',
-      'Run test',
-      'Clone',
-      'Export',
-      'Export to Excel',
-      'Copy as JSON',
-      'Edit',
-      'Delete',
-    ]);
+    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Export…', 'Edit', 'Delete']);
   });
 
   it('drops Edit and Delete for somebody who may not change the rule', async () => {
     await open('Nationality', { ...PRIYA, id: 99 });
-    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Export', 'Export to Excel', 'Copy as JSON']);
+    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Export…']);
   });
 
   it('drops the three ways out on a built-in rule, which has no text of its own', async () => {
@@ -426,22 +413,15 @@ describe('ticking rules for a file', () => {
     expect([...(onPicked.mock.calls[0]?.[0] as Set<number>)]).toEqual([1, 2]);
   });
 
-  it('says what is picked and offers the file, only while something is', async () => {
-    const { rerender } = render(<Harness />);
-    expect(screen.queryByRole('link', { name: /Export/ })).toBeNull();
-    rerender(<Harness picked={new Set([1, 2])} />);
+  it('says what is picked and offers the way out, only while something is', async () => {
+    const onExportPicked = vi.fn();
+    const { rerender } = render(<Harness onExportPicked={onExportPicked} />);
+    expect(screen.queryByRole('button', { name: /Export/ })).toBeNull();
+    rerender(<Harness picked={new Set([1, 2])} onExportPicked={onExportPicked} />);
     expect(screen.getByText('2 rules picked')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Export 2 rules' })).toHaveAttribute(
-      'href',
-      '/api/rules/export?ids=1&ids=2',
-    );
-  });
-
-  it('offers the file the other way too, for a browser that refuses downloads', async () => {
-    const onCopyPicked = vi.fn();
-    render(<Harness picked={new Set([1])} onCopyPicked={onCopyPicked} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Copy' }));
-    expect(onCopyPicked).toHaveBeenCalled();
+    // One button, and it asks which file rather than being two of them.
+    await userEvent.click(screen.getByRole('button', { name: 'Export 2 rules' }));
+    expect(onExportPicked).toHaveBeenCalled();
   });
 
   it('clears the lot', async () => {
