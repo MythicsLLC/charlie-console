@@ -232,10 +232,10 @@ test('an administrator adds a report, and pods offer to load it', async ({ page 
   const dialog = page.getByRole('dialog', { name: 'Add report' });
   await dialog.getByLabel('Name').fill(name);
   await dialog.getByLabel('Catalog path').fill('/Custom/Charlie/Legislations.xdo');
-  await dialog.getByLabel('Table').fill('ref_legislation');
   await dialog.getByRole('button', { name: 'Add report' }).click();
   const row = page.getByRole('row', { name: new RegExp(name) });
-  await expect(row).toContainText('ref_legislation');
+  // The table is the server's to name: nothing on the form sets it.
+  await expect(row).toContainText('rpt_e2_e_report_');
 
   // A pod without a password can't load it yet, and says why.
   const pod = await throwawayPod(page);
@@ -264,8 +264,6 @@ test('a report with columns of its own is given a table named after itself', asy
   const dialog = page.getByRole('dialog', { name: 'Add report' });
   await dialog.getByLabel('Name').fill(name);
   await dialog.getByLabel('Catalog path').fill('/Custom/HDL_BO_LKP_VS_SETUPS.xdo');
-  // Table opens empty, and is left there: it is named after the report.
-  await expect(dialog.getByLabel('Table')).toHaveValue('');
   await dialog.getByRole('button', { name: 'Add report' }).click();
   const row = page.getByRole('row', { name: new RegExp(name) });
   // Named after the report, the way an attribute name is made into a column.

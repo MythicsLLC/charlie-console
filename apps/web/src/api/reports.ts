@@ -36,13 +36,13 @@ export interface Report {
   createdAt: string;
 }
 
+/** What is written about a report. The table it fills is not among them:
+ *  the server names it after the report (`rpt_lookup_values`) and keeps it,
+ *  so nothing here can set it or has to carry it. */
 export type ReportInput = Omit<
   Report,
   'id' | 'createdBy' | 'createdAt' | 'columns' | 'columnsAt' | 'tableName' | 'moduleName'
-> & {
-  /** Left empty, the table is named after the report (`rpt_lookup_values`). */
-  tableName: string | null;
-};
+>;
 
 export interface Target {
   name: string;

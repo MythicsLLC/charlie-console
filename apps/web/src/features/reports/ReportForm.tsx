@@ -108,18 +108,20 @@ export function ReportForm({
     // holds, and turned back into null on the way out.
     moduleId: report?.moduleId == null ? '' : String(report.moduleId),
     attributeFormat: report?.attributeFormat ?? 'xlsx',
-    tableName: report?.tableName ?? '',
     params: paramsText(report?.params ?? {}),
   });
   const set = (field: keyof typeof form) => (e: { target: { value: string } }) =>
     setForm({ ...form, [field]: e.target.value });
-  const target = targets.data?.find((t) => t.name === form.tableName);
+  /* The table a report fills is named after it by the server and not typed
+     here, so this is the report's own table rather than anything on the
+     form. A built-in one keeps its columns' types, which is the thing worth
+     saying under Parameters. */
+  const target = targets.data?.find((t) => t.name === report?.tableName);
   const [browsing, setBrowsing] = useState(false);
   const title = report ? `Edit ${report.name}` : 'Add report';
 
   const body = (values: typeof form): ReportInput & { id?: number } => ({
     ...values,
-    tableName: values.tableName.trim() || null,
     moduleId: values.moduleId === '' ? null : Number(values.moduleId),
     params: parseParams(values.params),
     id: report?.id,
@@ -177,6 +179,15 @@ export function ReportForm({
             placeholder="Legislations"
             autoFocus
           />
+          {/* Which table rules read this report's rows as. The server names
+              it after the report and keeps it; it is said here because a
+              rule is written against that name, not because it is a field
+              anybody fills in. */}
+          <span className="field-hint">
+            {report?.tableName
+              ? `Rules read this report's rows as ${report.tableName}.`
+              : 'Its rows get a table named after it, and rules read them by that name.'}
+          </span>
         </div>
         <div className="form-field full">
           <label htmlFor="rep_path">Catalog path</label>
@@ -247,28 +258,6 @@ export function ReportForm({
               </option>
             ))}
           </select>
-        </div>
-        <div className="form-field">
-          <label htmlFor="rep_target">Table</label>
-          <input
-            id="rep_target"
-            className="mono"
-            list="rep_target_options"
-            value={form.tableName}
-            onChange={set('tableName')}
-            onBlur={() => keep()}
-            placeholder={report ? '' : 'rpt_…'}
-          />
-          <datalist id="rep_target_options">
-            {targets.data?.map((t) => (
-              <option key={t.name} value={t.name} />
-            ))}
-          </datalist>
-          <span className="field-hint">
-            {form.tableName
-              ? `Rules read this report's rows as ${form.tableName}.`
-              : 'Left empty, it is named after the report — rules read it by that name.'}
-          </span>
         </div>
         <div className="form-field full">
           <label htmlFor="rep_params">Parameters</label>
