@@ -593,6 +593,11 @@ button.seg-item {
   text-align: left;
   cursor: pointer;
   font-family: inherit;
+  /* An entry that downloads a file is a real anchor (`MenuAction.href`), and
+     an underline on two of seven entries would read as two of them being a
+     different kind of thing. They are not: the menu is a list of things to
+     do, and how one of them is built is nobody's business but the menu's. */
+  text-decoration: none;
   /* Radix moves the highlight with the pointer and the arrow keys alike, so
      the row under either one lights up the same way. */
   outline: none;

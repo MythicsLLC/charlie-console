@@ -32,7 +32,14 @@ import { Button, Checkbox, ContextMenu, cx, EmptyNote, Tag, type MenuEntry } fro
 import { useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 
 import type { Me } from '../../api/auth';
-import { type ComponentPath, type Rule } from '../../api/core';
+import {
+  rulesExportName,
+  rulesExportUrl,
+  rulesSheetName,
+  rulesSheetUrl,
+  type ComponentPath,
+  type Rule,
+} from '../../api/core';
 import { plural, relTime } from '../../lib/format';
 import {
   canApprove,
@@ -44,6 +51,7 @@ import {
   pageOf,
   pages,
   NO_FILTERS,
+  pickedRules,
   pickShown,
   shownPicks,
   sortStart,
@@ -72,10 +80,6 @@ export interface RuleRowActions {
   onViewSql: (rule: Rule) => void;
   onTest: (rule: Rule) => void;
   onClone: (rule: Rule) => void;
-  /** This one rule out of the console, without ticking anything: the same
-   *  question the bar's Export asks - which file - about the row under the
-   *  pointer. */
-  onExport: (rule: Rule) => void;
   onEdit: (rule: Rule) => void;
   onDelete: (rule: Rule) => void;
 }
@@ -92,11 +96,17 @@ function rowMenu(rule: Rule, me: Me, on: RuleRowActions): MenuEntry[] {
   ];
   if (canClone(rule)) menu.push({ label: 'Clone', icon: '⧉', onSelect: () => on.onClone(rule) });
   // One rule to a file, for the common case: somebody reading a rule who
-  // wants that rule, rather than a ticked set of them.
-  // One entry, which asks which file - the spreadsheet a person reads, the
-  // bundle another console imports, or that bundle on the clipboard for a
-  // browser that refuses downloads.
-  if (canExport(rule)) menu.push({ label: 'Export…', icon: '⭳', onSelect: () => on.onExport(rule) });
+  // wants that rule, rather than a ticked set of them. There are two files
+  // and that is the whole of it, so there are two entries - a question in
+  // front of two answers is a third thing to read. Both are real links
+  // (`MenuAction.href`), so the browser takes them with the session cookie
+  // and nothing here makes an anchor to click on anybody's behalf.
+  if (canExport(rule)) {
+    menu.push(
+      { label: 'Export to Excel', icon: '▦', href: rulesSheetUrl([rule.id]), file: rulesSheetName(1) },
+      { label: 'Export JSON', icon: '⭳', href: rulesExportUrl([rule.id]), file: rulesExportName(1) },
+    );
+  }
   if (own) {
     menu.push({ label: 'Edit', icon: '✎', onSelect: () => on.onEdit(rule) });
     // Last, and behind a rule: it is the one of the five that cannot be
@@ -190,7 +200,7 @@ export function RuleTable({
   onNew,
   picked,
   onPicked,
-  onExportPicked,
+  onCopyPicked,
   onApprovePicked,
   onDeletePicked,
   me,
@@ -247,10 +257,10 @@ export function RuleTable({
    * library and what the file is asked for from. */
   picked: ReadonlySet<number>;
   onPicked: (next: Set<number>) => void;
-  /** Take the picked rules out of the console. Which file they leave as is
-   *  the dialog's question, not this bar's: the two files are for two
-   *  readers and the difference does not fit on a button. */
-  onExportPicked: () => void;
+  /** The bundle on the clipboard instead of as a file, for a browser that
+   *  will not take a download. Neither file comes through here: both are
+   *  links in the bar, and the browser answers them. */
+  onCopyPicked: (ids: number[]) => void;
   /* The other two things a tickful of rules is for. Each is handed the
    * rules it would really act on, worked out here so the button and what
    * happens next cannot disagree about which ones they are. */
@@ -286,6 +296,9 @@ export function RuleTable({
   // are ticked, not how many are in front of you.
   const approvable = pickedFor(picked, rules, (rule) => canApprove(me, rule));
   const removable = pickedFor(picked, rules, (rule) => canManage(me, rule));
+  // The ticked rules in the library's own order, which is the order the
+  // spreadsheet carries them in.
+  const forSheet = pickedRules(picked, rules);
   /* Whether a question has been asked. Until one has, the library is not
      shown at all: three hundred rules on arrival are three hundred rules
      nobody asked for, and the one somebody wants is found by asking, not by
@@ -623,11 +636,53 @@ export function RuleTable({
             Clear
           </Button>
           <span className="rule-picked-gap" />
-          {/* One button, which asks which file: a spreadsheet for whoever
-              is working through them, or the bundle another console reads.
-              Two buttons here put that difference nowhere. */}
-          <Button size="sm" variant="primary" onClick={onExportPicked}>
-            Export {picked.size === 1 ? 'rule' : `${picked.size} rules`}
+          {/* The spreadsheet is its own button and asks nothing. It is the
+              file most of the people here are after - one row a rule, with
+              columns to record what has been tested - and putting it behind
+              a question costs everybody a press to answer something they
+              already knew. What it is for is on the button rather than
+              beside it, because two words in a row ("Export", "Excel") are
+              two words to tell apart at the moment of pressing one.
+
+              A link, not a button that fetches: the browser takes it with
+              the session cookie and shows its own progress, and a managed
+              browser weighs a link somebody pressed differently from an
+              anchor a script made, clicked and threw away. */}
+          {/* The primary of the bar, which the one Export button used to be:
+              of the things a tickful of rules is for, this is the one most
+              people came to do. */}
+          <a
+            className="btn btn-sm btn-primary"
+            href={rulesSheetUrl(forSheet.map((r) => r.id))}
+            download={rulesSheetName(forSheet.length)}
+            rel="noopener"
+            title="The picked rules as a spreadsheet, with columns to record what has been tested"
+          >
+            <span aria-hidden="true">▦</span> Excel
+          </a>
+          {/* The other reader: the bundle another console imports. A link
+              beside the spreadsheet rather than a question in front of both,
+              because there are two files and no third - and a dialog whose
+              every answer is a download is a press to get to a press. */}
+          <a
+            className="btn btn-sm"
+            href={rulesExportUrl(forSheet.map((r) => r.id))}
+            download={rulesExportName(forSheet.length)}
+            rel="noopener"
+            title="The picked rules as the file another Charlie console imports"
+          >
+            <span aria-hidden="true">⭳</span> JSON
+          </a>
+          {/* The same bundle on the clipboard, which is not a third file but
+              the other road out for that one. A managed browser can refuse
+              downloads outright, and the rules would then be stuck in a
+              console whose only way out is a download. */}
+          <Button
+            size="sm"
+            title="The same JSON on the clipboard, for a browser that will not take a download"
+            onClick={() => onCopyPicked(forSheet.map((r) => r.id))}
+          >
+            Copy JSON
           </Button>
           {/* Always here while anything is ticked, and greyed when this
               account cannot do it to any of them: a button that disappeared

@@ -60,7 +60,6 @@ import {
   named,
   filterRules,
   NO_FILTERS,
-  pickedRules,
   prunePicks,
   selectionFor,
   sortRules,
@@ -69,7 +68,6 @@ import {
   type RuleOrder,
 } from '../features/rules/library';
 import { RuleDetails, type RuleActions, type RuleTab } from '../features/rules/RuleDetails';
-import { RuleExport } from '../features/rules/RuleExport';
 import { RuleImport } from '../features/rules/RuleImport';
 import { RuleStart } from '../features/rules/RuleStart';
 import { RuleTable, type RuleRowActions } from '../features/rules/RuleTable';
@@ -2149,10 +2147,7 @@ type Dialog =
   | { kind: 'trial'; rule: Rule; mode: 'test' | 'approve' }
   /** The ticked rules, already narrowed to the ones this account can do
    *  this to (`RuleList`), so the dialog can name them and mean it. */
-  | { kind: 'approveMany' | 'deleteMany'; rules: Rule[] }
-  /** Rules on their way out, and the question of which file: one rule from
-   *  its menu, or the ticked ones from the bar. */
-  | { kind: 'export'; rules: Rule[] };
+  | { kind: 'approveMany' | 'deleteMany'; rules: Rule[] };
 
 export function RulesPage() {
   const me = useSignedIn();
@@ -2234,10 +2229,10 @@ export function RulesPage() {
   // different table, not to be thrown out of the rule.
   const rule = opened === null ? null : (rules.data.find((r) => r.id === opened) ?? null);
   const waiting = rules.data.filter((r) => r.status === 'configured').length;
-  // The ticks that still mean something, and the file they would make: in
-  // the library's own order, which is the order the file carries them in.
+  // The ticks that still mean something. Which rules a file carries, and in
+  // what order, is the table's own business now: both files are links it
+  // builds from the picks (`RuleTable`).
   const picked = prunePicks(picks, rules.data);
-  const forFile = pickedRules(picked, rules.data);
 
   /** Open a rule, which takes the page: it is also the row the arrows come
    *  back to when the library does. */
@@ -2303,9 +2298,6 @@ export function RulesPage() {
     },
     onTest: (r) => actionsFor(r).onTest(),
     onClone: (r) => actionsFor(r).onClone(),
-    // One rule out of the console, without ticking it first: the menu is on
-    // the row under the pointer, so that is the rule the question is about.
-    onExport: (r) => setDialog({ kind: 'export', rules: [r] }),
     onEdit: (r) => actionsFor(r).onEdit(),
     onDelete: (r) => actionsFor(r).onDelete(),
   };
@@ -2424,7 +2416,7 @@ export function RulesPage() {
       onNew={() => setDialog({ kind: 'how' })}
       picked={picked}
       onPicked={setPicks}
-      onExportPicked={() => setDialog({ kind: 'export', rules: forFile })}
+      onCopyPicked={(ids) => void copyFile(ids)}
       onApprovePicked={(picks) => setDialog({ kind: 'approveMany', rules: picks })}
       onDeletePicked={(picks) => setDialog({ kind: 'deleteMany', rules: picks })}
       me={me}
@@ -2496,11 +2488,6 @@ export function RulesPage() {
       )}
       {dialog?.kind === 'how' && (
         <RuleStart onPick={(how) => setDialog({ kind: how === 'file' ? 'import' : 'new' })} onClose={close} />
-      )}
-      {/* Which file, asked wherever rules are on their way out: the row's
-          menu, the picked bar, or the header. */}
-      {dialog?.kind === 'export' && (
-        <RuleExport rules={dialog.rules} onCopy={(ids) => void copyFile(ids)} onClose={close} />
       )}
       {dialog?.kind === 'new' && <RuleEditor entries={entries} onClose={written} />}
       {dialog?.kind === 'import' && <RuleImport onClose={imported} />}

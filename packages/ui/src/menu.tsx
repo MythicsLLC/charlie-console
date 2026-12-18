@@ -21,7 +21,20 @@ export interface MenuAction {
   label: string;
   /** A glyph in the gutter. Decorative - the label carries the meaning. */
   icon?: string;
-  onSelect: () => void;
+  /** What choosing it does. Left out on an entry that is a file: there the
+   *  browser does the work and there is nothing for the page to run. */
+  onSelect?: () => void;
+  /** A file this entry downloads, which makes the entry a real
+   *  `<a href download>` rather than something that fetches.
+   *
+   *  Every download in the console is a link somebody clicked where it can
+   *  be, because a managed browser weighs that differently from an anchor a
+   *  script made, clicked and threw away - and because a response that
+   *  fails arrives as a failed download rather than as a page that has
+   *  replaced the console. */
+  href?: string;
+  /** What that file is called, for the link's own `download`. */
+  file?: string;
   disabled?: boolean;
   /** Destructive: red, and worth setting apart with a `'separator'`. */
   danger?: boolean;
@@ -72,14 +85,39 @@ export function ContextMenu({
             ) : (
               <Menu.Item
                 key={entry.label}
-                className={cx('ctx-menu-item', entry.danger && 'danger')}
+                // A file is the link itself (`MenuAction.href`): the item
+                // hands its behaviour to the anchor rather than wrapping
+                // one, so the thing the pointer is on is the thing that
+                // downloads. An entry that cannot be chosen is never a link
+                // - an anchor with no href is not reachable by keyboard.
+                asChild={!!entry.href && !entry.disabled}
+                className={entry.href && !entry.disabled ? undefined : cx('ctx-menu-item', entry.danger && 'danger')}
                 disabled={entry.disabled}
                 onSelect={entry.onSelect}
               >
-                <span className="ctx-menu-icon" aria-hidden="true">
-                  {entry.icon}
-                </span>
-                {entry.label}
+                {entry.href && !entry.disabled ? (
+                  <a
+                    className={cx('ctx-menu-item', entry.danger && 'danger')}
+                    href={entry.href}
+                    download={entry.file}
+                    // The response is an attachment; nothing of this page
+                    // has any business being reachable from whatever
+                    // answers.
+                    rel="noopener"
+                  >
+                    <span className="ctx-menu-icon" aria-hidden="true">
+                      {entry.icon}
+                    </span>
+                    {entry.label}
+                  </a>
+                ) : (
+                  <>
+                    <span className="ctx-menu-icon" aria-hidden="true">
+                      {entry.icon}
+                    </span>
+                    {entry.label}
+                  </>
+                )}
               </Menu.Item>
             ),
           )}

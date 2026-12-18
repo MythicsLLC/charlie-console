@@ -2,9 +2,13 @@
  *
  * A row rather than a button in a line: each answer carries a sentence,
  * because the choice is only obvious to somebody who already knows what the
- * other one is. Two dialogs ask that way - how a rule arrives (`RuleStart`)
- * and which file a tickful of them leaves as (`RuleExport`) - so the row is
- * here rather than in either of them.
+ * other one is. How a rule arrives (`RuleStart`) asks that way, which is
+ * why the row is here rather than in it.
+ *
+ * Which file a tickful of rules leaves as was the other such question, and
+ * is not a question any more: there are two files and no third, so they are
+ * two links in the picked bar (`RuleTable`) instead of a dialog in front of
+ * them.
  *
  * An answer that is a file is a real link, not a button that makes one.
  * Every download in the console is an `<a href download>` where it can be:

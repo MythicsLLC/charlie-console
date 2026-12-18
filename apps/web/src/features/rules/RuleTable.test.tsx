@@ -80,7 +80,6 @@ const noActions = (): RuleRowActions => ({
   onViewSql: vi.fn(),
   onTest: vi.fn(),
   onClone: vi.fn(),
-  onExport: vi.fn(),
   onEdit: vi.fn(),
   onDelete: vi.fn(),
 });
@@ -107,7 +106,7 @@ function Harness({
   selected = null,
   picked = new Set<number>(),
   onPicked = () => {},
-  onExportPicked = () => {},
+  onCopyPicked = () => {},
   onApprovePicked = () => {},
   onDeletePicked = () => {},
 }: {
@@ -130,7 +129,7 @@ function Harness({
   selected?: number | null;
   picked?: ReadonlySet<number>;
   onPicked?: (next: Set<number>) => void;
-  onExportPicked?: () => void;
+  onCopyPicked?: (ids: number[]) => void;
   onApprovePicked?: (rules: Rule[]) => void;
   onDeletePicked?: (rules: Rule[]) => void;
 }) {
@@ -155,7 +154,7 @@ function Harness({
       onNew={() => {}}
       picked={picked}
       onPicked={onPicked}
-      onExportPicked={onExportPicked}
+      onCopyPicked={onCopyPicked}
       onApprovePicked={onApprovePicked}
       onDeletePicked={onDeletePicked}
       me={me}
@@ -350,12 +349,12 @@ describe('a row’s own menu', () => {
       BASE,
       { ...BASE, id: 2, name: 'Nationality is a known country', status: 'draft' },
     ]);
-    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Export…', 'Edit', 'Delete']);
+    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Export to Excel', 'Export JSON', 'Edit', 'Delete']);
   });
 
   it('drops Edit and Delete for somebody who may not change the rule', async () => {
     await open('Nationality', { ...PRIYA, id: 99 });
-    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Export…']);
+    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Export to Excel', 'Export JSON']);
   });
 
   it('drops the three ways out on a built-in rule, which has no text of its own', async () => {
@@ -413,15 +412,32 @@ describe('ticking rules for a file', () => {
     expect([...(onPicked.mock.calls[0]?.[0] as Set<number>)]).toEqual([1, 2]);
   });
 
-  it('says what is picked and offers the way out, only while something is', async () => {
-    const onExportPicked = vi.fn();
-    const { rerender } = render(<Harness onExportPicked={onExportPicked} />);
-    expect(screen.queryByRole('button', { name: /Export/ })).toBeNull();
-    rerender(<Harness picked={new Set([1, 2])} onExportPicked={onExportPicked} />);
+  it('says what is picked, and says nothing while nothing is', () => {
+    const { rerender } = render(<Harness />);
+    expect(screen.queryByRole('link', { name: /Excel/ })).toBeNull();
+    rerender(<Harness picked={new Set([1, 2])} />);
     expect(screen.getByText('2 rules picked')).toBeInTheDocument();
-    // One button, and it asks which file rather than being two of them.
-    await userEvent.click(screen.getByRole('button', { name: 'Export 2 rules' }));
-    expect(onExportPicked).toHaveBeenCalled();
+  });
+
+  it('takes either file straight from the bar, asking nothing', () => {
+    render(<Harness picked={new Set([1, 2])} />);
+    // Two links the browser follows, not a button that opens a question
+    // about which of two files: there are two, so they are both on the bar.
+    // A managed browser also weighs a pressed link differently from a made
+    // one, which is why neither is a button that fetches.
+    const sheet = screen.getByRole('link', { name: /Excel/ });
+    expect(sheet).toHaveAttribute('href', expect.stringContaining('/api/rules/export.xlsx?ids=1&ids=2'));
+    expect(sheet.getAttribute('download')).toMatch(/^charlie-rules-2-\d{4}-\d{2}-\d{2}\.xlsx$/);
+    const bundle = screen.getByRole('link', { name: /JSON/ });
+    expect(bundle).toHaveAttribute('href', expect.stringContaining('/api/rules/export?ids=1&ids=2'));
+    expect(bundle.getAttribute('download')).toMatch(/^charlie-rules-2-\d{4}-\d{2}-\d{2}\.json$/);
+  });
+
+  it('offers the clipboard for a browser that will not take a download', async () => {
+    const onCopyPicked = vi.fn();
+    render(<Harness picked={new Set([1, 2])} onCopyPicked={onCopyPicked} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Copy JSON' }));
+    expect(onCopyPicked).toHaveBeenCalledWith([1, 2]);
   });
 
   it('clears the lot', async () => {
