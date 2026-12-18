@@ -414,23 +414,58 @@ describe('ticking rules for a file', () => {
 
   it('says what is picked, and says nothing while nothing is', () => {
     const { rerender } = render(<Harness />);
-    expect(screen.queryByRole('link', { name: /Excel/ })).toBeNull();
+    expect(screen.queryByText(/rules picked/)).toBeNull();
     rerender(<Harness picked={new Set([1, 2])} />);
     expect(screen.getByText('2 rules picked')).toBeInTheDocument();
   });
 
-  it('takes either file straight from the bar, asking nothing', () => {
+  it('takes the bundle straight from the bar, asking nothing', () => {
     render(<Harness picked={new Set([1, 2])} />);
-    // Two links the browser follows, not a button that opens a question
-    // about which of two files: there are two, so they are both on the bar.
-    // A managed browser also weighs a pressed link differently from a made
-    // one, which is why neither is a button that fetches.
-    const sheet = screen.getByRole('link', { name: /Excel/ });
-    expect(sheet).toHaveAttribute('href', expect.stringContaining('/api/rules/export.xlsx?ids=1&ids=2'));
-    expect(sheet.getAttribute('download')).toMatch(/^charlie-rules-2-\d{4}-\d{2}-\d{2}\.xlsx$/);
+    // A link the browser follows, not a button that opens a question about
+    // which file. A managed browser also weighs a pressed link differently
+    // from a made one, which is why it is not a button that fetches.
     const bundle = screen.getByRole('link', { name: /JSON/ });
     expect(bundle).toHaveAttribute('href', expect.stringContaining('/api/rules/export?ids=1&ids=2'));
     expect(bundle.getAttribute('download')).toMatch(/^charlie-rules-2-\d{4}-\d{2}-\d{2}\.json$/);
+    // The spreadsheet is not one of the bar's: it is over the table.
+    expect(document.querySelector('.rule-picked a[href*="export.xlsx"]')).toBeNull();
+  });
+
+  it('takes the spreadsheet from over the table, where the filters are', () => {
+    // Nothing ticked and nothing narrowed: the whole library, asked for
+    // without naming four hundred rules in a URL.
+    render(<Harness />);
+    const sheet = screen.getByRole('link', { name: /Export to Excel/ });
+    expect(sheet).toHaveAttribute('href', '/api/rules/export.xlsx');
+    expect(sheet.getAttribute('download')).toMatch(/^charlie-rules-2-\d{4}-\d{2}-\d{2}\.xlsx$/);
+    // On the filters' own line, not down in the bar of ticked rules.
+    expect(sheet.closest('.rule-finder')).not.toBeNull();
+  });
+
+  it('carries what the question left on screen', () => {
+    // A narrowed table is somebody saying which rules they mean, so the
+    // sheet is of those and the count says so.
+    render(<Harness shown={[RULES[1]!]} />);
+    const sheet = screen.getByRole('link', { name: /Export to Excel/ });
+    expect(sheet).toHaveAttribute('href', '/api/rules/export.xlsx?ids=2');
+    expect(sheet.getAttribute('download')).toMatch(/^charlie-rules-1-/);
+  });
+
+  it('carries the ticked rules instead, and says how many', () => {
+    render(<Harness picked={new Set([2])} />);
+    const sheet = screen.getByRole('link', { name: /Export 1 to Excel/ });
+    expect(sheet).toHaveAttribute('href', '/api/rules/export.xlsx?ids=2');
+    expect(sheet.getAttribute('download')).toMatch(/^charlie-rules-1-/);
+  });
+
+  it('offers no spreadsheet of nothing', () => {
+    // At rest there is no table to be a spreadsheet of, and a question that
+    // found nothing has nothing to write.
+    const { unmount } = render(<Harness searched={false} shown={[]} />);
+    expect(screen.queryByRole('link', { name: /Excel/ })).toBeNull();
+    unmount();
+    render(<Harness shown={[]} />);
+    expect(screen.queryByRole('link', { name: /Excel/ })).toBeNull();
   });
 
   it('offers the clipboard for a browser that will not take a download', async () => {

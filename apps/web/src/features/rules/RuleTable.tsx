@@ -297,8 +297,23 @@ export function RuleTable({
   const approvable = pickedFor(picked, rules, (rule) => canApprove(me, rule));
   const removable = pickedFor(picked, rules, (rule) => canManage(me, rule));
   // The ticked rules in the library's own order, which is the order the
-  // spreadsheet carries them in.
+  // files carry them in.
   const forSheet = pickedRules(picked, rules);
+  /* What the spreadsheet over the table would carry, and what it is called.
+   *
+   * The ticked rules where any are ticked, and otherwise the answer to the
+   * question that is on screen - which, with nothing narrowed, is the whole
+   * library. That is the order of it: a tick is the most particular thing
+   * somebody has said about which rules they mean, and the filters are the
+   * next, and neither should need saying twice.
+   *
+   * The whole library is asked for without naming the rules (`rulesSheetUrl`
+   * with no ids). Not a nicety: it is what that endpoint's default is for,
+   * it keeps four hundred `ids=` out of a URL that proxies have opinions
+   * about, and the server caps a named list at 500 while the library has no
+   * ceiling. */
+  const sheet = forSheet.length ? forSheet : shown;
+  const whole = forSheet.length === 0 && shown.length === rules.length;
   /* Whether a question has been asked. Until one has, the library is not
      shown at all: three hundred rules on arrival are three hundred rules
      nobody asked for, and the one somebody wants is found by asking, not by
@@ -431,6 +446,42 @@ export function RuleTable({
               ? `${from}–${to} of ${plural(shown.length, 'rule')}`
               : plural(shown.length, 'rule')}
           </span>
+        )}
+        {/* The spreadsheet, over the table it is a spreadsheet of.
+
+            Not in the bar of ticked rules, because it is not a thing done to
+            a tickful: it is the tracker - every check somebody has to work
+            through, with columns to record what has been tried - and asking
+            for it should not start with ticking four hundred boxes. So it
+            stands with the filters, which are the other way of saying which
+            rules are meant, and it carries whatever they left on screen.
+
+            Said on the button rather than guessed at: the count is the one
+            thing somebody needs to know before pressing a link that writes
+            a file, and "Export 2 to Excel" beside two ticks is the whole of
+            the explanation.
+
+            A link, not a button that fetches: the browser takes it with the
+            session cookie and shows its own progress, and a managed browser
+            weighs a link somebody pressed differently from an anchor a
+            script made, clicked and threw away. */}
+        {asked && sheet.length > 0 && (
+          <a
+            className="btn btn-sm rule-finder-sheet"
+            href={whole ? rulesSheetUrl() : rulesSheetUrl(sheet.map((r) => r.id))}
+            download={rulesSheetName(sheet.length)}
+            rel="noopener"
+            title={
+              forSheet.length
+                ? `The ${plural(forSheet.length, 'picked rule')}, as a spreadsheet with columns to record what has been tested`
+                : whole
+                  ? 'Every rule in the library, as a spreadsheet with columns to record what has been tested'
+                  : `The ${plural(shown.length, 'rule')} this question found, as a spreadsheet with columns to record what has been tested`
+            }
+          >
+            <span aria-hidden="true">▦</span>{' '}
+            {forSheet.length ? `Export ${forSheet.length} to Excel` : 'Export to Excel'}
+          </a>
         )}
       </RuleFinder>
 
@@ -636,36 +687,23 @@ export function RuleTable({
             Clear
           </Button>
           <span className="rule-picked-gap" />
-          {/* The spreadsheet is its own button and asks nothing. It is the
-              file most of the people here are after - one row a rule, with
-              columns to record what has been tested - and putting it behind
-              a question costs everybody a press to answer something they
-              already knew. What it is for is on the button rather than
-              beside it, because two words in a row ("Export", "Excel") are
-              two words to tell apart at the moment of pressing one.
+          {/* The bundle another console imports. A link rather than a
+              question in front of it, because a dialog whose every answer is
+              a download is a press to get to a press: the browser takes it
+              with the session cookie and shows its own progress, and a
+              managed browser weighs a link somebody pressed differently from
+              an anchor a script made, clicked and threw away.
 
-              A link, not a button that fetches: the browser takes it with
-              the session cookie and shows its own progress, and a managed
-              browser weighs a link somebody pressed differently from an
-              anchor a script made, clicked and threw away. */}
-          {/* The primary of the bar, which the one Export button used to be:
-              of the things a tickful of rules is for, this is the one most
-              people came to do. */}
+              The spreadsheet is not here beside it. It is over the table
+              with the filters, because it is not a thing done to a tickful:
+              a tracker of some of the library tracks nothing, and asking for
+              it should not start with ticking four hundred boxes. It takes
+              the ticks into account when there are any, so this bar is not
+              the only way to say which rules are meant - it is the way to
+              say it when the rules wanted are a handful rather than an
+              answer. */}
           <a
             className="btn btn-sm btn-primary"
-            href={rulesSheetUrl(forSheet.map((r) => r.id))}
-            download={rulesSheetName(forSheet.length)}
-            rel="noopener"
-            title="The picked rules as a spreadsheet, with columns to record what has been tested"
-          >
-            <span aria-hidden="true">▦</span> Excel
-          </a>
-          {/* The other reader: the bundle another console imports. A link
-              beside the spreadsheet rather than a question in front of both,
-              because there are two files and no third - and a dialog whose
-              every answer is a download is a press to get to a press. */}
-          <a
-            className="btn btn-sm"
             href={rulesExportUrl(forSheet.map((r) => r.id))}
             download={rulesExportName(forSheet.length)}
             rel="noopener"

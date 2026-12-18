@@ -255,6 +255,19 @@
   white-space: nowrap;
 }
 
+/* The spreadsheet, at the end of the line the filters are on: it carries
+   what they left on screen, so it belongs beside them rather than in the
+   bar of ticked rules. Pushed to the right by the count before it - and
+   given a margin of its own for the case where the count is not there. */
+.rule-finder-sheet {
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.rule-finder-count + .rule-finder-sheet {
+  margin-left: 0;
+}
+
 /* ------------------------------------------------------------- at rest
    Where the page opens, and the state it is in most of the time somebody
    is looking at it: nothing searched, nothing narrowed, no table.
