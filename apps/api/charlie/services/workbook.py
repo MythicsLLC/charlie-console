@@ -25,6 +25,7 @@ import defusedxml  # noqa: F401  (openpyxl hardens its XML parsing when this is 
 from fastapi import HTTPException, status
 from openpyxl import load_workbook
 from openpyxl.cell import WriteOnlyCell
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
 MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 MAX_EXPANDED_BYTES = 250 * 1024 * 1024
@@ -40,6 +41,29 @@ SCAN_ROWS = 10
 
 def bad(message: str) -> HTTPException:
     return HTTPException(status.HTTP_400_BAD_REQUEST, message)
+
+
+def printable(value: Any) -> Any:
+    """Text with the characters the .xlsx format has no place for taken out.
+
+    Excel's XML cannot hold most control characters, and openpyxl refuses the
+    whole cell rather than write one: `IllegalCharacterError`, raised while
+    the workbook is being built, which fails the request that was building
+    it. One stray character in one rule's description is therefore not a
+    worse-looking cell - it is an export that answers 500 and a browser that
+    says "Failed", with nothing to say which of four hundred rules carries
+    it.
+
+    They arrive by the usual road: text pasted out of a PDF, an email, a Word
+    document or a terminal, which is how every rule's SQL and reason is
+    written. Tab, newline and carriage return are not among them - the format
+    takes all three, and a reason typed on three lines must stay on three.
+
+    Replaced with a space rather than dropped: `SELECT 1<VT>FROM dual` is two
+    words with a break between them, and deleting the break welds them into
+    `1FROM`.
+    """
+    return ILLEGAL_CHARACTERS_RE.sub(" ", value) if isinstance(value, str) else value
 
 
 def cell(sheet: Any, value: Any = None) -> Any:
@@ -58,7 +82,7 @@ def cell(sheet: Any, value: Any = None) -> Any:
     the same care in `charlie.routers.audit`, where a leading apostrophe is
     the only way to say it.
     """
-    made = WriteOnlyCell(sheet, value=value)
+    made = WriteOnlyCell(sheet, value=printable(value))
     if made.data_type == "f":
         made.data_type = "s"
     return made

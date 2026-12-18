@@ -150,6 +150,40 @@ def test_writes_a_typed_formula_as_text(login: Callable[[str], Api], ctx: Ctx) -
     assert sheet(admin, f"?ids={made['id']}").cell(row=2, column=at + 1).data_type == "s"
 
 
+def test_exports_a_rule_whose_text_was_pasted_from_somewhere_else(
+    login: Callable[[str], Api], ctx: Ctx
+) -> None:
+    """A control character in one rule used to be a 500 for the whole export.
+
+    Rules are written by pasting: out of a PDF, an email, a Word document, a
+    terminal. Any of those can carry a vertical tab or a form feed, which the
+    .xlsx format has no place for - openpyxl refuses the cell rather than
+    write one, and the refusal came out of the endpoint as "Failed" in the
+    browser, for the whole library, with nothing to say which of four hundred
+    rules was carrying it.
+
+    The character goes; the rest of the text stays, and the break it stood
+    for becomes a space rather than welding the two words together.
+    """
+    admin = login("admin")
+    made = rule(
+        admin,
+        ctx,
+        name="Pasted rule",
+        description="Flags records\x0bloaded against the wrong one\x0c",
+        reason="Check the\x1blegislation code",
+    )
+    table = rows(admin, f"?ids={made['id']}")
+    row = dict(zip(table[0], table[1], strict=True))
+    # The trailing one never reaches here: the field is stripped on the way
+    # in, and Python counts a form feed as whitespace. The one in the middle
+    # is the one that used to take the export down.
+    assert row["Description"] == "Flags records loaded against the wrong one"
+    assert row["Reason shown"] == "Check the legislation code"
+    # And the whole library still comes down, which is how it is asked for.
+    assert admin.get("/api/rules/export.xlsx").status_code == 200
+
+
 def test_names_the_file_after_what_is_in_it(login: Callable[[str], Api], ctx: Ctx) -> None:
     admin = login("admin")
     rule(admin, ctx)
