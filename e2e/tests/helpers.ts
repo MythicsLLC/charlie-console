@@ -111,8 +111,22 @@ export async function dropWorkspace(admin: Page, id: number): Promise<void> {
  * press then - so it is safe to call wherever rows are wanted. */
 export async function showAllRules(page: Page): Promise<void> {
   const all = page.getByRole('button', { name: /^Show all / });
-  if (await all.count()) await all.first().click();
-  await expect(page.getByRole('grid', { name: 'Rules' })).toBeVisible();
+  const grid = page.getByRole('grid', { name: 'Rules' });
+  /* Asked until the table is there, rather than once.
+   *
+   * The press can land on a button the page has painted and not yet wired,
+   * and a press nothing is listening for is a press that never happened:
+   * the resting block stays, the five seconds run out, and the test fails
+   * somewhere it was only passing through. The library can also simply be
+   * slow to answer the first time, which looks identical from here.
+   *
+   * Pressing again is safe either way - once a question has been asked
+   * there is no resting block to press - so the cheap fix is to keep
+   * asking. */
+  await expect(async () => {
+    if (await all.count()) await all.first().click();
+    await expect(grid).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
 }
 
 /** Opens a rule in the library and hands back the panel reading it.

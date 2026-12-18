@@ -201,15 +201,15 @@ test.describe('rules as a file', () => {
     await expect(row).toBeVisible();
 
     // Ticking a rule is not opening it: the bar says what is picked and
-    // offers the way out, which asks which file before the browser takes
-    // one. The .json is the one another console reads.
+    // carries the two files out, one link each. No question in front of
+    // them - the JSON is the one another console reads, and pressing it is
+    // the download.
+    const bar = page.getByRole('status').filter({ hasText: 'rule picked' });
     await page.getByRole('checkbox', { name: 'Pick Person Number Required to export' }).check();
     await expect(page.getByText('1 rule picked')).toBeVisible();
-    await page.getByRole('button', { name: 'Export rule' }).click();
-    const asks = page.getByRole('dialog', { name: 'Export 1 rule' });
     const [taken] = await Promise.all([
       page.waitForEvent('download'),
-      asks.getByRole('link', { name: /JSON/ }).click(),
+      bar.getByRole('link', { name: /JSON/ }).click(),
     ]);
     expect(taken.suggestedFilename()).toMatch(/^charlie-rules-1-\d{4}-\d{2}-\d{2}\.json$/);
     const bundle = JSON.parse(await readFile((await taken.path()) ?? '', 'utf8')) as {
