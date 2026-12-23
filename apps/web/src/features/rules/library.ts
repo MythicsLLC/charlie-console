@@ -75,7 +75,8 @@ export const narrowing = (f: RuleFilters): number =>
 
 /* ------------------------------------------------------------- the pages
 
-   A library of four hundred rules is read fifty rows at a time.
+   A library of four hundred rules is read a page at a time, fifty rows
+   to begin with.
 
    Not because the browser cannot lay out four hundred rows - it can - but
    because a scroll with no landmarks in it is a scroll nobody can say where
@@ -88,17 +89,47 @@ export const narrowing = (f: RuleFilters): number =>
 
 export const PAGE_SIZE = 50;
 
+/** The sizes somebody may read it at instead: fewer for a small screen,
+ *  more for ticking or scanning a whole module in one go. */
+export const PAGE_SIZES = [25, 50, 100, 200] as const;
+
+const SIZE_KEY = 'charlie-rules-page-size';
+
+/** The size this browser last chose. Only one that is still offered counts:
+ *  a kept value from an older list, or an edited one, is the default. */
+export function keptPageSize(): number {
+  try {
+    const kept = Number(localStorage.getItem(SIZE_KEY));
+    return PAGE_SIZES.find((n) => n === kept) ?? PAGE_SIZE;
+  } catch {
+    return PAGE_SIZE;
+  }
+}
+
+export function keepPageSize(size: number): void {
+  try {
+    localStorage.setItem(SIZE_KEY, String(size));
+  } catch {
+    /* this browser only, and a table that forgets its size still works */
+  }
+}
+
 /** How many pages a result of this size takes. Always at least one: a page
  *  of no rules is still the page somebody is standing on. */
-export const pages = (found: number): number => Math.max(1, Math.ceil(found / PAGE_SIZE));
+export const pages = (found: number, size: number = PAGE_SIZE): number => Math.max(1, Math.ceil(found / size));
 
 /** The rules on one page, counted from 1. A page past the end gives the last
  *  one, because narrowing a search under somebody standing on page 7 must
  *  land them on rules rather than on nothing. */
-export function pageOf<T>(found: T[], page: number): T[] {
-  const at = Math.min(Math.max(page, 1), pages(found.length));
-  return found.slice((at - 1) * PAGE_SIZE, at * PAGE_SIZE);
+export function pageOf<T>(found: T[], page: number, size: number = PAGE_SIZE): T[] {
+  const at = Math.min(Math.max(page, 1), pages(found.length, size));
+  return found.slice((at - 1) * size, at * size);
 }
+
+/** The page that holds a row, counted from 1 like the rows are. Changing
+ *  the size goes here and not back to page 1, so the rules somebody was
+ *  reading are still among the ones in front of them. */
+export const pageHolding = (row: number, size: number): number => Math.floor((Math.max(row, 1) - 1) / size) + 1;
 
 /** What a rule is written for, as the lists and the search read it: the
  *  component, business object or module the catalog names. */

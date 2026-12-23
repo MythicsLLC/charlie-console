@@ -59,6 +59,8 @@ import {
   copyName,
   named,
   filterRules,
+  keepPageSize,
+  keptPageSize,
   NO_FILTERS,
   prunePicks,
   selectionFor,
@@ -2177,6 +2179,9 @@ export function RulesPage() {
    * question changes: page 7 of the last search is not a place in this
    * one. */
   const [page, setPage] = useState(1);
+  /* And how many rows are on it, which is about the reader and not about the
+   * question, so it is kept from one visit to the next. */
+  const [pageSize, setPageSize] = useState(keptPageSize);
   /* What the table is sorted by. Newest first to begin with, which is what
    * "what has been going on here" looks like - and was a block of its own
    * ("Changed lately") on the overview screen this page no longer has. */
@@ -2408,6 +2413,11 @@ export function RulesPage() {
       searched={searched}
       page={page}
       onPage={setPage}
+      pageSize={pageSize}
+      onPageSize={(next) => {
+        setPageSize(next);
+        keepPageSize(next);
+      }}
       order={order}
       onOrder={(next) => {
         setOrder(next);

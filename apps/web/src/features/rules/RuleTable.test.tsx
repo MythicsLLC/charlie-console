@@ -15,7 +15,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { Me } from '../../api/auth';
 import type { ComponentPath, Module, Rule } from '../../api/core';
-import { NEWEST_FIRST, NO_FILTERS, type RuleFilters, type RuleOrder } from './library';
+import { NEWEST_FIRST, NO_FILTERS, PAGE_SIZE, type RuleFilters, type RuleOrder } from './library';
 import { RuleTable, type RuleRowActions } from './RuleTable';
 
 const BASE: Rule = {
@@ -101,6 +101,8 @@ function Harness({
   onReset = () => {},
   page = 1,
   onPage = () => {},
+  pageSize = PAGE_SIZE,
+  onPageSize = () => {},
   me = PRIYA,
   actions = noActions(),
   selected = null,
@@ -124,6 +126,8 @@ function Harness({
   onReset?: () => void;
   page?: number;
   onPage?: (next: number) => void;
+  pageSize?: number;
+  onPageSize?: (next: number) => void;
   me?: Me;
   actions?: RuleRowActions;
   selected?: number | null;
@@ -149,6 +153,8 @@ function Harness({
       searched={searched}
       page={page}
       onPage={onPage}
+      pageSize={pageSize}
+      onPageSize={onPageSize}
       order={order}
       onOrder={onOrder}
       onNew={() => {}}
@@ -666,6 +672,38 @@ describe('paging a long answer', () => {
   it('offers no pager where there is nothing to page through', () => {
     render(<Harness />);
     expect(screen.queryByRole('navigation', { name: 'Pages of rules' })).toBeNull();
+  });
+
+  it('holds as many rows as were asked for', () => {
+    render(<Harness rules={many} shown={many} pageSize={25} page={2} />);
+    expect(names()).toHaveLength(25);
+    expect(names()[0]).toBe('Rule 026');
+    expect(screen.getByText('26–50 of 120 rules')).toBeInTheDocument();
+    expect(screen.getByText('Page 2 of 5')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '25' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: '50' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('stays with the rules being read when the size changes', async () => {
+    const onPage = vi.fn();
+    const onPageSize = vi.fn();
+    render(<Harness rules={many} shown={many} page={3} onPage={onPage} onPageSize={onPageSize} />);
+    // Row 101 heads page 3 of fifties, and is on page 5 of twenty-fives.
+    await userEvent.click(screen.getByRole('button', { name: '25' }));
+    expect(onPageSize).toHaveBeenCalledWith(25);
+    expect(onPage).toHaveBeenCalledWith(5);
+  });
+
+  it('keeps the way back to a smaller page when everything fits on one', () => {
+    render(<Harness rules={many} shown={many} pageSize={200} />);
+    expect(names()).toHaveLength(120);
+    expect(screen.queryByRole('navigation', { name: 'Pages of rules' })).toBeNull();
+    expect(screen.getByRole('group', { name: 'Rows per page' })).toBeInTheDocument();
+  });
+
+  it('asks for no size where every size looks the same', () => {
+    render(<Harness rules={many} shown={many.slice(0, 25)} />);
+    expect(screen.queryByRole('group', { name: 'Rows per page' })).toBeNull();
   });
 
   it('ticks the page in front of somebody, not the five hundred behind it', async () => {

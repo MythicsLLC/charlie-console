@@ -885,14 +885,32 @@ td.rule-col-state {
 
    Under the table rather than over it: the count over the line already says
    how much of the answer this is, and the control for getting to the rest
-   belongs where somebody arrives when they have read the page. Centred, so
-   the two buttons are either side of the one fact between them. */
+   belongs where somebody arrives when they have read the page. How many
+   rows a page holds is at the other end of the same line: set once and
+   left, so it stays out of the way of the buttons pressed every time. */
+.rule-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 14px 0 2px;
+  font-size: 12.5px;
+}
+
+.rule-foot .page-size > span {
+  margin-right: 4px;
+}
+
+.rule-foot .page-size-opt {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
 .rule-pager {
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: 14px;
-  padding: 14px 0 2px;
 }
 
 .rule-pager-at {

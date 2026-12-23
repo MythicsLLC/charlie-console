@@ -47,7 +47,8 @@ import {
   canExport,
   canManage,
   pickedFor,
-  PAGE_SIZE,
+  PAGE_SIZES,
+  pageHolding,
   pageOf,
   pages,
   NO_FILTERS,
@@ -195,6 +196,8 @@ export function RuleTable({
   searched,
   page,
   onPage,
+  pageSize,
+  onPageSize,
   order,
   onOrder,
   onNew,
@@ -241,11 +244,14 @@ export function RuleTable({
    *  asked for. */
   searched: boolean;
   /* Which page of the answer is in front of somebody, counted from 1. A
-     library of this size is read fifty rows at a time: five hundred rows in
+     library of this size is read a page at a time: five hundred rows in
      one scroll is a scrollbar with no landmarks in it, and the row somebody
      wants is on none of the screens they have looked at. */
   page: number;
   onPage: (next: number) => void;
+  /** How many rows a page holds: one of `PAGE_SIZES`. */
+  pageSize: number;
+  onPageSize: (next: number) => void;
   order: RuleOrder;
   onOrder: (next: RuleOrder) => void;
   onNew: () => void;
@@ -280,10 +286,10 @@ export function RuleTable({
      table does - the ticks over the column, the arrows, Space, Home and
      End - is about these and not about the five hundred behind them, which
      is what "shown" means once there is more than a screen of it. */
-  const total = pages(shown.length);
+  const total = pages(shown.length, pageSize);
   const at = Math.min(Math.max(page, 1), total);
-  const rows = pageOf(shown, at);
-  const from = shown.length === 0 ? 0 : (at - 1) * PAGE_SIZE + 1;
+  const rows = pageOf(shown, at, pageSize);
+  const from = shown.length === 0 ? 0 : (at - 1) * pageSize + 1;
   const to = from === 0 ? 0 : from + rows.length - 1;
   // How the tick above the table reads, and how many rules a file would
   // hold. Built-in rules are not counted in either: there is no rule text to
@@ -333,6 +339,12 @@ export function RuleTable({
     onPage(next);
     const wrap = body.current?.closest('.rule-grid-wrap');
     if (wrap) wrap.scrollTop = 0;
+  }
+
+  /** More or fewer rows to a page, staying with the rules being read. */
+  function resize(size: number) {
+    onPageSize(size);
+    goPage(pageHolding(from, size));
   }
 
   /** The row menu without a mouse: the Menu key, or Shift+F10 on a keyboard
@@ -442,9 +454,7 @@ export function RuleTable({
             selects them, so at rest this would be the same number twice. */}
         {asked && (
           <span className="rule-finder-count">
-            {shown.length > PAGE_SIZE
-              ? `${from}–${to} of ${plural(shown.length, 'rule')}`
-              : plural(shown.length, 'rule')}
+            {total > 1 ? `${from}–${to} of ${plural(shown.length, 'rule')}` : plural(shown.length, 'rule')}
           </span>
         )}
         {/* The spreadsheet, over the table it is a spreadsheet of.
@@ -656,23 +666,43 @@ export function RuleTable({
               rather than at the end of it: a pager somebody has to scroll
               fifty rows to reach is a pager they do not know is there.
 
-              Only where there is a rest: one page needs no pager, and one
-              reading "Page 1 of 1" is a control that does nothing. */}
-          {total > 1 && (
-            <nav className="rule-pager" aria-label="Pages of rules">
-              <Button size="sm" disabled={at <= 1} onClick={() => goPage(at - 1)}>
-                ← Previous
-              </Button>
-              {/* Where in the answer this page is. The range itself is said
+              Each half only where it does something: "Page 1 of 1" needs no
+              pager, and an answer that fits the smallest page looks the same
+              at every size. The size outlives the pager, though - at 200
+              rows there may be one page, and the way back to 50 is here. */}
+          {shown.length > PAGE_SIZES[0] && (
+            <div className="rule-foot">
+              <div className="page-size" role="group" aria-label="Rows per page">
+                <span>Rows per page</span>
+                {PAGE_SIZES.map((n) => (
+                  <button
+                    type="button"
+                    key={n}
+                    className={cx('page-size-opt', pageSize === n && 'active')}
+                    aria-pressed={pageSize === n}
+                    onClick={() => resize(n)}
+                  >
+                    {n}
+                  </button>
+                ))}
+              </div>
+              {total > 1 && (
+                <nav className="rule-pager" aria-label="Pages of rules">
+                  <Button size="sm" disabled={at <= 1} onClick={() => goPage(at - 1)}>
+                    ← Previous
+                  </Button>
+                  {/* Where in the answer this page is. The range itself is said
                   once, over the table; saying it twice on one screen is one
                   fact pretending to be two. */}
-              <span className="rule-pager-at" role="status">
-                Page {at} of {total}
-              </span>
-              <Button size="sm" disabled={at >= total} onClick={() => goPage(at + 1)}>
-                Next →
-              </Button>
-            </nav>
+                  <span className="rule-pager-at" role="status">
+                    Page {at} of {total}
+                  </span>
+                  <Button size="sm" disabled={at >= total} onClick={() => goPage(at + 1)}>
+                    Next →
+                  </Button>
+                </nav>
+              )}
+            </div>
           )}
         </>
       )}

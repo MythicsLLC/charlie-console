@@ -24,6 +24,9 @@ import {
   placeOf,
   narrowing,
   PAGE_SIZE,
+  keepPageSize,
+  keptPageSize,
+  pageHolding,
   pageOf,
   pages,
   NO_FILTERS,
@@ -577,5 +580,27 @@ describe('paging the answer', () => {
     expect(pageOf(found(12), 7)).toEqual(found(12));
     expect(pageOf(found(12), 0)).toEqual(found(12));
     expect(pageOf([], 4)).toEqual([]);
+  });
+
+  it('pages at the size asked for', () => {
+    expect(pages(120, 25)).toBe(5);
+    expect(pageOf(found(120), 2, 25)[0]).toBe(26);
+    expect(pageOf(found(120), 1, 200)).toHaveLength(120);
+  });
+
+  it('finds the page a row is on at another size', () => {
+    expect(pageHolding(101, 25)).toBe(5);
+    expect(pageHolding(51, 100)).toBe(1);
+    expect(pageHolding(0, 25)).toBe(1);
+  });
+
+  it('remembers the size, and only one that is offered', () => {
+    localStorage.clear();
+    expect(keptPageSize()).toBe(PAGE_SIZE);
+    keepPageSize(100);
+    expect(keptPageSize()).toBe(100);
+    localStorage.setItem('charlie-rules-page-size', '7');
+    expect(keptPageSize()).toBe(PAGE_SIZE);
+    localStorage.clear();
   });
 });
