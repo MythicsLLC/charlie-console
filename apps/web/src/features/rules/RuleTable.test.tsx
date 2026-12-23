@@ -108,7 +108,6 @@ function Harness({
   selected = null,
   picked = new Set<number>(),
   onPicked = () => {},
-  onCopyPicked = () => {},
   onApprovePicked = () => {},
   onDeletePicked = () => {},
 }: {
@@ -133,7 +132,6 @@ function Harness({
   selected?: number | null;
   picked?: ReadonlySet<number>;
   onPicked?: (next: Set<number>) => void;
-  onCopyPicked?: (ids: number[]) => void;
   onApprovePicked?: (rules: Rule[]) => void;
   onDeletePicked?: (rules: Rule[]) => void;
 }) {
@@ -160,7 +158,6 @@ function Harness({
       onNew={() => {}}
       picked={picked}
       onPicked={onPicked}
-      onCopyPicked={onCopyPicked}
       onApprovePicked={onApprovePicked}
       onDeletePicked={onDeletePicked}
       me={me}
@@ -355,12 +352,12 @@ describe('a row’s own menu', () => {
       BASE,
       { ...BASE, id: 2, name: 'Nationality is a known country', status: 'draft' },
     ]);
-    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Export to Excel', 'Export JSON', 'Edit', 'Delete']);
+    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Export to Excel', 'Export to JSON', 'Edit', 'Delete']);
   });
 
   it('drops Edit and Delete for somebody who may not change the rule', async () => {
     await open('Nationality', { ...PRIYA, id: 99 });
-    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Export to Excel', 'Export JSON']);
+    expect(items()).toEqual(['View SQL', 'Run test', 'Clone', 'Export to Excel', 'Export to JSON']);
   });
 
   it('drops the three ways out on a built-in rule, which has no text of its own', async () => {
@@ -430,7 +427,7 @@ describe('ticking rules for a file', () => {
     // A link the browser follows, not a button that opens a question about
     // which file. A managed browser also weighs a pressed link differently
     // from a made one, which is why it is not a button that fetches.
-    const bundle = screen.getByRole('link', { name: /JSON/ });
+    const bundle = screen.getByRole('link', { name: /Export 2 rules to JSON/ });
     expect(bundle).toHaveAttribute('href', expect.stringContaining('/api/rules/export?ids=1&ids=2'));
     expect(bundle.getAttribute('download')).toMatch(/^charlie-rules-2-\d{4}-\d{2}-\d{2}\.json$/);
     // The spreadsheet is not one of the bar's: it is over the table.
@@ -441,7 +438,7 @@ describe('ticking rules for a file', () => {
     // Nothing ticked and nothing narrowed: the whole library, asked for
     // without naming four hundred rules in a URL.
     render(<Harness />);
-    const sheet = screen.getByRole('link', { name: /Export to Excel/ });
+    const sheet = screen.getByRole('link', { name: /Export 2 rules to Excel/ });
     expect(sheet).toHaveAttribute('href', '/api/rules/export.xlsx');
     expect(sheet.getAttribute('download')).toMatch(/^charlie-rules-2-\d{4}-\d{2}-\d{2}\.xlsx$/);
     // On the filters' own line, not down in the bar of ticked rules.
@@ -452,14 +449,14 @@ describe('ticking rules for a file', () => {
     // A narrowed table is somebody saying which rules they mean, so the
     // sheet is of those and the count says so.
     render(<Harness shown={[RULES[1]!]} />);
-    const sheet = screen.getByRole('link', { name: /Export to Excel/ });
+    const sheet = screen.getByRole('link', { name: /Export 1 rule to Excel/ });
     expect(sheet).toHaveAttribute('href', '/api/rules/export.xlsx?ids=2');
     expect(sheet.getAttribute('download')).toMatch(/^charlie-rules-1-/);
   });
 
   it('carries the ticked rules instead, and says how many', () => {
     render(<Harness picked={new Set([2])} />);
-    const sheet = screen.getByRole('link', { name: /Export 1 to Excel/ });
+    const sheet = screen.getByRole('link', { name: /Export 1 rule to Excel/ });
     expect(sheet).toHaveAttribute('href', '/api/rules/export.xlsx?ids=2');
     expect(sheet.getAttribute('download')).toMatch(/^charlie-rules-1-/);
   });
@@ -474,17 +471,10 @@ describe('ticking rules for a file', () => {
     expect(screen.queryByRole('link', { name: /Excel/ })).toBeNull();
   });
 
-  it('offers the clipboard for a browser that will not take a download', async () => {
-    const onCopyPicked = vi.fn();
-    render(<Harness picked={new Set([1, 2])} onCopyPicked={onCopyPicked} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Copy JSON' }));
-    expect(onCopyPicked).toHaveBeenCalledWith([1, 2]);
-  });
-
   it('clears the lot', async () => {
     const onPicked = vi.fn();
     render(<Harness picked={new Set([1, 2])} onPicked={onPicked} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Unpick all' }));
     expect([...(onPicked.mock.calls[0]?.[0] as Set<number>)]).toEqual([]);
   });
 });
@@ -528,12 +518,12 @@ describe('the picked bar’s other two buttons', () => {
         onDeletePicked={onDeletePicked}
       />,
     );
-    const approve = screen.getByRole('button', { name: 'Approve 1' });
+    const approve = screen.getByRole('button', { name: 'Approve 1 rule' });
     expect(approve.parentElement).toHaveAttribute('title', 'Of the 3 picked, 1 is waiting for approval');
     await userEvent.click(approve);
     expect((onApprovePicked.mock.calls[0]?.[0] as Rule[]).map((r) => r.name)).toEqual(['Waiting on review']);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Delete 2' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Delete 2 rules' }));
     expect((onDeletePicked.mock.calls[0]?.[0] as Rule[]).map((r) => r.name)).toEqual([
       'Waiting on review',
       'Nationality is a known country',

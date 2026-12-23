@@ -105,7 +105,7 @@ function rowMenu(rule: Rule, me: Me, on: RuleRowActions): MenuEntry[] {
   if (canExport(rule)) {
     menu.push(
       { label: 'Export to Excel', icon: '▦', href: rulesSheetUrl([rule.id]), file: rulesSheetName(1) },
-      { label: 'Export JSON', icon: '⭳', href: rulesExportUrl([rule.id]), file: rulesExportName(1) },
+      { label: 'Export to JSON', icon: '⭳', href: rulesExportUrl([rule.id]), file: rulesExportName(1) },
     );
   }
   if (own) {
@@ -119,7 +119,7 @@ function rowMenu(rule: Rule, me: Me, on: RuleRowActions): MenuEntry[] {
 
 /** One of the two things a tickful of rules can have done to it.
  *
- *  The count is the promise: "Approve 1" of three picked approves one. With
+ *  The count is the promise: "Approve 1 rule" of three picked approves one. With
  *  none of them up for it the button stays, greyed, with its `why` - the
  *  title sits on the wrapper because a disabled button shows no tooltip of
  *  its own, and the reason is the whole point of the greyed state. */
@@ -139,7 +139,7 @@ function PickedAction({
   return (
     <span className={cx('rule-picked-why', danger && 'rule-picked-danger')} title={why}>
       <Button size="sm" variant={danger ? 'danger' : 'default'} disabled={count === 0} onClick={onRun}>
-        {count ? `${label} ${count}` : label}
+        {count ? `${label} ${plural(count, 'rule')}` : label}
       </Button>
     </span>
   );
@@ -203,7 +203,6 @@ export function RuleTable({
   onNew,
   picked,
   onPicked,
-  onCopyPicked,
   onApprovePicked,
   onDeletePicked,
   me,
@@ -263,10 +262,6 @@ export function RuleTable({
    * library and what the file is asked for from. */
   picked: ReadonlySet<number>;
   onPicked: (next: Set<number>) => void;
-  /** The bundle on the clipboard instead of as a file, for a browser that
-   *  will not take a download. Neither file comes through here: both are
-   *  links in the bar, and the browser answers them. */
-  onCopyPicked: (ids: number[]) => void;
   /* The other two things a tickful of rules is for. Each is handed the
    * rules it would really act on, worked out here so the button and what
    * happens next cannot disagree about which ones they are. */
@@ -489,8 +484,7 @@ export function RuleTable({
                   : `The ${plural(shown.length, 'rule')} this question found, as a spreadsheet with columns to record what has been tested`
             }
           >
-            <span aria-hidden="true">▦</span>{' '}
-            {forSheet.length ? `Export ${forSheet.length} to Excel` : 'Export to Excel'}
+            <span aria-hidden="true">▦</span> Export {plural(sheet.length, 'rule')} to Excel
           </a>
         )}
       </RuleFinder>
@@ -714,7 +708,7 @@ export function RuleTable({
         <div className="rule-picked" role="status">
           <span className="rule-picked-count">{plural(picked.size, 'rule')} picked</span>
           <Button size="sm" onClick={() => onPicked(new Set())}>
-            Clear
+            Unpick all
           </Button>
           <span className="rule-picked-gap" />
           {/* The bundle another console imports. A link rather than a
@@ -739,19 +733,8 @@ export function RuleTable({
             rel="noopener"
             title="The picked rules as the file another Charlie console imports"
           >
-            <span aria-hidden="true">⭳</span> JSON
+            <span aria-hidden="true">⭳</span> Export {plural(forSheet.length, 'rule')} to JSON
           </a>
-          {/* The same bundle on the clipboard, which is not a third file but
-              the other road out for that one. A managed browser can refuse
-              downloads outright, and the rules would then be stuck in a
-              console whose only way out is a download. */}
-          <Button
-            size="sm"
-            title="The same JSON on the clipboard, for a browser that will not take a download"
-            onClick={() => onCopyPicked(forSheet.map((r) => r.id))}
-          >
-            Copy JSON
-          </Button>
           {/* Always here while anything is ticked, and greyed when this
               account cannot do it to any of them: a button that disappeared
               would read as a console that cannot approve rules at all, which

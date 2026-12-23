@@ -291,8 +291,8 @@ export function RuleFinder({
           onClick={() => (onClear ? onClear() : onFilters({ ...filters, ...CLEARED }))}
         >
           {/* "Clear filters" rather than "Clear": the bar of ticked rules
-              carries a Clear of its own, about the ticks, and two buttons
-              reading "Clear" on one screen is two buttons nobody presses. */}
+              has a way out of its own, "Unpick all", and each has to say
+              which of the two it empties. */}
           Clear filters
         </button>
       )}
