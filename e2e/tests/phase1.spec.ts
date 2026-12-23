@@ -207,10 +207,7 @@ test.describe('rules as a file', () => {
     const bar = page.getByRole('status').filter({ hasText: 'rule picked' });
     await page.getByRole('checkbox', { name: 'Pick Person Number Required to export' }).check();
     await expect(page.getByText('1 rule picked')).toBeVisible();
-    const [taken] = await Promise.all([
-      page.waitForEvent('download'),
-      bar.getByRole('link', { name: /JSON/ }).click(),
-    ]);
+    const [taken] = await Promise.all([page.waitForEvent('download'), bar.getByRole('link', { name: /JSON/ }).click()]);
     expect(taken.suggestedFilename()).toMatch(/^charlie-rules-1-\d{4}-\d{2}-\d{2}\.json$/);
     const bundle = JSON.parse(await readFile((await taken.path()) ?? '', 'utf8')) as {
       format: string;
