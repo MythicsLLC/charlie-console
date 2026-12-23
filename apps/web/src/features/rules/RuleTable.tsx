@@ -104,7 +104,7 @@ function rowMenu(rule: Rule, me: Me, on: RuleRowActions): MenuEntry[] {
   // and nothing here makes an anchor to click on anybody's behalf.
   if (canExport(rule)) {
     menu.push(
-      { label: 'Export to Excel', icon: '▦', href: rulesSheetUrl([rule.id]), file: rulesSheetName(1) },
+      { label: 'Export to Excel', icon: '⭳', href: rulesSheetUrl([rule.id]), file: rulesSheetName(1) },
       { label: 'Export to JSON', icon: '⭳', href: rulesExportUrl([rule.id]), file: rulesExportName(1) },
     );
   }
@@ -484,7 +484,7 @@ export function RuleTable({
                   : `The ${plural(shown.length, 'rule')} this question found, as a spreadsheet with columns to record what has been tested`
             }
           >
-            <span aria-hidden="true">▦</span> Export {plural(sheet.length, 'rule')} to Excel
+            <span aria-hidden="true">⭳</span> Export {plural(sheet.length, 'rule')} to Excel
           </a>
         )}
       </RuleFinder>
